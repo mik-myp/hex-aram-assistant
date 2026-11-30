@@ -21,6 +21,9 @@ export interface WinNativeOcrOutcome {
 
 const WINRT_WORKER_IDLE_MS = 20_000
 const WINRT_REQ_TIMEOUT_MS = 3200
+// First request also starts PowerShell, CLR and the OCR engine. Keep warm
+// requests short while giving each newly spawned worker a bounded startup budget.
+const WINRT_FIRST_REQUEST_TIMEOUT_MS = 12_000
 
 type WinrtWorkerProc = ChildProcessByStdio<Writable, Readable, null>
 
@@ -37,10 +40,9 @@ export function getWinNativeOcrSupportState(): boolean | null {
 
 /**
  * Persistent on-demand PowerShell WinRT OCR worker:
- * - Initializes the Windows.Media.Ocr.OcrEngine ONCE (~500ms cold start) instead of
- *   spawning a fresh powershell.exe + CLR on every poll tick!
- * - Subsequent frames complete in ~40-90ms with near-zero CPU spike.
- * - Automatically terminates after 20s of inactivity so idle memory stays 0 MB.
+ * - Reuses the Windows.Media.Ocr.OcrEngine instead of starting PowerShell + CLR
+ *   on each poll. Startup and warm requests have separate bounded deadlines.
+ * - Automatically terminates this worker after 20s of inactivity.
  */
 const WINRT_OCR_DAEMON_SCRIPT = `
 [Console]::InputEncoding = [System.Text.Encoding]::UTF8
@@ -142,7 +144,7 @@ function killWorkerProcess(): void {
   if (activeResolver) {
     const fn = activeResolver
     activeResolver = null
-      fn('ERROR:stopped')
+    fn('ERROR:stopped')
   }
   if (proc && !proc.killed) {
     try {
@@ -230,6 +232,7 @@ function ensureWorkerProcess(): WinrtWorkerProc | null {
 
 function queryWinrtWorker(imgPath: string): Promise<string> {
   return new Promise<string>((resolve) => {
+    const coldStart = !workerProc || workerProc.killed || workerProc.exitCode !== null
     const proc = ensureWorkerProcess()
     if (!proc) {
       resolve('ERROR:spawn')
@@ -241,9 +244,9 @@ function queryWinrtWorker(imgPath: string): Promise<string> {
         settled = true
         activeResolver = null
         killWorkerProcess()
-        resolve('ERROR:timeout')
+        resolve(coldStart ? 'ERROR:cold-timeout' : 'ERROR:timeout')
       }
-    }, WINRT_REQ_TIMEOUT_MS)
+    }, coldStart ? WINRT_FIRST_REQUEST_TIMEOUT_MS : WINRT_REQ_TIMEOUT_MS)
 
     activeResolver = (line: string) => {
       if (!settled) {
@@ -295,7 +298,7 @@ export async function tryWindowsNativeOcrOnBuffer(
       }
       if (trimmed.startsWith('ERROR')) {
         // Never expose paths, recognized content or raw PowerShell exceptions.
-        const errorCode = /^ERROR:(?:file|stream|decoder|bitmap|recognize):-?\d+$|^ERROR:(?:stopped|worker-exit|spawn|timeout|write)$/.test(trimmed)
+        const errorCode = /^ERROR:(?:file|stream|decoder|bitmap|recognize):-?\d+$|^ERROR:(?:stopped|worker-exit|spawn|cold-timeout|timeout|write)$/.test(trimmed)
           ? trimmed.slice(6) : 'worker-error'
         outcome = { status: 'error', errorCode }
         return

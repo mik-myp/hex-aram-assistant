@@ -159,10 +159,14 @@ async function run(): Promise<void> {
     const ocrStarted = Date.now()
     const result = await tryWindowsNativeOcrOnBuffer(ocrFixture.toPNG(), ocrFixture.getSize().width, {})
     if (result.status === 'unsupported') checks.push({ name: 'Windows native OCR', status: 'skipped', detail: 'WinRT OCR/language pack unavailable; requires a supported Windows test machine' })
-    else await check('Windows native OCR synthetic image', () => {
+    else await check('Windows native OCR synthetic image (cold and warm)', async () => {
       assert.equal(result.status, 'ok', JSON.stringify({ status: result.status, errorCode: result.errorCode, elapsedMs: Date.now() - ocrStarted }))
       assert.ok(result.pass)
       assert.match(result.pass.rawLines.join(' '), /HELLO\s*WORLD/i)
+      const warmResult = await tryWindowsNativeOcrOnBuffer(ocrFixture.toPNG(), ocrFixture.getSize().width, {})
+      assert.equal(warmResult.status, 'ok', JSON.stringify({ status: warmResult.status, errorCode: warmResult.errorCode }))
+      assert.ok(warmResult.pass)
+      assert.match(warmResult.pass.rawLines.join(' '), /HELLO\s*WORLD/i)
     })
   } else checks.push({ name: 'Windows geometry and native OCR', status: 'skipped', detail: 'Requires Windows; not validated on macOS' })
 }

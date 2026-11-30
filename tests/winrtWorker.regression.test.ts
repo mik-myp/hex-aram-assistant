@@ -1,0 +1,103 @@
+import { EventEmitter } from 'node:events'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { PassThrough } from 'node:stream'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const mocks = vi.hoisted(() => ({ spawn: vi.fn(), temp: '' }))
+vi.mock('node:child_process', () => ({ spawn: mocks.spawn }))
+vi.mock('electron', () => ({ app: { getPath: () => mocks.temp } }))
+
+class Worker extends EventEmitter {
+  stdin = new PassThrough()
+  stdout = new PassThrough()
+  killed = false
+  exitCode: number | null = null
+  requests: string[] = []
+  constructor() {
+    super()
+    this.stdin.on('data', (chunk: Buffer) => this.requests.push(chunk.toString()))
+  }
+  kill(): boolean {
+    this.killed = true
+    this.exitCode = 0
+    this.emit('exit', 0)
+    return true
+  }
+  reply(line = JSON.stringify({ ok: true, text: 'HELLO WORLD', words: [] })): void {
+    this.stdout.write(`${line}\n`)
+  }
+}
+
+const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
+let adapter: typeof import('../src/main/ocr/winrtOcrAdapter')
+let workers: Worker[]
+beforeEach(async () => {
+  vi.resetModules()
+  mocks.spawn.mockReset()
+  workers = []
+  mocks.spawn.mockImplementation(() => {
+    const worker = new Worker()
+    workers.push(worker)
+    return worker
+  })
+  mocks.temp = await mkdtemp(join(tmpdir(), 'hexbuddy-winrt-'))
+  Object.defineProperty(process, 'platform', { configurable: true, value: 'win32' })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  adapter = await import('../src/main/ocr/winrtOcrAdapter')
+})
+afterEach(async () => {
+  await adapter.terminateWinrtOcrWorker()
+  vi.useRealTimers()
+  Object.defineProperty(process, 'platform', platform)
+  await rm(mocks.temp, { recursive: true, force: true })
+})
+
+const request = () => adapter.tryWindowsNativeOcrOnBuffer(Buffer.from('synthetic PNG bytes'), 900, {})
+
+describe('production WinRT worker request lifecycle', () => {
+  it('allows bounded first-request initialization beyond the warm request deadline', async () => {
+    const pending = request()
+    await vi.waitFor(() => expect(workers[0]?.requests).toHaveLength(1))
+    await vi.advanceTimersByTimeAsync(4_500)
+    workers[0].reply()
+    expect(await pending).toMatchObject({ status: 'ok' })
+    expect(workers[0].killed).toBe(false)
+  })
+
+  it('terminates a stuck first request and permits a fresh worker on retry', async () => {
+    const pending = request()
+    await vi.waitFor(() => expect(workers[0]?.requests).toHaveLength(1))
+    await vi.advanceTimersByTimeAsync(12_001)
+    expect(await pending).toMatchObject({ status: 'error', errorCode: 'cold-timeout' })
+    expect(workers[0].killed).toBe(true)
+    const retry = request()
+    await vi.waitFor(() => expect(workers[1]?.requests).toHaveLength(1))
+    workers[1].reply()
+    expect(await retry).toMatchObject({ status: 'ok' })
+  })
+
+  it('keeps the shorter deadline for a reused, already initialized worker', async () => {
+    const first = request()
+    await vi.waitFor(() => expect(workers[0]?.requests).toHaveLength(1))
+    workers[0].reply()
+    expect((await first).status).toBe('ok')
+    const next = request()
+    await vi.waitFor(() => expect(workers[0].requests).toHaveLength(2))
+    await vi.advanceTimersByTimeAsync(3_201)
+    expect(await next).toMatchObject({ status: 'error', errorCode: 'timeout' })
+    expect(mocks.spawn).toHaveBeenCalledTimes(1)
+    expect(workers[0].killed).toBe(true)
+  })
+
+  it.each([
+    ['ERROR:recognize:-2147024809', 'recognize:-2147024809'],
+    ['ERROR:C:\\Users\\private\\image.png', 'worker-error']
+  ])('limits worker failure diagnostics to approved stages and codes: %s', async (line, errorCode) => {
+    const pending = request()
+    await vi.waitFor(() => expect(workers[0]?.requests).toHaveLength(1))
+    workers[0].reply(line)
+    expect(await pending).toEqual({ status: 'error', errorCode })
+  })
+})
