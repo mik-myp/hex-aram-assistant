@@ -29,11 +29,10 @@ export function useHudSession() {
   const [advice, setAdvice] = useState<TacticalAdvice | null>(null)
 
   const [ocrBusy, setOcrBusy] = useState(false)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const ocrInFlight = useRef(false)
   const [hoveredBar, setHoveredBar] = useState(false)
   const [copiedItemTip, setCopiedItemTip] = useState<string | null>(null)
-  const [showAugPicker, setShowAugPicker] = useState(false)
-  const [augSearchQuery, setAugSearchQuery] = useState('')
-  const [augSearchResults, setAugSearchResults] = useState<AugmentMeta[]>([])
 
   const [hostSize, setHostSize] = useState<{ w: number; h: number }>({
     w: typeof window !== 'undefined' ? window.innerWidth : 1920,
@@ -140,7 +139,7 @@ export function useHudSession() {
       if (fullBench) {
         const validIds = TEN_BENCH_TEST_IDS.filter((id) => heroes[id])
         if (validIds.length > 0) {
-          window.hexbuddy.updateAugments({ benchHeroIds: validIds })
+          window.hexbuddy.updateSimulatorState({ benchHeroIds: validIds })
         }
       }
     }
@@ -154,6 +153,8 @@ export function useHudSession() {
     ? [
         heroId,
         gameState.connectionMode,
+        gameState.modeSupport?.status || '',
+        gameState.modeSupport?.gameId || '',
         gameState.simulatorScene || '',
         gameState.isDead,
         gameState.augmentSelection?.phase || '',
@@ -176,6 +177,7 @@ export function useHudSession() {
   const benchFingerprint = gameState
     ? [
         gameState.myHeroId || '',
+        gameState.modeSupport?.status || '',
         gameState.allyHeroIds.join(','),
         gameState.benchHeroIds.join(','),
         (prefs?.favoriteHeroIds || []).join(','),
@@ -187,25 +189,23 @@ export function useHudSession() {
     let current = true
     setAdvice(null)
     window.hexbuddy.getTacticalAdvice(heroId).then((next) => { if (current) setAdvice(next) })
+      .catch(() => { if (current) setActionError('推荐读取失败，可重新识别后重试') })
     return () => { current = false }
   }, [tacticalFingerprint, heroId])
 
   useEffect(() => {
     if (!gameState) return
+    let current = true
     if (gameState.benchHeroIds.length > 0) {
       window.hexbuddy
         .getBenchSuggestions(gameState.myHeroId, gameState.allyHeroIds, gameState.benchHeroIds)
-        .then(setBenchList)
+        .then((next) => { if (current) setBenchList(next) })
+        .catch(() => { if (current) setBenchList([]) })
     } else {
       setBenchList([])
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => { current = false }
   }, [benchFingerprint])
-
-  useEffect(() => {
-    if (!showAugPicker) return
-    window.hexbuddy.searchAugments(augSearchQuery).then(setAugSearchResults)
-  }, [showAugPicker, augSearchQuery])
 
   const enterInteractive = (): void => {
     setHoveredBar(true)
@@ -214,20 +214,34 @@ export function useHudSession() {
 
   const leaveInteractive = (): void => {
     setHoveredBar(false)
-    setShowAugPicker(false)
     window.hexbuddy.setHudInteractive(false)
   }
 
+  const handleManualOcr = async (): Promise<void> => {
+    if (ocrInFlight.current) return
+    ocrInFlight.current = true
+    setOcrBusy(true)
+    setActionError(null)
+    try {
+      const result = await window.hexbuddy.captureScreenOcr()
+      if (!result.matchedAugmentIds.length) setActionError('未识别到卡片，可稍后重试')
+    } catch { setActionError('识屏失败，可稍后重试') }
+    finally { ocrInFlight.current = false; setOcrBusy(false) }
+  }
+
   const handleCopyShopItemName = async (name: string): Promise<void> => {
-    const res = await window.hexbuddy.copyShopItemText(name)
-    const msg =
-      res.restoredAfterSec > 0
-        ? `✓ 已复制「${name}」（${res.restoredAfterSec}秒后还原原剪贴板）`
-        : `✓ 已复制「${name}」，游戏商店 Ctrl+V 秒搜`
-    setCopiedItemTip(msg)
-    setTimeout(() => {
-      setCopiedItemTip((prev) => (prev === msg ? null : prev))
-    }, 2400)
+    setActionError(null)
+    try {
+      const res = await window.hexbuddy.copyShopItemText(name)
+      const msg =
+        res.restoredAfterSec > 0
+          ? `✓ 已复制「${name}」（${res.restoredAfterSec}秒后还原原剪贴板）`
+          : `✓ 已复制「${name}」，游戏商店 Ctrl+V 秒搜`
+      setCopiedItemTip(msg)
+      setTimeout(() => {
+        setCopiedItemTip((prev) => (prev === msg ? null : prev))
+      }, 2400)
+    } catch { setActionError('复制失败，请重试') }
   }
 
   return {
@@ -243,16 +257,13 @@ export function useHudSession() {
     simPresetId,
     setSimPresetId,
     ocrBusy,
+    actionError,
+    handleManualOcr,
     setOcrBusy,
     hoveredBar,
     drawerPreference,
     setShoppingDrawerOpen: (expanded: boolean) => dispatchHud({ type: 'set-drawer', expanded }),
     copiedItemTip,
-    showAugPicker,
-    setShowAugPicker,
-    augSearchQuery,
-    setAugSearchQuery,
-    augSearchResults,
     enterInteractive,
     leaveInteractive,
     handleCopyShopItemName

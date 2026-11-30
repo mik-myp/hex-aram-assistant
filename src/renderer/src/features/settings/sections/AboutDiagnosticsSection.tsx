@@ -49,7 +49,7 @@ export const AboutDiagnosticsSection: React.FC<AboutDiagnosticsSectionProps> = (
       <div>
         <h1 className="text-base font-bold text-foreground">版本在线升级与运行环境自检</h1>
         <p className="text-xs text-muted-foreground mt-0.5">
-          支持安装版与便携版 SHA-256 官方签名校验升级，并提供零隐私泄露的一键运行环境排障。
+          支持安装版与便携版更新包的完整性校验；缺少可信摘要时请手动下载。可复制运行环境信息用于排障。
         </p>
       </div>
 
@@ -100,7 +100,7 @@ export const AboutDiagnosticsSection: React.FC<AboutDiagnosticsSectionProps> = (
                       </span>
                       {updateState.assetSize > 0 && (
                         <span className="ml-2 text-xs text-muted-foreground tabular-nums">
-                          ({(updateState.assetSize / 1024 / 1024).toFixed(1)} MB · SHA-256 签名校验)
+                          ({(updateState.assetSize / 1024 / 1024).toFixed(1)} MB · SHA-256 完整性校验)
                         </span>
                       )}
                     </div>

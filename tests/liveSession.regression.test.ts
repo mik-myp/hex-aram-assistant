@@ -36,15 +36,36 @@ vi.mock('../src/main/window/windowManager', () => ({
 vi.mock('../src/main/game/windowTracker', () => ({ hasActiveGameWindow: mocks.hasWindow }))
 vi.mock('node:https', () => ({ default: { Agent: class {}, request: mocks.request } }))
 
-import { recomputeRealGameState, tickSpatialVisionAndCursor } from '../src/main/game/visionLoop'
+import { recomputeRealGameState, tickSpatialVisionAndCursor, triggerManualHudOcr } from '../src/main/game/visionLoop'
 import { ReadOnlyLiveWatcher } from '../src/main/game/liveWatcher'
-import { confirmRecordedAugment, selectBuildArchetype, updateRecordedAugments } from '../src/main/game/gameplayActions'
+import { pickSimulatorAugment, selectBuildArchetype, updateSimulatorState } from '../src/main/game/gameplayActions'
 import { observeAugmentOffer } from '../src/main/game/augmentSelection'
 import { computeLocalTacticalAdvice } from '../src/main/ai/tacticalEngine'
-import { getAugmentSelection } from '../src/shared/augmentSelection'
+import { getAugmentSelection, shoppingAvailability } from '../src/shared/augmentSelection'
+import { createSimulatorScene } from '../src/main/game/mockSimulator'
+import { parseGameflowMode } from '../src/main/game/gameflowMode'
+
+const liveHeroIds = ['222', '1', '12', '22', '32', '40', '53', '54', '63', '99']
+function readModeFixture() {
+  return Promise.resolve(parseGameflowMode({ phase: 'InProgress', gameClient: { running: true },
+    gameData: { gameId: 123, queue: { id: 2400 }, isCustomGame: false,
+      playerChampionSelections: liveHeroIds.map(championId => ({ championId: Number(championId) })) } }))
+}
+function liveDataFixture() {
+  const heroes = readSeedBundle().heroes
+  return {
+    activePlayer: { summonerName: 'player', level: 7 },
+    allPlayers: liveHeroIds.map((id, i) => ({ summonerName: i ? `fixture-${i}` : 'player',
+      championName: heroes[id].alias, team: i < 5 ? 'ORDER' : 'CHAOS',
+      scores: { kills: i ? 0 : 10, deaths: i ? 0 : 5, assists: i ? 0 : 20 } })),
+    events: { Events: [] as Array<{ EventName: string; Result?: string }> },
+    gameData: { gameTime: 300, gameMode: 'ARAM', mapNumber: 12 }
+  }
+}
 
 function liveSnapshot(heroId = '222'): LiveMatchSnapshot {
   return {
+    modeSupport: { status: 'supported', queueId: 2400, gameId: '123', ruleset: 'unverified', reason: 'Mayhem fixture' },
     inGame: true, myHeroId: heroId, allyHeroIds: [heroId], enemyHeroIds: [], enemyPlayers: [],
     currentLevel: 7, currentGold: 1400, isDead: false, isAugmentMilestone: true,
     currentItemIds: [], myKills: 2, myDeaths: 1, myAssists: 3, gameTimeSec: 300,
@@ -93,10 +114,10 @@ beforeEach(() => {
     simulatorActive: false, latestLive: null, latestLcu: null,
     gameState: makeGameState(), wasLiveInGame: false, wasInChampSelect: false,
     wasDeadInLive: false, lastLiveMatchStats: null, lastRespawnedAt: 0,
-    resolvedMilestones: new Set(), milestoneAttempts: new Map(),
+    closedOfferMilestones: new Set(), milestoneAttempts: new Map(),
     currentPrefs: { autoOcrOnMilestone: true, releaseMainOnMatch: false },
     hudWindow: null, mainWindow: null, lastOcrScanAt: 0, ocrBusy: false,
-    emptyOfferScans: 0, lastHoveredCardSlot: 1, matchEnteredAt: Date.now()
+    emptyOfferScans: 0, matchEnteredAt: Date.now()
   })
   recomputeRealGameState() // Reset the production loop's module-local pending confirmations.
   mocks.getBundle.mockReturnValue(readSeedBundle())
@@ -106,39 +127,215 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 describe('OCR confirmation and live session regressions', () => {
-  it('confirms the actual choice through the gameplay action, unlocks shopping, then waits at the next milestone', () => {
+  it('blocks automatic OCR when a connected match has no verified mode', async () => {
+    mocks.runtime.latestLive = liveSnapshot('22')
+    recomputeRealGameState()
+    mocks.runtime.gameState.modeSupport = undefined
+    mocks.capture.mockResolvedValue(recognized(['1205', '1030', '2087']))
+    await tickSpatialVisionAndCursor()
+    expect(mocks.capture).not.toHaveBeenCalled()
+    expect(mocks.runtime.gameState.candidateAugmentIds).toEqual([])
+  })
+
+  it('blocks manual OCR in unsupported modes without capturing the screen', async () => {
+    mocks.runtime.latestLive = liveSnapshot('22')
+    recomputeRealGameState()
+    mocks.runtime.gameState.modeSupport = {
+      status: 'unsupported', queueId: 450, gameId: '123', ruleset: 'unverified',
+      reason: '当前模式不支持海克斯推荐'
+    }
+    mocks.capture.mockResolvedValue(recognized(['1205', '1030', '2087']))
+    await expect(triggerManualHudOcr()).rejects.toThrow('当前模式不支持')
+    expect(mocks.capture).not.toHaveBeenCalled()
+  })
+
+  it('discards a pending OCR result after mode admission is revoked', async () => {
+    mocks.runtime.latestLive = liveSnapshot('22')
+    recomputeRealGameState()
+    let finish!: (result: ExtendedOcrResult) => void
+    mocks.capture.mockImplementation(() => new Promise<ExtendedOcrResult>(resolve => { finish = resolve }))
+    const tick = tickSpatialVisionAndCursor()
+    mocks.runtime.latestLive.modeSupport = undefined
+    recomputeRealGameState()
+    finish(recognized(['1205', '1030', '2087']))
+    await tick
+    expect(mocks.runtime.gameState.candidateAugmentIds).toEqual([])
+    expect(mocks.runtime.gameState.pickedAugmentIds).toEqual([])
+  })
+
+  it('resets state when a different game ID arrives without a disconnected poll', () => {
+    mocks.runtime.latestLive = liveSnapshot('22')
+    recomputeRealGameState()
+    mocks.runtime.gameState.pickedAugmentIds = ['1205']
+    mocks.runtime.gameState.selectedArchetypeId = '22-route-ap'
+    mocks.runtime.latestLive = liveSnapshot('22')
+    mocks.runtime.latestLive.modeSupport!.gameId = '124'
+    recomputeRealGameState()
+    expect(mocks.runtime.gameState.pickedAugmentIds).toEqual([])
+    expect(mocks.runtime.gameState.selectedArchetypeId).toBeNull()
+    expect(mocks.runtime.liveGameId).toBe('124')
+  })
+
+  it('does not add non-Mayhem games to local Mayhem history', () => {
+    mocks.runtime.latestLive = liveSnapshot('22')
+    mocks.runtime.latestLive.modeSupport = { status: 'unsupported', queueId: 450,
+      gameId: '123', ruleset: 'unverified', reason: '当前模式不支持海克斯推荐' }
+    recomputeRealGameState()
+    mocks.runtime.latestLive = null
+    recomputeRealGameState()
+    expect(mocks.appendRecord).not.toHaveBeenCalled()
+  })
+
+  it('uses the exact full Riot ID instead of an earlier player with the same display name', async () => {
+    const data = liveDataFixture()
+    const payload = { ...data,
+      activePlayer: { ...data.activePlayer, riotId: 'Mirror#self', riotIdGameName: 'Mirror' },
+      allPlayers: data.allPlayers.map((player, index) => ({ ...player,
+        riotId: index === 1 ? 'Mirror#self' : `Mirror#other-${index}`, riotIdGameName: 'Mirror' })) }
+    mockLiveEndpoint(() => payload)
+    const watcher = new ReadOnlyLiveWatcher(() => readSeedBundle().heroes, snapshot => {
+      mocks.runtime.latestLive = snapshot
+      recomputeRealGameState()
+    }, readModeFixture)
+    try {
+      watcher.start()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(mocks.runtime.gameState.myHeroId).toBe('1')
+      expect(mocks.runtime.gameState.modeSupport?.status).toBe('supported')
+    } finally { watcher.stop() }
+  })
+
+  it('BUG-024 closes manually observed cards even when automatic discovery is disabled', async () => {
+    mocks.runtime.latestLive = { ...liveSnapshot('22'), isDead: true }
+    recomputeRealGameState()
+    mocks.runtime.currentPrefs.autoOcrOnMilestone = false
+    mocks.capture.mockResolvedValueOnce(recognized(['1205', '1030', '2087']))
+    await triggerManualHudOcr()
+    vi.advanceTimersByTime(1500)
+    mocks.capture.mockResolvedValue(recognized([]))
+    await tickSpatialVisionAndCursor()
+    expect(mocks.runtime.gameState.candidateAugmentIds).toHaveLength(3)
+    vi.advanceTimersByTime(500)
+    await tickSpatialVisionAndCursor()
+    expect(mocks.runtime.gameState.candidateAugmentIds).toEqual([])
+    expect(shoppingAvailability(mocks.runtime.gameState).status).toBe('ready')
+    expect(mocks.runtime.gameState.pickedAugmentIds).toEqual([])
+    vi.advanceTimersByTime(3000)
+    mocks.capture.mockClear()
+    await tickSpatialVisionAndCursor()
+    expect(mocks.capture).not.toHaveBeenCalled() // Do not start new discovery while disabled.
+  })
+
+  it('BUG-025 confirms quick closure on stable empty frames without another player action', async () => {
+    mocks.runtime.latestLive = { ...liveSnapshot('22'), isDead: true }
+    recomputeRealGameState()
+    mocks.capture.mockResolvedValueOnce(recognized(['1205', '1030', '2087']))
+    await tickSpatialVisionAndCursor()
+    vi.advanceTimersByTime(600)
+    mocks.capture.mockResolvedValueOnce(recognized([]))
+    await tickSpatialVisionAndCursor()
+    expect(mocks.runtime.emptyOfferScans).toBe(1)
+    mocks.capture.mockImplementation(async (_a, _b, _c, options: { skipIfUnchanged: boolean }) => ({
+      ...recognized([]), visualChanged: false, skippedUnchanged: options.skipIfUnchanged
+    }))
+    vi.advanceTimersByTime(500)
+    await tickSpatialVisionAndCursor()
+    expect(mocks.runtime.gameState.augmentSelection?.phase).toBe('dismissed')
+    expect(shoppingAvailability(mocks.runtime.gameState).status).toBe('ready')
+    expect(mocks.runtime.gameState.pickedAugmentIds).toEqual([])
+  })
+
+  it.each([[false, 600], [true, 600], [false, 1000], [true, 1000]] as const)(
+    'keeps cards open after one noisy miss (auto=%s, age=%s)', async (automatic, age) => {
+    mocks.runtime.latestLive = liveSnapshot('22')
+    recomputeRealGameState()
+    mocks.runtime.currentPrefs.autoOcrOnMilestone = automatic
+    const cards = recognized(['1205', '1030', '2087'])
+    mocks.capture.mockResolvedValueOnce(cards)
+    await triggerManualHudOcr()
+    vi.advanceTimersByTime(age)
+    mocks.capture.mockResolvedValueOnce(recognized([]))
+    await tickSpatialVisionAndCursor()
+    expect(mocks.runtime.gameState.candidateAugmentIds).toHaveLength(3)
+    vi.advanceTimersByTime(500)
+    mocks.capture.mockResolvedValueOnce({ ...cards, visualChanged: false })
+    await tickSpatialVisionAndCursor()
+    expect(mocks.runtime.gameState.candidateAugmentIds).toHaveLength(3)
+    expect(mocks.runtime.emptyOfferScans).toBe(0)
+  })
+
+  it('BUG-016 exits an idle simulation automatically when a real match starts', () => {
+    mocks.runtime.simulatorActive = true
+    mocks.runtime.gameState = createSimulatorScene('fountain-buy', mocks.getBundle())
+    mocks.runtime.latestLive = liveSnapshot('22')
+    recomputeRealGameState()
+    expect(mocks.runtime.simulatorActive).toBe(false)
+    expect(mocks.runtime.gameState.connectionMode).toBe('live-in-game')
+    expect(mocks.runtime.gameState.myHeroId).toBe('22')
+    expect(mocks.runtime.gameState.pickedAugmentIds).toEqual([])
+  })
+  it('BUG-016 clears simulator selections before restoring an already-observed live session', () => {
+    mocks.runtime.latestLive = liveSnapshot('22')
+    recomputeRealGameState()
+    mocks.runtime.gameState = createSimulatorScene('fountain-buy', mocks.getBundle())
+    mocks.runtime.simulatorActive = false
+    recomputeRealGameState()
+    expect(mocks.runtime.gameState.pickedAugmentIds).toEqual([])
+    expect(mocks.runtime.gameState.selectedArchetypeId).toBeNull()
+  })
+  it('rejects real-game manual recording APIs without changing the session', () => {
+    const previous = mocks.runtime.gameState
+    expect(() => updateSimulatorState({ pickedAugmentIds: ['1205'] })).toThrow('演练')
+    expect(() => pickSimulatorAugment('1205', 'any')).toThrow('演练')
+    expect(mocks.runtime.gameState).toBe(previous)
+  })
+
+  it('BUG-010 respects an explicitly hidden HUD when new cards are recognized', async () => {
+    mocks.runtime.latestLive = liveSnapshot('22')
+    recomputeRealGameState()
+    mocks.runtime.manuallyHiddenHud = true
+    mocks.capture.mockResolvedValue(recognized(['1205', '1030', '2087']))
+    await tickSpatialVisionAndCursor()
+    expect(mocks.runtime.gameState.candidateAugmentIds).toHaveLength(3)
+    expect(mocks.runtime.manuallyHiddenHud).toBe(true)
+  })
+  it('selects a simulated card and never requires confirmation at the next real milestone', () => {
     mocks.runtime.latestLive = { ...liveSnapshot('12'), currentLevel: 3, isDead: true }
     recomputeRealGameState()
-    const state = updateRecordedAugments({ candidateAugmentIds: ['1205', '2087', '1068'] })
-    const confirmed = confirmRecordedAugment('1205', getAugmentSelection(state).offerId)
+    mocks.runtime.simulatorActive = true
+    const state = updateSimulatorState({ candidateAugmentIds: ['1205', '2087', '1068'] })
+    const confirmed = pickSimulatorAugment('1205', getAugmentSelection(state).offerId)
     expect(confirmed.pickedAugmentIds).toEqual(['1205'])
-    expect(mocks.runtime.resolvedMilestones.has(3)).toBe(true)
+    expect(mocks.runtime.closedOfferMilestones.has(3)).toBe(true)
     const advice = computeLocalTacticalAdvice(mocks.getBundle(), confirmed, '12')
     expect(advice.route.style).toBe('AP')
     expect(advice.shopping.status).toBe('ready')
     expect(advice.immediateNextItem).not.toBeNull()
+    mocks.runtime.simulatorActive = false
     mocks.runtime.latestLive.currentLevel = 7
     recomputeRealGameState()
     expect(mocks.runtime.gameState.augmentSelection?.phase).toBe('unobserved')
-    expect(computeLocalTacticalAdvice(mocks.getBundle(), mocks.runtime.gameState, '12').immediateNextItem).toBeNull()
+    expect(computeLocalTacticalAdvice(mocks.getBundle(), mocks.runtime.gameState, '12').immediateNextItem).not.toBeNull()
   })
 
   it('rejects stale confirmations after a reroll and applies no partial update on invalid IDs', () => {
-    const first = updateRecordedAugments({ candidateAugmentIds: ['1205', '2087'] })
+    mocks.runtime.simulatorActive = true
+    const first = updateSimulatorState({ candidateAugmentIds: ['1205', '2087'] })
     const staleId = getAugmentSelection(first).offerId
-    updateRecordedAugments({ candidateAugmentIds: ['1030', '2087'] })
+    updateSimulatorState({ candidateAugmentIds: ['1030', '2087'] })
     const snapshot = mocks.runtime.gameState
-    expect(() => confirmRecordedAugment('1205', staleId)).toThrow('刷新')
-    expect(() => updateRecordedAugments({ pickedAugmentIds: ['1205'], candidateAugmentIds: ['invalid'] })).toThrow()
+    expect(() => pickSimulatorAugment('1205', staleId)).toThrow('刷新')
+    expect(() => updateSimulatorState({ pickedAugmentIds: ['1205'], candidateAugmentIds: ['invalid'] })).toThrow()
     expect(mocks.runtime.gameState).toBe(snapshot)
-    expect(mocks.runtime.resolvedMilestones.size).toBe(0)
+    expect(mocks.runtime.closedOfferMilestones.size).toBe(0)
   })
 
   it('does not interpret clearing or replacing candidates as confirmation', () => {
-    updateRecordedAugments({ candidateAugmentIds: ['1205', '2087'] })
-    updateRecordedAugments({ candidateAugmentIds: [] })
-    expect(mocks.runtime.gameState.augmentSelection?.phase).toBe('pending-confirmation')
-    expect(mocks.runtime.gameState.augmentSelection?.candidateIds).toEqual(['1205', '2087'])
+    mocks.runtime.simulatorActive = true
+    updateSimulatorState({ candidateAugmentIds: ['1205', '2087'] })
+    updateSimulatorState({ candidateAugmentIds: [] })
+    expect(mocks.runtime.gameState.augmentSelection?.phase).toBe('dismissed')
+    expect(mocks.runtime.gameState.augmentSelection?.candidateIds).toEqual([])
     expect(mocks.runtime.gameState.pickedAugmentIds).toEqual([])
   })
 
@@ -150,7 +347,8 @@ describe('OCR confirmation and live session regressions', () => {
     let finish: (result: ExtendedOcrResult) => void = () => { throw new Error('OCR did not start') }
     mocks.capture.mockImplementation(() => new Promise<ExtendedOcrResult>((resolve) => { finish = resolve }))
     const tick = tickSpatialVisionAndCursor()
-    confirmRecordedAugment('2087', getAugmentSelection(mocks.runtime.gameState).offerId)
+    mocks.runtime.simulatorActive = true
+    pickSimulatorAugment('2087', getAugmentSelection(mocks.runtime.gameState).offerId)
     finish(recognized(['2087', '1030']))
     await tick
     expect(mocks.runtime.gameState.augmentSelection?.phase).toBe('confirmed')
@@ -161,23 +359,25 @@ describe('OCR confirmation and live session regressions', () => {
   it('keeps a confirmed offer closed while its final frame is still visible', async () => {
     mocks.runtime.latestLive = liveSnapshot('22')
     recomputeRealGameState()
-    const state = updateRecordedAugments({ candidateAugmentIds: ['2087', '1030', '1068'] })
-    confirmRecordedAugment('2087', getAugmentSelection(state).offerId)
+    mocks.runtime.simulatorActive = true
+    const state = updateSimulatorState({ candidateAugmentIds: ['2087', '1030', '1068'] })
+    pickSimulatorAugment('2087', getAugmentSelection(state).offerId)
     mocks.capture.mockResolvedValue(recognized(['2087', '1030', '1068']))
     await tickSpatialVisionAndCursor()
     expect(mocks.runtime.gameState.augmentSelection?.phase).toBe('confirmed')
     expect(mocks.runtime.gameState.cardSlots).toEqual([])
   })
 
-  it('rejects another hero’s manual route and reopens confirmation after deleting a recorded choice', () => {
+  it('rejects another hero’s manual route and updates simulator-only records', () => {
     mocks.runtime.gameState = makeGameState({ myHeroId: '12' })
     expect(() => selectBuildArchetype('22-route-ad-caster')).toThrow()
     selectBuildArchetype('12-route-ap')
-    const state = updateRecordedAugments({ candidateAugmentIds: ['1205', '2087'] })
-    confirmRecordedAugment('1205', getAugmentSelection(state).offerId)
-    updateRecordedAugments({ pickedAugmentIds: [] })
+    mocks.runtime.simulatorActive = true
+    const state = updateSimulatorState({ candidateAugmentIds: ['1205', '2087'] })
+    pickSimulatorAugment('1205', getAugmentSelection(state).offerId)
+    updateSimulatorState({ pickedAugmentIds: [] })
     expect(mocks.runtime.gameState.augmentSelection?.phase).toBe('unobserved')
-    expect(mocks.runtime.resolvedMilestones.size).toBe(0)
+    expect(mocks.runtime.closedOfferMilestones.size).toBe(0)
   })
 
   it('never records a hovered or first card when the offer disappears', async () => {
@@ -185,14 +385,15 @@ describe('OCR confirmation and live session regressions', () => {
     recomputeRealGameState()
     mocks.capture.mockResolvedValueOnce(recognized(['1205', '1030', '2087']))
     await tickSpatialVisionAndCursor()
-    mocks.runtime.lastHoveredCardSlot = 1
     vi.advanceTimersByTime(1500)
     mocks.capture.mockResolvedValue(recognized([]))
     await tickSpatialVisionAndCursor()
+    vi.advanceTimersByTime(500)
+    await tickSpatialVisionAndCursor()
     expect(mocks.runtime.gameState.pickedAugmentIds).toEqual([])
-    expect(mocks.runtime.gameState.augmentSelection?.phase).toBe('pending-confirmation')
-    expect(mocks.runtime.gameState.augmentSelection?.candidateIds).toEqual(['1205', '1030', '2087'])
-    expect(mocks.runtime.resolvedMilestones.size).toBe(0)
+    expect(mocks.runtime.gameState.augmentSelection?.phase).toBe('dismissed')
+    expect(mocks.runtime.gameState.augmentSelection?.candidateIds).toEqual([])
+    expect(mocks.runtime.closedOfferMilestones.has(7)).toBe(true)
   })
 
   it('BUG-001 confirms a reroll on the next stable frame, then resumes skipping idle OCR', async () => {
@@ -234,12 +435,11 @@ describe('OCR confirmation and live session regressions', () => {
     expect(mocks.runtime.gameState.candidateAugmentIds).toEqual(['A', 'B'])
   })
 
-  it('BUG-003 clears old picks, candidates and hover state on direct entry to a new match', async () => {
+  it('BUG-003 clears old picks, candidates and selection state on direct entry to a new match', async () => {
     mocks.runtime.latestLive = liveSnapshot('22')
     recomputeRealGameState()
     mocks.runtime.gameState.pickedAugmentIds = ['a', 'b', 'c', 'd', 'e', 'f']
     mocks.runtime.gameState.candidateAugmentIds = ['old']
-    mocks.runtime.lastHoveredCardSlot = 3
     mocks.runtime.emptyOfferScans = 1
     mocks.runtime.latestLive = null
     recomputeRealGameState()
@@ -248,7 +448,6 @@ describe('OCR confirmation and live session regressions', () => {
     expect(mocks.runtime.gameState.pickedAugmentIds).toEqual([])
     expect(mocks.runtime.gameState.candidateAugmentIds).toEqual([])
     expect(mocks.runtime.gameState.cardSlots).toEqual([])
-    expect(mocks.runtime.lastHoveredCardSlot).toBe(1)
     expect(mocks.runtime.emptyOfferScans).toBe(0)
     mocks.capture.mockResolvedValue(recognized(['A', 'B', 'C']))
     await tickSpatialVisionAndCursor()
@@ -259,16 +458,12 @@ describe('OCR confirmation and live session regressions', () => {
     'BUG-004 preserves the same session across a temporary %s response, records it once after exit',
     async (failure) => {
       let failNext = false
-      const data = {
-        activePlayer: { summonerName: 'player', level: 7 },
-        allPlayers: [{ summonerName: 'player', championName: 'Jinx', team: 'ORDER' }],
-        gameData: { gameTime: 300 }
-      }
+      const data = liveDataFixture()
       mockLiveEndpoint(() => data, () => failNext ? failure : null)
       const watcher = new ReadOnlyLiveWatcher(() => readSeedBundle().heroes, (snap) => {
         mocks.runtime.latestLive = snap
         recomputeRealGameState()
-      })
+      }, readModeFixture)
       try {
         watcher.start()
         await vi.advanceTimersByTimeAsync(0)
@@ -278,6 +473,7 @@ describe('OCR confirmation and live session regressions', () => {
         await vi.advanceTimersByTimeAsync(1500)
         expect(mocks.appendRecord).not.toHaveBeenCalled()
         expect(mocks.runtime.gameState.connectionMode).toBe('live-in-game')
+        expect(mocks.runtime.gameState.modeSupport?.status).toBe('unknown')
         expect(mocks.runtime.gameState.pickedAugmentIds).toEqual(['chosen'])
         failNext = false
         await vi.advanceTimersByTimeAsync(1500)
@@ -300,18 +496,14 @@ describe('OCR confirmation and live session regressions', () => {
 
   it.each([['Win', 'win'], ['', 'unknown']] as const)(
     'BUG-004 finalizes GameEnd result "%s" once and preserves the final clock before the next match', async (result, outcome) => {
-    const data = {
-      activePlayer: { summonerName: 'player', level: 18 },
-      allPlayers: [{ summonerName: 'player', championName: 'Jinx', team: 'ORDER',
-        scores: { kills: 10, deaths: 5, assists: 20 } }],
-      events: { Events: [] as Array<{ EventName: string; Result?: string }> },
-      gameData: { gameTime: 1200 }
-    }
+    const data = liveDataFixture()
+    data.activePlayer.level = 18
+    data.gameData.gameTime = 1200
     mockLiveEndpoint(() => data)
     const watcher = new ReadOnlyLiveWatcher(() => readSeedBundle().heroes, (snap) => {
       mocks.runtime.latestLive = snap
       recomputeRealGameState()
-    })
+    }, readModeFixture)
     try {
       watcher.start()
       await vi.advanceTimersByTimeAsync(0)

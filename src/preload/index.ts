@@ -73,9 +73,9 @@ export interface HexBuddyApi {
     scene: 'off' | 'champ-select' | 'level-7-pick' | 'fountain-buy'
   ) => Promise<GameLiveState>
   setArchetype: (archetypeId: string | null) => Promise<GameLiveState>
-  confirmAugment: (augmentId: string, offerId: string) => Promise<GameLiveState>
+  pickSimulatorAugment: (augmentId: string, offerId: string) => Promise<GameLiveState>
   rerollSimSlot: (slotIndex: AugmentOfferSlotIndex) => Promise<GameLiveState>
-  updateAugments: (payload: {
+  updateSimulatorState: (payload: {
     pickedAugmentIds?: string[]
     candidateAugmentIds?: string[]
     myHeroId?: string | null
@@ -84,10 +84,10 @@ export interface HexBuddyApi {
   captureScreenOcr: () => Promise<OcrRecognizeResult>
   recognizeImageOcr: (imageDataUrl: string) => Promise<OcrRecognizeResult>
   getTacticalAdvice: (selectedHeroId: string | null) => Promise<TacticalAdvice>
-  saveSettings: (next: AppSettings) => Promise<AppSettings>
+  saveSettings: (next: Partial<AppSettings>) => Promise<AppSettings>
   savePrefs: (next: Partial<UserPreferences>) => Promise<UserPreferences>
   getShortcutStatus: () => Promise<ShortcutStatusMap>
-  setShortcutRecording: (paused: boolean) => Promise<void>
+  setShortcutRecording: (paused: boolean, token?: string) => Promise<void>
   resetAllToDefaults: () => Promise<{
     settings: AppSettings
     prefs: UserPreferences
@@ -155,16 +155,16 @@ const api: HexBuddyApi = {
     ipcRenderer.invoke('data:switch-dataset', datasetPath, band),
   setSimulator: (scene) => ipcRenderer.invoke('game:set-simulator', scene),
   setArchetype: (archetypeId) => ipcRenderer.invoke('game:set-archetype', archetypeId),
-  confirmAugment: (augmentId, offerId) => ipcRenderer.invoke('game:confirm-augment', augmentId, offerId),
+  pickSimulatorAugment: (augmentId, offerId) => ipcRenderer.invoke('game:pick-simulator-augment', augmentId, offerId),
   rerollSimSlot: (slotIndex) => ipcRenderer.invoke('game:reroll-sim-slot', slotIndex),
-  updateAugments: (payload) => ipcRenderer.invoke('game:update-augments', payload),
+  updateSimulatorState: (payload) => ipcRenderer.invoke('game:update-simulator', payload),
   captureScreenOcr: () => ipcRenderer.invoke('ocr:capture-screen'),
   recognizeImageOcr: (imageDataUrl) => ipcRenderer.invoke('ocr:recognize-image', imageDataUrl),
   getTacticalAdvice: (selectedHeroId) => ipcRenderer.invoke('game:get-tactical-advice', selectedHeroId),
   saveSettings: (next) => ipcRenderer.invoke('settings:save', next),
   savePrefs: (next) => ipcRenderer.invoke('prefs:save', next),
   getShortcutStatus: () => ipcRenderer.invoke('shortcuts:get-status'),
-  setShortcutRecording: (paused) => ipcRenderer.invoke('shortcuts:set-recording', paused),
+  setShortcutRecording: (paused, token) => ipcRenderer.invoke('shortcuts:set-recording', paused, token),
   resetAllToDefaults: () => ipcRenderer.invoke('prefs:reset-defaults'),
   exportConfigFile: () => ipcRenderer.invoke('prefs:export-config'),
   importConfigFile: () => ipcRenderer.invoke('prefs:import-config'),

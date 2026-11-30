@@ -57,7 +57,7 @@ Renderer Features (features/*)
    - 所有来自磁盘配置文件、远端 CDN/GitHub JSON、OCR 原始文本与 IPC 调用的数据，必须视作不可信 `unknown`，经由 `src/shared/configSchema.ts` 等 Sanitizer 完成**默认值合并、枚举合法性校验与数值上下界钳制**后方可进入内存状态。
 3. **外部 I/O 超时与异常闭环**：
    - 所有网络请求（`fetch`）必须绑定 `AbortSignal.timeout(...)` 显式超时，严禁无限挂起。
-   - 用户主动触发的异步操作（热更同步、AI 测速、下载安装包、清理缓存）必须具备 UI 防重入锁（加载态 + 错误反馈提示）；后台守护循环的非致命降级统一记录至脱敏轮转日志 `logDiag()`，严禁裸 `catch {}` 吞灭关键故障上下文。
+   - 用户主动触发的异步操作（热更同步、手动识屏、下载安装包、清理缓存）必须具备 UI 防重入锁（加载态 + 错误反馈提示）；后台守护循环的非致命降级统一记录至脱敏轮转日志 `logDiag()`，严禁裸 `catch {}` 吞灭关键故障上下文。
 
 ---
 
@@ -66,9 +66,9 @@ Renderer Features (features/*)
 1. **成对挂载与销毁（Paired Teardown）**：
    - 每一个 `ipcRenderer.on`、`window.addEventListener`、`setInterval`、`globalShortcut.register`、WebSocket 连接及原生定时器，必须在 `useEffect` 清理函数或 `app.on('will-quit')` 中严格对称注销，杜绝句柄与闭包内存泄漏。
 2. **双窗口内存隔离红线**：
-   - 主窗口在关闭驻留托盘或进入实时对局（默认开启）时执行真销毁（`BrowserWindow.destroy()`），释放约 150MB 渲染进程常驻内存。
+   - 主窗口在关闭驻留托盘或进入实时对局（默认开启）时执行真销毁（`BrowserWindow.destroy()`），释放对应渲染进程；资源预算与节省量以实测为准。
    - `#mini` HUD 窗口仅通过 `data:get-hud-bootstrap` 加载剥离了拼音全拼索引与冗长 HTML 描述后的精简字典；选卡界面关闭时主动调用 `webFrame.clearCache()` 回收解码位图。
-   - 离线 OCR Worker 执行“15 秒空闲自动销毁”，确保游戏团战期间 WASM 内存严格归零。
+   - 离线 OCR Worker 执行“15 秒空闲自动销毁”；回收效果需测量，不将调用销毁等同于操作系统内存瞬时归零。
 
 ---
 
@@ -96,8 +96,15 @@ Renderer Features (features/*)
 3. **`pnpm test`**：核心几何计算、评分引擎、配置迁移与日志提取 `vitest` 单元测试。
 4. **`pnpm build`**：`electron-vite` 主进程、Preload 与渲染层生产打包验证。
 
+运行时／打包器升级还需执行 `pnpm audit:deps`、构建后的 `pnpm test:native`，并在各目标平台打包后执行 `pnpm test:package`。`verify-desktop.yml` 提供非发布验证；托管 runner 的冒烟不替代 Windows 真实游戏、多屏 DPI、输入穿透、安装器执行与在线更新验收。开发 Node 建议使用 24 LTS，完整兼容范围以 `package.json` engines 为准。
+
+Windows CI 在实际打包后继续执行 `pnpm test:install`：校验固定旧版安装器摘要并实际安装、升级候选，检查偏好文件保留、安装后资源和 Portable 包装器／原生库运行。该命令仅允许隔离的 Windows GitHub runner，不能在日常用户环境直接执行；这仍不替代真实在线更新交互、便携替换脚本或游戏验收。
+
+正式 Windows 发布工作流也必须依次执行以上门禁，再对其实际打包产物进行验收后发布；不得用独立 CI 的存在代替同一提交的发布检查。发版使用已提交种子，不在构建中刷新可变数据；PowerShell 中通过 `pnpm check` 短路链执行检查，禁止由最后一条成功命令掩盖前面的失败。
+
 ### 6.3 面向玩家的 `CHANGELOG.md` 与发版闭环
 - 在 [`CHANGELOG.md`](./CHANGELOG.md) 中使用玩家可读的中文分组（`### ✨ 新增功能` / `### ⚡ 体验与性能优化` / `### 🐛 问题修复`）记录变更。
 - **仅在确认需要构建并发布正式 Windows 安装包（`Setup.exe`）与便携包（`Portable.exe`）时推送 `v*` 标签**；CI 会自动调用 `scripts/extract-changelog.mjs` 将对应版本中文说明同步至 GitHub Release 与客户端在线更新面板。
 - **打标签前必须先在 `CHANGELOG.md` 写好 `## [vX.Y.Z] - YYYY-MM-DD` 段落**：构建流程第一步即以 `--release` 严格模式提取该段落作为 Release 正文（附下载说明），缺失时 CI 直接失败，不会发布空白说明。
+- 标签必须与 `package.json` 的应用版本一致；`scripts/verify-release-version.mjs` 在说明提取和打包前检查，不通过时禁止发布。
 - **发布后修订说明**：直接修改 `main` 上的 `CHANGELOG.md` 并推送，`sync-release-notes.yml` 会自动把所有已发布版本的 Release 正文同步为最新内容；也可在 Actions 页手动触发。

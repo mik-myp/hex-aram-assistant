@@ -1,4 +1,6 @@
 import type { AugmentSelectionState, BoundItemRecommendation, BoundItemRow } from './buildTypes'
+import type { GameModeSupport } from './gameMode'
+export type { GameModeSupport } from './gameMode'
 export type { AugmentSelectionState, BoundItemRecommendation, BoundItemRow, BuildRouteDecision,
   EffectiveBuildStyle, ShoppingAvailability } from './buildTypes'
 
@@ -246,6 +248,7 @@ export interface WindowBoundsRect {
 
 export interface GameLiveState {
   connectionMode: 'disconnected' | 'lcu-champ-select' | 'live-in-game' | 'simulator'
+  modeSupport?: GameModeSupport
   simulatorScene?: 'champ-select' | 'level-7-pick' | 'fountain-buy'
   selectedArchetypeId?: string | null
   augmentSelection?: AugmentSelectionState
@@ -292,6 +295,7 @@ export type {
 } from './tacticalTypes'
 
 export interface AppSettings {
+  shortcutCommand: string
   shortcutOverlay: string
   shortcutOcr: string
 }
@@ -303,6 +307,7 @@ export interface ShortcutSlotStatus {
 }
 
 export interface ShortcutStatusMap {
+  command: ShortcutSlotStatus
   overlay: ShortcutSlotStatus
   ocr: ShortcutSlotStatus
 }

@@ -12,7 +12,7 @@ import type { AppSettings, UserPreferences, WindowBoundsRect } from '@shared/typ
 import { triggerManualHudOcr } from '../game/visionLoop'
 import { checkWindowsElevationParity, relaunchAsWindowsAdmin } from '../game/windowTracker'
 import { readLocalMatchHistory } from '../data/matchHistoryStore'
-import { buildDiagnosticSummary, getLogDirPath } from '../logger/diagLogger'
+import { buildDiagnosticSummary, getLogDirPath, logDiag } from '../logger/diagLogger'
 import { getOcrDiagnosticStatus } from '../ocr/augmentOcr'
 import { isExclusiveFullscreenSuspected } from '../ocr/win32ScreenCapture'
 import {
@@ -37,11 +37,11 @@ export function registerSystemAndPrefsIpc(): void {
       toggleSpatialHud()
     },
     onManualOcr: () => {
-      triggerManualHudOcr()
+      triggerManualHudOcr().catch(() => logDiag('OCR', 'Manual recognition unavailable; see current mode status'))
     }
   }
 
-  ipcMain.handle('settings:save', async (_, next: AppSettings) =>
+  ipcMain.handle('settings:save', async (_, next: Partial<AppSettings>) =>
     saveSettingsToDisk(next, () => registerGlobalShortcuts(shortcutCallbacks))
   )
 
@@ -49,8 +49,9 @@ export function registerSystemAndPrefsIpc(): void {
 
   ipcMain.handle('shortcuts:get-status', () => runtime.shortcutStatus)
 
-  ipcMain.handle('shortcuts:set-recording', (_, paused: boolean) => {
-    setShortcutRecordingPaused(paused, shortcutCallbacks)
+  ipcMain.handle('shortcuts:set-recording', (event, paused: boolean, token?: string) => {
+    setShortcutRecordingPaused(paused, shortcutCallbacks, event.sender,
+      typeof token === 'string' ? token.slice(0, 128) : undefined)
   })
 
   ipcMain.handle('prefs:reset-defaults', async () => {
@@ -169,7 +170,7 @@ export function registerSystemAndPrefsIpc(): void {
   )
 
   ipcMain.handle('system:copy-text', (_, text: string) => {
-    if (typeof text === 'string' && text) clipboard.writeText(text)
+    if (typeof text === 'string' && text) return clipboard.writeText(text)
   })
   ipcMain.handle('system:copy-shop-item', (_, itemName: string) =>
     copyShopItemWithOptionalRestore(itemName)

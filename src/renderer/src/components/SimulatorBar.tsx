@@ -14,11 +14,13 @@ import {
   X
 } from 'lucide-react'
 import type { AppUpdateState, GameLiveState, MainViewTab } from '@shared/types'
+import { modeRestriction } from '@shared/gameMode'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 interface SimulatorBarProps {
   gameState: GameLiveState
+  commandShortcut: string
   updateState: AppUpdateState | null
   mainView: MainViewTab
   onChangeMainView: (v: MainViewTab) => void
@@ -30,6 +32,7 @@ interface SimulatorBarProps {
 
 export const SimulatorBar: React.FC<SimulatorBarProps> = ({
   gameState,
+  commandShortcut,
   updateState,
   mainView,
   onChangeMainView,
@@ -41,6 +44,7 @@ export const SimulatorBar: React.FC<SimulatorBarProps> = ({
   const [showDemoMenu, setShowDemoMenu] = useState(false)
   const [isMaximized, setIsMaximized] = useState(false)
   const isMac = navigator.userAgent.includes('Mac')
+  const restriction = modeRestriction(gameState)
 
   useEffect(() => {
     return window.hexbuddy.onWindowMaximizedChanged(setIsMaximized)
@@ -61,12 +65,12 @@ export const SimulatorBar: React.FC<SimulatorBarProps> = ({
           title={
             gameState.connectionMode === 'disconnected'
               ? '待命监听中（零后台轮询损耗）'
-              : `已连接：${gameState.connectionMode}`
+              : restriction || `已连接：${gameState.connectionMode}`
           }
           className={`size-2 rounded-full ${
             gameState.connectionMode === 'disconnected'
               ? 'bg-primary/70'
-              : 'bg-accent shadow-[0_0_8px_#0ac8b9]'
+              : restriction ? 'bg-amber-400' : 'bg-accent shadow-[0_0_8px_#0ac8b9]'
           }`}
         />
 
@@ -102,7 +106,7 @@ export const SimulatorBar: React.FC<SimulatorBarProps> = ({
         <button
           type="button"
           onClick={onOpenCommandPalette}
-          title="全局速查英雄 / 海克斯 / 装备 / 设置项 (Ctrl+K)"
+          title="速查英雄 / 海克斯 / 装备 / 设置项"
           className="app-no-drag hidden lg:flex items-center justify-between gap-3 h-7 px-2.5 rounded-md bg-[#111b2c] hover:bg-[#162338] border border-border text-xs text-muted-foreground hover:text-foreground transition cursor-pointer"
         >
           <span className="inline-flex items-center gap-1.5">
@@ -110,7 +114,7 @@ export const SimulatorBar: React.FC<SimulatorBarProps> = ({
             <span>全局速查...</span>
           </span>
           <kbd className="px-1.5 py-0.2 rounded bg-black/35 border border-white/10 text-[10px] font-mono text-[#c8c1b2]">
-            {isMac ? '⌘K' : 'Ctrl+K'}
+            {commandShortcut ? commandShortcut.replace(/CommandOrControl/g, isMac ? '⌘' : 'Ctrl') : '未绑定'}
           </kbd>
         </button>
       </div>
@@ -179,7 +183,7 @@ export const SimulatorBar: React.FC<SimulatorBarProps> = ({
             variant="cyan"
             size="sm"
             onClick={onToggleHud}
-            title="显示/隐藏全屏透明穿透原位 HUD (Alt+H)"
+            title="显示/隐藏全屏透明穿透原位 HUD"
           >
             <Eye data-icon="inline-start" />
             <span>开关原位 HUD</span>

@@ -1,5 +1,5 @@
 import React from 'react'
-import { Ban, Crown, Dices, Lock, Sparkles, Star } from 'lucide-react'
+import { Crown, Dices, Sparkles } from 'lucide-react'
 import type {
   AugmentMeta,
   HudDensityMode,
@@ -84,24 +84,6 @@ export const SpatialCardBadge: React.FC<SpatialCardBadgeProps> = ({
               建议重随
             </span>
           )}
-          {isBest && ev.rerollAction === 'keep' && (
-            <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/35 text-[10px] font-bold flex items-center gap-0.5 shrink-0">
-              <Lock className="w-2.5 h-2.5" />
-              保留
-            </span>
-          )}
-          {ev.userPreference === 'favorite' && (
-            <span className="px-1.5 py-0.5 rounded bg-amber-400/22 text-amber-200 border border-amber-300/45 text-[10px] font-bold flex items-center gap-0.5 shrink-0">
-              <Star className="w-2.5 h-2.5 fill-amber-300" />
-              心愿
-            </span>
-          )}
-          {ev.userPreference === 'blacklisted' && (
-            <span className="px-1.5 py-0.5 rounded bg-rose-500/25 text-rose-200 border border-rose-400/50 text-[10px] font-bold flex items-center gap-0.5 shrink-0">
-              <Ban className="w-2.5 h-2.5" />
-              个人避坑
-            </span>
-          )}
           <span className="text-[13.5px] font-bold text-[#F8FAFC] truncate">{meta.name}</span>
         </div>
 
@@ -136,24 +118,13 @@ export const SpatialCardBadge: React.FC<SpatialCardBadgeProps> = ({
               {sampleBadge.text}
             </span>
           )}
-          {ev.pivotItem && (
-            <span className="text-[10.5px] px-1.5 py-0.5 rounded bg-black/55 text-[#F3DC9E] font-medium">
-              配装: {ev.pivotItem.name}
-            </span>
-          )}
-        </div>
-      </div>
 
-      <div className="text-[10px] text-[#94A3B8] tabular-nums"
-        title={ev.statistics ? `结算持有样本${ev.statistics.games}场／${ev.statistics.wins}胜；平滑后较英雄基准${ev.statistics.deltaFromHero >= 0 ? '+' : ''}${(ev.statistics.deltaFromHero * 100).toFixed(1)}个百分点；不是选择收益或当前对局胜率` : '缺少该英雄与海克斯的有效样本，不展示推测胜率'}>
-        {ev.statistics
-          ? `观测胜率 ${(ev.statistics.observedWinRate * 100).toFixed(1)}% · 平滑 ${(ev.statistics.smoothedWinRate * 100).toFixed(1)}%`
-          : '暂无观测胜率 · 仅机制参考'}
+        </div>
       </div>
 
       {densityMode === 'detailed' && ev.situationReasons.length > 0 && (
         <div className="space-y-0.5">
-          {ev.situationReasons.slice(0, 2).map((reason, idx) => (
+          {ev.situationReasons.slice(0, 1).map((reason, idx) => (
             <div
               key={`${ev.augmentId}-r-${idx}`}
               className={`truncate ${

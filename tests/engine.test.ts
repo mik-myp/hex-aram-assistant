@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { verifiedMayhemMode } from './helpers/regressionFixtures'
 import {
   buildResolutionAwareCardSlots,
   CLIENT_BENCH_MAX_SLOTS,
@@ -245,7 +246,7 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
   it('evaluates Malphite globally with gold affordability, team tank needs, and fed-boss counter items', () => {
     const bundle = createMockBundle()
     const baseState: GameLiveState = {
-      connectionMode: 'live-in-game',
+      connectionMode: 'live-in-game', modeSupport: verifiedMayhemMode(),
       myHeroId: '54',
       allyHeroIds: ['54', '10', '238', '10'], // 0 other tanks!
       benchHeroIds: [],
@@ -289,7 +290,7 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
   it('flags hard mechanic conflicts (e.g. Back to Basics sealing R vs Ultimate Awakening)', () => {
     const bundle = createMockBundle()
     const state: GameLiveState = {
-      connectionMode: 'live-in-game',
+      connectionMode: 'live-in-game', modeSupport: verifiedMayhemMode(),
       myHeroId: '10',
       allyHeroIds: ['10'],
       benchHeroIds: [],
@@ -487,7 +488,7 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
     const bundle = createMockBundle()
     // AP Malphite already bought Malignance ('3118') -> steady mode recognizes AP build trajectory & recommends AP follow-up ('4645') and favors burn/haste over tank!
     const apMalphiteState: GameLiveState = {
-      connectionMode: 'live-in-game',
+      connectionMode: 'live-in-game', modeSupport: verifiedMayhemMode(),
       myHeroId: '54',
       allyHeroIds: ['54', '36', '10', '238'],
       benchHeroIds: [],
@@ -673,7 +674,7 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
 
     // 1. Already picked 炼狱导管 (1045), offered 尤里卡 (1030) vs 大力 (1007) -> triggers golden combo 炼狱无限火链!
     const comboState: GameLiveState = {
-      connectionMode: 'live-in-game',
+      connectionMode: 'live-in-game', modeSupport: verifiedMayhemMode(),
       myHeroId: '1', // Annie (AP)
       allyHeroIds: ['1', '54', '10', '238', '36'],
       benchHeroIds: [],
@@ -856,7 +857,7 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
     const advice4 = computeLocalTacticalAdvice(
       realBundle,
       {
-        connectionMode: 'live-in-game',
+        connectionMode: 'live-in-game', modeSupport: verifiedMayhemMode(),
         myHeroId: '1',
         allyHeroIds: ['1', '54', '10', '238', '36'],
         benchHeroIds: [],
@@ -891,7 +892,7 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
     const weakAdvice = computeLocalTacticalAdvice(
       realBundle,
       {
-        connectionMode: 'live-in-game',
+        connectionMode: 'live-in-game', modeSupport: verifiedMayhemMode(),
         myHeroId: '1',
         allyHeroIds: ['1', '54', '10', '238', '36'],
         benchHeroIds: [],
@@ -925,7 +926,7 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
     const strongAdvice = computeLocalTacticalAdvice(
       realBundle,
       {
-        connectionMode: 'live-in-game',
+        connectionMode: 'live-in-game', modeSupport: verifiedMayhemMode(),
         myHeroId: '1',
         allyHeroIds: ['1'],
         benchHeroIds: [],
@@ -966,7 +967,7 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
     // 2. Selecting different archetypes actually changes the dynamicBuildPlan items!
     const coreAugId = targetArch.coreAugmentIds[0]
     const baseArchState: GameLiveState = {
-      connectionMode: 'live-in-game',
+      connectionMode: 'live-in-game', modeSupport: verifiedMayhemMode(),
       selectedArchetypeId: targetArch.id,
       myHeroId: '1',
       allyHeroIds: ['1'],

@@ -1,0 +1,180 @@
+import assert from 'node:assert/strict'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { app, BrowserWindow, clipboard, globalShortcut, nativeImage, screen, session } from 'electron'
+import { registerIpcHandlers } from '../../src/main/ipc/registerIpcHandlers'
+import { broadcastGameState, runtime, syncService } from '../../src/main/state/runtimeStore'
+import { unknownGameMode } from '../../src/shared/gameMode'
+import { createSimulatorScene } from '../../src/main/game/mockSimulator'
+import { getWin32, loadKoffiSafe } from '../../src/main/game/win32Native'
+import { registerGlobalShortcuts } from '../../src/main/shortcuts/shortcutManager'
+import { terminateOcrWorker } from '../../src/main/ocr/augmentOcr'
+import { tryWindowsNativeOcrOnBuffer } from '../../src/main/ocr/winrtOcrAdapter'
+
+const reportDir = process.env.HEXBUDDY_QA_DIR || resolve('.qa/native-smoke')
+const checks: Array<{ name: string; status: 'passed' | 'failed' | 'skipped'; detail?: string }> = []
+const report = {
+  runId: process.env.HEXBUDDY_QA_RUN_ID, completed: false,
+  platform: process.platform, arch: process.arch, versions: process.versions, checks,
+  pending: ['真实游戏截图与选卡', '多显示器负坐标及多档 DPI', '独占全屏／穿透实际命中／Alt+Tab', '安装器执行与实际在线更新']
+}
+let isolationDir = ''
+app.on('window-all-closed', () => {})
+const windows: BrowserWindow[] = []
+const shortcutHandlers = { onToggleHud: () => {}, onManualOcr: () => {} }
+
+async function check(name: string, run: () => Promise<void> | void): Promise<void> {
+  try { await run(); checks.push({ name, status: 'passed' }) }
+  catch (error) { checks.push({ name, status: 'failed', detail: String(error) }); throw error }
+}
+async function evaluate<T>(window: BrowserWindow, code: string): Promise<T> {
+  return await window.webContents.executeJavaScript(code) as T
+}
+async function waitFor(window: BrowserWindow, expression: string): Promise<void> {
+  const deadline = Date.now() + 10_000
+  while (!await evaluate<boolean>(window, `Boolean(${expression})`)) {
+    if (Date.now() > deadline) throw new Error(`Renderer condition timed out: ${expression}`)
+    await new Promise((done) => setTimeout(done, 40))
+  }
+}
+function createWindow(hud: boolean): BrowserWindow {
+  const window = new BrowserWindow({
+    title: hud ? 'HexBuddy Native QA HUD' : 'HexBuddy Native QA',
+    width: 1280, height: 720, show: false, frame: !hud, transparent: hud,
+    backgroundColor: hud ? '#00000000' : '#070B12',
+    webPreferences: { preload: resolve('out/preload/index.js'), sandbox: false, contextIsolation: true }
+  })
+  windows.push(window)
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  window.webContents.on('preload-error', (_event, _path, error) => {
+    checks.push({ name: 'preload', status: 'failed', detail: String(error) })
+  })
+  return window
+}
+
+async function run(): Promise<void> {
+  isolationDir = await mkdtemp(join(tmpdir(), 'hexbuddy-native-'))
+  app.setPath('userData', isolationDir)
+  app.setPath('sessionData', isolationDir)
+  app.setPath('temp', isolationDir)
+  await app.whenReady()
+  // No remote data updates, image downloads or League API requests are needed here.
+  session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (_details, callback) => callback({ cancel: true }))
+  await syncService.init()
+  runtime.currentPrefs = { ...runtime.currentPrefs, onboardingDismissed: true, hudScale: 1.3 }
+  // F23/F24 each register on macOS but conflict when held together on this host.
+  // Keep two distinct, concurrently verified accelerators for the lifecycle check.
+  runtime.currentSettings = { shortcutOverlay: 'Control+Alt+Shift+F10', shortcutOcr: 'Control+Alt+Shift+F11', shortcutCommand: 'CommandOrControl+K' }
+  registerIpcHandlers()
+  const main = createWindow(false)
+  runtime.mainWindow = main
+  await check('production renderer + preload + real bootstrap IPC', async () => {
+    await main.loadFile(resolve('out/renderer/index.html'))
+    await waitFor(main, "document.body.innerText.includes('英雄攻略图鉴')")
+    const info = await evaluate<{ heroes: number; requireType: string }>(main, `(async()=>({heroes:Object.keys((await window.hexbuddy.getBootstrap()).heroes).length,requireType:typeof window.require}))()`)
+    assert.ok(info.heroes > 0)
+    assert.equal(info.requireType, 'undefined')
+  })
+  await check('Koffi native module and platform bindings', () => {
+    assert.ok(loadKoffiSafe(), 'Koffi could not load in this Electron runtime')
+    if (process.platform === 'win32') assert.ok(getWin32(), 'Win32 function binding failed')
+  })
+  await check('async clipboard read contract (does not write to the user clipboard)', async () => {
+    const result = clipboard.readText()
+    assert.equal(typeof result.then, 'function')
+    assert.equal(typeof await result, 'string')
+  })
+  await check('native image bitmap round trip', () => {
+    const image = nativeImage.createFromBitmap(Buffer.alloc(16, 255), { width: 2, height: 2 })
+    assert.deepEqual(image.getSize(), { width: 2, height: 2 })
+    assert.equal(image.toBitmap().length, 16)
+  })
+  const hud = createWindow(true)
+  runtime.hudWindow = hud
+  runtime.simulatorActive = true
+  runtime.gameState = createSimulatorScene('level-7-pick', syncService.getBundle())
+  await check('transparent HUD + three card production components', async () => {
+    hud.setAlwaysOnTop(true, 'screen-saver')
+    hud.setIgnoreMouseEvents(true, { forward: true })
+    hud.setIgnoreMouseEvents(false)
+    if (process.platform === 'win32') hud.setContentProtection(true)
+    await hud.loadFile(resolve('out/renderer/index.html'), { hash: 'mini' })
+    await waitFor(hud, "document.querySelectorAll('[data-hud-card-slot]').length === 3")
+    assert.equal(await evaluate<number>(hud, "document.querySelectorAll('[data-hud-role=shopping-panel]').length"), 0)
+    const rects = await evaluate<Array<{ x: number; y: number; right: number; bottom: number }>>(hud,
+      "Array.from(document.querySelectorAll('[data-hud-card-slot]'),el=>{const r=el.getBoundingClientRect();return {x:r.x,y:r.y,right:r.right,bottom:r.bottom}})")
+    const [width, height] = hud.getContentSize()
+    for (const rect of rects) assert.ok(rect.x >= 0 && rect.y >= 0 && rect.right <= width + 1 && rect.bottom <= height + 1)
+    for (let i = 1; i < rects.length; i++) assert.ok(rects[i - 1].right <= rects[i].x, 'card badges overlap')
+    await writeFile(join(reportDir, 'hud.png'), (await hud.webContents.capturePage(undefined, { stayHidden: true })).toPNG())
+  })
+  await check('real desktop display metadata', () => {
+    assert.ok(screen.getAllDisplays().every((display) => display.scaleFactor > 0 && display.bounds.width > 0))
+  })
+  await check('unknown connected mode clears live HUD recommendations and recovers in simulation', async () => {
+    runtime.simulatorActive = false
+    runtime.gameState = { ...runtime.gameState, connectionMode: 'live-in-game', simulatorScene: undefined,
+      modeSupport: unknownGameMode(), candidateAugmentIds: [], cardSlots: [], augmentSelection: undefined }
+    broadcastGameState()
+    await waitFor(hud, "document.body.innerText.includes('模式尚未核验')")
+    assert.equal(await evaluate<number>(hud, "document.querySelectorAll('[data-hud-card-slot],[data-hud-role=shopping-panel],[data-hud-interactive]').length"), 0)
+    runtime.simulatorActive = true
+    runtime.gameState = createSimulatorScene('level-7-pick', syncService.getBundle())
+    broadcastGameState()
+    await waitFor(hud, "document.querySelectorAll('[data-hud-card-slot]').length === 3")
+  })
+  await check('OS shortcut register, pause, owner destruction and resume', async () => {
+    const status = registerGlobalShortcuts(shortcutHandlers)
+    assert.ok(status.overlay.registered, `HUD: ${status.overlay.error}`)
+    assert.ok(status.ocr.registered, `OCR: ${status.ocr.error}`)
+    await evaluate(main, "window.hexbuddy.setShortcutRecording(true,'native-owner-test')")
+    assert.equal(globalShortcut.isRegistered(runtime.currentSettings.shortcutOverlay), false)
+    await new Promise<void>((done) => {
+      main.webContents.once('destroyed', () => done())
+      main.destroy()
+    })
+    assert.equal(runtime.shortcutRecordingPaused, false)
+    assert.equal(globalShortcut.isRegistered(runtime.currentSettings.shortcutOverlay), true)
+  })
+  if (process.platform === 'win32') {
+    await check('Win32 own-window client geometry', () => {
+      const api = getWin32()!
+      // The production page replaces the constructor title. Address this exact window by HWND.
+      const bytes = hud.getNativeWindowHandle()
+      const handle = bytes.length >= 8 ? bytes.readBigUInt64LE(0) : BigInt(bytes.readUInt32LE(0))
+      assert.ok(handle > 0n)
+      const rect = { left: 0, top: 0, right: 0, bottom: 0 }
+      assert.ok(api.GetClientRect(handle, rect))
+      assert.ok(rect.right > rect.left && rect.bottom > rect.top)
+    })
+    const imageWindow = new BrowserWindow({ width: 900, height: 180, show: false, webPreferences: { offscreen: true } })
+    windows.push(imageWindow)
+    await imageWindow.loadURL('data:text/html,' + encodeURIComponent('<body style="margin:0;background:white;color:black;font:64px Arial">HELLO WORLD</body>'))
+    const image = await imageWindow.webContents.capturePage()
+    const result = await tryWindowsNativeOcrOnBuffer(image.toPNG(), 900, {})
+    if (result.status === 'unsupported') checks.push({ name: 'Windows native OCR', status: 'skipped', detail: 'WinRT OCR/language pack unavailable; requires a supported Windows test machine' })
+    else await check('Windows native OCR synthetic image', () => {
+      assert.equal(result.status, 'ok')
+      assert.ok(result.pass)
+      assert.match(result.pass.rawLines.join(' '), /HELLO\s*WORLD/i)
+    })
+  } else checks.push({ name: 'Windows geometry and native OCR', status: 'skipped', detail: 'Requires Windows; not validated on macOS' })
+}
+
+const watchdog = setTimeout(() => { console.error('Native smoke timed out'); app.exit(1) }, 75_000)
+run().then(() => { report.completed = true }).catch((error: unknown) => {
+  if (!checks.some((item) => item.status === 'failed')) checks.push({ name: 'native smoke setup', status: 'failed', detail: String(error) })
+}).finally(async () => {
+  clearTimeout(watchdog)
+  runtime.isQuitting = true
+  if (runtime.clipboardRestoreTimer) clearTimeout(runtime.clipboardRestoreTimer)
+  globalShortcut.unregisterAll()
+  await terminateOcrWorker()
+  for (const window of windows) if (!window.isDestroyed()) window.destroy()
+  await mkdir(reportDir, { recursive: true })
+  await writeFile(join(reportDir, 'report.json'), JSON.stringify(report, null, 2))
+  if (isolationDir) await rm(isolationDir, { recursive: true, force: true, maxRetries: 3 }).catch(() => {})
+  console.log(JSON.stringify({ nativeSmoke: checks, report: join(reportDir, 'report.json') }, null, 2))
+  app.exit(checks.some((item) => item.status === 'failed') ? 1 : 0)
+})

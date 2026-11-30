@@ -1,5 +1,14 @@
 import { getAugmentSelection, shoppingAvailability } from '@shared/augmentSelection'
 import type { GameLiveState } from '@shared/types'
+import type { GameAugmentCardBox } from '@shared/layoutGeometry'
+
+export function cardBadgeCssWidth(boxes: GameAugmentCardBox[], slotIndex: number, viewportWidth: number, userScale: number): number {
+  const box = boxes[slotIndex]
+  const gaps = boxes.filter((_, i) => i !== slotIndex).map((b) => Math.abs(b.centerX - box.centerX))
+  const available = Math.min(...gaps, 2 * box.centerX, 2 * (viewportWidth - box.centerX)) - 8
+  return Math.max(1, Math.min(304, Math.round(box.badgeWidth / Math.max(0.5, box.uiScale)),
+    Math.floor(available / Math.max(0.1, box.uiScale * userScale))))
+}
 
 export type HudDrawerPreference = 'auto' | 'expanded' | 'collapsed'
 
@@ -41,9 +50,4 @@ export function shouldShowShoppingDrawer(
   return enabled && inGame && !hasActiveAugmentOffer(state) &&
     shoppingAvailability(state).status !== 'blocked' &&
     (preference === 'expanded' || (state.isDead && preference === 'auto'))
-}
-
-export function confirmationPanelMaxHeight(cardTop: number, barTop: number, scale: number): number {
-  // Reserve the control pill and a gap; the scrollable panel must end before the game cards.
-  return Math.max(48, Math.min(260, Math.floor((cardTop - barTop) / scale - 52)))
 }

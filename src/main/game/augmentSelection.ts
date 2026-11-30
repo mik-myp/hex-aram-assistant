@@ -21,7 +21,7 @@ export function observeAugmentOffer(
 export function dismissAugmentOffer(state: GameLiveState): GameLiveState {
   const selection = getAugmentSelection(state)
   return { ...state, candidateAugmentIds: [], cardSlots: [],
-    augmentSelection: { ...selection, phase: 'pending-confirmation' } }
+    augmentSelection: { ...selection, phase: 'dismissed', candidateIds: [] } }
 }
 
 /** Explicit human/simulator confirmation only. OCR disappearance and hover are not evidence. */
@@ -44,5 +44,6 @@ export function confirmAugmentChoice(
 /** Prevent an in-flight OCR result from reopening an offer after confirmation or a new match. */
 export function selectionToken(state: GameLiveState): string {
   const s = getAugmentSelection(state)
-  return [state.connectionMode, state.myHeroId, s.offerId, s.phase].join('|')
+  return [state.connectionMode, state.modeSupport?.status, state.modeSupport?.gameId,
+    state.myHeroId, s.offerId, s.phase].join('|')
 }

@@ -1,17 +1,25 @@
 import { globalShortcut } from 'electron'
+import { canonicalShortcut } from '@shared/shortcutKeys'
 import type { ShortcutSlotStatus, ShortcutStatusMap } from '@shared/types'
 import { runtime } from '../state/runtimeStore'
+
+interface RecordingOwner {
+  once(event: string, listener: () => void): unknown
+  removeListener(event: string, listener: () => void): unknown
+}
+let clearRecordingOwner: (() => void) | null = null
+let recordingToken: string | undefined
 
 function registerSingleShortcutSlot(
   accel: string,
   usedSet: Set<string>,
-  handler: () => void
+  handler?: () => void
 ): ShortcutSlotStatus {
   const clean = (accel || '').trim()
   if (!clean) {
     return { accelerator: '', registered: true }
   }
-  const norm = clean.toLowerCase()
+  const norm = canonicalShortcut(clean, process.platform === 'darwin')
   if (usedSet.has(norm)) {
     return {
       accelerator: clean,
@@ -20,7 +28,7 @@ function registerSingleShortcutSlot(
     }
   }
   usedSet.add(norm)
-  if (runtime.shortcutRecordingPaused) {
+  if (runtime.shortcutRecordingPaused || !handler) {
     return { accelerator: clean, registered: true }
   }
   try {
@@ -29,7 +37,7 @@ function registerSingleShortcutSlot(
       return {
         accelerator: clean,
         registered: false,
-        error: '注册失败：该热键已被微信/QQ/显卡驱动或其他软件占用'
+        error: '系统未能注册该快捷键，可能已被占用或不受当前系统支持，请更换组合键'
       }
     }
     return { accelerator: clean, registered: true }
@@ -58,6 +66,10 @@ export function registerGlobalShortcuts(handlers: {
       runtime.currentSettings.shortcutOcr,
       used,
       handlers.onManualOcr
+    ),
+    command: registerSingleShortcutSlot(
+      runtime.currentSettings.shortcutCommand,
+      used
     )
   }
   return runtime.shortcutStatus
@@ -68,11 +80,26 @@ export function setShortcutRecordingPaused(
   handlers: {
     onToggleHud: () => void
     onManualOcr: () => void
-  }
+  },
+  owner?: RecordingOwner,
+  token?: string
 ): void {
+  if (!paused && token && token !== recordingToken) return
+  clearRecordingOwner?.()
+  clearRecordingOwner = null
   runtime.shortcutRecordingPaused = Boolean(paused)
+  recordingToken = paused ? token : undefined
   if (runtime.shortcutRecordingPaused) {
     globalShortcut.unregisterAll()
+    if (owner) {
+      const resume = (): void => setShortcutRecordingPaused(false, handlers)
+      owner.once('destroyed', resume)
+      owner.once('render-process-gone', resume)
+      clearRecordingOwner = () => {
+        owner.removeListener('destroyed', resume)
+        owner.removeListener('render-process-gone', resume)
+      }
+    }
   } else {
     registerGlobalShortcuts(handlers)
   }

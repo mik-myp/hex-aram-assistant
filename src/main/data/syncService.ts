@@ -4,6 +4,7 @@ import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { app } from 'electron'
 import { restoreBoundItemEvidence } from './boundItemMigration'
+import { parseSeedBundle } from '@shared/seedBundleSchema'
 import type {
   DatasetMetadata,
   DatasetOption,
@@ -80,7 +81,7 @@ export class DataSyncService {
     const bundledPath = resolveBundledSeedPath()
     if (!existsSync(bundledPath)) return null
     try {
-      return JSON.parse(await readFile(bundledPath, 'utf-8')) as SeedBundle
+      return parseSeedBundle(JSON.parse(await readFile(bundledPath, 'utf-8')))
     } catch (err) {
       console.warn('[DataSync] Failed to parse bundled seed:', err)
       return null
@@ -94,7 +95,7 @@ export class DataSyncService {
     let cached: SeedBundle | null = null
     if (existsSync(cachedPath)) {
       try {
-        cached = JSON.parse(await readFile(cachedPath, 'utf-8')) as SeedBundle
+        cached = parseSeedBundle(JSON.parse(await readFile(cachedPath, 'utf-8')))
       } catch (err) {
         console.warn('[DataSync] Failed to parse cached seed:', err)
       }

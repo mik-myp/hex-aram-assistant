@@ -150,11 +150,11 @@ export function createSystemTray(onManualOcr: () => void): void {
         click: () => showMainWindow()
       },
       {
-        label: '显示/隐藏局内原位 HUD (Alt+H)',
+        label: '显示/隐藏局内原位 HUD',
         click: () => toggleSpatialHud()
       },
       {
-        label: '手动识别当前三选一 (Alt+S)',
+        label: '手动识别当前三选一',
         click: () => onManualOcr()
       },
       {

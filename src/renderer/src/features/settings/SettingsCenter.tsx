@@ -34,7 +34,7 @@ export interface SettingsCenterProps {
   onSwitchDataset: (path: string, band: 'all' | 'high') => void
   onSyncNow: () => void
   onUpdatePrefs: (patch: Partial<UserPreferences>) => Promise<void>
-  onUpdateSettings: (next: AppSettings) => Promise<void>
+  onUpdateSettings: (next: Partial<AppSettings>) => Promise<void>
   onResetAll: () => Promise<void>
   onImportedConfig: (payload: {
     settings?: AppSettings
@@ -54,7 +54,7 @@ const SECTION_NAV: Array<{
 }> = [
   { id: 'general', label: '常规与系统', desc: '自启、内存休眠与备份', icon: SlidersHorizontal },
   { id: 'hud', label: '原位 HUD 外观与校准', desc: '缩放、透明度与实时预览', icon: ScanEye },
-  { id: 'hotkeys', label: '识屏与全局热键', desc: '按键录制与 OCR 策略', icon: Keyboard },
+  { id: 'hotkeys', label: '识屏与快捷键', desc: '按键录制与 OCR 策略', icon: Keyboard },
   { id: 'data', label: '攻略偏好与数据口径', desc: '默认心态、高玩分段与缓存', icon: Database },
   { id: 'about', label: '版本更新与环境自检', desc: '在线升级、诊断与开源协议', icon: ShieldCheck }
 ]
@@ -102,7 +102,7 @@ export const SettingsCenter: React.FC<SettingsCenterProps> = ({
   }
 
   const patchSettings = async (patch: Partial<AppSettings>): Promise<void> => {
-    await onUpdateSettings({ ...settings, ...patch })
+    await onUpdateSettings(patch)
     triggerSavedIndicator()
   }
 

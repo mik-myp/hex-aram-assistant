@@ -78,13 +78,14 @@ describe('augment-first playstyle recommendations', () => {
     expect(state.pickedAugmentIds).toEqual([])
   })
 
-  it('does not treat a missing OCR offer as a completed initial choice', () => {
+  it('provides conservative item advice without requiring manual choice recording', () => {
     const bundle = readSeedBundle()
     const advice = computeLocalTacticalAdvice(bundle, makeGameState({
       connectionMode: 'live-in-game', myHeroId: '22', isDead: true
     }), '22')
-    expect(advice.shopping.status).toBe('blocked')
-    expect(advice.immediateNextItem).toBeNull()
+    expect(advice.shopping.status).toBe('ready')
+    expect(advice.immediateNextItem).not.toBeNull()
+    expect(advice.shopping.reason).toContain('尚无可靠')
   })
 
   it('keeps combat advice as a future plan and does not lock a route from cheap components alone', () => {

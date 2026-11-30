@@ -45,7 +45,7 @@ export const HudSimulatorDock: React.FC<{
     const targetIds = isFull
       ? TEN_BENCH_TEST_IDS.slice(0, 4).filter((id) => heroes[id])
       : TEN_BENCH_TEST_IDS.filter((id) => heroes[id])
-    window.hexbuddy.updateAugments({ benchHeroIds: targetIds })
+    window.hexbuddy.updateSimulatorState({ benchHeroIds: targetIds })
   }
 
   const handleNudgeOffset = (dx: number, dy: number, reset = false): void => {

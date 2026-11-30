@@ -1,10 +1,11 @@
 import { spawn } from 'node:child_process'
-import { createHash } from 'node:crypto'
-import { createWriteStream, existsSync } from 'node:fs'
-import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app, shell } from 'electron'
 import type { AppUpdateState } from '@shared/types'
+import { isValidUpdateAsset, publishedSha256 } from './updateIntegrity'
+import { downloadVerifiedFile } from './updateDownload'
 import {
   compareSemver,
   fetchFallbackChangelogSection,
@@ -88,21 +89,20 @@ export class AppUpdateService {
 
     try {
       let data: GithubLatestRelease | null = null
-      const controller = new AbortController()
-      const timeout = setTimeout(() => controller.abort(), 10000)
       const res = await fetch(RELEASE_API_URL, {
         headers: {
           Accept: 'application/vnd.github+json',
           'User-Agent': `HexBuddy/${this.state.currentVersion}`
         },
-        signal: controller.signal
-      }).finally(() => clearTimeout(timeout))
+        signal: AbortSignal.timeout(10000)
+      })
 
       if (res.ok) {
         data = (await res.json()) as GithubLatestRelease
       } else {
         const htmlRes = await fetch(RELEASES_PAGE_URL, {
           method: 'HEAD',
+          signal: AbortSignal.timeout(10000),
           redirect: 'follow',
           headers: { 'User-Agent': `HexBuddy/${this.state.currentVersion}` }
         })
@@ -148,11 +148,8 @@ export class AppUpdateService {
       let existingVerifiedPath: string | null = null
       if (hasUpdate && matchedAsset) {
         const candidatePath = join(app.getPath('temp'), 'hexbuddy-updates', matchedAsset.name)
-        if (existsSync(candidatePath)) {
-          const st = await stat(candidatePath).catch(() => null)
-          if (st && st.size === matchedAsset.size) {
-            existingVerifiedPath = candidatePath
-          }
+        if (await isValidUpdateAsset(candidatePath, matchedAsset)) {
+          existingVerifiedPath = candidatePath
         }
       }
 
@@ -202,14 +199,20 @@ export class AppUpdateService {
       return this.getState()
     }
 
+    const expectedSha256 = publishedSha256(asset.digest)
+    if (!expectedSha256) {
+      return this.updateState({ phase: 'error', downloadedFilePath: null,
+        errorMessage: '更新包缺少可信 SHA-256 摘要，已停用自动安装，请前往 GitHub 发布页手动下载' })
+    }
+    // Set the lock before filesystem awaits so simultaneous IPC calls cannot share a .part file.
+    this.updateState({ phase: 'downloading', downloadPercent: 0, transferredBytes: 0,
+      downloadedFilePath: null, errorMessage: undefined })
+
     const updateDir = join(app.getPath('temp'), 'hexbuddy-updates')
-    await mkdir(updateDir, { recursive: true })
+    try { await mkdir(updateDir, { recursive: true }) }
+    catch { return this.updateState({ phase: 'error', errorMessage: '无法创建更新目录，请检查磁盘空间及权限后重试' }) }
     const finalPath = join(updateDir, asset.name)
     const partPath = `${finalPath}.part`
-
-    const expectedSha256 = asset.digest?.startsWith('sha256:')
-      ? asset.digest.slice('sha256:'.length).toLowerCase()
-      : null
 
     let lastErr: Error | null = null
 
@@ -246,6 +249,7 @@ export class AppUpdateService {
           errorMessage: undefined
         })
       } catch (err) {
+        this.activeAbort?.abort()
         lastErr = err instanceof Error ? err : new Error(String(err))
         await rm(partPath, { force: true }).catch(() => {})
       }
@@ -262,74 +266,21 @@ export class AppUpdateService {
     url: string,
     destPartPath: string,
     expectedSize: number,
-    expectedSha256: string | null,
+    expectedSha256: string,
     signal: AbortSignal
   ): Promise<void> {
-    const connectTimer = setTimeout(() => {
-      if (this.state.transferredBytes === 0) {
-        this.activeAbort?.abort()
-      }
-    }, 12000)
-
-    const res = await fetch(url, {
-      headers: { 'User-Agent': `HexBuddy/${this.state.currentVersion}` },
-      redirect: 'follow',
-      signal
-    }).finally(() => clearTimeout(connectTimer))
-
-    if (!res.ok || !res.body) {
-      throw new Error(`HTTP ${res.status}`)
-    }
-
-    const total = expectedSize || Number(res.headers.get('content-length') || 0)
-    const hash = createHash('sha256')
-    const fileStream = createWriteStream(destPartPath)
-    const reader = res.body.getReader()
-
-    let transferred = 0
     let lastEmitAt = 0
-
-    try {
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-        if (value && value.byteLength > 0) {
-          const buf = Buffer.from(value)
-          hash.update(buf)
-          if (!fileStream.write(buf)) {
-            await new Promise<void>((resolve) => fileStream.once('drain', resolve))
-          }
-          transferred += buf.byteLength
-          const now = Date.now()
-          if (now - lastEmitAt >= 180 || transferred === total) {
-            lastEmitAt = now
-            const pct = total > 0 ? Math.min(99, Math.round((transferred / total) * 100)) : 0
-            this.updateState({
-              phase: 'downloading',
-              transferredBytes: transferred,
-              downloadPercent: pct
-            })
-          }
+    await downloadVerifiedFile({ url, destination: destPartPath, expectedSize, expectedSha256,
+      signal, userAgent: `HexBuddy/${this.state.currentVersion}`,
+      onProgress: (transferred, total) => {
+        const now = Date.now()
+        if (now - lastEmitAt >= 180 || transferred === total) {
+          lastEmitAt = now
+          this.updateState({ phase: 'downloading', transferredBytes: transferred,
+            downloadPercent: total > 0 ? Math.min(99, Math.round(transferred / total * 100)) : 0 })
         }
       }
-      await new Promise<void>((resolve, reject) => {
-        fileStream.end((err?: Error | null) => (err ? reject(err) : resolve()))
-      })
-    } catch (err) {
-      fileStream.destroy()
-      throw err
-    }
-
-    if (expectedSize > 0 && transferred !== expectedSize) {
-      throw new Error(`文件大小校验不一致 (${transferred} / ${expectedSize})`)
-    }
-
-    if (expectedSha256) {
-      const actualSha256 = hash.digest('hex').toLowerCase()
-      if (actualSha256 !== expectedSha256) {
-        throw new Error('SHA-256 完整性签名校验未通过，已拒绝不安全安装包')
-      }
-    }
+    })
   }
 
   async installDownloadedUpdate(
@@ -338,6 +289,10 @@ export class AppUpdateService {
     const filePath = this.state.downloadedFilePath
     if (!filePath || !existsSync(filePath)) {
       return { ok: false, message: '尚未下载更新安装包' }
+    }
+    if (!this.selectedAsset || !await isValidUpdateAsset(filePath, this.selectedAsset)) {
+      this.updateState({ phase: 'error', downloadedFilePath: null, errorMessage: '更新包校验失败，请重新下载' })
+      return { ok: false, message: '更新包校验失败，请重新下载' }
     }
 
     if (process.platform !== 'win32') {

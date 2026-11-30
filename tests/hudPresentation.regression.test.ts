@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  confirmationPanelMaxHeight,
+  cardBadgeCssWidth,
   hasActiveAugmentOffer,
   hudSessionReducer,
   INITIAL_HUD_SESSION,
@@ -19,6 +19,18 @@ function confirmedState(isDead = true) {
 }
 
 describe('HUD shopping and selection precedence', () => {
+  it('BUG-017 keeps enlarged four-card badges separated at 720p and 900p', () => {
+    for (const height of [720, 900]) {
+      const boxes = computeGameAugmentCardBoxesForCount(1280, height, 4)
+      for (const scale of [0.8, 1, 1.3]) {
+        const widths = boxes.map((box, i) => cardBadgeCssWidth(boxes, i, 1280, scale) * box.uiScale * scale)
+        for (let i = 1; i < boxes.length; i++) {
+          expect(boxes[i - 1].centerX + widths[i - 1] / 2 + 4)
+            .toBeLessThanOrEqual(boxes[i].centerX - widths[i] / 2)
+        }
+      }
+    }
+  })
   it('keeps a manual collapse across state updates, respawns and repeated deaths', () => {
     let session = hudSessionReducer(INITIAL_HUD_SESSION, { type: 'game-state', state: confirmedState() })
     expect(shouldShowShoppingDrawer(session.gameState!, session.drawerPreference, true)).toBe(true)
@@ -50,7 +62,7 @@ describe('HUD shopping and selection precedence', () => {
     expect(shouldShowShoppingDrawer(session.gameState!, session.drawerPreference, true)).toBe(true)
   })
 
-  it.each(['unobserved', 'offered', 'pending-confirmation'] as const)(
+  it.each(['offered'] as const)(
     'blocks the shopping panel during %s, including after an explicit expansion', (phase) => {
       const state = confirmedState()
       state.augmentSelection = { ...state.augmentSelection!, phase }
@@ -69,15 +81,24 @@ describe('HUD shopping and selection precedence', () => {
     expect(shouldShowShoppingDrawer(state, 'expanded', true)).toBe(false)
   })
 
-  it('restores the previous manual choice after selection confirmation', () => {
+  it.each(['unobserved', 'dismissed'] as const)('never requires a player action after %s', (phase) => {
+    const state = confirmedState()
+    state.pickedAugmentIds = []
+    state.augmentSelection = { ...state.augmentSelection!, phase }
+    expect(shouldShowShoppingDrawer(state, 'auto', true)).toBe(true)
+    expect(shouldShowShoppingDrawer(state, 'collapsed', true)).toBe(false)
+  })
+
+  it('restores the previous manual choice automatically after cards close', () => {
     for (const expanded of [true, false]) {
       let session = hudSessionReducer(INITIAL_HUD_SESSION, { type: 'game-state', state: confirmedState() })
       session = hudSessionReducer(session, { type: 'set-drawer', expanded })
-      const pending = confirmedState()
-      pending.augmentSelection = { ...pending.augmentSelection!, phase: 'pending-confirmation' }
-      session = hudSessionReducer(session, { type: 'game-state', state: pending })
+      const offer = confirmedState()
+      offer.augmentSelection = { ...offer.augmentSelection!, phase: 'offered' }
+      session = hudSessionReducer(session, { type: 'game-state', state: offer })
       expect(shouldShowShoppingDrawer(session.gameState!, session.drawerPreference, true)).toBe(false)
-      session = hudSessionReducer(session, { type: 'game-state', state: confirmedState() })
+      offer.augmentSelection = { ...offer.augmentSelection!, phase: 'dismissed' }
+      session = hudSessionReducer(session, { type: 'game-state', state: offer })
       expect(shouldShowShoppingDrawer(session.gameState!, session.drawerPreference, true)).toBe(expanded)
     }
   })
@@ -99,17 +120,4 @@ describe('HUD shopping and selection precedence', () => {
     expect(hasActiveAugmentOffer(state)).toBe(true)
   })
 
-  it('keeps the expanded confirmation scroll area above game cards at supported small viewports', () => {
-    for (const height of [720, 900, 1080]) {
-      for (const userScale of [0.8, 1, 1.3]) {
-        for (const offsetY of [-8, 0, 8]) {
-          const scale = Math.max(0.66, height / 1080) * userScale
-          const cardTop = computeGameAugmentCardBoxesForCount(1280, height, 4, 0, offsetY)[0].cardFrame.y
-          const barTop = Math.round(8 * scale)
-          const panelHeight = confirmationPanelMaxHeight(cardTop, barTop, scale)
-          expect(barTop + (44 + panelHeight) * scale).toBeLessThan(cardTop)
-        }
-      }
-    }
-  })
 })

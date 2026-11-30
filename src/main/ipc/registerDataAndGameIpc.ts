@@ -12,10 +12,10 @@ import {
 } from '../data/synergyEngine'
 import { createSimulatorScene, makeDefaultCardSlots } from '../game/mockSimulator'
 import { observeAugmentOffer, selectionToken } from '../game/augmentSelection'
-import { confirmRecordedAugment, selectBuildArchetype, updateRecordedAugments } from '../game/gameplayActions'
-import { recomputeRealGameState } from '../game/visionLoop'
+import { pickSimulatorAugment, selectBuildArchetype, updateSimulatorState } from '../game/gameplayActions'
+import { recomputeRealGameState, triggerManualHudOcr } from '../game/visionLoop'
+import { modeRestriction } from '@shared/gameMode'
 import {
-  captureScreenAndRecognizeAugments,
   recognizeAugmentsFromDataUrl
 } from '../ocr/augmentOcr'
 import { healMissingIconFingerprints } from '../ocr/iconFingerprintStore'
@@ -92,7 +92,7 @@ export function registerDataAndGameplayIpc(): void {
   ipcMain.handle(
     'data:get-bench-suggestions',
     (_, myHeroId: string | null, allyIds: string[], benchIds: string[]) =>
-      computeBenchSuggestions(
+      modeRestriction(runtime.gameState) ? [] : computeBenchSuggestions(
         syncService.getBundle(),
         myHeroId,
         allyIds,
@@ -121,6 +121,9 @@ export function registerDataAndGameplayIpc(): void {
         runtime.simulatorActive = false
         recomputeRealGameState()
         return runtime.gameState
+      }
+      if (runtime.latestLive?.inGame || runtime.latestLcu?.inChampSelect) {
+        throw new Error('演练仅在对局外可用')
       }
       runtime.simulatorActive = true
       runtime.manuallyHiddenHud = false
@@ -156,27 +159,13 @@ export function registerDataAndGameplayIpc(): void {
     return runtime.gameState
   })
 
-  ipcMain.handle('game:confirm-augment', (_, augmentId: string, offerId: string) =>
-    confirmRecordedAugment(augmentId, offerId))
+  ipcMain.handle('game:pick-simulator-augment', (_, augmentId: string, offerId: string) =>
+    pickSimulatorAugment(augmentId, offerId))
 
-  ipcMain.handle('game:update-augments', (_, payload: Parameters<typeof updateRecordedAugments>[0]) =>
-    updateRecordedAugments(payload))
+  ipcMain.handle('game:update-simulator', (_, payload: Parameters<typeof updateSimulatorState>[0]) =>
+    updateSimulatorState(payload))
 
-  ipcMain.handle('ocr:capture-screen', async () => {
-    const bundle = syncService.getBundle()
-    const token = selectionToken(runtime.gameState)
-    const res = await captureScreenAndRecognizeAugments(
-      bundle.augments,
-      runtime.lastTrackedDipBounds,
-      runtime.currentPrefs.ocrEngineMode,
-      { mode: 'manual', trackedPhysicalBounds: runtime.lastTrackedPhysicalBounds }
-    )
-    if (res.matchedAugmentIds.length > 0 && token === selectionToken(runtime.gameState)) {
-      runtime.gameState = observeAugmentOffer(runtime.gameState, res.matchedAugmentIds, res.cardSlots)
-      broadcastGameState()
-    }
-    return res
-  })
+  ipcMain.handle('ocr:capture-screen', () => triggerManualHudOcr())
 
   ipcMain.handle('ocr:recognize-image', async (_, imageDataUrl: string) => {
     const bundle = syncService.getBundle()
@@ -186,7 +175,7 @@ export function registerDataAndGameplayIpc(): void {
       bundle.augments,
       runtime.currentPrefs.ocrEngineMode
     )
-    if (res.matchedAugmentIds.length > 0 && token === selectionToken(runtime.gameState)) {
+    if (runtime.simulatorActive && res.matchedAugmentIds.length > 0 && token === selectionToken(runtime.gameState)) {
       runtime.gameState = observeAugmentOffer(runtime.gameState, res.matchedAugmentIds, res.cardSlots)
       broadcastGameState()
     }

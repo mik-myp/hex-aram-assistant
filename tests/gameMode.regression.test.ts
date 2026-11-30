@@ -1,0 +1,71 @@
+import { describe, expect, it } from 'vitest'
+import { assessChampSelectMode, assessLiveMode, parseGameflowMode } from '../src/main/game/gameflowMode'
+import { modeRestriction } from '../src/shared/gameMode'
+import { computeLocalTacticalAdvice } from '../src/main/ai/tacticalEngine'
+import { makeGameState, readSeedBundle } from './helpers/regressionFixtures'
+
+const now = 10_000
+const heroes = ['1', '12', '22', '32', '40', '53', '54', '63', '99', '222']
+function evidence(queueId = 2400, gameId = 123) {
+  return parseGameflowMode({ phase: 'InProgress', gameClient: { running: true },
+    gameData: { gameId, queue: { id: queueId }, isCustomGame: false,
+      playerChampionSelections: heroes.map(championId => ({ championId: Number(championId) })) }
+  }, now)!
+}
+const live = { heroIds: heroes, activePlayerMatched: true, gameMode: 'ARAM', mapNumber: 12 }
+
+describe('current-match mode admission', () => {
+  it('admits Mayhem only after bracketing the live response with matching session and roster evidence', () => {
+    const result = assessLiveMode(evidence(), evidence(), live, now)
+    expect(result).toMatchObject({ status: 'supported', queueId: 2400, gameId: '123', ruleset: 'unverified' })
+    expect(result.reason).toContain('活动规则未核验')
+  })
+  it.each([450, 720, 1700, 1710, 420])('rejects non-Mayhem queue %s', queue => {
+    expect(assessLiveMode(evidence(queue), evidence(queue), live, now).status).toBe('unsupported')
+  })
+  it.each([
+    ['missing evidence', null, evidence(), live],
+    ['old evidence', { ...evidence(), observedAt: now - 6001 }, evidence(), live],
+    ['future timestamp', evidence(), { ...evidence(), observedAt: now + 1 }, live],
+    ['new match', evidence(), evidence(2400, 124), live],
+    ['changed queue', evidence(450), evidence(), live],
+    ['reconnect', evidence(), { ...evidence(), phase: 'Reconnect' }, live],
+    ['stopped client', evidence(), { ...evidence(), clientRunning: false }, live],
+    ['custom game', { ...evidence(), customGame: true }, evidence(), live],
+    ['missing custom flag', evidence(), { ...evidence(), customGame: null }, live],
+    ['different roster', evidence(), evidence(), { ...live, heroIds: [...heroes.slice(1), '2'] }],
+    ['partial roster', evidence(), evidence(), { ...live, heroIds: heroes.slice(1) }],
+    ['no local player (e.g. replay)', evidence(), evidence(), { ...live, activePlayerMatched: false }],
+    ['different map', evidence(), evidence(), { ...live, mapNumber: 11 }],
+    ['missing map', evidence(), evidence(), { ...live, mapNumber: undefined }],
+    ['different mode', evidence(), evidence(), { ...live, gameMode: 'CLASSIC' }]
+  ] as const)('fails closed on %s', (_name, before, after, snapshot) => {
+    expect(assessLiveMode(before, after, snapshot, now).status).toBe('unknown')
+  })
+  it('requires champion-select evidence from the same game and phase', () => {
+    const current = { ...evidence(), phase: 'ChampSelect' }
+    expect(assessChampSelectMode(current, 123, now).status).toBe('supported')
+    expect(assessChampSelectMode(current, 124, now).status).toBe('unknown')
+    expect(assessChampSelectMode(evidence(), 123, now).status).toBe('unknown')
+  })
+  it.each([null, [], {}, { phase: 'InProgress', gameData: { queue: { id: '2400' } } },
+    { phase: 'InProgress', gameData: { queue: { id: NaN } } }])('rejects malformed external mode data', input => {
+    expect(parseGameflowMode(input, now)).toBeNull()
+  })
+  it('retains no account or credential fields from a response', () => {
+    const parsed = parseGameflowMode({ phase: 'InProgress', password: 'secret',
+      gameData: { gameId: 123, password: 'secret', queue: { id: 2400 },
+        playerChampionSelections: [{ championId: 22, summonerId: 999, summonerName: 'private' }] } }, now)
+    expect(JSON.stringify(parsed)).not.toMatch(/secret|private|summoner|password/)
+  })
+  it('stops live recommendations without disabling offline research or simulation', () => {
+    const state = makeGameState({ connectionMode: 'live-in-game', myHeroId: '22', isDead: true, modeSupport: undefined })
+    const advice = computeLocalTacticalAdvice(readSeedBundle(), state, '22')
+    expect(advice.dynamicBuildPlan).toEqual([])
+    expect(advice.situationalCandidates).toEqual([])
+    expect(advice.immediateNextItem).toBeNull()
+    expect(advice.shopping.status).toBe('blocked')
+    expect(modeRestriction({ ...state, connectionMode: 'simulator' })).toBeNull()
+    expect(modeRestriction({ ...state, connectionMode: 'disconnected' })).toBeNull()
+  })
+})

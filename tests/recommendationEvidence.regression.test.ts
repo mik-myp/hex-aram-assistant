@@ -62,7 +62,7 @@ describe('recommendation scores and statistical evidence', () => {
     expect(html).not.toContain('·稳')
   })
 
-  it('renders recommendation points separately from the observed win rate', () => {
+  it('keeps HUD points and evidence warnings concise without a probability display', () => {
     const bundle = fixture()
     bundle.heroAugments['1'][0] = ['a', 5000, 2600, 0]
     const candidate = adviceFor(bundle, { favoriteAugmentIds: ['a'] }).situationalCandidates[0]
@@ -71,8 +71,8 @@ describe('recommendation scores and statistical evidence', () => {
       opacityMode: 'glass', densityMode: 'detailed'
     }))
     expect(html).toContain('推荐分')
-    expect(html).toContain('观测胜率')
-    expect(html).toContain('52.0%')
+    expect(html).toContain('5.0k场')
+    expect(html).not.toContain('52.0%')
     expect(html).not.toContain('全局+')
   })
 
@@ -170,7 +170,7 @@ describe('recommendation scores and statistical evidence', () => {
       meta: bundle.augments.a, ev: candidate, isBest: true, isTrap: false,
       opacityMode: 'glass', densityMode: 'compact'
     }))
-    expect(html).toContain('暂无观测胜率')
+    expect(html).toContain('暂无样本')
     expect(html).not.toContain('%')
   })
 

@@ -7,10 +7,9 @@ vi.mock('electron', () => ({
   ipcRenderer: { invoke: mocks.invoke },
   webFrame: { clearCache: vi.fn() }
 }))
-import '../src/preload/index'
-
 describe('renderer API after model removal', () => {
   it('exposes local recommendations and preferences without model request or connection-test methods', async () => {
+    await import('../src/preload/index')
     expect(mocks.expose).toHaveBeenCalledOnce()
     const [name, api] = mocks.expose.mock.calls[0] as [string, HexBuddyApi]
     expect(name).toBe('hexbuddy')
@@ -18,9 +17,9 @@ describe('renderer API after model removal', () => {
     expect(api).not.toHaveProperty('testAiConnection')
     await api.getTacticalAdvice('22')
     expect(mocks.invoke).toHaveBeenLastCalledWith('game:get-tactical-advice', '22')
-    await api.saveSettings({ shortcutOverlay: 'Ctrl+H', shortcutOcr: 'Alt+S' })
+    await api.saveSettings({ shortcutOverlay: 'Ctrl+H', shortcutOcr: 'Alt+S', shortcutCommand: 'CommandOrControl+K' })
     expect(mocks.invoke).toHaveBeenLastCalledWith('settings:save', {
-      shortcutOverlay: 'Ctrl+H', shortcutOcr: 'Alt+S'
+      shortcutOverlay: 'Ctrl+H', shortcutOcr: 'Alt+S', shortcutCommand: 'CommandOrControl+K'
     })
   })
 })

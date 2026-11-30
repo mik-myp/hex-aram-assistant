@@ -71,7 +71,12 @@ export function useWorkspaceBootstrap() {
 
   useEffect(() => {
     if (!selectedHeroId) return
-    window.hexbuddy.getHeroGuide(selectedHeroId).then(setHeroGuide)
+    let current = true
+    setHeroGuide(null)
+    window.hexbuddy.getHeroGuide(selectedHeroId)
+      .then((guide) => { if (current) setHeroGuide(guide) })
+      .catch(() => { if (current) showNotice('攻略读取失败，请重新选择英雄后重试') })
+    return () => { current = false }
   }, [selectedHeroId, meta?.seq, meta?.mode, meta?.activeBand])
 
   const handleSyncNow = async (): Promise<void> => {

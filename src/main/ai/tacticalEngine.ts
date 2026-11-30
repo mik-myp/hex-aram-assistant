@@ -1,5 +1,6 @@
 import { buildHeroDetailGuide } from '../data/synergyEngine'
 import { shoppingAvailability } from '@shared/augmentSelection'
+import { modeRestriction } from '@shared/gameMode'
 import { itemFitsStyle, selectBoundFirstItem } from '../data/boundItemSelection'
 import { availableBuildStyles, routeId, ROUTE_LABELS } from './buildProfiles'
 import type {
@@ -37,6 +38,13 @@ export function computeLocalTacticalAdvice(
   const { myHero, threatRadar, fedBoss, fedBossHero } = ctx
   const shopping = shoppingAvailability(state)
   const route = ctx.route
+  const restriction = modeRestriction(state)
+  if (restriction) return {
+    route, shopping, headline: restriction, threatRadar, recommendedSpells: null,
+    availableArchetypes: [], activeArchetypeId: null, recommendedShoe: null,
+    immediateNextItem: null, dynamicBuildPlan: [], situationalCandidates: [], rerollAdvice: null,
+    counterItemIds: [], nextAugmentFocus: restriction, playstyleTips: [restriction]
+  }
   const availableArchetypes = [...(myHero ? availableBuildStyles(myHero).map((style) => ({
     id: routeId(myHero.id, style), title: ROUTE_LABELS[style], badge: '机制路线',
     itemPivotTip: '手动锁定后统一装备、鞋子、铁砧与海克斯适配；未验证组合胜率'
@@ -316,6 +324,8 @@ export function computeLocalTacticalAdvice(
     counterItemIds: counterItemIds.slice(0, 3),
     anvilFocus,
     nextAugmentFocus: headline,
-    playstyleTips: playstyleTips.slice(0, 2)
+    playstyleTips: playstyleTips.slice(0, 2),
+    dataScopeNotice: state.connectionMode === 'live-in-game' || state.connectionMode === 'lcu-champ-select'
+      ? `活动规则未自动核验；统计仅参考所选资料 ${bundle.meta.patch} · ${bundle.meta.modeLabel}` : undefined
   }
 }

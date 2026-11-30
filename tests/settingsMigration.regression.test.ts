@@ -25,13 +25,13 @@ describe('settings file migration after model removal', () => {
     await writeFile(settingsPath, JSON.stringify({
       apiKey: 'obsolete-secret', providerName: 'legacy', enabled: true,
       baseUrl: 'https://example.invalid', model: 'legacy', toneStyle: 'witty',
-      shortcutOverlay: 'Ctrl+Shift+H', shortcutOcr: 'Ctrl+Shift+S'
+      shortcutOverlay: 'Ctrl+Shift+H', shortcutOcr: 'Ctrl+Shift+S', shortcutCommand: 'CommandOrControl+K'
     }))
     await writeFile(join(paths.userData, 'hexbuddy-prefs-v3.json'), JSON.stringify({
       ...DEFAULT_USER_PREFERENCES, hudScale: 1.2, badgePosition: 'bottom'
     }))
     await loadSettingsAndPrefs()
-    expect(runtime.currentSettings).toEqual({ shortcutOverlay: 'Ctrl+Shift+H', shortcutOcr: 'Ctrl+Shift+S' })
+    expect(runtime.currentSettings).toEqual({ shortcutOverlay: 'Ctrl+Shift+H', shortcutOcr: 'Ctrl+Shift+S', shortcutCommand: 'CommandOrControl+K' })
     expect(JSON.parse(await readFile(settingsPath, 'utf8'))).toEqual(runtime.currentSettings)
     expect(runtime.currentPrefs.hudScale).toBe(1.2)
     expect(runtime.currentPrefs.badgePosition).toBe('bottom')

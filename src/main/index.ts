@@ -1,6 +1,7 @@
 import { app, globalShortcut, Menu } from 'electron'
 import { ReadOnlyLcuWatcher } from './game/lcuWatcher'
 import { ReadOnlyLiveWatcher } from './game/liveWatcher'
+import { readGameflowMode } from './game/modeProbe'
 import {
   recomputeRealGameState,
   tickSpatialVisionAndCursor,
@@ -70,7 +71,7 @@ if (!gotSingleInstanceLock) {
     await initIconFingerprintStore()
     registerIpcHandlers()
     createSystemTray(() => {
-      triggerManualHudOcr()
+      triggerManualHudOcr().catch(() => logDiag('OCR', 'Manual recognition unavailable; see current mode status'))
     })
 
     const startedHidden = process.argv.includes('--hidden')
@@ -84,7 +85,7 @@ if (!gotSingleInstanceLock) {
         toggleSpatialHud()
       },
       onManualOcr: () => {
-        triggerManualHudOcr()
+        triggerManualHudOcr().catch(() => logDiag('OCR', 'Manual recognition unavailable; see current mode status'))
       }
     })
 
@@ -97,7 +98,8 @@ if (!gotSingleInstanceLock) {
       (snap) => {
         runtime.latestLive = snap
         recomputeRealGameState()
-      }
+      },
+      readGameflowMode
     )
 
     startLeagueWindowTracker()

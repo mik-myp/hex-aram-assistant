@@ -31,7 +31,7 @@ export interface BoundItemRecommendation extends BoundItemEvidence {
 export type BoundItemRow = [string, string, number, number, BoundItemEvidence?]
 
 export interface AugmentSelectionState {
-  phase: 'unobserved' | 'offered' | 'pending-confirmation' | 'confirmed'
+  phase: 'unobserved' | 'offered' | 'dismissed' | 'confirmed'
   milestone: number
   offerId: string
   candidateIds: string[]

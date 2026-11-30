@@ -1,6 +1,12 @@
 packages:
   - "."
 
+# Temporary scoped fixes until the packager upgrades its own dependency ranges.
+# Compatibility is covered by packagingPatterns.regression.test.ts and local packaging.
+overrides:
+  "app-builder-lib@26.18.0>minimatch": "11.0.9"
+  "@electron/universal@2.0.3>minimatch": "11.0.9"
+
 allowBuilds:
   electron: true
   electron-winstaller: true

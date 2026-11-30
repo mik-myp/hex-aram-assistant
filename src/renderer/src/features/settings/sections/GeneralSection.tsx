@@ -69,7 +69,7 @@ export const GeneralSection: React.FC<GeneralSectionProps> = ({
               </AlertTitle>
               <AlertDescription>
                 {diag.leagueElevatedMismatch
-                  ? '由于 Windows UIPI 隔离机制，普通权限下局内 Alt+H / Alt+S 全局热键会被游戏拦截，建议一键切换管理员权限。'
+                  ? '由于 Windows UIPI 隔离机制，普通权限下局内全局热键会被游戏拦截，建议一键切换管理员权限。'
                   : '若你通过 WeGame 启动游戏且遇到局内热键无响应，可随时以管理员身份重启。'}
               </AlertDescription>
             </div>

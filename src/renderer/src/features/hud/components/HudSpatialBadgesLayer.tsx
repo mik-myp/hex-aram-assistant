@@ -17,6 +17,7 @@ import type {
 import { TIER_STYLE } from '@/components/TierRadar'
 import { resolveBenchBadgeSurface } from '../hudConstants'
 import { SpatialCardBadge } from './SpatialCardBadge'
+import { cardBadgeCssWidth } from '../hudPresentation'
 
 interface HudSpatialBadgesLayerProps {
   isChampSelect: boolean
@@ -154,7 +155,7 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
                 </div>
               )}
             </div>
-            <div className="flex items-center gap-1.5 flex-wrap">
+            {densityMode === 'detailed' && <div className="flex items-center gap-1.5 flex-wrap">
               {gameState.allyHeroIds.map((hid, i) => {
                 const ah = heroes[hid]
                 if (!ah) return null
@@ -172,6 +173,7 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
                 )
               })}
             </div>
+            }
             {advice?.recommendedSpells && (
               <div className="text-[10.5px] text-[#5CF2E5] flex items-center gap-1 pt-0.5 border-t border-white/10">
                 <span className="text-[#94A3B8]">推荐技能:</span>
@@ -230,11 +232,12 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
             const isTrap = ev.verdict === 'TRAP' || ev.hasConflict
             const anchorY = badgeAtBottom ? box.badgeBottomModeTopY : box.badgeTopModeBottomY
             const finalBadgeScale = box.uiScale * userHudScale
-            const badgeCssWidth = Math.min(304, Math.round(box.badgeWidth / Math.max(0.5, box.uiScale)))
+            const badgeCssWidth = cardBadgeCssWidth(cardBoxes, slot.slotIndex, viewportW, userHudScale)
 
             return (
               <div
                 key={`aug-badge-${slot.slotIndex}-${slot.augmentId}`}
+                data-hud-card-slot={slot.slotIndex}
                 style={{
                   left: `${box.centerX}px`,
                   top: `${anchorY}px`,

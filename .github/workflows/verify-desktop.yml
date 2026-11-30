@@ -1,0 +1,96 @@
+name: Verify desktop (no release)
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Verify ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    env:
+      NPM_CONFIG_REGISTRY: https://registry.npmjs.org/
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js 24 LTS
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - name: Setup pnpm from packageManager
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          cache: true
+
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile --registry=https://registry.npmjs.org
+
+      - name: Architecture, types and regression tests
+        run: pnpm check
+
+      - name: Audit all dependencies (includes the distributed Electron runtime)
+        run: pnpm audit:deps
+
+      - name: Build production main, preload and renderer
+        run: pnpm build
+
+      - name: Native Electron smoke checks
+        run: pnpm test:native
+
+      - name: Build Windows installers locally without publishing
+        if: runner.os == 'Windows'
+        run: pnpm exec electron-builder --win --x64 --publish never
+
+      - name: Package macOS app locally without publishing
+        if: runner.os == 'macOS'
+        run: pnpm exec electron-builder --mac --dir --publish never
+
+      - name: Verify packaged entries and native dependency loading
+        run: pnpm test:package
+
+      - name: Verify Windows NSIS upgrade and Portable runtime
+        if: runner.os == 'Windows'
+        run: pnpm test:install
+
+      - name: Keep Windows candidate installers for real-game acceptance
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: HexBuddy-Windows-Candidate
+          path: |
+            release/*-Setup-*.exe
+            release/*-Portable-*.exe
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Keep native QA evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-qa-${{ matrix.os }}
+          path: |
+            .qa/native-*/report.json
+            .qa/native-*/hud.png
+            .qa/package-*/report.json
+            .qa/install-*/report.json
+            .qa/install-*/installed-package.json
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14

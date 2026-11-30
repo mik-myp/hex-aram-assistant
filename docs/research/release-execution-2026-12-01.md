@@ -1,0 +1,59 @@
+# 0.6.0 发版执行记录
+
+日期：2026-12-01，Asia/Shanghai。用户授权：逐个完成剩余事项，然后发版。起点为 `e35acad622624c4ed7ef257e50273719b4a7af3c` 之后尚未提交的第四阶段与阻塞修复改动，未删除或覆盖前期记录。
+
+**当前状态：版本与代码准备进行中，尚未发布。** 不能将本地回归、托管 Windows 冒烟和真实游戏验收混作同一结果。
+
+## 逐项执行
+
+| 项目 | 当前结果 | 剩余条件 |
+| --- | --- | --- |
+| BUG-019～025 | 前轮已修复；本轮继续保留全部正式回归 | 新提交的 Windows 门禁与实际更新安装验收 |
+| 模式准入／BUG-026 | 已实现保守适配和未知／非目标模式降级，接入 Live、选人、推荐、购物、手动与自动识屏、HUD 和本地战绩边界 | 当前 Windows 客户端的真实目标／非目标模式及重连样本验证；不能仅凭合成 fixture 宣称完成 |
+| 手动识屏入口／BUG-027 | 界面按钮与快捷键统一缓存重置、候选闭合与模式检查；导入截图不再覆盖真实对局候选 | Windows 游戏图像验证 |
+| Windows 原生门禁／BUG-028 | 修复按构造标题查找窗口：加载生产页后标题会改变；改用该窗口的原生 HWND | Windows CI 实际执行 |
+| 本地玩家识别／BUG-029 | 完整 Riot ID 优先，弱标识必须唯一；拒绝冲突与歧义，不猜第一位玩家 | 同名场景正式回归与 Windows 目标样本 |
+| 非发布 CI 与候选包 | 增加 Windows 候选安装版／便携版 artifact，供正式发版前验收 | 提交推送后等待远端结果 |
+| 安装／升级自动化 | 增加仅允许隔离 Windows GitHub runner 执行的 `pnpm test:install`；校验固定旧版安装器摘要，实际安装 0.5.2 后升级候选，检查偏好文件保留、安装后包与真实 Portable 运行时 | Windows CI 首次运行；不代表完成实际在线更新交互或便携替换脚本验收 |
+| 版本及中文说明 | `package.json` 准备为 `0.6.0`，CHANGELOG 增加对应段落并明确能力边界 | 全部门禁和实机验收完成后才能推送 `v0.6.0` |
+| Windows 游戏／安装更新 | 待验收 | 真实游戏、模式来源、HUD 输入／穿透、快捷键、OCR、DPI／多屏、重连、NSIS／Portable 安装升级 |
+
+## 模式证据与降级
+
+- Riot 官方 `queues.json` 于本轮实际读取，450 为普通 ARAM、720 为 ARAM Clash、2400 为 ARAM: Mayhem；地图或 `gameMode = ARAM` 不能独立证明目标模式。
+- LCU 本地 `/lol-gameflow/v1/session` 采用白名单解析，只保留队列、对局、阶段、运行／自定义标志和英雄 ID；不保留昵称、账号标识、密码或令牌。LCU 并非 Riot 正式支持的第三方接口，字段缺失／类型变化必须降级，不能猜测。
+- Live 响应前后分别读取当前 gameflow，要求相同正数 gameId、2400 队列、InProgress、客户端运行、非自定义；还需本地玩家映射成功、ARAM／地图 12、完整十人英雄多重集合一致。选择阶段另要求相同 gameId 与 ChampSelect。
+- 未知／非目标模式时保留连接事实，但停止适用性未经确认的局内识屏、购物提示和推荐；候选清空、晚到 OCR 结果作废，不新增玩家确认步骤。Live 读取临时失败会撤销模式许可，同时保留会话和已有可靠记录，避免把瞬断当作结束。
+- 已识别 Mayhem 后仍将活动规则标为 `unverified`。不据队列自动选择常规或活动统计；展开面板明确显示所选资料的补丁／模式仅作参考。
+- 实现参考已读取的公开提取 schema，其维护者明确提示可能过期；它仅用于建立严格边界，不能替代当前 Windows 样本。因此正向实战兼容验收仍开放。
+
+## 缺陷与回归
+
+- **BUG-026，P1**：原通路对任意有效对局开放识屏及海克斯推荐。先在真实 `visionLoop` 上增加两个用例：未知模式仍调用自动识屏、非目标模式手动识屏仍成功；修复前 **2 失败／26 对照通过**。新增模式解析、前后会话一致性、队列排除、时效、阵容、本地玩家、地图、重连、未知推荐清空及晚到结果回归。
+- **BUG-027，P1**：原 `ocr:capture-screen` IPC 直接识屏写候选，绕过快捷键通路已有的缓存失效处理；导入图片也会覆盖当前实战候选。统一入口并增加实际 IPC handler 回归；截图分析结果只可回填演练状态，不作为当前游戏画面证据。此项按代码路径审查登记，不冒充已进行 Windows 实机复现。
+- **BUG-028，P1**：原 Windows 冒烟用构造时标题 `FindWindowW`，生产页加载后的标题不同，导致门禁在真实打包前失败。工程审查在锁定 Electron 的本机探针核实标题变化；改用 `getNativeWindowHandle()` 直接取本窗口 HWND，Windows 分支仍需实际 runner 验证。
+- **BUG-029，P2**：本地玩家匹配将完整 Riot ID 与显示名用 OR 合并，排在前面的同名不同 tag 玩家会被误认；英雄集合校验无法区分本地玩家是谁。实际 `ReadOnlyLiveWatcher` 回归先失败：期待英雄 1，实际为 222；改为完整 ID 唯一精确匹配，缺失时才允许无冲突的唯一弱标识，删除取第一位玩家的兜底，并补身份优先级回归。
+
+## 本轮验证与发布结果
+
+本地验证完成：
+
+- `pnpm check`：24 个文件、201 项通过；105 个源码文件，零显式 any、无硬上限超标；11 个建议行数预警。
+- `pnpm build`、`pnpm audit:deps` 与 `git diff --check` 通过，全依赖零已知告警。
+- 本机真实 Electron 原生检查 8 项通过；新增未知模式下实际生产 HUD 清空推荐、恢复演练的检查。Windows geometry／OCR 在本机明确跳过。
+- 本机实际重新构建 `0.6.0` macOS arm64 `.app` 并完成 `pnpm test:package`，生产入口、种子、QA 排除与包内 Koffi 加载通过。未发布 DMG，未将本机结果当作 Windows 验收。
+- `RELEASE_TAG=v0.6.0 node scripts/verify-release-version.mjs` 通过；严格提取对应中文更新说明通过。
+- 新增安装自动化仅做本地语法／流程契约检查，必须以远端 Windows 实际执行为准。
+
+提交、远端 CI 与 artifact 结果将在完成后追加。此前 [155 项回归与七项修复](release-blocker-fixes-2026-12-01.md) 保留为历史，不拿旧包证明新代码。
+
+## 实际查阅资料
+
+- Riot 官方队列：<https://static.developer.riotgames.com/docs/lol/queues.json>
+- Riot 官方 Live Client 与 LCU 支持边界：<https://developer.riotgames.com/docs/lol#game-client-api>
+- 当前提取的模式目录：<https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/v1/queues.json>
+- LCU schema 维护声明：<https://github.com/MingweiSamuel/lcu-schema/blob/gh-pages/README.md>
+- 提取 schema（可能过期，不是当前实机证据）：<https://raw.githubusercontent.com/MingweiSamuel/lcu-schema/gh-pages/lcu/openapi.json>
+- NSIS 官方静默安装参数：<https://nsis.sourceforge.io/Docs/Chapter3.html>；旧版安装器取自已发布 `v0.5.2`，本轮通过 GitHub Release API 实际核对名称、106428484 字节大小及 `sha256:b63047dd35b72f9e4c61aac9b378709696d5a98596a6c8310addbe289988a99a`，执行前再次校验。
+
+没有将 raw／镜像或 schema 当作第二份独立胜率数据来源；没有读取游戏内存、模拟输入或触发游戏操作。

@@ -71,7 +71,7 @@ const QUICK_SETTINGS_ENTRIES: Array<{
   {
     section: 'hotkeys',
     title: '全局快捷键录制与 OCR 识屏引擎',
-    subtitle: '可视化绑定 Alt+H / Alt+S / Alt+M 并检测热键冲突',
+    subtitle: '修改、删除或重置快捷键，检测热键冲突',
     keywords: 'hotkey kuaijiejian ocr shiping 快捷键 热键 识屏 冲突'
   },
   {

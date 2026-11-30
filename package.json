@@ -1,11 +1,14 @@
 {
   "name": "hex-aram-assistant",
-  "version": "0.5.2",
+  "version": "0.6.0",
   "description": "HexBuddy (海斗军师) — 英雄联盟端游海克斯大乱斗新手桌面助手（100% 纯只读安全模式）",
   "main": "./out/main/index.js",
   "author": "mik-myp",
   "license": "MIT",
   "packageManager": "pnpm@11.15.1",
+  "engines": {
+    "node": "^22.12.0 || ^24.0.0 || >=26.0.0"
+  },
   "scripts": {
     "postinstall": "node scripts/ensure-electron.mjs",
     "fetch-seed": "node scripts/fetch-seed-data.mjs && node scripts/build-icon-fingerprints.mjs",
@@ -16,6 +19,10 @@
     "check:arch": "node scripts/check-architecture.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "vitest run",
+    "test:native": "node scripts/run-native-smoke.mjs",
+    "test:package": "node scripts/verify-packaged-app.mjs",
+    "test:install": "node scripts/verify-windows-install.mjs",
+    "audit:deps": "pnpm audit --registry=https://registry.npmjs.org --audit-level=low",
     "check": "pnpm check:arch && pnpm typecheck && pnpm test",
     "pack:mac": "electron-vite build && electron-builder --mac --dir",
     "dist:win": "electron-vite build && electron-builder --win --publish never",
@@ -35,19 +42,19 @@
     "ws": "^8.18.2"
   },
   "devDependencies": {
-    "@tailwindcss/vite": "^4.1.7",
+    "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^22.15.21",
     "@types/react": "^19.1.5",
     "@types/react-dom": "^19.1.5",
     "@types/ws": "^8.18.1",
-    "@vitejs/plugin-react": "^4.5.0",
-    "electron": "^36.3.2",
-    "electron-builder": "^26.0.12",
-    "electron-vite": "^3.1.0",
-    "tailwindcss": "^4.1.7",
+    "@vitejs/plugin-react": "^6.3.0",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "tailwindcss": "^4.3.5",
     "typescript": "^5.8.3",
-    "vite": "^6.3.5",
-    "vitest": "^3.1.4"
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
   },
   "build": {
     "appId": "com.mikmyp.hexbuddy",

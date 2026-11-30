@@ -18,8 +18,9 @@
     "outDir": "./out/tsc-node"
   },
   "include": [
-    "electron.vite.config.ts",
-    "vitest.config.ts",
+    "package.json",
+    "electron.vite.config.mts",
+    "vitest.config.mts",
     "src/main/**/*",
     "src/preload/**/*",
     "src/shared/**/*",

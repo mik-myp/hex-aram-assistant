@@ -1,9 +1,13 @@
 import https from 'node:https'
 import { hasActiveGameWindow } from './windowTracker'
-import type { EnemyPlayerLiveInfo, HeroMeta, MatchOutcome } from '@shared/types'
+import type { EnemyPlayerLiveInfo, GameModeSupport, HeroMeta, MatchOutcome } from '@shared/types'
+import { assessLiveMode, type GameflowModeEvidence } from './gameflowMode'
+import { unknownGameMode } from '@shared/gameMode'
+import { findLocalPlayer } from './liveIdentity'
 
 export interface LiveMatchSnapshot {
   inGame: boolean
+  modeSupport?: GameModeSupport
   myHeroId: string | null
   allyHeroIds: string[]
   enemyHeroIds: string[]
@@ -55,6 +59,8 @@ interface RawLiveAllGameData {
   }
   gameData?: {
     gameTime?: number
+    gameMode?: string
+    mapNumber?: number
   }
 }
 
@@ -67,6 +73,7 @@ function readOnlyGetLive2999(): Promise<RawLiveAllGameData | null> {
         path: '/liveclientdata/allgamedata',
         method: 'GET',
         agent: httpsAgent,
+        signal: AbortSignal.timeout(1500),
         timeout: 1500
       },
       (res) => {
@@ -76,6 +83,8 @@ function readOnlyGetLive2999(): Promise<RawLiveAllGameData | null> {
           return
         }
         const chunks: Buffer[] = []
+        res.on('error', () => resolve(null))
+        res.on('aborted', () => resolve(null))
         res.on('data', (c) => chunks.push(Buffer.from(c)))
         res.on('end', () => {
           try {
@@ -121,13 +130,17 @@ export class ReadOnlyLiveWatcher {
   private endedGameReported = false
   private getHeroes: () => Record<string, HeroMeta>
   private onUpdate: (snapshot: LiveMatchSnapshot | null) => void
+  private readMode: () => Promise<GameflowModeEvidence | null>
+  private lastSnapshot: LiveMatchSnapshot | null = null
 
   constructor(
     getHeroes: () => Record<string, HeroMeta>,
-    onUpdate: (snapshot: LiveMatchSnapshot | null) => void
+    onUpdate: (snapshot: LiveMatchSnapshot | null) => void,
+    readMode: () => Promise<GameflowModeEvidence | null> = async () => null
   ) {
     this.getHeroes = getHeroes
     this.onUpdate = onUpdate
+    this.readMode = readMode
   }
 
   start(): void {
@@ -146,9 +159,11 @@ export class ReadOnlyLiveWatcher {
   }
 
   private emitIfChanged(snap: LiveMatchSnapshot | null, force = false): void {
+    this.lastSnapshot = snap
     const key = snap
       ? [
           snap.myHeroId || '',
+          JSON.stringify(snap.modeSupport),
           snap.currentLevel,
           Math.floor(snap.currentGold / 50),
           snap.isDead ? 1 : 0,
@@ -166,12 +181,19 @@ export class ReadOnlyLiveWatcher {
     this.onUpdate(snap)
   }
 
+  private invalidateMode(): void {
+    if (this.lastSnapshot?.modeSupport?.status === 'supported') {
+      this.emitIfChanged({ ...this.lastSnapshot, modeSupport: unknownGameMode() })
+    }
+  }
+
   private async pollOnce(): Promise<void> {
     if (this.pollInFlight) return
     this.pollInFlight = true
     try {
       // Zero-network idle short-circuit: do NOT open TCP/TLS sockets to 127.0.0.1:2999 when RiotWindowClass isn't open!
       if (!hasActiveGameWindow()) {
+        this.invalidateMode()
         if (this.hadActiveGame && this.windowMissingSince === null) {
           this.windowMissingSince = Date.now()
         }
@@ -185,21 +207,17 @@ export class ReadOnlyLiveWatcher {
       }
       this.windowMissingSince = null
 
+      const beforeMode = await this.readMode().catch(() => null)
       const data = await readOnlyGetLive2999()
       if (!data || !Array.isArray(data.allPlayers) || data.allPlayers.length === 0) {
+        this.invalidateMode()
         // An unavailable API is not a match-end signal while the game window still exists.
         // Retain the last session until the window has actually exited through the grace period.
         return
       }
       const heroes = this.getHeroes()
       const active = data.activePlayer
-      const mePlayer =
-        data.allPlayers.find(
-          (p) =>
-            (active?.riotId && p.riotId === active.riotId) ||
-            (active?.summonerName && p.summonerName === active.summonerName) ||
-            (active?.riotIdGameName && p.riotIdGameName === active.riotIdGameName)
-        ) || data.allPlayers[0]
+      const mePlayer = findLocalPlayer(active, data.allPlayers)
 
       const myTeam = mePlayer?.team || 'ORDER'
       const myHeroId = mePlayer ? resolveHeroIdFromPlayer(mePlayer, heroes) : null
@@ -246,6 +264,10 @@ export class ReadOnlyLiveWatcher {
       const myDeaths = mePlayer?.scores?.deaths ?? 0
       const myAssists = mePlayer?.scores?.assists ?? 0
       const gameTimeSec = Math.max(0, Math.round(data.gameData?.gameTime ?? 0))
+      const modeSupport = assessLiveMode(beforeMode, await this.readMode().catch(() => null), {
+        heroIds: [...allyHeroIds, ...enemyHeroIds], activePlayerMatched: Boolean(mePlayer),
+        gameMode: data.gameData?.gameMode, mapNumber: data.gameData?.mapNumber
+      })
 
       let matchResult: MatchOutcome = 'unknown'
       let gameEnded = false
@@ -268,6 +290,7 @@ export class ReadOnlyLiveWatcher {
       this.hadActiveGame = true
       this.emitIfChanged({
         inGame: true,
+        modeSupport,
         myHeroId,
         allyHeroIds,
         enemyHeroIds,
@@ -288,7 +311,7 @@ export class ReadOnlyLiveWatcher {
         this.emitIfChanged(null)
       }
     } catch {
-      // ignore transient LiveClient startup errors
+      this.invalidateMode() // Preserve the session, never preserve permission to recognize a stale mode.
     } finally {
       this.pollInFlight = false
     }

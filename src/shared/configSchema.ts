@@ -25,7 +25,7 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   blacklistedAugmentIds: [],
   overlayOpacity: 'solid',
   hudScale: 1,
-  hudDensity: 'detailed',
+  hudDensity: 'compact',
   enableBenchBadges: true,
   enableThreePickBadges: true,
   enableFountainStrip: true,
@@ -45,6 +45,7 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
+  shortcutCommand: 'CommandOrControl+K',
   shortcutOverlay: 'Alt+H',
   shortcutOcr: 'Alt+S'
 }
@@ -191,6 +192,10 @@ export function sanitizeUserPreferences(raw: unknown): UserPreferences {
 export function sanitizeAppSettings(raw: unknown): AppSettings {
   const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
   return {
+    shortcutCommand:
+      typeof src.shortcutCommand === 'string'
+        ? src.shortcutCommand.trim().slice(0, 64)
+        : DEFAULT_APP_SETTINGS.shortcutCommand,
     shortcutOverlay:
       typeof src.shortcutOverlay === 'string'
         ? src.shortcutOverlay.trim().slice(0, 64)

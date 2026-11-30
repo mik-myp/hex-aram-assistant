@@ -1,6 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import type { GameLiveState, SeedBundle } from '../../src/shared/types'
+import type { GameLiveState, GameModeSupport, SeedBundle } from '../../src/shared/types'
+
+export function verifiedMayhemMode(): GameModeSupport {
+  return { status: 'supported', queueId: 2400, gameId: '123', ruleset: 'unverified',
+    reason: 'Test fixture: verified Mayhem queue, unverified rotating rules' }
+}
 
 export function readSeedBundle(): SeedBundle {
   return JSON.parse(
@@ -25,6 +30,9 @@ export function makeGameState(overrides: Partial<GameLiveState> = {}): GameLiveS
     candidateAugmentIds: [],
     cardSlots: [],
     lastUpdatedAt: 0,
+    ...(overrides.connectionMode === 'live-in-game' || overrides.connectionMode === 'lcu-champ-select' ? {
+      modeSupport: verifiedMayhemMode()
+    } : {}),
     ...overrides
   }
 }

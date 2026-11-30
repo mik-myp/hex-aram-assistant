@@ -98,8 +98,13 @@ export const AugmentDex: React.FC<AugmentDexProps> = ({
 
   useEffect(() => {
     if (!selectedId) return
-    window.hexbuddy.getAugmentReverse(selectedId).then(setDetail)
-  }, [selectedId])
+    let current = true
+    setDetail(null)
+    window.hexbuddy.getAugmentReverse(selectedId)
+      .then((next) => { if (current) setDetail(next) })
+      .catch(() => { if (current) setDetail(null) })
+    return () => { current = false }
+  }, [selectedId, augments])
 
   return (
     <div className="flex-1 flex min-h-0">

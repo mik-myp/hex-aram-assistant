@@ -1,5 +1,6 @@
 import type { AugmentSelectionState, ShoppingAvailability } from './buildTypes'
 import type { GameLiveState } from './types'
+import { modeRestriction } from './gameMode'
 
 export function augmentMilestone(level: number): number {
   return level >= 15 ? 15 : level >= 11 ? 11 : level >= 7 ? 7 : 3
@@ -19,16 +20,16 @@ export function getAugmentSelection(state: GameLiveState): AugmentSelectionState
 }
 
 export function shoppingAvailability(state: GameLiveState): ShoppingAvailability {
+  const restriction = modeRestriction(state)
+  if (restriction) return { status: 'blocked', reason: restriction }
   const selection = getAugmentSelection(state)
-  if (selection.phase !== 'confirmed' || state.candidateAugmentIds.length > 0) {
-    return { status: 'blocked', reason: selection.phase === 'pending-confirmation'
-      ? '卡片已消失，请确认游戏中实际选择的海克斯，再查看购装建议'
-      : selection.phase === 'offered' ? '先在游戏中选择海克斯，再确认记录；以下仅为条件路线预览'
-        : '尚未确认本轮海克斯；如已选择，请搜索补录后继续' }
+  if (selection.phase === 'offered' || state.candidateAugmentIds.length > 0 || state.cardSlots.length > 0) {
+    return { status: 'blocked', reason: '选卡中，暂停出装面板以避让游戏卡片' }
   }
   if (state.connectionMode === 'disconnected' || state.connectionMode === 'lcu-champ-select' ||
       state.simulatorScene === 'champ-select' || !state.isDead) {
     return { status: 'planning', reason: '下次可购物时的路线规划；当前无法确认商店可用' }
   }
-  return { status: 'ready', reason: '已确认本轮海克斯，可按当前路线安排购装' }
+  return { status: 'ready', reason: state.pickedAugmentIds.length > 0
+    ? '按当前路线参考出装' : '按英雄、已有装备与阵容参考出装；尚无可靠的已选海克斯数据' }
 }

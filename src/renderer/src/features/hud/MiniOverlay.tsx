@@ -1,5 +1,4 @@
 import React, { useState } from 'react'
-import { getAugmentSelection } from '@shared/augmentSelection'
 import {
   clamp,
   computeGameAugmentCardBoxesForCount,
@@ -7,36 +6,42 @@ import {
   SIMULATOR_RESOLUTION_PRESETS
 } from '@shared/layoutGeometry'
 import type { HudDensityMode, OverlayOpacityMode } from '@shared/types'
+import { modeRestriction } from '@shared/gameMode'
 import { HudSimulatorDock } from './components/HudSimulatorDock'
 import { HudSimulatorUnderlay } from './components/HudSimulatorUnderlay'
 import { HudSpatialBadgesLayer } from './components/HudSpatialBadgesLayer'
 import { HudTopControlBar } from './components/HudTopControlBar'
 import { useHudSession, type CustomScreenshotState } from './useHudSession'
-import { confirmationPanelMaxHeight, hasActiveAugmentOffer, shouldShowShoppingDrawer } from './hudPresentation'
+import { hasActiveAugmentOffer, shouldShowShoppingDrawer } from './hudPresentation'
 
 export const MiniOverlay: React.FC = () => {
   const session = useHudSession()
   const [showWireframe, setShowWireframe] = useState<boolean>(true)
   const [customScreenshot, setCustomScreenshot] = useState<CustomScreenshotState | null>(null)
-  const [expandedConfirmationOffer, setExpandedConfirmationOffer] = useState<string | null>(null)
 
   const { gameState, prefs, heroes, augments, items, benchList, advice, hostSize } = session
   if (!gameState) return null
+  const restriction = modeRestriction(gameState)
+  if (restriction) return (
+    <div className="pointer-events-none fixed inset-0 text-xs text-[#AEBCD0]">
+      <div role="status" className="absolute top-2 left-1/2 -translate-x-1/2 rounded-full bg-[#0B1424]/95 border border-white/15 px-3 py-1">
+        {restriction}
+      </div>
+    </div>
+  )
 
   const isSimulator = gameState.connectionMode === 'simulator'
   const isChampSelect =
     gameState.connectionMode === 'lcu-champ-select' ||
     (isSimulator && gameState.simulatorScene === 'champ-select')
   const hasThreePick = hasActiveAugmentOffer(gameState)
-  const offerId = getAugmentSelection(gameState).offerId
-  const confirmationExpanded = expandedConfirmationOffer === offerId
 
   const enableBenchBadges = prefs?.enableBenchBadges ?? true
   const enableThreePickBadges = prefs?.enableThreePickBadges ?? true
   const enableFountainStrip = prefs?.enableFountainStrip ?? true
   const userHudScale = prefs?.hudScale ?? 1
   const opacityMode: OverlayOpacityMode = prefs?.overlayOpacity || 'solid'
-  const densityMode: HudDensityMode = prefs?.hudDensity || 'detailed'
+  const densityMode: HudDensityMode = prefs?.hudDensity || 'compact'
   const badgeAtBottom = prefs?.badgePosition === 'bottom'
   const offsetX = prefs?.hudOffsetX ?? 0
   const offsetY = prefs?.hudOffsetY ?? 0
@@ -88,7 +93,7 @@ export const MiniOverlay: React.FC = () => {
     : Math.round(8 * hudUiScale)
   const topBarCenterX = isChampSelect
     ? Math.round(clientEffective.x + clientEffective.width / 2)
-    : Math.round(viewportW / 2)
+    : hasThreePick ? viewportW - Math.round(56 * hudUiScale) : Math.round(viewportW / 2)
 
   return (
     <div
@@ -143,11 +148,8 @@ export const MiniOverlay: React.FC = () => {
         )}
 
         <HudTopControlBar
-          heroId={session.heroId}
           currentHero={heroes[session.heroId]}
-          heroes={heroes}
           gameState={gameState}
-          augments={augments}
           items={items}
           advice={advice}
           isChampSelect={isChampSelect}
@@ -159,19 +161,11 @@ export const MiniOverlay: React.FC = () => {
           topBarTopPx={topBarTopPx}
           hudUiScale={hudUiScale}
           opacityMode={opacityMode}
-          densityMode={densityMode}
           ocrBusy={session.ocrBusy}
-          setOcrBusy={session.setOcrBusy}
-          confirmationExpanded={confirmationExpanded}
-          onConfirmationExpandedChange={(expanded) => setExpandedConfirmationOffer(expanded ? offerId : null)}
-          confirmationMaxHeight={hasThreePick
-            ? confirmationPanelMaxHeight(cardBoxes[0].cardFrame.y, topBarTopPx, hudUiScale) : 260}
+          onManualOcr={session.handleManualOcr}
+          actionError={session.actionError}
+          maxPanelHeight={Math.max(140, viewportH / hudUiScale - 76)}
           copiedItemTip={session.copiedItemTip}
-          showAugPicker={session.showAugPicker}
-          setShowAugPicker={session.setShowAugPicker}
-          augSearchQuery={session.augSearchQuery}
-          setAugSearchQuery={session.setAugSearchQuery}
-          augSearchResults={session.augSearchResults}
           enterInteractive={session.enterInteractive}
           leaveInteractive={session.leaveInteractive}
           onCopyShopItemName={session.handleCopyShopItemName}
@@ -180,7 +174,7 @@ export const MiniOverlay: React.FC = () => {
         <HudSpatialBadgesLayer
           isChampSelect={isChampSelect}
           enableBenchBadges={enableBenchBadges}
-          hasThreePick={hasThreePick && !confirmationExpanded}
+          hasThreePick={hasThreePick}
           enableThreePickBadges={enableThreePickBadges}
           benchList={benchList}
           heroes={heroes}

@@ -5,6 +5,8 @@ import https from 'node:https'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import WebSocket from 'ws'
+import type { GameModeSupport } from '@shared/types'
+import { assessChampSelectMode, parseGameflowMode } from './gameflowMode'
 import { findLeagueClientUxProcessInfo } from './windowTracker'
 
 const execFileAsync = promisify(execFile)
@@ -16,6 +18,7 @@ export interface LcuCredentials {
 
 export interface LcuChampSelectSnapshot {
   inChampSelect: boolean
+  modeSupport?: GameModeSupport
   myHeroId: string | null
   allyHeroIds: string[]
   benchHeroIds: string[]
@@ -112,7 +115,7 @@ export async function detectLcuCredentials(): Promise<LcuCredentials | null> {
  * STRICT READ-ONLY HTTP GET to 127.0.0.1 LCU API.
  * Only GET is implemented by design.
  */
-function lcuReadOnlyGet<T>(creds: LcuCredentials, path: string): Promise<T | null> {
+export function lcuReadOnlyGet<T>(creds: LcuCredentials, path: string): Promise<T | null> {
   return new Promise((resolve) => {
     const auth = Buffer.from(`riot:${creds.token}`).toString('base64')
     const req = https.request(
@@ -126,6 +129,7 @@ function lcuReadOnlyGet<T>(creds: LcuCredentials, path: string): Promise<T | nul
           Authorization: `Basic ${auth}`
         },
         agent: httpsAgent,
+        signal: AbortSignal.timeout(2000),
         timeout: 2000
       },
       (res) => {
@@ -135,7 +139,14 @@ function lcuReadOnlyGet<T>(creds: LcuCredentials, path: string): Promise<T | nul
           return
         }
         const chunks: Buffer[] = []
-        res.on('data', (c) => chunks.push(Buffer.from(c)))
+        let size = 0
+        res.on('error', () => resolve(null))
+        res.on('aborted', () => resolve(null))
+        res.on('data', (c) => {
+          size += c.length
+          if (size > 2_000_000) { req.destroy(); resolve(null) }
+          else chunks.push(Buffer.from(c))
+        })
         res.on('end', () => {
           try {
             resolve(JSON.parse(Buffer.concat(chunks).toString('utf-8')) as T)
@@ -155,6 +166,7 @@ function lcuReadOnlyGet<T>(creds: LcuCredentials, path: string): Promise<T | nul
 }
 
 interface RawChampSelectSession {
+  gameId?: number
   localPlayerCellId?: number
   myTeam?: Array<{ cellId: number; championId: number }>
   benchEnabled?: boolean
@@ -220,7 +232,7 @@ export class ReadOnlyLcuWatcher {
 
   private emitIfChanged(snap: LcuChampSelectSnapshot | null): void {
     const key = snap
-      ? `${snap.inChampSelect ? 1 : 0}|${snap.myHeroId || ''}|${snap.allyHeroIds.join(',')}|${snap.benchHeroIds.join(',')}`
+      ? `${snap.inChampSelect ? 1 : 0}|${snap.myHeroId || ''}|${snap.allyHeroIds.join(',')}|${snap.benchHeroIds.join(',')}|${JSON.stringify(snap.modeSupport)}`
       : 'null'
     if (key === this.lastSnapKey) return
     this.lastSnapKey = key
@@ -263,6 +275,10 @@ export class ReadOnlyLcuWatcher {
         '/lol-champ-select/v1/session'
       )
       const snap = parseSession(session)
+      if (snap.inChampSelect) {
+        const flow = await lcuReadOnlyGet<unknown>(creds, '/lol-gameflow/v1/session')
+        snap.modeSupport = assessChampSelectMode(parseGameflowMode(flow), session?.gameId)
+      }
       if (snap.inChampSelect || this.hadActiveSession) {
         this.hadActiveSession = snap.inChampSelect
         this.emitIfChanged(snap)
@@ -317,9 +333,8 @@ export class ReadOnlyLcuWatcher {
               benchHeroIds: []
             })
           } else {
-            const snap = parseSession(parsed[2].data as RawChampSelectSession)
-            this.hadActiveSession = snap.inChampSelect
-            this.emitIfChanged(snap)
+            // Re-read both endpoints; an event alone must not reuse another session's queue.
+            void this.pollOnce()
           }
         }
       } catch {

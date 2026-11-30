@@ -6,11 +6,14 @@ import { broadcastGameState, runtime, syncService } from '../state/runtimeStore'
 import { confirmAugmentChoice, dismissAugmentOffer, observeAugmentOffer, unobservedSelection } from './augmentSelection'
 import { makeDefaultCardSlots } from './mockSimulator'
 
-export function confirmRecordedAugment(augmentId: string, offerId: string): GameLiveState {
+export function pickSimulatorAugment(augmentId: string, offerId: string): GameLiveState {
+  if (!runtime.simulatorActive) throw new Error('仅可在演练中选择模拟海克斯')
+  if (getAugmentSelection(runtime.gameState).offerId !== offerId) throw new Error('候选已刷新，请选择当前卡片')
+  if (!getAugmentSelection(runtime.gameState).candidateIds.includes(augmentId)) throw new Error('请选择当前模拟卡片')
   const selection = getAugmentSelection(runtime.gameState)
   const next = confirmAugmentChoice(runtime.gameState, syncService.getBundle(), augmentId, offerId)
   runtime.gameState = next
-  runtime.resolvedMilestones.add(selection.milestone)
+  runtime.closedOfferMilestones.add(selection.milestone)
   broadcastGameState()
   return runtime.gameState
 }
@@ -30,10 +33,11 @@ export function selectBuildArchetype(id: string | null): GameLiveState {
   return runtime.gameState
 }
 
-export function updateRecordedAugments(payload: {
+export function updateSimulatorState(payload: {
   pickedAugmentIds?: string[]; candidateAugmentIds?: string[]
   myHeroId?: string | null; benchHeroIds?: string[]
 }): GameLiveState {
+  if (!runtime.simulatorActive) throw new Error('仅可修改演练状态')
   const bundle = syncService.getBundle()
   const unique = (ids: string[], catalog: object, limit: number): string[] => {
     if (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string' || !(id in catalog))) {
@@ -60,7 +64,7 @@ export function updateRecordedAugments(payload: {
   if (getAugmentSelection(previous).phase === 'confirmed' &&
       next.pickedAugmentIds.length < previous.pickedAugmentIds.length) {
     next.augmentSelection = unobservedSelection(next.currentLevel)
-    runtime.resolvedMilestones.delete(getAugmentSelection(previous).milestone)
+    runtime.closedOfferMilestones.delete(getAugmentSelection(previous).milestone)
   }
   runtime.gameState = next
   broadcastGameState()

@@ -58,7 +58,7 @@ export const HudSimulatorUnderlay: React.FC<{
   const teamSlotLayouts = isChampSelect ? computeClientTeamSlotLayouts(viewportW, viewportH) : []
 
   const handleSimPickCard = (augId: string): void => {
-    void window.hexbuddy.confirmAugment(augId, getAugmentSelection(gameState).offerId)
+    void window.hexbuddy.pickSimulatorAugment(augId, getAugmentSelection(gameState).offerId)
   }
 
   return (

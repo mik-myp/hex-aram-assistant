@@ -10,6 +10,7 @@ import { MiniOverlay } from './features/hud/MiniOverlay'
 import { SettingsCenter } from './features/settings/SettingsCenter'
 import { useWorkspaceBootstrap } from './hooks/useWorkspaceBootstrap'
 import type { MainViewTab, SettingsSectionId } from '@shared/types'
+import { matchesShortcut } from '@shared/shortcutKeys'
 
 export const App: React.FC = () => {
   if (window.location.hash === '#mini') {
@@ -24,30 +25,29 @@ const MainWorkspace: React.FC = () => {
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId>('general')
   const [dexFocusAugmentId, setDexFocusAugmentId] = useState<string | null>(null)
   const [commandOpen, setCommandOpen] = useState(false)
-
   useEffect(() => {
     document.documentElement.dataset.fontScale = ws.prefs?.uiFontScale || 'comfortable'
     return () => { delete document.documentElement.dataset.fontScale }
   }, [ws.prefs?.uiFontScale])
-
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      if (e.defaultPrevented || document.querySelector('[data-shortcut-recording="true"]')) return
+      if (ws.shortcutStatus?.command?.registered !== false &&
+          matchesShortcut(e, ws.settings?.shortcutCommand || '', navigator.userAgent.includes('Mac'))) {
         e.preventDefault()
         setCommandOpen((prev) => !prev)
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [])
+  }, [ws.settings?.shortcutCommand, ws.shortcutStatus?.command])
 
   const handleLaunchSimDemo = (
     scene: 'off' | 'champ-select' | 'level-7-pick' | 'fountain-buy'
   ): void => {
-    window.hexbuddy.setSimulator(scene)
-    if (scene !== 'off') {
-      ws.showNotice('已在全屏原位 HUD 中开启实景演练（点击顶部「出装」可展开流派速切与威胁雷达）')
-    }
+    window.hexbuddy.setSimulator(scene).then(() => {
+      if (scene !== 'off') ws.showNotice('已开启演练，点击「出装」查看简要建议与可选路线')
+    }).catch(() => ws.showNotice('无法开启演练：请在对局外重试'))
   }
 
   if (!ws.meta || !ws.gameState || !ws.settings || !ws.prefs) {
@@ -73,6 +73,7 @@ const MainWorkspace: React.FC = () => {
       }`}
     >
       <SimulatorBar
+        commandShortcut={ws.settings.shortcutCommand}
         gameState={ws.gameState}
         updateState={ws.updateState}
         mainView={mainView}

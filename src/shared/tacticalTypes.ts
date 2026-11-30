@@ -95,6 +95,7 @@ export interface DynamicBuildStep {
 }
 
 export interface TacticalAdvice {
+  dataScopeNotice?: string
   route: BuildRouteDecision
   shopping: ShoppingAvailability
   headline: string

@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { app, type BrowserWindow, clipboard, session, type Tray } from 'electron'
 import {
@@ -10,7 +10,6 @@ import {
 } from '@shared/configSchema'
 import type {
   AppSettings,
-  AugmentOfferSlotIndex,
   CacheStatsInfo,
   GameLiveState,
   MatchOutcome,
@@ -41,17 +40,18 @@ export const runtime = {
   latestLive: null as LiveMatchSnapshot | null,
   simulatorActive: false,
 
-  resolvedMilestones: new Set<number>(),
+  closedOfferMilestones: new Set<number>(),
   milestoneAttempts: new Map<number, number>(),
   ocrBusy: false,
   lastOcrScanAt: 0,
   emptyOfferScans: 0,
-  lastHoveredCardSlot: 1 as AugmentOfferSlotIndex,
   manuallyHiddenHud: false,
   userPinnedHudWhileDisconnected: false,
   hudIdleDestroyTimer: null as NodeJS.Timeout | null,
 
   wasLiveInGame: false,
+  liveGameId: null as string | null,
+  eligibleMatchForHistory: false,
   wasInChampSelect: false,
   wasDeadInLive: false,
   lastRespawnedAt: 0,
@@ -69,6 +69,7 @@ export const runtime = {
   shortcutRecordingPaused: false,
   clipboardRestoreTimer: null as NodeJS.Timeout | null,
   shortcutStatus: {
+    command: { accelerator: DEFAULT_APP_SETTINGS.shortcutCommand, registered: true },
     overlay: { accelerator: DEFAULT_APP_SETTINGS.shortcutOverlay, registered: false },
     ocr: { accelerator: DEFAULT_APP_SETTINGS.shortcutOcr, registered: false }
   } as ShortcutStatusMap,
@@ -129,14 +130,35 @@ export async function loadSettingsAndPrefs(): Promise<void> {
   }
 }
 
-export async function saveSettingsToDisk(
-  next: AppSettings,
+async function writeConfigAtomically(path: string, value: object): Promise<void> {
+  await mkdir(dirname(path), { recursive: true })
+  const temporary = `${path}.tmp`
+  await writeFile(temporary, JSON.stringify(value, null, 2), 'utf-8')
+  await rename(temporary, path)
+}
+
+let settingsQueue: Promise<void> = Promise.resolve()
+let prefsQueue: Promise<void> = Promise.resolve()
+
+export function saveSettingsToDisk(next: Partial<AppSettings>, onAfterSave?: () => void): Promise<AppSettings> {
+  const result = settingsQueue.then(() => persistSettings(next, onAfterSave))
+  settingsQueue = result.then(() => {}, () => {})
+  return result
+}
+
+export function savePrefsToDisk(next: Partial<UserPreferences>): Promise<UserPreferences> {
+  const result = prefsQueue.then(() => persistPrefs(next))
+  prefsQueue = result.then(() => {}, () => {})
+  return result
+}
+
+async function persistSettings(
+  next: Partial<AppSettings>,
   onAfterSave?: () => void
 ): Promise<AppSettings> {
-  runtime.currentSettings = sanitizeAppSettings(next)
-  const p = getSettingsPath()
-  await mkdir(dirname(p), { recursive: true })
-  await writeFile(p, JSON.stringify(runtime.currentSettings, null, 2), 'utf-8')
+  const settings = sanitizeAppSettings({ ...runtime.currentSettings, ...next })
+  await writeConfigAtomically(getSettingsPath(), settings)
+  runtime.currentSettings = settings
   onAfterSave?.()
   for (const win of [runtime.mainWindow, runtime.hudWindow]) {
     if (win && !win.isDestroyed()) {
@@ -146,13 +168,11 @@ export async function saveSettingsToDisk(
   return runtime.currentSettings
 }
 
-export async function savePrefsToDisk(next: Partial<UserPreferences>): Promise<UserPreferences> {
+async function persistPrefs(next: Partial<UserPreferences>): Promise<UserPreferences> {
   const prevLaunch = Boolean(runtime.currentPrefs.launchAtLogin)
-  runtime.currentPrefs = sanitizeUserPreferences({ ...runtime.currentPrefs, ...next })
-
-  const p = getPrefsPath()
-  await mkdir(dirname(p), { recursive: true })
-  await writeFile(p, JSON.stringify(runtime.currentPrefs, null, 2), 'utf-8')
+  const prefs = sanitizeUserPreferences({ ...runtime.currentPrefs, ...next })
+  await writeConfigAtomically(getPrefsPath(), prefs)
+  runtime.currentPrefs = prefs
 
   if (app.isPackaged && Boolean(runtime.currentPrefs.launchAtLogin) !== prevLaunch) {
     try {
@@ -230,28 +250,40 @@ export async function computeCacheStats(): Promise<CacheStatsInfo> {
   }
 }
 
-export function copyShopItemWithOptionalRestore(itemName: string): { restoredAfterSec: number } {
-  if (typeof itemName !== 'string' || !itemName) {
-    return { restoredAfterSec: 0 }
-  }
-  const prevClip = runtime.currentPrefs.restoreClipboardAfterCopy ? clipboard.readText() : ''
-  clipboard.writeText(itemName)
+let clipboardQueue: Promise<void> = Promise.resolve()
+let clipboardRevision = 0
+
+export function copyShopItemWithOptionalRestore(itemName: string): Promise<{ restoredAfterSec: number }> {
+  if (typeof itemName !== 'string' || !itemName) return Promise.resolve({ restoredAfterSec: 0 })
+  const revision = ++clipboardRevision
   if (runtime.clipboardRestoreTimer) {
     clearTimeout(runtime.clipboardRestoreTimer)
     runtime.clipboardRestoreTimer = null
   }
-  if (runtime.currentPrefs.restoreClipboardAfterCopy) {
-    runtime.clipboardRestoreTimer = setTimeout(() => {
+  const result = clipboardQueue.then(async () => {
+    const restore = runtime.currentPrefs.restoreClipboardAfterCopy
+    const previous = restore ? await clipboard.readText() : ''
+    await clipboard.writeText(itemName)
+    if (!restore || revision !== clipboardRevision) return { restoredAfterSec: 0 }
+    const restorePreviousText = async (): Promise<void> => {
       try {
-        if (clipboard.readText() === itemName) {
-          clipboard.writeText(prevClip)
+        if (revision === clipboardRevision && await clipboard.readText() === itemName &&
+            revision === clipboardRevision) {
+          await clipboard.writeText(previous)
         }
       } catch {
-        // ignore clipboard race
+        logDiag('CLIPBOARD', 'Could not restore previous clipboard text')
+      } finally {
+        if (revision === clipboardRevision) runtime.clipboardRestoreTimer = null
       }
-      runtime.clipboardRestoreTimer = null
+    }
+    runtime.clipboardRestoreTimer = setTimeout(() => {
+      // A restoration already writing must finish before a newer copy writes.
+      const restoration = clipboardQueue.then(restorePreviousText)
+      clipboardQueue = restoration.then(() => {}, () => {})
     }, 10_000)
     return { restoredAfterSec: 10 }
-  }
-  return { restoredAfterSec: 0 }
+  })
+  clipboardQueue = result.then(() => {}, () => {})
+  return result
 }

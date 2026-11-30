@@ -1,84 +1,91 @@
-import React, { useEffect, useState } from 'react'
-import { AlertTriangle, X } from 'lucide-react'
+import React, { useEffect, useRef, useState } from 'react'
+import { AlertTriangle, RotateCcw, X } from 'lucide-react'
 import type { ShortcutSlotStatus } from '@shared/types'
+import { keyboardEventToAccelerator } from '@shared/shortcutKeys'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-
-export function formatKeyboardEventToAccelerator(e: React.KeyboardEvent): string | null {
-  const modifierOnly = new Set(['Control', 'Shift', 'Alt', 'Meta'])
-  if (modifierOnly.has(e.key)) return null
-
-  const parts: string[] = []
-  if (e.ctrlKey || e.metaKey) parts.push('CommandOrControl')
-  if (e.altKey) parts.push('Alt')
-  if (e.shiftKey) parts.push('Shift')
-
-  let mainKey = e.key
-  if (mainKey === ' ') mainKey = 'Space'
-  else if (mainKey.length === 1) mainKey = mainKey.toUpperCase()
-  else if (/^Arrow/.test(mainKey)) mainKey = mainKey.replace(/^Arrow/, '')
-
-  if (parts.length === 0 && !/^F([1-9]|1[0-2])$/i.test(mainKey)) {
-    return null
-  }
-  parts.push(mainKey)
-  return parts.join('+')
-}
 
 export interface HotkeyRecorderRowProps {
   label: string
   description: string
   value: string
+  defaultValue: string
   status?: ShortcutSlotStatus
-  allowClear?: boolean
-  onCommit: (nextAccel: string) => void
+  onCommit: (nextAccel: string) => Promise<void>
 }
 
 export const HotkeyRecorderRow: React.FC<HotkeyRecorderRowProps> = ({
-  label,
-  description,
-  value,
-  status,
-  allowClear,
-  onCommit
+  label, description, value, defaultValue, status, onCommit
 }) => {
-  const [recording, setRecording] = useState(false)
+  const [phase, setPhase] = useState<'idle' | 'starting' | 'recording' | 'saving'>('idle')
+  const [error, setError] = useState('')
+  const active = useRef(false)
+  const sessionToken = useRef('')
+  const mounted = useRef(true)
+  const recording = phase === 'recording'
 
   useEffect(() => {
+    mounted.current = true
     return () => {
-      if (recording) {
-        window.hexbuddy.setShortcutRecording(false).catch(() => {})
+      mounted.current = false
+      if (active.current) {
+        active.current = false
+        void window.hexbuddy.setShortcutRecording(false, sessionToken.current).catch(() => {})
       }
     }
-  }, [recording])
+  }, [])
 
-  const startRecording = async (): Promise<void> => {
-    await window.hexbuddy.setShortcutRecording(true)
-    setRecording(true)
+  const finish = async (token = sessionToken.current): Promise<void> => {
+    if (sessionToken.current === token) active.current = false
+    try { await window.hexbuddy.setShortcutRecording(false, token) }
+    catch { if (mounted.current) setError('恢复快捷键失败，请重新打开设置后重试') }
+    if (mounted.current && sessionToken.current === token) setPhase('idle')
   }
-
-  const stopRecording = async (): Promise<void> => {
-    setRecording(false)
-    await window.hexbuddy.setShortcutRecording(false)
-  }
-
-  const handleKeyDown = async (e: React.KeyboardEvent): Promise<void> => {
-    if (!recording) return
-    e.preventDefault()
-    e.stopPropagation()
-
-    if (e.key === 'Escape') {
-      await stopRecording()
-      return
+  const start = async (): Promise<void> => {
+    active.current = true
+    const token = crypto.randomUUID()
+    sessionToken.current = token
+    setError('')
+    setPhase('starting')
+    try {
+      await window.hexbuddy.setShortcutRecording(true, token)
+      if (!mounted.current || !active.current || sessionToken.current !== token) { await finish(token); return }
+      setPhase('recording')
+    } catch {
+      if (sessionToken.current !== token) return
+      active.current = false
+      if (mounted.current) { setError('无法开始录制，请重试'); setPhase('idle') }
     }
-    const accel = formatKeyboardEventToAccelerator(e)
-    if (!accel) return
-    setRecording(false)
-    await window.hexbuddy.setShortcutRecording(false)
-    onCommit(accel)
   }
-
+  const commit = async (next: string): Promise<void> => {
+    active.current = false
+    setError('')
+    setPhase('saving')
+    try {
+      // Re-enable the previous bindings before saving so registration reports real OS conflicts.
+      await window.hexbuddy.setShortcutRecording(false, sessionToken.current)
+      await onCommit(next)
+    }
+    catch { if (mounted.current) setError('保存失败，原绑定未更改，请重试') }
+    finally { await finish() }
+  }
+  useEffect(() => {
+    if (phase !== 'recording' && phase !== 'starting') return
+    const cancel = (): void => { void finish() }
+    window.addEventListener('blur', cancel)
+    return () => window.removeEventListener('blur', cancel)
+  }, [phase])
+  const handleKeyDown = (event: React.KeyboardEvent): void => {
+    if (!recording) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (event.key === 'Escape') { void finish(); return }
+    const accelerator = keyboardEventToAccelerator(event)
+    if (accelerator) void commit(accelerator)
+    else setError('请使用组合键或 F1–F24；Esc 取消')
+  }
   const hasConflict = Boolean(value && status && !status.registered)
+  const busy = phase === 'starting' || phase === 'saving'
 
   return (
     <div className="rounded-lg border border-border bg-[#10192b] p-3 flex flex-col gap-2">
@@ -86,54 +93,34 @@ export const HotkeyRecorderRow: React.FC<HotkeyRecorderRowProps> = ({
         <div>
           <div className="text-xs font-semibold text-foreground flex items-center gap-2">
             <span>{label}</span>
-            {!value ? (
-              <Badge variant="outline">已停用</Badge>
-            ) : hasConflict ? (
-              <Badge variant="destructive">热键冲突</Badge>
-            ) : (
-              <Badge variant="emerald">✓ 已生效</Badge>
-            )}
+            {!value ? <Badge variant="outline">已停用</Badge>
+              : hasConflict ? <Badge variant="destructive">热键冲突</Badge>
+                : <Badge variant="emerald">已绑定</Badge>}
           </div>
           <p className="text-2xs text-muted-foreground mt-0.5">{description}</p>
         </div>
-
         <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => (recording ? stopRecording() : startRecording())}
+          <button type="button" disabled={phase === 'saving'} data-shortcut-recording={active.current}
+            aria-label={`修改${label}快捷键`}
+            onClick={() => { if (!busy) void (recording ? finish() : start()) }}
             onKeyDown={handleKeyDown}
-            onBlur={() => {
-              if (recording) stopRecording()
-            }}
-            className={`h-8 min-w-36 px-3 rounded-md border text-xs font-mono font-semibold transition cursor-pointer ${
-              recording
-                ? 'bg-accent/20 border-accent text-[#5cf2e5] animate-pulse'
-                : hasConflict
-                  ? 'bg-destructive/15 border-destructive/60 text-rose-200'
-                  : 'bg-[#0b1220] border-primary/40 text-[#f0e6d2] hover:border-primary'
-            }`}
-          >
-            {recording ? '请按下组合键 (Esc取消)...' : value || '未绑定（点击录制）'}
+            onBlur={() => { if (active.current && phase !== 'saving') void finish() }}
+            className={`h-8 min-w-36 px-3 rounded-md border text-xs font-mono font-semibold cursor-pointer ${
+              recording ? 'bg-accent/20 border-accent text-[#5cf2e5]'
+                : 'bg-[#0b1220] border-primary/40 text-[#f0e6d2] hover:border-primary'
+            }`}>
+            {busy ? '正在保存 / 准备…' : recording ? '请按组合键（Esc 取消）' : value || '未绑定（点击录制）'}
           </button>
-
-          {allowClear && value && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              title="清空并停用该热键"
-              onClick={() => onCommit('')}
-            >
-              <X />
-            </Button>
-          )}
+          <Button type="button" variant="ghost" size="icon-sm" disabled={busy || recording || !value}
+            title="删除并停用" aria-label={`删除${label}快捷键`} onClick={() => void commit('')}><X /></Button>
+          <Button type="button" variant="ghost" size="icon-sm" disabled={busy || recording || value === defaultValue}
+            title={`重置为 ${defaultValue}`} aria-label={`重置${label}快捷键`}
+            onClick={() => void commit(defaultValue)}><RotateCcw /></Button>
         </div>
       </div>
-
-      {hasConflict && status?.error && (
-        <div className="text-2xs text-rose-300 flex items-center gap-1.5">
-          <AlertTriangle className="size-3.5 shrink-0 text-rose-400" />
-          <span>{status.error}</span>
+      {(error || (hasConflict && status?.error)) && (
+        <div role="alert" className="text-2xs text-rose-300 flex items-center gap-1.5">
+          <AlertTriangle className="size-3.5 shrink-0" />{error || status?.error}
         </div>
       )}
     </div>

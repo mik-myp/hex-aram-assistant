@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -56,6 +56,14 @@ afterEach(async () => {
 })
 
 describe('BUG-005 consistent dataset switching', () => {
+  it.each([{}, { meta: { seq: 999999 } }, { meta: { seq: 999999 }, heroes: null }])(
+    'BUG-012 falls back to bundled data for structurally invalid cached JSON (%j)', async (invalid) => {
+      await writeFile(join(paths.userData, 'cached-seed-bundle-v2.json'), JSON.stringify(invalid))
+      const restored = await new DataSyncService().init()
+      expect(restored.meta.fromSource).toBe('bundled')
+      expect(Object.keys(restored.heroes).length).toBeGreaterThan(0)
+    }
+  )
   it.each([['all', 200], ['high', 100]] as const)(
     'switches every recommendation table to the selected %s cohort', async (band, n) => {
       const result = await service.switchDataset(datasetPath, band)
