@@ -16,6 +16,7 @@ export { matchWordsAdaptiveColumns, type ParsedOcrPass, type StripGeometryHint }
 export interface WinNativeOcrOutcome {
   status: 'ok' | 'unsupported' | 'error'
   pass?: ParsedOcrPass
+  errorCode?: string
 }
 
 const WINRT_WORKER_IDLE_MS = 20_000
@@ -80,11 +81,16 @@ try {
     if ($imgPath -eq "__QUIT__") { break }
     if ([string]::IsNullOrEmpty($imgPath)) { continue }
 
+    $stage = 'file'
     try {
       $file = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($imgPath)) ([Windows.Storage.StorageFile])
+      $stage = 'stream'
       $stream = Await ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+      $stage = 'decoder'
       $decoder = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
+      $stage = 'bitmap'
       $bitmap = Await ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+      $stage = 'recognize'
       $res = Await ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
       $stream.Dispose()
 
@@ -107,7 +113,7 @@ try {
       [Console]::Out.WriteLine(($payload | ConvertTo-Json -Compress -Depth 4))
       [Console]::Out.Flush()
     } catch {
-      [Console]::Out.WriteLine("ERROR")
+      [Console]::Out.WriteLine("ERROR:$($stage):$($_.Exception.GetBaseException().HResult)")
       [Console]::Out.Flush()
     }
   }
@@ -136,7 +142,7 @@ function killWorkerProcess(): void {
   if (activeResolver) {
     const fn = activeResolver
     activeResolver = null
-    fn('ERROR')
+      fn('ERROR:stopped')
   }
   if (proc && !proc.killed) {
     try {
@@ -209,7 +215,7 @@ function ensureWorkerProcess(): WinrtWorkerProc | null {
         if (activeResolver) {
           const fn = activeResolver
           activeResolver = null
-          fn('ERROR')
+          fn('ERROR:worker-exit')
         }
       }
     })
@@ -226,7 +232,7 @@ function queryWinrtWorker(imgPath: string): Promise<string> {
   return new Promise<string>((resolve) => {
     const proc = ensureWorkerProcess()
     if (!proc) {
-      resolve('ERROR')
+      resolve('ERROR:spawn')
       return
     }
     let settled = false
@@ -235,7 +241,7 @@ function queryWinrtWorker(imgPath: string): Promise<string> {
         settled = true
         activeResolver = null
         killWorkerProcess()
-        resolve('ERROR')
+        resolve('ERROR:timeout')
       }
     }, WINRT_REQ_TIMEOUT_MS)
 
@@ -255,7 +261,7 @@ function queryWinrtWorker(imgPath: string): Promise<string> {
         clearTimeout(timer)
         activeResolver = null
         killWorkerProcess()
-        resolve('ERROR')
+        resolve('ERROR:write')
       }
     }
   })
@@ -287,8 +293,11 @@ export async function tryWindowsNativeOcrOnBuffer(
         outcome = { status: 'unsupported' }
         return
       }
-      if (trimmed === 'ERROR') {
-        outcome = { status: 'error' }
+      if (trimmed.startsWith('ERROR')) {
+        // Never expose paths, recognized content or raw PowerShell exceptions.
+        const errorCode = /^ERROR:(?:file|stream|decoder|bitmap|recognize):-?\d+$|^ERROR:(?:stopped|worker-exit|spawn|timeout|write)$/.test(trimmed)
+          ? trimmed.slice(6) : 'worker-error'
+        outcome = { status: 'error', errorCode }
         return
       }
 

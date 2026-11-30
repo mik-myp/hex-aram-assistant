@@ -156,10 +156,11 @@ async function run(): Promise<void> {
       assert.ok(api.GetClientRect(handle, rect))
       assert.ok(rect.right > rect.left && rect.bottom > rect.top)
     })
+    const ocrStarted = Date.now()
     const result = await tryWindowsNativeOcrOnBuffer(ocrFixture.toPNG(), ocrFixture.getSize().width, {})
     if (result.status === 'unsupported') checks.push({ name: 'Windows native OCR', status: 'skipped', detail: 'WinRT OCR/language pack unavailable; requires a supported Windows test machine' })
     else await check('Windows native OCR synthetic image', () => {
-      assert.equal(result.status, 'ok')
+      assert.equal(result.status, 'ok', JSON.stringify({ status: result.status, errorCode: result.errorCode, elapsedMs: Date.now() - ocrStarted }))
       assert.ok(result.pass)
       assert.match(result.pass.rawLines.join(' '), /HELLO\s*WORLD/i)
     })
