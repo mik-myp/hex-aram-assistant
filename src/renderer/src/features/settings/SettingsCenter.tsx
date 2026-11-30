@@ -4,11 +4,10 @@ import {
   Keyboard,
   ScanEye,
   ShieldCheck,
-  SlidersHorizontal,
-  Sparkles
+  SlidersHorizontal
 } from 'lucide-react'
 import type {
-  AiSettings,
+  AppSettings,
   AppUpdateState,
   CacheStatsInfo,
   DatasetMetadata,
@@ -19,14 +18,13 @@ import type {
 } from '@shared/types'
 import { Badge } from '@/components/ui/badge'
 import { AboutDiagnosticsSection } from './sections/AboutDiagnosticsSection'
-import { AiAdvisorSection } from './sections/AiAdvisorSection'
 import { GeneralSection } from './sections/GeneralSection'
 import { HotkeysOcrSection } from './sections/HotkeysOcrSection'
 import { HudAppearanceSection } from './sections/HudAppearanceSection'
 import { StrategyDataSection } from './sections/StrategyDataSection'
 
 export interface SettingsCenterProps {
-  settings: AiSettings
+  settings: AppSettings
   prefs: UserPreferences
   meta: DatasetMetadata
   shortcutStatus: ShortcutStatusMap | null
@@ -36,10 +34,10 @@ export interface SettingsCenterProps {
   onSwitchDataset: (path: string, band: 'all' | 'high') => void
   onSyncNow: () => void
   onUpdatePrefs: (patch: Partial<UserPreferences>) => Promise<void>
-  onUpdateSettings: (next: AiSettings) => Promise<void>
+  onUpdateSettings: (next: AppSettings) => Promise<void>
   onResetAll: () => Promise<void>
   onImportedConfig: (payload: {
-    settings?: AiSettings
+    settings?: AppSettings
     prefs?: UserPreferences
     shortcutStatus?: ShortcutStatusMap
   }) => void
@@ -58,7 +56,6 @@ const SECTION_NAV: Array<{
   { id: 'hud', label: '原位 HUD 外观与校准', desc: '缩放、透明度与实时预览', icon: ScanEye },
   { id: 'hotkeys', label: '识屏与全局热键', desc: '按键录制与 OCR 策略', icon: Keyboard },
   { id: 'data', label: '攻略偏好与数据口径', desc: '默认心态、高玩分段与缓存', icon: Database },
-  { id: 'ai', label: 'AI 战局锦囊', desc: '模型预设、风格与测速', icon: Sparkles },
   { id: 'about', label: '版本更新与环境自检', desc: '在线升级、诊断与开源协议', icon: ShieldCheck }
 ]
 
@@ -104,7 +101,7 @@ export const SettingsCenter: React.FC<SettingsCenterProps> = ({
     triggerSavedIndicator()
   }
 
-  const patchSettings = async (patch: Partial<AiSettings>): Promise<void> => {
+  const patchSettings = async (patch: Partial<AppSettings>): Promise<void> => {
     await onUpdateSettings({ ...settings, ...patch })
     triggerSavedIndicator()
   }
@@ -217,10 +214,6 @@ export const SettingsCenter: React.FC<SettingsCenterProps> = ({
               }}
               onNotify={onNotify}
             />
-          )}
-
-          {activeSection === 'ai' && (
-            <AiAdvisorSection settings={settings} onPatchSettings={patchSettings} />
           )}
 
           {activeSection === 'about' && (

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useReducer, useRef, useState } from 'react'
 import type {
   AugmentMeta,
   BenchSuggestion,
@@ -9,6 +9,7 @@ import type {
   UserPreferences
 } from '@shared/types'
 import { TEN_BENCH_TEST_IDS } from './hudConstants'
+import { hudSessionReducer, INITIAL_HUD_SESSION } from './hudPresentation'
 
 export interface CustomScreenshotState {
   url: string
@@ -22,17 +23,13 @@ export function useHudSession() {
   const [heroes, setHeroes] = useState<Record<string, HeroMeta>>({})
   const [augments, setAugments] = useState<Record<string, AugmentMeta>>({})
   const [items, setItems] = useState<Record<string, ItemMeta>>({})
-  const [gameState, setGameState] = useState<GameLiveState | null>(null)
+  const [{ gameState, drawerPreference }, dispatchHud] = useReducer(hudSessionReducer, INITIAL_HUD_SESSION)
   const [prefs, setPrefs] = useState<UserPreferences | null>(null)
   const [benchList, setBenchList] = useState<BenchSuggestion[]>([])
   const [advice, setAdvice] = useState<TacticalAdvice | null>(null)
 
   const [ocrBusy, setOcrBusy] = useState(false)
-  const [aiBriefBusy, setAiBriefBusy] = useState(false)
-  const [aiBrief, setAiBrief] = useState<string | null>(null)
   const [hoveredBar, setHoveredBar] = useState(false)
-  const [fountainCollapsed, setFountainCollapsed] = useState(false)
-  const [manualDrawerOpen, setManualDrawerOpen] = useState(false)
   const [copiedItemTip, setCopiedItemTip] = useState<string | null>(null)
   const [showAugPicker, setShowAugPicker] = useState(false)
   const [augSearchQuery, setAugSearchQuery] = useState('')
@@ -106,27 +103,12 @@ export function useHudSession() {
       setHeroes(boot.heroes)
       setAugments(boot.augments)
       setItems(boot.items)
-      setGameState(boot.gameState)
+      dispatchHud({ type: 'game-state', state: boot.gameState })
       setPrefs(boot.prefs)
     })
 
     const unsubState = window.hexbuddy.onGameStateUpdated((st) => {
-      setGameState((prev) => {
-        if (
-          (prev?.connectionMode === 'lcu-champ-select' && st.connectionMode !== 'lcu-champ-select') ||
-          ((prev?.cardSlots.length ?? 0) > 0 && st.cardSlots.length === 0)
-        ) {
-          setTimeout(() => window.hexbuddy.releaseRendererCache(), 500)
-        }
-        if (!prev?.isDead && st.isDead) {
-          setFountainCollapsed(false)
-        }
-        if (prev?.isDead && !st.isDead) {
-          setManualDrawerOpen(false)
-        }
-        return st
-      })
-      setAiBrief(null)
+      dispatchHud({ type: 'game-state', state: st })
     })
     const unsubPrefs = window.hexbuddy.onPrefsUpdated((p) => {
       setPrefs(p)
@@ -136,6 +118,18 @@ export function useHudSession() {
       unsubPrefs()
     }
   }, [])
+
+  const previousGameState = useRef<GameLiveState | null>(null)
+  useEffect(() => {
+    const prev = previousGameState.current
+    previousGameState.current = gameState
+    if (!gameState) return
+    if ((prev?.connectionMode === 'lcu-champ-select' && gameState.connectionMode !== 'lcu-champ-select') ||
+        ((prev?.cardSlots.length ?? 0) > 0 && gameState.cardSlots.length === 0)) {
+      const timer = setTimeout(() => window.hexbuddy.releaseRendererCache(), 500)
+      return () => clearTimeout(timer)
+    }
+  }, [gameState?.connectionMode, gameState?.cardSlots.length])
 
   useEffect(() => {
     const w = window as unknown as {
@@ -188,9 +182,6 @@ export function useHudSession() {
         (prefs?.preferredRoles || []).join(',')
       ].join('|')
     : ''
-  const briefContext = useRef(tacticalFingerprint)
-  briefContext.current = tacticalFingerprint
-
   useEffect(() => {
     if (!tacticalFingerprint) return
     let current = true
@@ -239,17 +230,6 @@ export function useHudSession() {
     }, 2400)
   }
 
-  const requestAiBrief = async (): Promise<void> => {
-    const context = briefContext.current
-    setAiBriefBusy(true)
-    try {
-      const result = await window.hexbuddy.askLlmAdvisor(heroId, '__MINI_BRIEF__')
-      if (briefContext.current === context) setAiBrief(result.content)
-    } catch {
-      if (briefContext.current === context) setAiBrief('锦囊获取失败，请稍后重试')
-    } finally { setAiBriefBusy(false) }
-  }
-
   return {
     heroes,
     augments,
@@ -264,16 +244,9 @@ export function useHudSession() {
     setSimPresetId,
     ocrBusy,
     setOcrBusy,
-    aiBriefBusy,
-    requestAiBrief,
-    setAiBriefBusy,
-    aiBrief,
-    setAiBrief,
     hoveredBar,
-    fountainCollapsed,
-    setFountainCollapsed,
-    manualDrawerOpen,
-    setManualDrawerOpen,
+    drawerPreference,
+    setShoppingDrawerOpen: (expanded: boolean) => dispatchHud({ type: 'set-drawer', expanded }),
     copiedItemTip,
     showAugPicker,
     setShowAugPicker,

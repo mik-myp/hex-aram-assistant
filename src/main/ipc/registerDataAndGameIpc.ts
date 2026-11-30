@@ -1,7 +1,5 @@
 import { ipcMain, screen } from 'electron'
-import { sanitizeAiSettings } from '@shared/configSchema'
-import type { AiSettings, AugmentOfferSlotIndex } from '@shared/types'
-import { askCustomLlmAdvisor, testLlmConnection } from '../ai/llmClient'
+import type { AugmentOfferSlotIndex } from '@shared/types'
 import { computeLocalTacticalAdvice } from '../ai/tacticalEngine'
 import {
   clearLocalMatchHistory,
@@ -195,27 +193,13 @@ export function registerDataAndGameplayIpc(): void {
     return res
   })
 
-  ipcMain.handle('ai:get-tactical-advice', (_, selectedHeroId: string | null) =>
+  ipcMain.handle('game:get-tactical-advice', (_, selectedHeroId: string | null) =>
     computeLocalTacticalAdvice(
       syncService.getBundle(),
       runtime.gameState,
       selectedHeroId,
       runtime.currentPrefs
     )
-  )
-
-  ipcMain.handle('ai:ask-llm', async (_, selectedHeroId: string | null, userQuestion?: string) =>
-    askCustomLlmAdvisor({
-      bundle: syncService.getBundle(),
-      state: runtime.gameState,
-      selectedHeroId,
-      settings: runtime.currentSettings,
-      userQuestion
-    })
-  )
-
-  ipcMain.handle('ai:test-connection', async (_, draftSettings: AiSettings) =>
-    testLlmConnection(sanitizeAiSettings(draftSettings))
   )
 
   ipcMain.handle('history:get-summary', () => getLocalMatchHistorySummary())

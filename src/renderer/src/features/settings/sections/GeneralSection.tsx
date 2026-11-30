@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
 import { AlertTriangle, FileDown, FileUp, RotateCcw, ShieldAlert } from 'lucide-react'
 import type {
-  AiSettings,
+  AppSettings,
   DiagnosticSummary,
   ShortcutStatusMap,
   UiFontScale,
@@ -27,7 +27,7 @@ interface GeneralSectionProps {
   onPatchPref: (patch: Partial<UserPreferences>) => Promise<void>
   onResetAll: () => Promise<void>
   onImportedConfig: (payload: {
-    settings?: AiSettings
+    settings?: AppSettings
     prefs?: UserPreferences
     shortcutStatus?: ShortcutStatusMap
   }) => void
@@ -179,7 +179,7 @@ export const GeneralSection: React.FC<GeneralSectionProps> = ({
             <div className="min-w-0 flex-1">
               <div className="text-xs font-semibold text-foreground">个人配置导入与导出备份</div>
               <p className="text-2xs text-muted-foreground mt-0.5">
-                导出 JSON 会自动剔除 API Key 等敏感凭据，方便在网吧、笔记本或新版本便携包之间迁移收藏英雄与 HUD 习惯
+                导出 JSON 可迁移收藏英雄、HUD 习惯与快捷键；导入旧版备份时会忽略已移除的模型配置
               </p>
             </div>
             <div className="flex items-center gap-2 shrink-0">
@@ -213,7 +213,7 @@ export const GeneralSection: React.FC<GeneralSectionProps> = ({
             <div className="min-w-0 flex-1">
               <div className="text-xs font-semibold text-foreground">恢复出厂默认设置</div>
               <p className="text-2xs text-muted-foreground mt-0.5">
-                将 HUD 缩放、透明度、坐标微调偏移、默认心态及全局快捷键重置为初始推荐值（已填 API Key 会保留）
+                将 HUD 缩放、透明度、坐标微调偏移、默认心态及全局快捷键重置为初始推荐值
               </p>
             </div>
 
@@ -225,7 +225,7 @@ export const GeneralSection: React.FC<GeneralSectionProps> = ({
               <AlertDialogContent>
                 <AlertDialogTitle>确认恢复出厂默认设置？</AlertDialogTitle>
                 <AlertDialogDescription>
-                  此操作会将 HUD 缩放、透明度、坐标微调偏移、默认心态及全局快捷键重置为初始推荐状态（已填写的 AI API Key 会安全保留）。
+                  此操作会将 HUD 缩放、透明度、坐标微调偏移、默认心态及全局快捷键重置为初始推荐状态。
                 </AlertDialogDescription>
                 <div className="flex justify-end gap-2 pt-2">
                   <AlertDialogClose render={<Button variant="secondary" />}>取消</AlertDialogClose>

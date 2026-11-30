@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { shoppingAvailability } from '@shared/augmentSelection'
+import { getAugmentSelection } from '@shared/augmentSelection'
 import {
   clamp,
   computeGameAugmentCardBoxesForCount,
@@ -12,11 +12,13 @@ import { HudSimulatorUnderlay } from './components/HudSimulatorUnderlay'
 import { HudSpatialBadgesLayer } from './components/HudSpatialBadgesLayer'
 import { HudTopControlBar } from './components/HudTopControlBar'
 import { useHudSession, type CustomScreenshotState } from './useHudSession'
+import { confirmationPanelMaxHeight, hasActiveAugmentOffer, shouldShowShoppingDrawer } from './hudPresentation'
 
 export const MiniOverlay: React.FC = () => {
   const session = useHudSession()
   const [showWireframe, setShowWireframe] = useState<boolean>(true)
   const [customScreenshot, setCustomScreenshot] = useState<CustomScreenshotState | null>(null)
+  const [expandedConfirmationOffer, setExpandedConfirmationOffer] = useState<string | null>(null)
 
   const { gameState, prefs, heroes, augments, items, benchList, advice, hostSize } = session
   if (!gameState) return null
@@ -25,8 +27,9 @@ export const MiniOverlay: React.FC = () => {
   const isChampSelect =
     gameState.connectionMode === 'lcu-champ-select' ||
     (isSimulator && gameState.simulatorScene === 'champ-select')
-  const hasThreePick =
-    gameState.cardSlots.length > 0 && (advice?.situationalCandidates.length ?? 0) > 0
+  const hasThreePick = hasActiveAugmentOffer(gameState)
+  const offerId = getAugmentSelection(gameState).offerId
+  const confirmationExpanded = expandedConfirmationOffer === offerId
 
   const enableBenchBadges = prefs?.enableBenchBadges ?? true
   const enableThreePickBadges = prefs?.enableThreePickBadges ?? true
@@ -38,23 +41,8 @@ export const MiniOverlay: React.FC = () => {
   const offsetX = prefs?.hudOffsetX ?? 0
   const offsetY = prefs?.hudOffsetY ?? 0
 
-  // Never auto-expand on mouse hover during live combat! Auto-show only when dead (unless collapsed) or explicitly toggled by click.
-  const showShoppingDrawer =
-    enableFountainStrip &&
-    !isChampSelect &&
-    !hasThreePick &&
-    shoppingAvailability(gameState).status !== 'blocked' &&
-    ((Boolean(gameState.isDead) && !session.fountainCollapsed) || session.manualDrawerOpen)
-
-  const handleToggleShoppingDrawer = (): void => {
-    if (showShoppingDrawer) {
-      session.setManualDrawerOpen(false)
-      if (gameState.isDead) session.setFountainCollapsed(true)
-    } else {
-      session.setFountainCollapsed(false)
-      session.setManualDrawerOpen(true)
-    }
-  }
+  const showShoppingDrawer = shouldShowShoppingDrawer(gameState, session.drawerPreference, enableFountainStrip)
+  const handleToggleShoppingDrawer = (): void => session.setShoppingDrawerOpen(!showShoppingDrawer)
 
   const activePreset =
     SIMULATOR_RESOLUTION_PRESETS.find((p) => p.id === session.simPresetId) || null
@@ -174,9 +162,10 @@ export const MiniOverlay: React.FC = () => {
           densityMode={densityMode}
           ocrBusy={session.ocrBusy}
           setOcrBusy={session.setOcrBusy}
-          aiBriefBusy={session.aiBriefBusy}
-          requestAiBrief={session.requestAiBrief}
-          aiBrief={session.aiBrief}
+          confirmationExpanded={confirmationExpanded}
+          onConfirmationExpandedChange={(expanded) => setExpandedConfirmationOffer(expanded ? offerId : null)}
+          confirmationMaxHeight={hasThreePick
+            ? confirmationPanelMaxHeight(cardBoxes[0].cardFrame.y, topBarTopPx, hudUiScale) : 260}
           copiedItemTip={session.copiedItemTip}
           showAugPicker={session.showAugPicker}
           setShowAugPicker={session.setShowAugPicker}
@@ -191,7 +180,7 @@ export const MiniOverlay: React.FC = () => {
         <HudSpatialBadgesLayer
           isChampSelect={isChampSelect}
           enableBenchBadges={enableBenchBadges}
-          hasThreePick={hasThreePick}
+          hasThreePick={hasThreePick && !confirmationExpanded}
           enableThreePickBadges={enableThreePickBadges}
           benchList={benchList}
           heroes={heroes}

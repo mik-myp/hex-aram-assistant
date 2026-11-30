@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type {
-  AiSettings,
+  AppSettings,
   AppUpdateState,
   AugmentMeta,
   DatasetMetadata,
@@ -18,7 +18,7 @@ export function useWorkspaceBootstrap() {
   const [augments, setAugments] = useState<Record<string, AugmentMeta>>({})
   const [items, setItems] = useState<Record<string, ItemMeta>>({})
   const [gameState, setGameState] = useState<GameLiveState | null>(null)
-  const [settings, setSettings] = useState<AiSettings | null>(null)
+  const [settings, setSettings] = useState<AppSettings | null>(null)
   const [prefs, setPrefs] = useState<UserPreferences | null>(null)
   const [shortcutStatus, setShortcutStatus] = useState<ShortcutStatusMap | null>(null)
   const [updateState, setUpdateState] = useState<AppUpdateState | null>(null)

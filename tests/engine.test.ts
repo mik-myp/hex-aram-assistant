@@ -45,7 +45,7 @@ import {
   buildConfigBackupJson,
   CURRENT_CONFIG_SCHEMA_VERSION,
   parseConfigBackupJson,
-  sanitizeAiSettings,
+  sanitizeAppSettings,
   sanitizeUserPreferences
 } from '../src/shared/configSchema'
 import {
@@ -425,7 +425,7 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
     expect(summary.formattedReport).toContain('Simulated diagnostic check ok')
   })
 
-  it('sanitizes legacy preferences, clamps out-of-range scales, and redacts API keys on config backup', () => {
+  it('sanitizes legacy preferences, clamps scales, and backs up shortcut settings', () => {
     const migrated = sanitizeUserPreferences({
       favoriteHeroIds: ['10', '10', '  54 '],
       preferredRoles: ['mage', 'invalid_role', 'mage'],
@@ -443,16 +443,10 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
     expect(migrated.overlayOpacity).toBe('solid')
     expect(migrated.enableBenchBadges).toBe(true)
 
-    const ai = sanitizeAiSettings({
-      apiKey: '  sk-secret-12345  ',
-      toneStyle: 'witty'
-    })
-    const exported = buildConfigBackupJson(migrated, ai)
-    expect(exported).not.toContain('sk-secret-12345')
-
-    const restored = parseConfigBackupJson(exported, 'sk-local-preserved')
-    expect(restored.settings.apiKey).toBe('sk-local-preserved')
-    expect(restored.settings.toneStyle).toBe('witty')
+    const settings = sanitizeAppSettings({ shortcutOverlay: 'Ctrl+H' })
+    const exported = buildConfigBackupJson(migrated, settings)
+    const restored = parseConfigBackupJson(exported)
+    expect(restored.settings.shortcutOverlay).toBe('Ctrl+H')
     expect(restored.prefs.favoriteHeroIds).toEqual(['10', '54'])
   })
 

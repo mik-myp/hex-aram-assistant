@@ -18,8 +18,6 @@ export type UiFontScale = 'normal' | 'comfortable' | 'large'
 
 export type OcrEngineMode = 'auto' | 'tesseract'
 
-export type AiToneStyle = 'concise' | 'witty' | 'beginner'
-
 export type MainViewTab = 'heroes' | 'augments' | 'history' | 'settings'
 
 export type SettingsSectionId =
@@ -27,7 +25,6 @@ export type SettingsSectionId =
   | 'hud'
   | 'hotkeys'
   | 'data'
-  | 'ai'
   | 'about'
 
 export interface HeroMeta {
@@ -294,13 +291,7 @@ export type {
   ThreatRadar
 } from './tacticalTypes'
 
-export interface AiSettings {
-  enabled: boolean
-  providerName: string
-  baseUrl: string
-  apiKey: string
-  model: string
-  toneStyle: AiToneStyle
+export interface AppSettings {
   shortcutOverlay: string
   shortcutOcr: string
 }

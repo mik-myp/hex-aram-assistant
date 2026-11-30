@@ -13,6 +13,7 @@ import { resolveTopPillSurface } from '../hudConstants'
 import { HudFountainRoadmap } from './HudFountainRoadmap'
 import { HudAugmentConfirmation } from './HudAugmentConfirmation'
 import { shoppingAvailability } from '@shared/augmentSelection'
+import { hasActiveAugmentOffer } from '../hudPresentation'
 
 interface HudTopControlBarProps {
   heroId: string
@@ -34,9 +35,9 @@ interface HudTopControlBarProps {
   densityMode: HudDensityMode
   ocrBusy: boolean
   setOcrBusy: (v: boolean) => void
-  aiBriefBusy: boolean
-  requestAiBrief: () => Promise<void>
-  aiBrief: string | null
+  confirmationExpanded: boolean
+  onConfirmationExpandedChange: (expanded: boolean) => void
+  confirmationMaxHeight: number
   copiedItemTip: string | null
   showAugPicker: boolean
   setShowAugPicker: React.Dispatch<React.SetStateAction<boolean>>
@@ -68,9 +69,9 @@ export const HudTopControlBar: React.FC<HudTopControlBarProps> = ({
   densityMode,
   ocrBusy,
   setOcrBusy,
-  aiBriefBusy,
-  requestAiBrief,
-  aiBrief,
+  confirmationExpanded,
+  onConfirmationExpandedChange,
+  confirmationMaxHeight,
   copiedItemTip,
   showAugPicker,
   setShowAugPicker,
@@ -83,7 +84,8 @@ export const HudTopControlBar: React.FC<HudTopControlBarProps> = ({
 }) => {
   const nextStep = advice?.immediateNextItem
   const nextItem = nextStep ? items[nextStep.itemId] : null
-  const blocked = shoppingAvailability(gameState).status === 'blocked'
+  const needsConfirmation = shoppingAvailability(gameState).status === 'blocked'
+  const blocked = needsConfirmation || hasActiveAugmentOffer(gameState)
 
   return (
     <div
@@ -202,8 +204,10 @@ export const HudTopControlBar: React.FC<HudTopControlBarProps> = ({
         </div>
       </div>
 
-      {!isChampSelect && blocked && gameState.connectionMode !== 'disconnected' && (
+      {!isChampSelect && needsConfirmation && gameState.connectionMode !== 'disconnected' && (
         <HudAugmentConfirmation gameState={gameState} augments={augments}
+          expanded={confirmationExpanded} onExpandedChange={onConfirmationExpandedChange}
+          maxHeight={confirmationMaxHeight}
           enterInteractive={enterInteractive} leaveInteractive={leaveInteractive} />
       )}
       {showShoppingDrawer && !isChampSelect && advice && !blocked && (
@@ -219,9 +223,6 @@ export const HudTopControlBar: React.FC<HudTopControlBarProps> = ({
           opacityMode={opacityMode}
           densityMode={densityMode}
           copiedItemTip={copiedItemTip}
-          aiBriefBusy={aiBriefBusy}
-          requestAiBrief={requestAiBrief}
-          aiBrief={aiBrief}
           showAugPicker={showAugPicker}
           setShowAugPicker={setShowAugPicker}
           augSearchQuery={augSearchQuery}

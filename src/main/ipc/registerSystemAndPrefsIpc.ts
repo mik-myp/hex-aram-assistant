@@ -4,11 +4,11 @@ import { join } from 'node:path'
 import { app, clipboard, dialog, ipcMain, session, shell } from 'electron'
 import {
   buildConfigBackupJson,
-  DEFAULT_AI_SETTINGS,
+  DEFAULT_APP_SETTINGS,
   DEFAULT_USER_PREFERENCES,
   parseConfigBackupJson
 } from '@shared/configSchema'
-import type { AiSettings, UserPreferences, WindowBoundsRect } from '@shared/types'
+import type { AppSettings, UserPreferences, WindowBoundsRect } from '@shared/types'
 import { triggerManualHudOcr } from '../game/visionLoop'
 import { checkWindowsElevationParity, relaunchAsWindowsAdmin } from '../game/windowTracker'
 import { readLocalMatchHistory } from '../data/matchHistoryStore'
@@ -41,7 +41,7 @@ export function registerSystemAndPrefsIpc(): void {
     }
   }
 
-  ipcMain.handle('settings:save', async (_, next: AiSettings) =>
+  ipcMain.handle('settings:save', async (_, next: AppSettings) =>
     saveSettingsToDisk(next, () => registerGlobalShortcuts(shortcutCallbacks))
   )
 
@@ -59,7 +59,7 @@ export function registerSystemAndPrefsIpc(): void {
       onboardingDismissed: true
     })
     const nextSettings = await saveSettingsToDisk(
-      { ...DEFAULT_AI_SETTINGS, apiKey: runtime.currentSettings.apiKey },
+      { ...DEFAULT_APP_SETTINGS },
       () => registerGlobalShortcuts(shortcutCallbacks)
     )
     return { settings: nextSettings, prefs: nextPrefs, shortcutStatus: runtime.shortcutStatus }
@@ -80,7 +80,7 @@ export function registerSystemAndPrefsIpc(): void {
       buildConfigBackupJson(runtime.currentPrefs, runtime.currentSettings),
       'utf-8'
     )
-    return { ok: true, message: '已导出配置备份（API Key 已自动脱敏剔除）' }
+    return { ok: true, message: '已导出偏好与快捷键配置备份' }
   })
 
   ipcMain.handle('prefs:import-config', async () => {
@@ -95,7 +95,7 @@ export function registerSystemAndPrefsIpc(): void {
     if (res.canceled || res.filePaths.length === 0) return { ok: false, message: '已取消导入' }
     try {
       const raw = await readFile(res.filePaths[0], 'utf-8')
-      const parsed = parseConfigBackupJson(raw, runtime.currentSettings.apiKey)
+      const parsed = parseConfigBackupJson(raw)
       const nextPrefs = await savePrefsToDisk(parsed.prefs)
       const nextSettings = await saveSettingsToDisk(parsed.settings, () =>
         registerGlobalShortcuts(shortcutCallbacks)

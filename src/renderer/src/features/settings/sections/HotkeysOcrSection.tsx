@@ -1,6 +1,6 @@
 import React from 'react'
 import type {
-  AiSettings,
+  AppSettings,
   OcrEngineMode,
   ShortcutStatusMap,
   UserPreferences
@@ -24,10 +24,10 @@ const OCR_ENGINE_ITEMS: Array<{ value: OcrEngineMode; label: string }> = [
 ]
 
 interface HotkeysOcrSectionProps {
-  settings: AiSettings
+  settings: AppSettings
   prefs: UserPreferences
   shortcutStatus: ShortcutStatusMap | null
-  onPatchSettings: (patch: Partial<AiSettings>) => Promise<void>
+  onPatchSettings: (patch: Partial<AppSettings>) => Promise<void>
   onPatchPref: (patch: Partial<UserPreferences>) => Promise<void>
 }
 

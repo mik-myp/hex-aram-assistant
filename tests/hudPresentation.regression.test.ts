@@ -1,0 +1,115 @@
+import { describe, expect, it } from 'vitest'
+import {
+  confirmationPanelMaxHeight,
+  hasActiveAugmentOffer,
+  hudSessionReducer,
+  INITIAL_HUD_SESSION,
+  shouldShowShoppingDrawer
+} from '../src/renderer/src/features/hud/hudPresentation'
+import { computeGameAugmentCardBoxesForCount } from '../src/shared/layoutGeometry'
+import type { AugmentSelectionState } from '../src/shared/types'
+import { makeGameState } from './helpers/regressionFixtures'
+
+function confirmedState(isDead = true) {
+  return makeGameState({
+    connectionMode: 'live-in-game', myHeroId: '22', isDead,
+    pickedAugmentIds: ['2087'],
+    augmentSelection: { phase: 'confirmed', milestone: 3, offerId: 'offer-1', candidateIds: [] }
+  })
+}
+
+describe('HUD shopping and selection precedence', () => {
+  it('keeps a manual collapse across state updates, respawns and repeated deaths', () => {
+    let session = hudSessionReducer(INITIAL_HUD_SESSION, { type: 'game-state', state: confirmedState() })
+    expect(shouldShowShoppingDrawer(session.gameState!, session.drawerPreference, true)).toBe(true)
+    session = hudSessionReducer(session, { type: 'set-drawer', expanded: false })
+    for (const isDead of [true, false, false, true, true, false, true]) {
+      session = hudSessionReducer(session, { type: 'game-state', state: confirmedState(isDead) })
+      expect(session.drawerPreference).toBe('collapsed')
+      expect(shouldShowShoppingDrawer(session.gameState!, session.drawerPreference, true)).toBe(false)
+    }
+    session = hudSessionReducer(session, { type: 'set-drawer', expanded: true })
+    expect(shouldShowShoppingDrawer(session.gameState!, session.drawerPreference, true)).toBe(true)
+  })
+
+  it('also remembers a collapse made while alive', () => {
+    let session = hudSessionReducer(INITIAL_HUD_SESSION, { type: 'game-state', state: confirmedState(false) })
+    session = hudSessionReducer(session, { type: 'set-drawer', expanded: true })
+    session = hudSessionReducer(session, { type: 'set-drawer', expanded: false })
+    session = hudSessionReducer(session, { type: 'game-state', state: confirmedState() })
+    expect(shouldShowShoppingDrawer(session.gameState!, session.drawerPreference, true)).toBe(false)
+  })
+
+  it('ends a manual death-panel expansion on respawn, while keeping automatic mode available', () => {
+    let session = hudSessionReducer(INITIAL_HUD_SESSION, { type: 'game-state', state: confirmedState() })
+    session = hudSessionReducer(session, { type: 'set-drawer', expanded: true })
+    session = hudSessionReducer(session, { type: 'game-state', state: confirmedState(false) })
+    expect(session.drawerPreference).toBe('auto')
+    expect(shouldShowShoppingDrawer(session.gameState!, session.drawerPreference, true)).toBe(false)
+    session = hudSessionReducer(session, { type: 'game-state', state: confirmedState() })
+    expect(shouldShowShoppingDrawer(session.gameState!, session.drawerPreference, true)).toBe(true)
+  })
+
+  it.each(['unobserved', 'offered', 'pending-confirmation'] as const)(
+    'blocks the shopping panel during %s, including after an explicit expansion', (phase) => {
+      const state = confirmedState()
+      state.augmentSelection = { ...state.augmentSelection!, phase }
+      expect(shouldShowShoppingDrawer(state, 'auto', true)).toBe(false)
+      expect(shouldShowShoppingDrawer(state, 'expanded', true)).toBe(false)
+    }
+  )
+
+  it('suppresses shopping immediately when card anchors arrive, independently of advice loading', () => {
+    const state = confirmedState()
+    state.cardSlots = [{ augmentId: '1205', slotIndex: 0, xRatio: 0.3, yRatio: 0.3 }]
+    expect(hasActiveAugmentOffer(state)).toBe(true)
+    expect(shouldShowShoppingDrawer(state, 'expanded', true)).toBe(false)
+    state.cardSlots = []
+    state.candidateAugmentIds = ['1205']
+    expect(shouldShowShoppingDrawer(state, 'expanded', true)).toBe(false)
+  })
+
+  it('restores the previous manual choice after selection confirmation', () => {
+    for (const expanded of [true, false]) {
+      let session = hudSessionReducer(INITIAL_HUD_SESSION, { type: 'game-state', state: confirmedState() })
+      session = hudSessionReducer(session, { type: 'set-drawer', expanded })
+      const pending = confirmedState()
+      pending.augmentSelection = { ...pending.augmentSelection!, phase: 'pending-confirmation' }
+      session = hudSessionReducer(session, { type: 'game-state', state: pending })
+      expect(shouldShowShoppingDrawer(session.gameState!, session.drawerPreference, true)).toBe(false)
+      session = hudSessionReducer(session, { type: 'game-state', state: confirmedState() })
+      expect(shouldShowShoppingDrawer(session.gameState!, session.drawerPreference, true)).toBe(expanded)
+    }
+  })
+
+  it('respects the feature switch and hides shopping outside gameplay', () => {
+    const state = confirmedState()
+    expect(shouldShowShoppingDrawer(state, 'expanded', false)).toBe(false)
+    for (const connectionMode of ['disconnected', 'lcu-champ-select'] as const) {
+      expect(shouldShowShoppingDrawer({ ...state, connectionMode }, 'expanded', true)).toBe(false)
+    }
+    expect(shouldShowShoppingDrawer({ ...state, connectionMode: 'simulator', simulatorScene: 'champ-select' }, 'expanded', true)).toBe(false)
+  })
+
+  it('does not confuse a broad death milestone with a visible augment offer', () => {
+    const state = { ...confirmedState(), isAugmentMilestone: true }
+    expect(hasActiveAugmentOffer(state)).toBe(false)
+    expect(shouldShowShoppingDrawer(state, 'auto', true)).toBe(true)
+    state.augmentSelection = { ...state.augmentSelection!, phase: 'offered' } as AugmentSelectionState
+    expect(hasActiveAugmentOffer(state)).toBe(true)
+  })
+
+  it('keeps the expanded confirmation scroll area above game cards at supported small viewports', () => {
+    for (const height of [720, 900, 1080]) {
+      for (const userScale of [0.8, 1, 1.3]) {
+        for (const offsetY of [-8, 0, 8]) {
+          const scale = Math.max(0.66, height / 1080) * userScale
+          const cardTop = computeGameAugmentCardBoxesForCount(1280, height, 4, 0, offsetY)[0].cardFrame.y
+          const barTop = Math.round(8 * scale)
+          const panelHeight = confirmationPanelMaxHeight(cardTop, barTop, scale)
+          expect(barTop + (44 + panelHeight) * scale).toBeLessThan(cardTop)
+        }
+      }
+    }
+  })
+})

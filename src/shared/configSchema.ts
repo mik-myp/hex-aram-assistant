@@ -1,6 +1,5 @@
 import type {
-  AiSettings,
-  AiToneStyle,
+  AppSettings,
   HeroRole,
   HudDensityMode,
   OcrEngineMode,
@@ -9,14 +8,13 @@ import type {
   UserPreferences
 } from './types'
 
-export const CURRENT_CONFIG_SCHEMA_VERSION = 2
+export const CURRENT_CONFIG_SCHEMA_VERSION = 3
 
 const VALID_ROLES = new Set<HeroRole>(['mage', 'marksman', 'tank', 'fighter', 'assassin', 'support'])
 const VALID_OPACITY = new Set<OverlayOpacityMode>(['solid', 'glass', 'clear'])
 const VALID_DENSITY = new Set<HudDensityMode>(['detailed', 'compact'])
 const VALID_FONT_SCALE = new Set<UiFontScale>(['normal', 'comfortable', 'large'])
 const VALID_OCR_MODE = new Set<OcrEngineMode>(['auto', 'tesseract'])
-const VALID_TONE = new Set<AiToneStyle>(['concise', 'witty', 'beginner'])
 
 export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   schemaVersion: CURRENT_CONFIG_SCHEMA_VERSION,
@@ -46,13 +44,7 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   hudOffsetY: 0
 }
 
-export const DEFAULT_AI_SETTINGS: AiSettings = {
-  enabled: true,
-  providerName: 'DeepSeek 官方',
-  baseUrl: 'https://api.deepseek.com/v1',
-  apiKey: '',
-  model: 'deepseek-chat',
-  toneStyle: 'concise',
+export const DEFAULT_APP_SETTINGS: AppSettings = {
   shortcutOverlay: 'Alt+H',
   shortcutOcr: 'Alt+S'
 }
@@ -65,11 +57,6 @@ function clampFinite(val: unknown, min: number, max: number, fallback: number): 
 
 function asBool(val: unknown, fallback: boolean): boolean {
   return typeof val === 'boolean' ? val : fallback
-}
-
-function asCleanString(val: unknown, fallback: string, maxLen = 256): string {
-  if (typeof val !== 'string') return fallback
-  return val.trim().slice(0, maxLen)
 }
 
 /**
@@ -201,32 +188,17 @@ export function sanitizeUserPreferences(raw: unknown): UserPreferences {
   }
 }
 
-export function sanitizeAiSettings(raw: unknown): AiSettings {
+export function sanitizeAppSettings(raw: unknown): AppSettings {
   const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
-
-  const toneStyle =
-    typeof src.toneStyle === 'string' && VALID_TONE.has(src.toneStyle as AiToneStyle)
-      ? (src.toneStyle as AiToneStyle)
-      : DEFAULT_AI_SETTINGS.toneStyle
-
   return {
-    enabled: asBool(src.enabled, DEFAULT_AI_SETTINGS.enabled),
-    providerName:
-      asCleanString(src.providerName, DEFAULT_AI_SETTINGS.providerName, 80) ||
-      DEFAULT_AI_SETTINGS.providerName,
-    baseUrl:
-      asCleanString(src.baseUrl, DEFAULT_AI_SETTINGS.baseUrl, 240) || DEFAULT_AI_SETTINGS.baseUrl,
-    apiKey: typeof src.apiKey === 'string' ? src.apiKey.trim().slice(0, 260) : '',
-    model: asCleanString(src.model, DEFAULT_AI_SETTINGS.model, 120) || DEFAULT_AI_SETTINGS.model,
-    toneStyle,
     shortcutOverlay:
       typeof src.shortcutOverlay === 'string'
         ? src.shortcutOverlay.trim().slice(0, 64)
-        : DEFAULT_AI_SETTINGS.shortcutOverlay,
+        : DEFAULT_APP_SETTINGS.shortcutOverlay,
     shortcutOcr:
       typeof src.shortcutOcr === 'string'
         ? src.shortcutOcr.trim().slice(0, 64)
-        : DEFAULT_AI_SETTINGS.shortcutOcr
+        : DEFAULT_APP_SETTINGS.shortcutOcr
   }
 }
 
@@ -235,26 +207,21 @@ export interface ConfigBackupEnvelope {
   schemaVersion: number
   exportedAt: string
   prefs: UserPreferences
-  settings: Omit<AiSettings, 'apiKey'>
+  settings: AppSettings
 }
 
-export function buildConfigBackupJson(prefs: UserPreferences, settings: AiSettings): string {
-  const { apiKey: _redacted, ...safeSettings } = sanitizeAiSettings(settings)
-  void _redacted
+export function buildConfigBackupJson(prefs: UserPreferences, settings: AppSettings): string {
   const payload: ConfigBackupEnvelope = {
     app: 'HexBuddy',
     schemaVersion: CURRENT_CONFIG_SCHEMA_VERSION,
     exportedAt: new Date().toISOString(),
     prefs: sanitizeUserPreferences(prefs),
-    settings: safeSettings
+    settings: sanitizeAppSettings(settings)
   }
   return JSON.stringify(payload, null, 2)
 }
 
-export function parseConfigBackupJson(
-  jsonText: string,
-  existingApiKey: string
-): { prefs: UserPreferences; settings: AiSettings } {
+export function parseConfigBackupJson(jsonText: string): { prefs: UserPreferences; settings: AppSettings } {
   const parsed = JSON.parse(jsonText) as Record<string, unknown>
   if (!parsed || typeof parsed !== 'object') {
     throw new Error('配置文件格式无效')
@@ -266,12 +233,6 @@ export function parseConfigBackupJson(
       : {}
 
   const prefs = sanitizeUserPreferences(rawPrefs)
-  const settings = sanitizeAiSettings({
-    ...rawSettings,
-    apiKey:
-      typeof rawSettings.apiKey === 'string' && rawSettings.apiKey.trim()
-        ? rawSettings.apiKey
-        : existingApiKey
-  })
+  const settings = sanitizeAppSettings(rawSettings)
   return { prefs, settings }
 }

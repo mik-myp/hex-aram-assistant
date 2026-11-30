@@ -3,13 +3,13 @@ import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { app, type BrowserWindow, clipboard, session, type Tray } from 'electron'
 import {
-  DEFAULT_AI_SETTINGS,
+  DEFAULT_APP_SETTINGS,
   DEFAULT_USER_PREFERENCES,
-  sanitizeAiSettings,
+  sanitizeAppSettings,
   sanitizeUserPreferences
 } from '@shared/configSchema'
 import type {
-  AiSettings,
+  AppSettings,
   AugmentOfferSlotIndex,
   CacheStatsInfo,
   GameLiveState,
@@ -69,8 +69,8 @@ export const runtime = {
   shortcutRecordingPaused: false,
   clipboardRestoreTimer: null as NodeJS.Timeout | null,
   shortcutStatus: {
-    overlay: { accelerator: DEFAULT_AI_SETTINGS.shortcutOverlay, registered: false },
-    ocr: { accelerator: DEFAULT_AI_SETTINGS.shortcutOcr, registered: false }
+    overlay: { accelerator: DEFAULT_APP_SETTINGS.shortcutOverlay, registered: false },
+    ocr: { accelerator: DEFAULT_APP_SETTINGS.shortcutOcr, registered: false }
   } as ShortcutStatusMap,
 
   gameState: {
@@ -91,7 +91,7 @@ export const runtime = {
     lastUpdatedAt: Date.now()
   } as GameLiveState,
 
-  currentSettings: { ...DEFAULT_AI_SETTINGS } as AiSettings,
+  currentSettings: { ...DEFAULT_APP_SETTINGS } as AppSettings,
   currentPrefs: { ...DEFAULT_USER_PREFERENCES } as UserPreferences
 }
 
@@ -107,9 +107,16 @@ export async function loadSettingsAndPrefs(): Promise<void> {
   const sp = getSettingsPath()
   if (existsSync(sp)) {
     try {
-      runtime.currentSettings = sanitizeAiSettings(JSON.parse(await readFile(sp, 'utf-8')))
+      const saved: unknown = JSON.parse(await readFile(sp, 'utf-8'))
+      runtime.currentSettings = sanitizeAppSettings(saved)
+      if (JSON.stringify(saved) !== JSON.stringify(runtime.currentSettings)) {
+        // Rewrite old settings with the current whitelist, removing obsolete credentials.
+        await saveSettingsToDisk(runtime.currentSettings).catch(() => {
+          logDiag('SETTINGS', 'Could not rewrite legacy settings; sanitized shortcut settings remain active')
+        })
+      }
     } catch {
-      runtime.currentSettings = { ...DEFAULT_AI_SETTINGS }
+      runtime.currentSettings = { ...DEFAULT_APP_SETTINGS }
     }
   }
   const pp = getPrefsPath()
@@ -123,10 +130,10 @@ export async function loadSettingsAndPrefs(): Promise<void> {
 }
 
 export async function saveSettingsToDisk(
-  next: AiSettings,
+  next: AppSettings,
   onAfterSave?: () => void
-): Promise<AiSettings> {
-  runtime.currentSettings = sanitizeAiSettings(next)
+): Promise<AppSettings> {
+  runtime.currentSettings = sanitizeAppSettings(next)
   const p = getSettingsPath()
   await mkdir(dirname(p), { recursive: true })
   await writeFile(p, JSON.stringify(runtime.currentSettings, null, 2), 'utf-8')

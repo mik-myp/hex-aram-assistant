@@ -1,5 +1,5 @@
 import React from 'react'
-import { ArrowRight, ChevronUp, Flame, Loader2, Plus, Search, ShieldAlert, Sparkles } from 'lucide-react'
+import { ArrowRight, ChevronUp, Flame, Plus, Search, ShieldAlert } from 'lucide-react'
 import type {
   AugmentMeta,
   HeroMeta,
@@ -22,9 +22,6 @@ interface HudFountainRoadmapProps {
   opacityMode: OverlayOpacityMode
   densityMode: HudDensityMode
   copiedItemTip: string | null
-  aiBriefBusy: boolean
-  requestAiBrief: () => Promise<void>
-  aiBrief: string | null
   showAugPicker: boolean
   setShowAugPicker: React.Dispatch<React.SetStateAction<boolean>>
   augSearchQuery: string
@@ -48,9 +45,6 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
   opacityMode,
   densityMode,
   copiedItemTip,
-  aiBriefBusy,
-  requestAiBrief,
-  aiBrief,
   showAugPicker,
   setShowAugPicker,
   augSearchQuery,
@@ -140,18 +134,6 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
 
         <div className="flex items-center gap-1.5 shrink-0">
           <button
-            onClick={() => void requestAiBrief()}
-            disabled={aiBriefBusy}
-            className="px-2.5 py-0.5 rounded-full bg-[#C8AA6E]/20 hover:bg-[#C8AA6E]/35 border border-[#C8AA6E]/45 text-[11px] text-[#E2C992] flex items-center gap-1 cursor-pointer shrink-0"
-          >
-            {aiBriefBusy ? (
-              <Loader2 className="w-3 h-3 animate-spin" />
-            ) : (
-              <Sparkles className="w-3 h-3" />
-            )}
-            <span>AI 锦囊</span>
-          </button>
-          <button
             type="button"
             onClick={onCollapse}
             title="收起泉水面板（不影响观战）"
@@ -163,11 +145,6 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
         </div>
       </div>
 
-      {aiBrief && (
-        <div className="px-3 py-2 rounded bg-black/55 border border-[#0AC8B9]/40 text-[11px] text-[#F0E6D2] whitespace-pre-wrap">
-          {aiBrief}
-        </div>
-      )}
       <div className="text-[11px] text-[#5CF2E5]">{advice.route.title} · {advice.shopping.reason}
         {advice.route.warning && <span className="text-amber-200"> · {advice.route.warning}</span>}
       </div>

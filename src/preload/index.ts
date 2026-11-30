@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, webFrame } from 'electron'
 import type {
-  AiSettings,
+  AppSettings,
   AppUpdateState,
   AugmentMeta,
   AugmentOfferSlotIndex,
@@ -28,7 +28,7 @@ export interface HexBuddyApi {
     augments: Record<string, AugmentMeta>
     items: Record<string, ItemMeta>
     gameState: GameLiveState
-    settings: AiSettings
+    settings: AppSettings
     prefs: UserPreferences
     shortcutStatus: ShortcutStatusMap
     updateState: AppUpdateState
@@ -84,19 +84,12 @@ export interface HexBuddyApi {
   captureScreenOcr: () => Promise<OcrRecognizeResult>
   recognizeImageOcr: (imageDataUrl: string) => Promise<OcrRecognizeResult>
   getTacticalAdvice: (selectedHeroId: string | null) => Promise<TacticalAdvice>
-  askLlmAdvisor: (
-    selectedHeroId: string | null,
-    userQuestion?: string
-  ) => Promise<{ ok: boolean; content: string }>
-  testAiConnection: (
-    draftSettings: AiSettings
-  ) => Promise<{ ok: boolean; latencyMs: number; message: string }>
-  saveSettings: (next: AiSettings) => Promise<AiSettings>
+  saveSettings: (next: AppSettings) => Promise<AppSettings>
   savePrefs: (next: Partial<UserPreferences>) => Promise<UserPreferences>
   getShortcutStatus: () => Promise<ShortcutStatusMap>
   setShortcutRecording: (paused: boolean) => Promise<void>
   resetAllToDefaults: () => Promise<{
-    settings: AiSettings
+    settings: AppSettings
     prefs: UserPreferences
     shortcutStatus: ShortcutStatusMap
   }>
@@ -104,7 +97,7 @@ export interface HexBuddyApi {
   importConfigFile: () => Promise<{
     ok: boolean
     message: string
-    settings?: AiSettings
+    settings?: AppSettings
     prefs?: UserPreferences
     shortcutStatus?: ShortcutStatusMap
   }>
@@ -137,7 +130,7 @@ export interface HexBuddyApi {
   onGameStateUpdated: (cb: (state: GameLiveState) => void) => () => void
   onOcrResult: (cb: (res: OcrRecognizeResult) => void) => () => void
   onPrefsUpdated: (cb: (prefs: UserPreferences) => void) => () => void
-  onSettingsUpdated: (cb: (settings: AiSettings) => void) => () => void
+  onSettingsUpdated: (cb: (settings: AppSettings) => void) => () => void
   onUpdateStateChanged: (cb: (state: AppUpdateState) => void) => () => void
   onWindowMaximizedChanged: (cb: (maximized: boolean) => void) => () => void
 }
@@ -167,10 +160,7 @@ const api: HexBuddyApi = {
   updateAugments: (payload) => ipcRenderer.invoke('game:update-augments', payload),
   captureScreenOcr: () => ipcRenderer.invoke('ocr:capture-screen'),
   recognizeImageOcr: (imageDataUrl) => ipcRenderer.invoke('ocr:recognize-image', imageDataUrl),
-  getTacticalAdvice: (selectedHeroId) => ipcRenderer.invoke('ai:get-tactical-advice', selectedHeroId),
-  askLlmAdvisor: (selectedHeroId, userQuestion) =>
-    ipcRenderer.invoke('ai:ask-llm', selectedHeroId, userQuestion),
-  testAiConnection: (draftSettings) => ipcRenderer.invoke('ai:test-connection', draftSettings),
+  getTacticalAdvice: (selectedHeroId) => ipcRenderer.invoke('game:get-tactical-advice', selectedHeroId),
   saveSettings: (next) => ipcRenderer.invoke('settings:save', next),
   savePrefs: (next) => ipcRenderer.invoke('prefs:save', next),
   getShortcutStatus: () => ipcRenderer.invoke('shortcuts:get-status'),
@@ -215,7 +205,7 @@ const api: HexBuddyApi = {
     return () => ipcRenderer.removeListener('prefs:updated', handler)
   },
   onSettingsUpdated: (cb) => {
-    const handler = (_: unknown, settings: AiSettings): void => cb(settings)
+    const handler = (_: unknown, settings: AppSettings): void => cb(settings)
     ipcRenderer.on('settings:updated', handler)
     return () => ipcRenderer.removeListener('settings:updated', handler)
   },

@@ -87,12 +87,6 @@ const QUICK_SETTINGS_ENTRIES: Array<{
     keywords: 'data xintai gaowan huancun 心态 高玩 分段 缓存 剪贴板'
   },
   {
-    section: 'ai',
-    title: 'AI 战局一句话锦囊与连通测速',
-    subtitle: '配置 DeepSeek / 硅基流动 / 通义千问 / Ollama 与毒舌/保姆风格',
-    keywords: 'ai llm deepseek ollama key 锦囊 模型 测速'
-  },
-  {
     section: 'about',
     title: '在线版本升级与环境健康度诊断',
     subtitle: '检查新版本、查看中文更新日志与导出脱敏排障摘要',

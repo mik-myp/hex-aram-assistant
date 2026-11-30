@@ -24,6 +24,7 @@
     "src/preload/**/*",
     "src/shared/**/*",
     "src/renderer/src/features/hud/components/SpatialCardBadge.tsx",
+    "src/renderer/src/features/hud/hudPresentation.ts",
     "tests/**/*"
   ]
 }
