@@ -33,7 +33,7 @@
 - **BUG-027，P1**：原 `ocr:capture-screen` IPC 直接识屏写候选，绕过快捷键通路已有的缓存失效处理；导入图片也会覆盖当前实战候选。统一入口并增加实际 IPC handler 回归；截图分析结果只可回填演练状态，不作为当前游戏画面证据。此项按代码路径审查登记，不冒充已进行 Windows 实机复现。
 - **BUG-028，P1**：原 Windows 冒烟用构造时标题 `FindWindowW`，生产页加载后的标题不同，导致门禁在真实打包前失败。工程审查在锁定 Electron 的本机探针核实标题变化；改用 `getNativeWindowHandle()` 直接取本窗口 HWND，Windows 分支仍需实际 runner 验证。
 - **BUG-029，P2**：本地玩家匹配将完整 Riot ID 与显示名用 OR 合并，排在前面的同名不同 tag 玩家会被误认；英雄集合校验无法区分本地玩家是谁。实际 `ReadOnlyLiveWatcher` 回归先失败：期待英雄 1，实际为 222；改为完整 ID 唯一精确匹配，缺失时才允许无冲突的唯一弱标识，删除取第一位玩家的兜底，并补身份优先级回归。
-- **BUG-030，P1（验收门禁）**：首次真实 Windows runner 在创建 OCR 合成样图后，离屏窗口的 `capturePage()` 抛出 `UnknownVizError`，导致安装打包被门禁正确阻止。此前生产 HUD 截图、Win32 HWND／几何、快捷键检查均通过。样图改用前面 HUD 已通过的隐藏普通窗口截图路径，增加非空断言及独立检查名称，保留 PNG 供诊断；不跳过 OCR 或弱化失败门禁。修复等待新提交 Windows 执行验证。
+- **BUG-030，P1（验收门禁）**：首次真实 Windows runner 在创建 OCR 合成样图后，离屏窗口的 `capturePage()` 抛出 `UnknownVizError`，导致安装打包被门禁正确阻止。此前生产 HUD 截图、Win32 HWND／几何、快捷键检查均通过。第一次改用隐藏普通窗口及 `stayHidden` 后，Windows [46469541711](https://github.com/mik-myp/hex-aram-assistant/actions/runs/46469541711) 仍失败；随后本地离屏 `paint` 探针还取得空首帧，均保留为失败尝试，不能写作修复成功。最终将 OCR 样图改为固定的 900×180 文本 PNG，增加跨平台解码／尺寸断言，保留输出图；生产 HUD 页面真实截图仍单独验证。这样不再将临时样图窗口的合成表面时序与 OCR 结果混作一次验收，不跳过 OCR，期待识别 `HELLO WORLD` 的断言保持不变。等待本地与远端验证。
 
 ## 本轮验证与发布结果
 

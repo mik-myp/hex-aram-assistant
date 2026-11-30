@@ -137,6 +137,14 @@ async function run(): Promise<void> {
     assert.equal(runtime.shortcutRecordingPaused, false)
     assert.equal(globalShortcut.isRegistered(runtime.currentSettings.shortcutOverlay), true)
   })
+  // Fixed pixels keep the OCR check independent of first-paint/compositor timing.
+  // The production HUD screenshot remains covered separately above.
+  const ocrFixture = nativeImage.createFromPath(resolve('tests/fixtures/ocr-hello-world.png'))
+  await check('fixed synthetic OCR fixture decodes to the expected image', async () => {
+    assert.equal(ocrFixture.isEmpty(), false)
+    assert.deepEqual(ocrFixture.getSize(), { width: 900, height: 180 })
+    await writeFile(join(reportDir, 'ocr-fixture.png'), ocrFixture.toPNG())
+  })
   if (process.platform === 'win32') {
     await check('Win32 own-window client geometry', () => {
       const api = getWin32()!
@@ -148,18 +156,7 @@ async function run(): Promise<void> {
       assert.ok(api.GetClientRect(handle, rect))
       assert.ok(rect.right > rect.left && rect.bottom > rect.top)
     })
-    let image = nativeImage.createEmpty()
-    await check('Windows OCR fixture renders and captures a nonempty image', async () => {
-      // Use the same hidden compositor capture as the production HUD check above.
-      // Offscreen capturePage fails with UnknownVizError on the Windows runner.
-      const imageWindow = new BrowserWindow({ width: 900, height: 180, show: false, frame: false })
-      windows.push(imageWindow)
-      await imageWindow.loadURL('data:text/html,' + encodeURIComponent('<body style="margin:0;background:white;color:black;font:64px Arial">HELLO WORLD</body>'))
-      image = await imageWindow.webContents.capturePage(undefined, { stayHidden: true })
-      assert.equal(image.isEmpty(), false)
-      await writeFile(join(reportDir, 'ocr-fixture.png'), image.toPNG())
-    })
-    const result = await tryWindowsNativeOcrOnBuffer(image.toPNG(), image.getSize().width, {})
+    const result = await tryWindowsNativeOcrOnBuffer(ocrFixture.toPNG(), ocrFixture.getSize().width, {})
     if (result.status === 'unsupported') checks.push({ name: 'Windows native OCR', status: 'skipped', detail: 'WinRT OCR/language pack unavailable; requires a supported Windows test machine' })
     else await check('Windows native OCR synthetic image', () => {
       assert.equal(result.status, 'ok')
