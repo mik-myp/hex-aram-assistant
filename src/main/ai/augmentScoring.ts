@@ -9,7 +9,6 @@ import type {
   ThreatRadar
 } from '@shared/types'
 import {
-  classifySampleConfidence,
   evaluateSpecialConflicts,
   findGoldenAugmentCombo
 } from './augmentCombos'
@@ -29,7 +28,7 @@ const CROSS_TAG_SYNERGY: Record<string, string[]> = {
 }
 
 interface ScoreFactor {
-  delta: number
+  deltaPoints: number
   tag?: string
   reason: string
   priority: number
@@ -77,6 +76,7 @@ export interface AugmentScoringOptions {
   activeArchetype?: ArchetypeCard | null
   favoriteAugmentIds?: string[]
   blacklistedAugmentIds?: string[]
+  includeRoutePreview?: boolean
 }
 
 export function evaluateSituationalAugments(
@@ -108,25 +108,22 @@ export function evaluateSituationalAugments(
       const meta = bundle.augments[augId]
       if (!meta) return null
 
-      const stat = statMap.get(augId)
-      const sampleGames = stat?.games ?? 0
-      const confidenceLevel = classifySampleConfidence(sampleGames)
+      const row = statMap.get(augId)
+      const stat = row && row.games > 0 && Number.isFinite(row.smoothedWinRate) ? row : undefined
+      const statistics = stat ? { games: stat.games, wins: stat.wins,
+        observedWinRate: stat.rawWinRate, smoothedWinRate: stat.smoothedWinRate,
+        deltaFromHero: stat.deltaWinRate, lowSample: stat.lowSample } : null
       const traits = classifyCardTraits(meta)
-
-      let baseWr = stat?.smoothedWinRate ?? guide.hero.smoothedWinRate - 0.008
-      const deltaWr = stat?.deltaWinRate ?? -0.008
-      if (!stat) {
-        if (ctx.effectiveStyle === 'TANK' && traits.isTankCard) baseWr += 0.008
-        else if (ctx.effectiveStyle === 'AP' && traits.isApFriendly) baseWr += 0.008
-        else if (
-          ctx.effectiveStyle.startsWith('AD_') &&
-          traits.isAdFriendly
-        ) {
-          baseWr += 0.008
-        }
-      }
-
+      const baseline = (stat?.smoothedWinRate ?? guide.hero.smoothedWinRate) * 100
+      const deltaWr = stat?.deltaWinRate ?? 0
       const factors: ScoreFactor[] = []
+      if (!stat) {
+        factors.push({ deltaPoints: -0.8, reason: '暂无有效单卡统计，仅用英雄基准与机制规则排序', priority: 95 })
+        if ((ctx.effectiveStyle === 'TANK' && traits.isTankCard) ||
+          (ctx.effectiveStyle === 'AP' && traits.isApFriendly) ||
+          (ctx.effectiveStyle.startsWith('AD_') && traits.isAdFriendly))
+          factors.push({ deltaPoints: 0.8, reason: '机制与当前装备方向相容', priority: 30 })
+      }
       let hasConflict = false
       let comboName: string | undefined
       const userPreference: 'favorite' | 'blacklisted' | undefined = favAugSet.has(augId)
@@ -135,10 +132,10 @@ export function evaluateSituationalAugments(
           ? 'blacklisted'
           : undefined
 
-      if (confidenceLevel === 'low' && deltaWr > 0.02) {
+      if (stat?.lowSample && deltaWr > 0.02) {
         factors.push({
-          delta: -0.008,
-          reason: `样本较少(${sampleGames}场)，胜率保守折算`,
+          deltaPoints: -0.8,
+          reason: `低样本(${stat.games}场)，仅保守修正推荐分，不改动观测胜率`,
           priority: 1
         })
       }
@@ -148,7 +145,7 @@ export function evaluateSituationalAugments(
       if (conflict) {
         hasConflict = conflict.hardConflict
         factors.push({
-          delta: conflict.penalty,
+          deltaPoints: conflict.penaltyPoints,
           tag: conflict.tag,
           reason: conflict.reason,
           priority: conflict.hardConflict ? 100 : 85
@@ -161,7 +158,7 @@ export function evaluateSituationalAugments(
         if (golden) {
           comboName = golden.comboName
           factors.push({
-            delta: golden.bonus,
+            deltaPoints: golden.bonusPoints,
             tag: `⚡ 组合·${golden.comboName}`,
             reason: golden.reason,
             priority: 88
@@ -171,10 +168,10 @@ export function evaluateSituationalAugments(
             pm.tags.some((t) => t !== 'general' && meta.tags.includes(t))
           )
           if (directMatches.length > 0) {
-            const synBonus = Math.min(0.03, 0.018 + (directMatches.length - 1) * 0.01)
+            const synBonus = Math.min(3, 1.8 + (directMatches.length - 1))
             const names = directMatches.map((m) => m.name).slice(0, 2).join('+')
             factors.push({
-              delta: synBonus,
+              deltaPoints: synBonus,
               tag: `🔗 联动${directMatches[0].name}`,
               reason: `深度联动已拿【${names}】成体系`,
               priority: 72
@@ -185,7 +182,7 @@ export function evaluateSituationalAugments(
             )
             if (crossMatch) {
               factors.push({
-                delta: 0.012,
+                deltaPoints: 1.2,
                 tag: `🔗 配合${crossMatch.name}`,
                 reason: `跨系协同已拿【${crossMatch.name}】`,
                 priority: 52
@@ -199,24 +196,24 @@ export function evaluateSituationalAugments(
       if (!hasConflict && activeArchetype) {
         if (archCoreSet.has(augId)) {
           factors.push({
-            delta: 0.024,
+            deltaPoints: 2.4,
             tag: `🎯 契合${activeArchetype.title.slice(0, 6)}`,
             reason: `当前所选流派【${activeArchetype.title}】的核心质变卡`,
             priority: 76
           })
         } else if (archTag && archTag !== 'staple' && meta.tags.includes(archTag)) {
           factors.push({
-            delta: 0.015,
+            deltaPoints: 1.5,
             reason: `贴合当前所选【${activeArchetype.title}】机制`,
             priority: 58
           })
         }
       }
       if (userPreference === 'favorite' && !hasConflict) {
-        factors.push({ delta: 0.014, reason: '已加入个人心愿单收藏', priority: 57 })
+        factors.push({ deltaPoints: 1.4, reason: '已加入个人心愿单收藏', priority: 57 })
       } else if (userPreference === 'blacklisted') {
         factors.push({
-          delta: -0.025,
+          deltaPoints: -2.5,
           tag: '⊘ 个人避坑名单',
           reason: '已加入你的个人避坑海克斯名单',
           priority: 75
@@ -229,31 +226,31 @@ export function evaluateSituationalAugments(
             : ctx.effectiveStyle === 'TANK' ? traits.isTankCard
               : ctx.effectiveStyle === 'SUPPORT' ? meta.tags.some((t) => ['heal', 'shield', 'haste'].includes(t))
                 : traits.isAdFriendly
-        if (fits) factors.push({ delta: 0.016, tag: '契合当前路线',
+        if (fits) factors.push({ deltaPoints: 1.6, tag: '契合当前路线',
           reason: `贴合【${ctx.route.title}】（机制规则）`, priority: 59 })
       }
 
       // 3. Live purchased-item trajectory alignment
       if (!hasConflict && ctx.inferredFromItems) {
         if (ctx.builtTankCount >= 1 && traits.isTankCard) {
-          factors.push({ delta: 0.02, tag: '🛡️ 契合已出肉装', reason: '已走坦克装路线，最大化生命/双抗联动', priority: 64 })
+          factors.push({ deltaPoints: 2, tag: '🛡️ 契合已出肉装', reason: '已走坦克装路线，最大化生命/双抗联动', priority: 64 })
         } else if (ctx.builtBurnCount >= 1 && (meta.tags.includes('burn') || meta.tags.includes('haste'))) {
-          factors.push({ delta: 0.022, tag: '🔥 放大灼烧出装', reason: '与已出灼烧/法强装备形成持续融化链', priority: 64 })
+          factors.push({ deltaPoints: 2.2, tag: '🔥 放大灼烧出装', reason: '与已出灼烧/法强装备形成持续融化链', priority: 64 })
         } else if (ctx.builtApCount >= 1 && traits.isApFriendly) {
-          factors.push({ delta: 0.018, tag: '✨ 契合已出法强装', reason: '本局已走 AP 输出路线，伤害收益放大', priority: 60 })
+          factors.push({ deltaPoints: 1.8, tag: '✨ 契合已出法强装', reason: '本局已走 AP 输出路线，伤害收益放大', priority: 60 })
         } else if ((ctx.builtAdCritCount >= 1 || ctx.builtOnHitCount >= 1) && traits.isAdFriendly) {
-          factors.push({ delta: 0.018, tag: '⚔️ 契合已出物理装', reason: '与已出暴击/攻速特效装高度契合', priority: 60 })
+          factors.push({ deltaPoints: 1.8, tag: '⚔️ 契合已出物理装', reason: '与已出暴击/攻速特效装高度契合', priority: 60 })
         } else if (ctx.builtTankCount >= 2 && traits.isFragilePenalty) {
-          factors.push({ delta: -0.028, tag: '⚠️ 与已出肉装背离', reason: '已出多件肉装，再拿脆皮增伤互相抵消', priority: 66 })
+          factors.push({ deltaPoints: -2.8, tag: '⚠️ 与已出肉装背离', reason: '已出多件肉装，再拿脆皮增伤互相抵消', priority: 66 })
         }
       }
 
       // 4. Game phase (early scaling vs late immediate fight value)
       if (!hasConflict) {
         if (ctx.gamePhase === 'early' && traits.isScalingQuest) {
-          factors.push({ delta: 0.016, tag: '📈 前期发育上限高', reason: `Lv${state.currentLevel} 早拿成长/任务卡，中后期收益拉满`, priority: 48 })
+          factors.push({ deltaPoints: 1.6, tag: '📈 前期发育上限高', reason: `Lv${state.currentLevel} 早拿成长/任务卡，中后期收益拉满`, priority: 48 })
         } else if (ctx.gamePhase === 'late' && traits.isScalingQuest) {
-          factors.push({ delta: -0.022, tag: '⏳ 后期难叠满', reason: `已到 Lv${state.currentLevel} 后期，慢热成长卡来不及发力`, priority: 58 })
+          factors.push({ deltaPoints: -2.2, tag: '⏳ 后期难叠满', reason: `已到 Lv${state.currentLevel} 后期，慢热成长卡来不及发力`, priority: 58 })
         }
       }
 
@@ -261,7 +258,7 @@ export function evaluateSituationalAugments(
       if (!hasConflict) {
         if (threat.enemyTankCount >= 2 && traits.isTankBuster) {
           factors.push({
-            delta: 0.02,
+            deltaPoints: 2,
             tag: `🎯 克制敌方${threat.enemyTankCount}前排`,
             reason: `针对敌方 ${threat.enemyTankCount} 名坦克/肉装前排`,
             priority: 68
@@ -273,21 +270,21 @@ export function evaluateSituationalAugments(
           const bossIsAssassinAd = bossHero.roles.includes('assassin') || bossHero.damageType === 'AD'
           if (bossIsTank && traits.isTankBuster) {
             factors.push({
-              delta: 0.024,
+              deltaPoints: 2.4,
               tag: `🎯 专治${threat.fedBossKills}杀${bossHero.name}`,
               reason: `针对敌方超神大肉【${bossHero.name}】`,
               priority: 74
             })
           } else if (bossIsAssassinAd && traits.isAntiDive) {
             factors.push({
-              delta: 0.022,
+              deltaPoints: 2.2,
               tag: `🎯 防${threat.fedBossKills}杀${bossHero.name}秒杀`,
               reason: `防敌方 ${threat.fedBossKills} 杀【${bossHero.name}】进场切杀`,
               priority: 74
             })
           } else if (bossIsAssassinAd && traits.isFragilePenalty) {
             factors.push({
-              delta: -0.024,
+              deltaPoints: -2.4,
               tag: `⚠️ 易被${bossHero.name}瞬秒`,
               reason: `敌方 ${threat.fedBossKills} 杀【${bossHero.name}】压制力极强，慎选减血卡`,
               priority: 82
@@ -298,14 +295,14 @@ export function evaluateSituationalAugments(
         if (threat.enemyDiveThreat >= 2) {
           if (traits.isFragilePenalty) {
             factors.push({
-              delta: -0.026,
+              deltaPoints: -2.6,
               tag: '⚠️ 易被刺客秒杀',
               reason: `敌方 ${threat.enemyDiveThreat} 名突脸，拿脆皮自损极易暴毙`,
               priority: 74
             })
           } else if (traits.isAntiDive) {
             factors.push({
-              delta: 0.015,
+              deltaPoints: 1.5,
               tag: '🛡️ 抗突脸容错高',
               reason: `面对敌方 ${threat.enemyDiveThreat} 突脸，大幅提升团战存活`,
               priority: 54
@@ -315,7 +312,7 @@ export function evaluateSituationalAugments(
 
         if (ctx.enemyPokeThreat >= 2 && traits.isSustainAntiPoke) {
           factors.push({
-            delta: 0.016,
+            deltaPoints: 1.6,
             tag: '💚 扛对面长手消耗',
             reason: `敌方 ${ctx.enemyPokeThreat} 长手 Poke，续航/开团容错大增`,
             priority: 56
@@ -327,7 +324,7 @@ export function evaluateSituationalAugments(
           !traits.isFragilePenalty &&
           (meta.tags.includes('burn') || traits.isExplosiveYolo)
         ) {
-          factors.push({ delta: 0.012, reason: '压制敌方高回复阵容，加快团战减员', priority: 44 })
+          factors.push({ deltaPoints: 1.2, reason: '压制敌方高回复阵容，加快团战减员', priority: 44 })
         }
 
         if (ctx.allyHasNoTank && traits.isTankCard) {
@@ -335,7 +332,7 @@ export function evaluateSituationalAugments(
             (guide.hero.roles.includes('tank') || guide.hero.roles.includes('fighter')))
           if (canFrontline) {
             factors.push({
-              delta: 0.018,
+              deltaPoints: 1.8,
               tag: '🤝 补全队前排抗伤',
               reason: '我方缺少前排，补坦度稳团战',
               priority: 55
@@ -345,7 +342,7 @@ export function evaluateSituationalAugments(
 
         if (ctx.allyApCount >= 3 && (meta.tags.includes('onhit') || /侵蚀|减抗/.test(traits.text))) {
           factors.push({
-            delta: 0.016,
+            deltaPoints: 1.6,
             tag: '🤝 破魔抗/混伤补位',
             reason: '缓解我方多 AP 怕敌方堆魔抗的困境',
             priority: 52
@@ -353,54 +350,49 @@ export function evaluateSituationalAugments(
         }
 
         if (traits.isFragilePenalty && deltaWr <= -0.02) {
-          factors.push({ delta: -0.018, reason: '该英雄拿玻璃大炮胜率偏低', priority: 45 })
+          factors.push({ deltaPoints: -1.8, reason: '该英雄拿玻璃大炮胜率偏低', priority: 45 })
         }
       }
 
-      const bonus = factors.reduce((acc, f) => acc + f.delta, 0)
+      const adjustment = factors.reduce((acc, f) => acc + f.deltaPoints, 0)
       const rankedFactors = [...factors].sort((a, b) => b.priority - a.priority)
       let primaryTag = rankedFactors.find((f) => f.tag)?.tag || ''
       const reasons = rankedFactors.map((f) => f.reason).filter((r, i, arr) => arr.indexOf(r) === i)
 
       if (!primaryTag) {
-        if (deltaWr >= 0.03) primaryTag = `S+ 强力 (+${(deltaWr * 100).toFixed(1)}%)`
+        if (deltaWr >= 0.03) primaryTag = '单卡观测表现较高'
         else if (deltaWr <= -0.03) primaryTag = '⚠️ 慎选陷阱'
-        else primaryTag = stat?.verdictLabel || '稳健可用'
+        else primaryTag = stat?.verdictLabel || '机制参考 · 暂无统计'
       }
 
       if (reasons.length === 0) {
         reasons.push(
-          deltaWr >= 0
-            ? `大数据相比英雄均值净增 +${(deltaWr * 100).toFixed(1)}%`
-            : `大数据相比英雄均值 ${(deltaWr * 100).toFixed(1)}%`
+          `平滑后较英雄基准${deltaWr >= 0 ? '+' : ''}${(deltaWr * 100).toFixed(1)}个百分点，非选择收益`
         )
       }
 
-      const previewRoute = inferBuildRoute(bundle, {
+      const previewRoute = options?.includeRoutePreview === false ? null : inferBuildRoute(bundle, {
         ...state, pickedAugmentIds: [...new Set([...state.pickedAugmentIds, augId])]
       }, guide.hero)
-      const topBound = selectBoundFirstItem(stat?.boundItems, previewRoute.style, bundle)
+      const topBound = previewRoute && selectBoundFirstItem(stat?.boundItems, previewRoute.style, bundle)
       const effectiveVerdict = hasConflict ? 'TRAP' : stat?.verdict || 'B'
 
       return {
         augmentId: augId,
         slotIndex: slotByAugId.get(augId),
         hasConflict,
-        baseWinRate: Number(baseWr.toFixed(4)),
-        deltaWinRate: deltaWr,
-        situationalBonus: Number(bonus.toFixed(4)),
-        situationalScore: Number((baseWr + bonus).toFixed(4)),
+        statistics,
+        rankingScore: Number((baseline + adjustment).toFixed(2)),
+        ruleAdjustment: Number(adjustment.toFixed(2)),
         verdict: effectiveVerdict,
         verdictLabel: stat?.verdictLabel || '可用',
         primaryTag,
         comboName,
-        sampleGames,
-        confidenceLevel,
         userPreference,
         situationReasons: reasons.slice(0, 2),
-        routePreview: { title: `若选【${meta.name}】：${hasConflict ? '与已有海克斯机制冲突' : previewRoute.title}`,
+        routePreview: previewRoute ? { title: `若选【${meta.name}】：${hasConflict ? '与已有海克斯机制冲突' : previewRoute.title}`,
           itemIds: hasConflict ? [] : previewRoute.itemIds.slice(0, 3),
-          reason: previewRoute.evidence.join('；'), warning: previewRoute.warning },
+          reason: previewRoute.evidence.join('；'), warning: previewRoute.warning } : undefined,
         pivotItem: topBound
           ? { itemId: topBound.itemId, name: topBound.name, winRate: topBound.winRate }
           : undefined
@@ -408,7 +400,8 @@ export function evaluateSituationalAugments(
     })
     .filter((x): x is NonNullable<typeof x> => x !== null)
 
-  const sortedByScore = [...rawEvals].sort((a, b) => b.situationalScore - a.situationalScore)
+  const sortedByScore = rawEvals.filter((ev) => !ev.hasConflict && ev.userPreference !== 'blacklisted')
+    .sort((a, b) => b.rankingScore - a.rankingScore)
   const winnerId = sortedByScore[0]?.augmentId
 
   return rawEvals.map((ev) => ({

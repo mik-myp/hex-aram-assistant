@@ -519,7 +519,7 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
     const winner = steadyAdvice.situationalCandidates.find((c) => c.isRecommendedPick)
     expect(winner?.augmentId).toBe('1003')
     const fragile = steadyAdvice.situationalCandidates.find((c) => c.augmentId === '1006')
-    expect(fragile?.situationalBonus).toBeLessThan(0)
+    expect(fragile?.ruleAdjustment).toBeLessThan(0)
 
     // Post-swap bench check: when Malphite ('54') is the team's SOLE tank, swapping to non-tank warns "换后无前排"
     const benchWhenSoleTank = computeBenchSuggestions(
@@ -704,8 +704,8 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
     const eureka = advice.situationalCandidates.find((c) => c.augmentId === '1030')
     expect(eureka?.comboName).toBe('炼狱无限火链')
     expect(eureka?.isRecommendedPick).toBe(true)
-    expect(eureka?.confidenceLevel).toBeDefined()
-    expect(eureka?.sampleGames).toBeGreaterThan(0)
+    expect(eureka?.statistics?.lowSample).toBeDefined()
+    expect(eureka?.statistics?.games).toBeGreaterThan(0)
     // Enemy stacked 2 MR items ('3065', '2504') -> AP Stat Anvil prioritizes 法术穿透!
     expect(advice.anvilFocus?.primary).toContain('法术穿透')
 
@@ -884,7 +884,7 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
     expect(advice4.situationalCandidates.filter((c) => c.isRecommendedPick).length).toBe(1)
   })
 
-  it('computes same-rarity Reroll EV advice, extended threat radar, and recommended spells', () => {
+  it('computes same-rarity heuristic reroll advice, extended threat radar, and recommended spells', () => {
     const seedPath = resolve(__dirname, '../resources/seed-data/seed-bundle.json')
     const realBundle = JSON.parse(readFileSync(seedPath, 'utf-8')) as SeedBundle
     const guide = buildHeroDetailGuide(realBundle, '1')!
@@ -918,7 +918,7 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
       '1'
     )
     expect(weakAdvice.rerollAdvice?.shouldReroll).toBe(true)
-    expect(weakAdvice.rerollAdvice?.betterRemainingCount).toBeGreaterThanOrEqual(4)
+    expect(weakAdvice.rerollAdvice?.higherScoreReferenceCount).toBeGreaterThanOrEqual(4)
     expect(weakAdvice.rerollAdvice?.summary).toContain('建议重随')
     expect(weakAdvice.recommendedSpells).toBeTruthy()
     expect(weakAdvice.threatRadar.enemyPokeThreat).toBeGreaterThanOrEqual(2)

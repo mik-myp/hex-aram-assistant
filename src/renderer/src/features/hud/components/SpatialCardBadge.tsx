@@ -17,19 +17,15 @@ interface SpatialCardBadgeProps {
 }
 
 function formatSampleTag(
-  sampleGames?: number,
-  confidenceLevel?: 'high' | 'medium' | 'low'
-): { text: string; tone: string } | null {
-  if (sampleGames === undefined) return null
-  if (sampleGames <= 0) {
+  statistics: SpatialCardBadgeProps['ev']['statistics']
+): { text: string; tone: string } {
+  if (!statistics) {
     return { text: '暂无样本', tone: 'text-amber-300/90 bg-amber-500/15' }
   }
+  const sampleGames = statistics.games
   const numStr =
     sampleGames >= 1000 ? `${(sampleGames / 1000).toFixed(1)}k场` : `${sampleGames}场`
-  if (confidenceLevel === 'high') {
-    return { text: `${numStr}·稳`, tone: 'text-emerald-300/95 bg-emerald-500/15' }
-  }
-  if (confidenceLevel === 'low') {
+  if (statistics.lowSample) {
     return { text: `${numStr}·低样本`, tone: 'text-amber-300/95 bg-amber-500/15' }
   }
   return { text: numStr, tone: 'text-[#94A3B8] bg-white/10' }
@@ -62,10 +58,10 @@ export const SpatialCardBadge: React.FC<SpatialCardBadgeProps> = ({
             ? 'bg-[#240B15]/96 border border-rose-500/75'
             : 'bg-[#0A111E]/96 border border-[#C8AA6E]/50'
 
-  const sampleBadge = formatSampleTag(ev.sampleGames, ev.confidenceLevel)
+  const sampleBadge = formatSampleTag(ev.statistics)
 
   return (
-    <div className={`w-full rounded-xl px-3.5 py-2 shadow-2xl space-y-1 ${surfaceClass}`}>
+    <div className={`w-full rounded-xl px-3.5 py-1.5 shadow-2xl space-y-0.5 ${surfaceClass}`}>
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
           {isBest ? (
@@ -91,7 +87,7 @@ export const SpatialCardBadge: React.FC<SpatialCardBadgeProps> = ({
           {isBest && ev.rerollAction === 'keep' && (
             <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/35 text-[10px] font-bold flex items-center gap-0.5 shrink-0">
               <Lock className="w-2.5 h-2.5" />
-              锁定
+              保留
             </span>
           )}
           {ev.userPreference === 'favorite' && (
@@ -109,24 +105,11 @@ export const SpatialCardBadge: React.FC<SpatialCardBadgeProps> = ({
           <span className="text-[13.5px] font-bold text-[#F8FAFC] truncate">{meta.name}</span>
         </div>
 
-        <div className="text-right tabular-nums shrink-0">
+        <div className="text-right tabular-nums shrink-0"
+          title={`推荐分由统计基准与规则共同排序，本轮规则修正${ev.ruleAdjustment >= 0 ? '+' : ''}${ev.ruleAdjustment.toFixed(1)}分；不是获胜概率，也不是百分制`}>
+          <span className="text-[9px] text-[#94A3B8] mr-1">推荐分</span>
           <span className="font-extrabold text-[15px] text-[#F8FAFC]">
-            {(ev.situationalScore * 100).toFixed(1)}%
-          </span>
-          <span
-            className={`ml-1 text-xs font-bold ${
-              ev.situationalBonus >= 0.005
-                ? 'text-[#3CE6D8]'
-                : ev.situationalBonus <= -0.005
-                  ? 'text-rose-400'
-                  : ev.deltaWinRate >= 0
-                    ? 'text-[#3CE6D8]'
-                    : 'text-rose-400'
-            }`}
-          >
-            {Math.abs(ev.situationalBonus) >= 0.005
-              ? `${ev.situationalBonus >= 0 ? '全局+' : '全局'}${(ev.situationalBonus * 100).toFixed(1)}%`
-              : `${ev.deltaWinRate >= 0 ? '+' : ''}${(ev.deltaWinRate * 100).toFixed(1)}%`}
+            {ev.rankingScore.toFixed(1)}分
           </span>
         </div>
       </div>
@@ -161,6 +144,13 @@ export const SpatialCardBadge: React.FC<SpatialCardBadgeProps> = ({
         </div>
       </div>
 
+      <div className="text-[10px] text-[#94A3B8] tabular-nums"
+        title={ev.statistics ? `结算持有样本${ev.statistics.games}场／${ev.statistics.wins}胜；平滑后较英雄基准${ev.statistics.deltaFromHero >= 0 ? '+' : ''}${(ev.statistics.deltaFromHero * 100).toFixed(1)}个百分点；不是选择收益或当前对局胜率` : '缺少该英雄与海克斯的有效样本，不展示推测胜率'}>
+        {ev.statistics
+          ? `观测胜率 ${(ev.statistics.observedWinRate * 100).toFixed(1)}% · 平滑 ${(ev.statistics.smoothedWinRate * 100).toFixed(1)}%`
+          : '暂无观测胜率 · 仅机制参考'}
+      </div>
+
       {densityMode === 'detailed' && ev.situationReasons.length > 0 && (
         <div className="space-y-0.5">
           {ev.situationReasons.slice(0, 2).map((reason, idx) => (
@@ -170,7 +160,7 @@ export const SpatialCardBadge: React.FC<SpatialCardBadgeProps> = ({
                 idx === 0 ? 'text-[11.5px] text-[#E2E8F0]' : 'text-[10.5px] text-[#94A3B8]'
               }`}
             >
-              {idx === 0 ? reason : `· ${reason}`}
+              {idx === 0 ? `规则${ev.ruleAdjustment >= 0 ? '+' : ''}${ev.ruleAdjustment.toFixed(1)}分 · ${reason}` : `· ${reason}`}
             </div>
           ))}
         </div>

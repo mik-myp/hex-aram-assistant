@@ -1,6 +1,5 @@
 import type {
   AugmentRarity,
-  HeroDetailGuide,
   RerollAction,
   RerollOfferAdvice,
   SeedBundle,
@@ -8,187 +7,109 @@ import type {
 } from '@shared/types'
 
 const RARITY_LABELS: Record<AugmentRarity, string> = {
-  prismatic: '棱彩',
-  gold: '黄金',
-  silver: '白银'
+  prismatic: '棱彩', gold: '黄金', silver: '白银'
 }
 
-interface PoolStats {
-  rarity: AugmentRarity
-  remainingRates: number[]
-  poolAvg: number
-  topQuartile: number
+const LIMITATION = '仅比较已收录同阶卡的推荐分；缺少候选曝光、实际可抽取池、剩余刷新次数与抽取概率，不是严格重随期望或获胜概率。'
+
+interface ReferenceScores {
+  scores: number[]
+  average: number | null
+  upperQuartile: number | null
 }
 
-function buildRemainingRarityPool(
+/** Heuristic comparison of like-for-like ranking points, never a draw-probability model. */
+export function evaluateRerollAdvice(
   bundle: SeedBundle,
-  guide: HeroDetailGuide,
-  rarity: AugmentRarity,
-  excludedIds: Set<string>
-): PoolStats {
-  const remainingRates = guide.augments
-    .filter((stat) => {
-      if (excludedIds.has(stat.augmentId)) return false
-      const meta = bundle.augments[stat.augmentId]
-      return meta?.rarity === rarity
-    })
-    .map((stat) => stat.smoothedWinRate)
-    .sort((a, b) => b - a)
-
-  if (remainingRates.length === 0) {
-    const fallbackAvg = guide.hero.smoothedWinRate
-    return {
-      rarity,
-      remainingRates: [],
-      poolAvg: fallbackAvg,
-      topQuartile: fallbackAvg + 0.025
-    }
-  }
-
-  const sum = remainingRates.reduce((acc, v) => acc + v, 0)
-  const poolAvg = sum / remainingRates.length
-  const qIdx = Math.min(remainingRates.length - 1, Math.floor(remainingRates.length * 0.25))
-  const topQuartile = remainingRates[qIdx]
-
-  return {
-    rarity,
-    remainingRates,
-    poolAvg,
-    topQuartile
-  }
-}
-
-function resolveDominantRarity(
-  bundle: SeedBundle,
-  candidates: SituationalAugmentEval[]
-): AugmentRarity {
-  const counts: Record<AugmentRarity, number> = { silver: 0, gold: 0, prismatic: 0 }
-  for (const c of candidates) {
-    const r = bundle.augments[c.augmentId]?.rarity
-    if (r) counts[r]++
-  }
-  if (counts.prismatic >= counts.gold && counts.prismatic >= counts.silver) return 'prismatic'
-  if (counts.gold >= counts.silver) return 'gold'
-  return 'silver'
-}
-
-/**
- * Evaluates mathematical Reroll EV for the current 2/3/4-card augment offer against
- * the remaining same-rarity pool for this champion.
- * Annotates each candidate with a `rerollAction` ('keep' | 'consider' | 'reroll')
- * and produces a concise offer-level `RerollOfferAdvice`.
- */
-export function evaluateRerollExpectation(
-  bundle: SeedBundle,
-  guide: HeroDetailGuide | null,
   pickedAugmentIds: string[],
-  candidates: SituationalAugmentEval[]
+  candidates: SituationalAugmentEval[],
+  referenceCandidates: SituationalAugmentEval[]
 ): {
   annotatedCandidates: SituationalAugmentEval[]
   rerollAdvice: RerollOfferAdvice | null
 } {
-  if (!guide || candidates.length < 2) {
-    return { annotatedCandidates: candidates, rerollAdvice: null }
-  }
+  if (candidates.length < 2) return { annotatedCandidates: candidates, rerollAdvice: null }
 
-  const excluded = new Set<string>([
-    ...pickedAugmentIds,
-    ...candidates.map((c) => c.augmentId)
-  ])
-  const poolCache = new Map<AugmentRarity, PoolStats>()
-  const getPool = (rarity: AugmentRarity): PoolStats => {
-    const cached = poolCache.get(rarity)
+  const excluded = new Set([...pickedAugmentIds, ...candidates.map((c) => c.augmentId)])
+  const references = [...new Map(referenceCandidates.map((c) => [c.augmentId, c])).values()]
+    .filter((c) => !excluded.has(c.augmentId) && c.statistics &&
+      !c.hasConflict && c.userPreference !== 'blacklisted' && Number.isFinite(c.rankingScore))
+  const cache = new Map<AugmentRarity, ReferenceScores>()
+  const getReference = (rarity: AugmentRarity): ReferenceScores => {
+    const cached = cache.get(rarity)
     if (cached) return cached
-    const built = buildRemainingRarityPool(bundle, guide, rarity, excluded)
-    poolCache.set(rarity, built)
-    return built
+    const scores = references.filter((c) => bundle.augments[c.augmentId]?.rarity === rarity)
+      .map((c) => c.rankingScore).sort((a, b) => b - a)
+    const result = {
+      scores,
+      average: scores.length ? scores.reduce((sum, score) => sum + score, 0) / scores.length : null,
+      upperQuartile: scores.length ? scores[Math.floor(scores.length * 0.25)] : null
+    }
+    cache.set(rarity, result)
+    return result
   }
 
-  const annotatedCandidates: SituationalAugmentEval[] = candidates.map((ev) => {
-    const meta = bundle.augments[ev.augmentId]
-    const rarity: AugmentRarity = meta?.rarity || 'gold'
-    const pool = getPool(rarity)
-
+  const annotatedCandidates = candidates.map((ev): SituationalAugmentEval => {
+    const rarity = bundle.augments[ev.augmentId]?.rarity || 'gold'
+    const reference = getReference(rarity)
+    const higherCount = reference.scores.filter((score) => score > ev.rankingScore + 0.5).length
     let rerollAction: RerollAction = 'consider'
-    let rerollReason = '中等可用，可先刷其他弱卡'
+    let rerollReason = '推荐分接近同阶参考，结合路线与剩余刷新次数决定'
 
-    if (ev.hasConflict || ev.verdict === 'TRAP' || ev.userPreference === 'blacklisted') {
+    if (ev.hasConflict || ev.userPreference === 'blacklisted') {
       rerollAction = 'reroll'
-      rerollReason = ev.hasConflict
-        ? '机制冲突，建议直接刷掉'
-        : ev.userPreference === 'blacklisted'
-          ? '个人避坑名单，建议刷掉'
-          : '低胜率陷阱，建议重随'
-    } else if (
-      ev.comboName ||
-      ev.userPreference === 'favorite' ||
-      ev.verdict === 'S+' ||
-      ev.situationalScore >= Math.max(pool.topQuartile, pool.poolAvg + 0.018)
-    ) {
+      rerollReason = ev.hasConflict ? '机制冲突，建议优先刷掉' : '个人避坑名单，建议优先刷掉'
+    } else if (ev.comboName || ev.userPreference === 'favorite') {
       rerollAction = 'keep'
-      rerollReason = ev.comboName
-        ? '天胡组合核心，直接锁定'
-        : ev.userPreference === 'favorite'
-          ? '心愿单必抢卡，建议锁定'
-          : '同阶前25%强卡，勿刷'
-    } else if (ev.situationalScore < pool.poolAvg - 0.004 && pool.remainingRates.length >= 4) {
+      rerollReason = ev.comboName ? '机制组合匹配，优先保留；未验证组合胜率' : '符合心愿单偏好，优先保留'
+    } else if (reference.scores.length < 4 || reference.average === null || reference.upperQuartile === null) {
+      rerollReason = '同阶参考不足，不能据此判断刷新收益'
+    } else if (ev.rankingScore >= Math.max(reference.upperQuartile, reference.average + 1.8)) {
+      rerollAction = 'keep'
+      rerollReason = '推荐分位于同阶参考前列，可优先保留'
+    } else if (ev.rankingScore < reference.average - 0.4 && higherCount >= 4) {
       rerollAction = 'reroll'
-      rerollReason = `低于同阶均胜(${(pool.poolAvg * 100).toFixed(1)}%)，重随期望更高`
+      rerollReason = `推荐分低于同阶参考均分${reference.average.toFixed(1)}分，可考虑刷新`
     }
-
-    return {
-      ...ev,
-      rerollAction,
-      rerollReason
-    }
+    return { ...ev, rerollAction, rerollReason }
   })
 
-  const dominantRarity = resolveDominantRarity(bundle, annotatedCandidates)
-  const dominantPool = getPool(dominantRarity)
-  const rarityLabel = RARITY_LABELS[dominantRarity]
-
-  const ranked = [...annotatedCandidates].sort((a, b) => b.situationalScore - a.situationalScore)
+  const usable = annotatedCandidates.filter((c) => !c.hasConflict && c.userPreference !== 'blacklisted')
+  const ranked = [...(usable.length ? usable : annotatedCandidates)]
+    .sort((a, b) => b.rankingScore - a.rankingScore)
   const best = ranked[0]
-  const bestName = bundle.augments[best.augmentId]?.name || '当前最高卡'
-
-  const betterRemainingCount = dominantPool.remainingRates.filter(
-    (wr) => wr > best.situationalScore + 0.005
-  ).length
-
-  const suggestedRerollList = [...annotatedCandidates]
-    .filter((c) => c.rerollAction === 'reroll')
-    .sort((a, b) => a.situationalScore - b.situationalScore)
-  const suggestedRerollIds = suggestedRerollList.map((c) => c.augmentId)
-
-  const shouldReroll =
-    best.hasConflict ||
-    best.verdict === 'TRAP' ||
-    (best.situationalScore < dominantPool.poolAvg - 0.003 && betterRemainingCount >= 4)
-
+  const bestName = bundle.augments[best.augmentId]?.name || '当前候选'
+  const rarity = bundle.augments[best.augmentId]?.rarity || 'gold'
+  const rarityLabel = RARITY_LABELS[rarity]
+  const reference = getReference(rarity)
+  const suggestedRerollIds = annotatedCandidates.filter((c) => c.rerollAction === 'reroll')
+    .sort((a, b) => a.rankingScore - b.rankingScore).map((c) => c.augmentId)
+  const shouldReroll = annotatedCandidates.every((c) => c.rerollAction === 'reroll')
   let summary: string
-  if (shouldReroll) {
-    const worstName =
-      bundle.augments[suggestedRerollIds[0] || best.augmentId]?.name || bestName
-    summary = `建议重随！当前最高 ${(best.situationalScore * 100).toFixed(1)}% < 同阶${rarityLabel}均胜 ${(dominantPool.poolAvg * 100).toFixed(1)}%，池内还有 ${betterRemainingCount} 张更强卡，优先刷【${worstName}】`
+  if (!usable.length) {
+    summary = '建议重随：本轮候选均存在机制冲突或位于个人避坑名单，请结合剩余刷新次数处理'
+  } else if (shouldReroll && reference.average !== null) {
+    summary = `建议重随：当前首选【${bestName}】${best.rankingScore.toFixed(1)}分，低于同阶${rarityLabel}参考均分${reference.average.toFixed(1)}分；优先刷掉较低分候选`
   } else if (best.rerollAction === 'keep') {
-    summary = `已出强力${rarityLabel}卡【${bestName}】（${(best.situationalScore * 100).toFixed(1)}%），直接锁定无需重随`
-  } else if (suggestedRerollIds.length > 0) {
-    const worstName = bundle.augments[suggestedRerollIds[0]]?.name || '弱卡'
-    summary = `保底可拿【${bestName}】，建议先重随【${worstName}】博更高上限（同阶剩余 ${betterRemainingCount} 张更强卡）`
+    summary = `优先保留【${bestName}】（推荐分${best.rankingScore.toFixed(1)}分）；${best.rerollReason}`
+  } else if (reference.scores.length < 4) {
+    summary = `同阶参考不足，暂按机制与偏好考虑【${bestName}】，不判断刷新收益`
+  } else if (suggestedRerollIds.length) {
+    const name = bundle.augments[suggestedRerollIds[0]]?.name || '较低分候选'
+    summary = `可保留【${bestName}】，如有刷新次数，优先处理【${name}】；仅为规则建议`
   } else {
-    summary = `本轮${rarityLabel}质量均衡，按首选【${bestName}】直接拿即可`
+    summary = `本轮推荐分接近同阶参考，可按路线考虑【${bestName}】；仅为规则建议`
   }
 
   return {
     annotatedCandidates,
     rerollAdvice: {
-      shouldReroll,
-      rarityLabel,
-      poolAvgWinRate: Number(dominantPool.poolAvg.toFixed(4)),
-      bestCandidateWinRate: Number(best.situationalScore.toFixed(4)),
-      betterRemainingCount,
-      suggestedRerollIds,
-      summary
+      basis: 'heuristic-ranking', shouldReroll, rarityLabel,
+      poolAverageScore: reference.average === null ? null : Number(reference.average.toFixed(2)),
+      bestCandidateScore: best.rankingScore,
+      higherScoreReferenceCount: reference.scores.filter((score) => score > best.rankingScore + 0.5).length,
+      referencePoolSize: reference.scores.length,
+      suggestedRerollIds, summary, limitation: LIMITATION
     }
   }
 }

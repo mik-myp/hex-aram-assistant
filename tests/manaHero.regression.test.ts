@@ -11,7 +11,7 @@ describe('BUG-006 resource classification', () => {
       const manaAugment = { ...bundle.augments['1001'], name: '法力补给', desc: '提高法力回复' }
       const conflict = evaluateSpecialConflicts([], manaAugment, bundle.heroes[heroId], ctx.isManalessHero)
       expect(ctx.isManalessHero).toBe(isManaless)
-      if (isManaless) expect(conflict?.penalty).toBe(-0.05)
+      if (isManaless) expect(conflict?.penaltyPoints).toBe(-5)
       else expect(conflict).toBeNull()
     }
   )

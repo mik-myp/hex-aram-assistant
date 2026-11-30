@@ -124,7 +124,10 @@ export async function askCustomLlmAdvisor(params: {
   const candSummary = localAdvice.situationalCandidates
     .map((ev) => {
       const name = bundle.augments[ev.augmentId]?.name || ev.augmentId
-      return `${name}(规则评分${(ev.situationalScore * 100).toFixed(1)}分，非胜率·${ev.primaryTag})`
+      const evidence = ev.statistics
+        ? `观测胜率${(ev.statistics.observedWinRate * 100).toFixed(1)}%，平滑${(ev.statistics.smoothedWinRate * 100).toFixed(1)}%，${ev.statistics.games}场${ev.statistics.lowSample ? '，低样本' : ''}`
+        : '暂无该卡观测胜率'
+      return `${name}(推荐分${ev.rankingScore.toFixed(1)}分，规则修正${ev.ruleAdjustment.toFixed(1)}分，非胜率；${evidence}·${ev.primaryTag})`
     })
     .join(' vs ')
 
@@ -137,9 +140,9 @@ export async function askCustomLlmAdvisor(params: {
       '面向刚玩大乱斗的新手玩家，用通俗大白话解释原因（避免生僻黑话），在 110 字内分 3 条说明：1.海克斯与阵容/装备配合逻辑；2.下一件买什么及克制谁；3.站位与技能释放要点。'
   }
 
-  const systemPrompt = `你是英雄联盟海克斯大乱斗局内原位HUD军师。请务必综合我方阵容、已出装备、已拿海克斯、敌方阵容与出装以及等级阶段给出全局最优建议。${
+  const systemPrompt = `你是英雄联盟海克斯大乱斗局内原位HUD军师。请综合我方阵容、已出装备、已拿海克斯、敌方阵容与出装以及等级阶段给出可执行建议。${
     tonePromptMap[settings.toneStyle || 'concise']
-  }必须遵守提供的购物阶段：blocked 时只讨论选卡与“若选某卡”的条件路线，不得指示立即买装；planning 时仅作下次可购物时的规划。机制规则不是已验证的多卡组合胜率。`
+  }必须遵守提供的购物阶段：blocked 时只讨论选卡与“若选某卡”的条件路线，不得指示立即买装；planning 时仅作下次可购物时的规划。推荐分不是百分比或获胜概率，观测胜率仅为结算持有样本的相关统计，平滑估计与原始观测须区分。机制规则不是已验证的多卡组合胜率，不得编造刷新概率或因果收益。`
 
   const contextPrompt = [
     `玩家英雄：${guide.hero.name}`,

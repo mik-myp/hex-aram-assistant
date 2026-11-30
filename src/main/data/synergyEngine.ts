@@ -12,6 +12,11 @@ import { deriveHeroArchetypes } from './archetypeBuilder'
 export { computeBenchSuggestions } from './benchScoring'
 
 const BAYES_K = 300
+const MIN_AUGMENT_SAMPLE = 3000
+
+function hasValidCounts(games: number, wins: number): boolean {
+  return Number.isSafeInteger(games) && games > 0 && Number.isSafeInteger(wins) && wins >= 0 && wins <= games
+}
 
 const SPELL_NAMES: Record<string, string> = {
   '1': '净化',
@@ -40,13 +45,13 @@ export function classifyAugmentVerdict(
     return { verdict: 'TRAP', label: '避坑 · 胜率倒挂' }
   }
   if ((deltaWr >= 0.042 && games >= 100) || (rankIndex < 3 && deltaWr >= 0.028)) {
-    return { verdict: 'S+', label: 'S+ 必拿神卡' }
+    return { verdict: 'S+', label: 'S+ 单卡观测较高' }
   }
   if (deltaWr >= 0.018) {
-    return { verdict: 'S', label: 'S 流派核心' }
+    return { verdict: 'S', label: 'S 单卡观测较高' }
   }
   if (deltaWr >= -0.008) {
-    return { verdict: 'A', label: 'A 稳健可用' }
+    return { verdict: 'A', label: 'A 单卡参考' }
   }
   if (deltaWr <= -0.025) {
     return { verdict: 'TRAP', label: '慎选陷阱' }
@@ -78,7 +83,7 @@ export function buildHeroDetailGuide(bundle: SeedBundle, heroId: string): HeroDe
   const tempStats = rawRows
     .map(([augId, games, wins, lowSampleNum]) => {
       const augMeta = bundle.augments[augId]
-      if (!augMeta) return null
+      if (!augMeta || !hasValidCounts(games, wins)) return null
       const swr = smoothWinRate(wins, games, hero.smoothedWinRate, BAYES_K)
       const delta = swr - hero.smoothedWinRate
       const boundRaw = boundMap[augId] || []
@@ -97,7 +102,7 @@ export function buildHeroDetailGuide(bundle: SeedBundle, heroId: string): HeroDe
         smoothedWinRate: Number(swr.toFixed(4)),
         deltaWinRate: Number(delta.toFixed(4)),
         pickShare: Number((games / Math.max(1, hero.games)).toFixed(4)),
-        lowSample: Boolean(lowSampleNum) || games < 180,
+        lowSample: Boolean(lowSampleNum) || games < MIN_AUGMENT_SAMPLE,
         boundItems: boundItems.length > 0 ? boundItems : undefined
       }
     })
@@ -194,6 +199,7 @@ export function buildAugmentReverseDetail(
     const hit = rows.find((r) => r[0] === augmentId)
     if (!hit) continue
     const [, games, wins] = hit
+    if (!hasValidCounts(games, wins)) continue
     totalGames += games
     totalWins += wins
     if (games < 80) continue
@@ -226,7 +232,7 @@ export function buildAugmentReverseDetail(
 
   return {
     augment,
-    avgWinRate: totalGames > 0 ? Number((totalWins / totalGames).toFixed(4)) : 0.5,
+    avgWinRate: totalGames > 0 ? Number((totalWins / totalGames).toFixed(4)) : null,
     totalPickGames: totalGames,
     bestHeroes,
     trapHeroes

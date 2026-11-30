@@ -103,7 +103,8 @@ export interface ArchetypeCard {
   coreAugmentIds: string[]
   recommendedItems: string[]
   itemPivotTip: string
-  avgDeltaWinRate: number
+  /** Mean of separate single-augment deltas; never a joint build or combo win rate. */
+  meanSingleAugmentDelta: number
 }
 
 export interface AugmentPivotBuild {
@@ -132,7 +133,7 @@ export interface AugmentHeroFit {
 
 export interface AugmentReverseDetail {
   augment: AugmentMeta
-  avgWinRate: number
+  avgWinRate: number | null
   totalPickGames: number
   bestHeroes: AugmentHeroFit[]
   trapHeroes: AugmentHeroFit[]

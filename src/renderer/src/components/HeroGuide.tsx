@@ -41,7 +41,7 @@ export const VERDICT_STYLE: Record<AugmentVerdict, string> = {
 }
 
 const SHORT_VERDICT: Record<AugmentVerdict, string> = {
-  'S+': 'S+ 必拿',
+  'S+': 'S+ 参考',
   S: 'S 优选',
   A: 'A 可用',
   B: 'B 备选',
@@ -228,7 +228,7 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
                       {augments[hoveredAug.augmentId].name}
                     </div>
                     <div className="text-xs text-muted-foreground tabular-nums">
-                      样本 {hoveredAug.games.toLocaleString()} 局 · 点击可看全联盟天选英雄榜
+                      样本 {hoveredAug.games.toLocaleString()} 局{hoveredAug.lowSample ? ' · 低样本' : ''} · 点击查看英雄参考
                     </div>
                   </div>
                 </div>
@@ -242,6 +242,9 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
               </div>
               <p className="text-sm text-[#e6edf6] leading-relaxed">
                 {augments[hoveredAug.augmentId].desc}
+              </p>
+              <p className="text-xs text-muted-foreground tabular-nums">
+                观测胜率 {(hoveredAug.rawWinRate * 100).toFixed(1)}% · 平滑 {(hoveredAug.smoothedWinRate * 100).toFixed(1)}%；结算持有统计，非选择收益
               </p>
               {hoveredAug.boundItems && hoveredAug.boundItems.length > 0 && (
                 <div className="pt-1 text-xs text-[#5CF2E5] font-medium">
@@ -334,7 +337,8 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0 tabular-nums text-xs">
+                    <div className="flex items-center gap-2 shrink-0 tabular-nums text-xs"
+                      title={`单卡平滑胜率／相对英雄基准差（pp为百分点），非组合胜率或选择收益；样本${st.games}局${st.lowSample ? '，低样本' : ''}`}>
                       <span className="text-foreground font-semibold">
                         {(st.smoothedWinRate * 100).toFixed(1)}%
                       </span>
@@ -348,7 +352,7 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
                         }`}
                       >
                         {st.deltaWinRate >= 0 ? '+' : ''}
-                        {(st.deltaWinRate * 100).toFixed(1)}%
+                        {(st.deltaWinRate * 100).toFixed(1)}pp
                       </span>
                     </div>
                   </button>

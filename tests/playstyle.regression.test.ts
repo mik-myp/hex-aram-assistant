@@ -107,7 +107,7 @@ describe('augment-first playstyle recommendations', () => {
     const ap = computeLocalTacticalAdvice(bundle, state, '12').situationalCandidates[0]
     const tank = computeLocalTacticalAdvice(bundle,
       { ...state, selectedArchetypeId: '12-route-tank' }, '12').situationalCandidates[0]
-    expect(ap.situationalBonus).toBeGreaterThan(tank.situationalBonus)
+    expect(ap.ruleAdjustment).toBeGreaterThan(tank.ruleAdjustment)
     expect(ap.routePreview?.title).toContain('AP')
     expect(tank.routePreview?.title).toContain('坦克')
   })

@@ -288,9 +288,9 @@ export const AugmentDex: React.FC<AugmentDexProps> = ({
 
               <div className="flex items-center gap-5 bg-black/35 px-4 py-3 rounded-lg border border-white/15 tabular-nums">
                 <div>
-                  <div className="text-2xs text-muted-foreground">全英雄平均胜率</div>
+                  <div className="text-2xs text-muted-foreground">全英雄合并观测胜率</div>
                   <div className="text-lg font-bold text-accent">
-                    {(detail.avgWinRate * 100).toFixed(1)}%
+                    {detail.avgWinRate === null ? '暂无样本' : `${(detail.avgWinRate * 100).toFixed(1)}%`}
                   </div>
                 </div>
                 <div className="h-8 w-px bg-white/10" />
@@ -311,7 +311,7 @@ export const AugmentDex: React.FC<AugmentDexProps> = ({
                     <Crown className="w-4 h-4 text-[#0AC8B9]" />
                     <span>Top 10 天选适配英雄（拿到直接质变 · 点击跳转英雄出装）</span>
                   </h2>
-                  <span className="text-[11px] text-[#94A3B8]">按净胜率增幅与绝对胜率综合排序</span>
+                  <span className="text-[11px] text-[#94A3B8]">按平滑胜率及相对英雄基准差排序，非选择收益；pp 为百分点</span>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
@@ -356,7 +356,7 @@ export const AugmentDex: React.FC<AugmentDexProps> = ({
                           </div>
                           <div className="text-[11px] font-semibold text-[#0AC8B9]">
                             {fit.deltaWinRate >= 0 ? '+' : ''}
-                            {(fit.deltaWinRate * 100).toFixed(1)}%
+                            {(fit.deltaWinRate * 100).toFixed(1)}pp
                           </div>
                         </div>
                       </button>
@@ -397,16 +397,16 @@ export const AugmentDex: React.FC<AugmentDexProps> = ({
                             <div>
                               <div className="text-xs font-medium text-[#F0E6D2]">{h.name}</div>
                               <div className="text-[11px] text-[#94A3B8] tabular-nums">
-                                误选 {fit.games.toLocaleString()} 局
+                                持有样本 {fit.games.toLocaleString()} 局
                               </div>
                             </div>
                           </div>
                           <div className="text-right tabular-nums">
                             <div className="text-xs font-semibold text-rose-400">
-                              {(fit.deltaWinRate * 100).toFixed(1)}%
+                              {(fit.deltaWinRate * 100).toFixed(1)}pp
                             </div>
                             <div className="text-[11px] text-[#94A3B8]">
-                              胜率 {(fit.smoothedWinRate * 100).toFixed(1)}%
+                              平滑 {(fit.smoothedWinRate * 100).toFixed(1)}%
                             </div>
                           </div>
                         </button>

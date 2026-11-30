@@ -4,20 +4,20 @@ import type { GlobalMatchContext } from './matchContext'
 export interface GoldenComboHit {
   comboName: string
   partnerName: string
-  bonus: number
+  bonusPoints: number
   reason: string
 }
 
 export interface SpecialConflictHit {
   hardConflict: boolean
-  penalty: number
+  penaltyPoints: number
   tag: string
   reason: string
 }
 
 interface ComboArchetypeRule {
   comboName: string
-  bonus: number
+  bonusPoints: number
   desc: string
   /** Names belonging to side A and side B (or same pool when symmetric) */
   groupA: RegExp
@@ -25,68 +25,68 @@ interface ComboArchetypeRule {
 }
 
 /**
- * Curated high-synergy Hextech ARAM augment pairs calibrated to real CN server augment names.
+ * Mechanism-based pair rules. Bonuses are ranking points, not measured win-rate gains.
  */
 const GOLDEN_COMBO_RULES: ComboArchetypeRule[] = [
   {
     comboName: '技能暴击核弹',
-    bonus: 0.036,
+    bonusPoints: 3.6,
     desc: '技能暴击+暴击倍率/续航形成毁灭级伤害质变',
     groupA: /珠光护手|珠光手镯/,
     groupB: /关键暴击|灵魂虹吸|易损|会心治疗|会心防御|暴击律动|升级：无尽之刃|升级：收集者/
   },
   {
     comboName: '炼狱无限火链',
-    bonus: 0.035,
+    bonusPoints: 3.5,
     desc: '高频技能刷新叠加无限灼烧，团战持续融化全队',
     groupA: /炼狱导管/,
     groupB: /魔法飞弹|尤里卡|秘术冲拳|循环往复|无限循环往复|面包和黄油|面包和果酱|面包和奶酪|回响施放|咒语裂变|火上浇油|升级：献祭|超负荷/
   },
   {
     comboName: '巨神叠血战神',
-    bonus: 0.034,
+    bonusPoints: 3.4,
     desc: '最大生命与护盾/伤害转化滚雪球，后期肉度无解',
     groupA: /歌利亚巨人|钢化你心|坦克引擎/,
     groupB: /巨像的勇气|重量级打击手|死亡之环|升级：献祭|尖端发明家|蛋白粉奶昔|海洋龙魂|不动如山|泰坦的坚决|星界躯体/
   },
   {
     comboName: '超远特效机关枪',
-    bonus: 0.034,
+    bonusPoints: 3.4,
     desc: '射程/攻速与双重特效叠加，安全距离极速融化前排',
     groupA: /双刀流|虚幻武器|台风|三重射击|多重射击|双发快射/,
     groupB: /万用瞄准镜|更万用的瞄准镜|最万用的瞄准镜|战争交响乐|踢踏舞|穿针引线|巨人杀手|神射法师|亮出你的剑/
   },
   {
     comboName: '永动机奶盾折磨',
-    bonus: 0.032,
+    bonusPoints: 3.2,
     desc: '治疗护盾相互放大或转化为范围真伤，拉扯打不死',
     groupA: /死亡之环|风语者的祝福|急救用具|全心为你|生机迸发/,
     groupB: /强力护盾|加固护盾|会心治疗|自然即是治愈|海洋龙魂|活力焕发|喂呜喂呜|拯救/
   },
   {
     comboName: '大招毁天灭地',
-    bonus: 0.032,
+    bonusPoints: 3.2,
     desc: '终极技能连发或爆发增伤，一波团战直接清屏',
     groupA: /终极刷新|终极唤醒|奥术公理|终极循环往复/,
     groupB: /终极不可阻挡|艾卡西亚的陷落|你摸不到|老练狙神|珠光护手|炼狱导管/
   },
   {
     comboName: '雪球飞雷神进场',
-    bonus: 0.03,
+    bonusPoints: 3,
     desc: '强化雪球无缝衔接进场控制或爆发，后排无处可逃',
     groupA: /史上最大雪球|神圣雪球|下雪天/,
     groupB: /利刃华尔兹|俯冲轰炸|小丑学院|大地苏醒|和我一起困在这里|闪闪现现/
   },
   {
     comboName: '法术暴走转换',
-    bonus: 0.028,
+    bonusPoints: 2.8,
     desc: '高法强/属性转换互相放大，属性面板突破天际',
     groupA: /物理转魔法|魔法转物理|物法皆修|沃格勒特的巫师帽/,
     groupB: /尤里卡|超凡邪恶|珠光护手|属性叠属性|全能龙魂|巫师式思考/
   },
   {
     comboName: '叠属性后期大核',
-    bonus: 0.026,
+    bonusPoints: 2.6,
     desc: '经济/属性叠加双引擎驱动，中后期数值碾压',
     groupA: /属性叠属性|属性！|叠角龙|海牛阿福的勇士|超凡邪恶/,
     groupB: /夺金|捐赠|牙仙子|飞升仪式|属性叠属性|属性！/
@@ -108,11 +108,11 @@ export function findGoldenAugmentCombo(
       const hitAB = rule.groupA.test(pName) && rule.groupB.test(cName)
       const hitBA = rule.groupB.test(pName) && rule.groupA.test(cName)
       if (!hitAB && !hitBA) continue
-      if (!best || rule.bonus > best.bonus) {
+      if (!best || rule.bonusPoints > best.bonusPoints) {
         best = {
           comboName: rule.comboName,
           partnerName: pName,
-          bonus: rule.bonus,
+          bonusPoints: rule.bonusPoints,
           reason: `黄金组合【${rule.comboName}】：与已拿【${pName}】${rule.desc}`
         }
       }
@@ -137,7 +137,7 @@ export function evaluateSpecialConflicts(
   ) {
     return {
       hardConflict: true,
-      penalty: -0.16,
+      penaltyPoints: -16,
       tag: '⚠️ 机制冲突别选',
       reason: '与本局已选大招/封大招海克斯直接冲突！'
     }
@@ -151,7 +151,7 @@ export function evaluateSpecialConflicts(
   ) {
     return {
       hardConflict: true,
-      penalty: -0.12,
+      penaltyPoints: -12,
       tag: '⚠️ 近战/射程冲突',
       reason: '【亮出你的剑】会变为近战，与射程类瞄准镜互相浪费！'
     }
@@ -163,19 +163,13 @@ export function evaluateSpecialConflicts(
   if (isManalessHero && isManaOnly) {
     return {
       hardConflict: false,
-      penalty: -0.05,
+      penaltyPoints: -5,
       tag: '⚠️ 无蓝条词条浪费',
       reason: `${hero.name}无蓝条，法力类海克斯收益极低`
     }
   }
 
   return null
-}
-
-export function classifySampleConfidence(games: number): 'high' | 'medium' | 'low' {
-  if (games >= 1000) return 'high'
-  if (games >= 200) return 'medium'
-  return 'low'
 }
 
 /**

@@ -12,7 +12,7 @@ import type {
 import { computeStatAnvilFocus } from './augmentCombos'
 import { evaluateSituationalAugments } from './augmentScoring'
 import { analyzeMatchContext } from './matchContext'
-import { evaluateRerollExpectation } from './rerollAdvisor'
+import { evaluateRerollAdvice } from './rerollAdvisor'
 
 const BOOT_IDS = new Set(['3020', '3111', '3047', '3158', '3006', '3009', '3008'])
 
@@ -254,6 +254,9 @@ export function computeLocalTacticalAdvice(
     })
   }
 
+  const scoringOptions = { activeArchetype,
+    favoriteAugmentIds: prefs?.favoriteAugmentIds,
+    blacklistedAugmentIds: prefs?.blacklistedAugmentIds }
   const rawSituationalCandidates = evaluateSituationalAugments(
     bundle,
     state,
@@ -262,17 +265,20 @@ export function computeLocalTacticalAdvice(
     state.candidateAugmentIds,
     guide,
     ctx,
-    {
-      activeArchetype,
-      favoriteAugmentIds: prefs?.favoriteAugmentIds,
-      blacklistedAugmentIds: prefs?.blacklistedAugmentIds
-    }
+    scoringOptions
   )
-  const { annotatedCandidates: situationalCandidates, rerollAdvice } = evaluateRerollExpectation(
+  const offerRarities = new Set(rawSituationalCandidates.map((c) => bundle.augments[c.augmentId]?.rarity))
+  const excluded = new Set([...state.pickedAugmentIds, ...state.candidateAugmentIds])
+  const referenceIds = rawSituationalCandidates.length < 2 ? [] : (guide?.augments || [])
+    .filter((s) => s.games > 0 && !excluded.has(s.augmentId) &&
+      offerRarities.has(bundle.augments[s.augmentId]?.rarity)).map((s) => s.augmentId)
+  const referenceCandidates = referenceIds.length ? evaluateSituationalAugments(bundle, state, heroId,
+    threatRadar, referenceIds, guide, ctx, { ...scoringOptions, includeRoutePreview: false }) : []
+  const { annotatedCandidates: situationalCandidates, rerollAdvice } = evaluateRerollAdvice(
     bundle,
-    guide,
     state.pickedAugmentIds,
-    rawSituationalCandidates
+    rawSituationalCandidates,
+    referenceCandidates
   )
 
   const headline = activeArchetype

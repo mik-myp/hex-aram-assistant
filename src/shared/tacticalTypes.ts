@@ -26,13 +26,16 @@ export interface ThreatRadar {
 export type RerollAction = 'keep' | 'consider' | 'reroll'
 
 export interface RerollOfferAdvice {
+  basis: 'heuristic-ranking'
   shouldReroll: boolean
   rarityLabel: string
-  poolAvgWinRate: number
-  bestCandidateWinRate: number
-  betterRemainingCount: number
+  poolAverageScore: number | null
+  bestCandidateScore: number
+  higherScoreReferenceCount: number
+  referencePoolSize: number
   suggestedRerollIds: string[]
   summary: string
+  limitation: string
 }
 
 export interface ArchetypeOption {
@@ -47,16 +50,21 @@ export interface SituationalAugmentEval {
   slotIndex?: AugmentOfferSlotIndex
   isRecommendedPick: boolean
   hasConflict: boolean
-  baseWinRate: number
-  deltaWinRate: number
-  situationalScore: number
-  situationalBonus: number
+  statistics: {
+    games: number
+    wins: number
+    observedWinRate: number
+    smoothedWinRate: number
+    deltaFromHero: number
+    lowSample: boolean
+  } | null
+  /** Ranking points, not a probability or a calibrated 0–100 scale. */
+  rankingScore: number
+  ruleAdjustment: number
   verdict: AugmentVerdict
   verdictLabel: string
   primaryTag: string
   comboName?: string
-  sampleGames?: number
-  confidenceLevel?: 'high' | 'medium' | 'low'
   userPreference?: 'favorite' | 'blacklisted'
   rerollAction?: RerollAction
   rerollReason?: string

@@ -195,11 +195,11 @@ export function deriveHeroArchetypes(
       coreAugmentIds: topAugs.map((a) => a.augmentId),
       recommendedItems: recItems,
       itemPivotTip: tpl.pivotFn(hero, recNames),
-      avgDeltaWinRate: Number(avgDelta.toFixed(4))
+      meanSingleAugmentDelta: Number(avgDelta.toFixed(4))
     })
   }
 
-  cards.sort((a, b) => b.avgDeltaWinRate - a.avgDeltaWinRate)
+  cards.sort((a, b) => b.meanSingleAugmentDelta - a.meanSingleAugmentDelta)
 
   if (cards.length < 2) {
     const topOverall = augments.slice(0, 4)
@@ -210,11 +210,11 @@ export function deriveHeroArchetypes(
         id: `${hero.id}-staple`,
         title: '常规高胜率稳健流',
         badge: '稳健上分',
-        summary: `优先拿【${names.slice(0, 3).join(' / ')}】等高净增幅海克斯，沿常规核心三件套平滑发力。`,
+        summary: `参考【${names.slice(0, 3).join(' / ')}】等单卡观测表现较高的海克斯，结合常规核心出装；未验证组合胜率。`,
         coreAugmentIds: topOverall.map((a) => a.augmentId),
         recommendedItems: defaultCoreItems.slice(0, 4),
         itemPivotTip: '按大数据常规核心顺序做装；遇多前排或高回血自动插入重伤/穿透克制装。',
-        avgDeltaWinRate: Number(
+        meanSingleAugmentDelta: Number(
           (
             topOverall.reduce((s, x) => s + x.deltaWinRate, 0) / Math.max(1, topOverall.length)
           ).toFixed(4)

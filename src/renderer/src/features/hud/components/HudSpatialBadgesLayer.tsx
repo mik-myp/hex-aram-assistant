@@ -122,7 +122,7 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
                     }`}
                   >
                     {sug.deltaVsCurrent >= 0 ? '+' : ''}
-                    {(sug.deltaVsCurrent * 100).toFixed(1)}%
+                    {(sug.deltaVsCurrent * 100).toFixed(1)}pp
                   </div>
                 )}
               </div>
@@ -192,17 +192,19 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
         <div className="absolute inset-0 pointer-events-none z-30">
           {advice?.rerollAdvice && cardBoxes.length > 0 && (
             <div
+              title={advice.rerollAdvice.limitation}
               style={{
                 left: `${Math.round(viewportW / 2 + offsetX)}px`,
                 top: `${
                   badgeAtBottom
-                    ? Math.min(viewportH - 28, cardBoxes[0].badgeBottomModeTopY + Math.round(112 * hudUiScale))
-                    : Math.max(54, cardBoxes[0].badgeTopModeBottomY - Math.round(132 * hudUiScale))
+                    ? Math.max(54, cardBoxes[0].cardFrame.y - Math.round(42 * hudUiScale))
+                    : cardBoxes[0].rerollRect.y + cardBoxes[0].rerollRect.height + Math.round(12 * hudUiScale)
                 }px`,
+                maxWidth: `${Math.max(240, (viewportW - 32) / Math.max(0.5, hudUiScale))}px`,
                 transform: `translateX(-50%) scale(${hudUiScale})`,
                 transformOrigin: 'top center'
               }}
-              className={`absolute px-3 py-1 rounded-full border shadow-xl flex items-center gap-1.5 text-[11.5px] font-semibold whitespace-nowrap ${
+              className={`absolute px-3 py-1 rounded-lg border shadow-xl flex items-center gap-1.5 text-[11.5px] font-semibold whitespace-normal text-center ${
                 advice.rerollAdvice.shouldReroll
                   ? 'bg-[#28120B]/94 border-amber-400/75 text-amber-200'
                   : 'bg-[#081924]/92 border-[#0AC8B9]/55 text-[#E2F7F5]'
@@ -213,6 +215,7 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
               ) : (
                 <ShieldCheck className="w-3.5 h-3.5 text-[#3CE6D8] shrink-0" />
               )}
+              <span className="text-[10px] opacity-70 shrink-0">规则参考</span>
               <span>{advice.rerollAdvice.summary}</span>
             </div>
           )}
