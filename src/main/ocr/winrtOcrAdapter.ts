@@ -84,6 +84,11 @@ try {
     if ([string]::IsNullOrEmpty($imgPath)) { continue }
 
     $stage = 'file'
+    $stream = $null
+    $bitmap = $null
+    $decoder = $null
+    $file = $null
+    $response = 'ERROR'
     try {
       $file = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($imgPath)) ([Windows.Storage.StorageFile])
       $stage = 'stream'
@@ -94,7 +99,6 @@ try {
       $bitmap = Await ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
       $stage = 'recognize'
       $res = Await ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
-      $stream.Dispose()
 
       $outWords = @()
       foreach ($line in $res.Lines) {
@@ -112,12 +116,26 @@ try {
         text = $res.Text
         words = $outWords
       }
-      [Console]::Out.WriteLine(($payload | ConvertTo-Json -Compress -Depth 4))
-      [Console]::Out.Flush()
+      $response = $payload | ConvertTo-Json -Compress -Depth 4
     } catch {
-      [Console]::Out.WriteLine("ERROR:$($stage):$($_.Exception.GetBaseException().HResult)")
-      [Console]::Out.Flush()
+      $response = "ERROR:$($stage):$($_.Exception.GetBaseException().HResult)"
+    } finally {
+      foreach ($resource in @($bitmap, $stream)) {
+        if ($null -ne $resource) {
+          try { $resource.Dispose() }
+          catch { $response = "ERROR:cleanup:$($_.Exception.GetBaseException().HResult)" }
+        }
+      }
+      $resource = $null
+      $bitmap = $null
+      $decoder = $null
+      $stream = $null
+      $file = $null
     }
+    # A response releases the next JS request, which overwrites the same file.
+    # All WinRT image resources must be closed before acknowledging this frame.
+    [Console]::Out.WriteLine($response)
+    [Console]::Out.Flush()
   }
 } catch {
   [Console]::Out.WriteLine("UNSUPPORTED")
@@ -287,8 +305,10 @@ export async function tryWindowsNativeOcrOnBuffer(
   let outcome: WinNativeOcrOutcome = { status: 'error' }
   const run = async (): Promise<void> => {
     const tmpPath = join(app.getPath('temp'), 'hexbuddy-ocr-strip.png')
+    let stage = 'image-write'
     try {
       await writeFile(tmpPath, pngBuf)
+      stage = 'worker-reply'
       const trimmed = (await queryWinrtWorker(tmpPath)).trim()
       if (!trimmed || trimmed === 'UNSUPPORTED') {
         winNativeOcrSupported = false
@@ -298,12 +318,13 @@ export async function tryWindowsNativeOcrOnBuffer(
       }
       if (trimmed.startsWith('ERROR')) {
         // Never expose paths, recognized content or raw PowerShell exceptions.
-        const errorCode = /^ERROR:(?:file|stream|decoder|bitmap|recognize):-?\d+$|^ERROR:(?:stopped|worker-exit|spawn|cold-timeout|timeout|write)$/.test(trimmed)
+        const errorCode = /^ERROR:(?:file|stream|decoder|bitmap|recognize|cleanup):-?\d+$|^ERROR:(?:stopped|worker-exit|spawn|cold-timeout|timeout|write)$/.test(trimmed)
           ? trimmed.slice(6) : 'worker-error'
         outcome = { status: 'error', errorCode }
         return
       }
 
+      stage = 'reply-parse'
       const parsed = JSON.parse(trimmed) as {
         ok?: boolean
         text?: string
@@ -321,12 +342,15 @@ export async function tryWindowsNativeOcrOnBuffer(
         .map((s) => s.trim())
         .filter(Boolean)
 
+      stage = 'word-match'
       outcome = {
         status: 'ok',
         pass: matchWordsAdaptiveColumns(words, stripWidthHint, rawLines, augments, geomHint)
       }
-    } catch {
-      outcome = { status: 'error' }
+    } catch (error: unknown) {
+      const code = error && typeof error === 'object' && 'code' in error ? error.code : null
+      const errno = typeof code === 'string' && /^E(?:ACCES|BUSY|PERM|NOENT|IO|NOSPC|ROFS)$/.test(code) ? code : null
+      outcome = { status: 'error', errorCode: errno ? `${stage}:${errno}` : stage }
     }
   }
 
