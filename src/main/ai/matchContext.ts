@@ -1,3 +1,5 @@
+import { inferBuildRoute, inferItemCommitment } from './playstyleEngine'
+import type { BuildRouteDecision, EffectiveBuildStyle } from '@shared/types'
 import type {
   AugmentMeta,
   EnemyPlayerLiveInfo,
@@ -22,7 +24,7 @@ export const HEAVY_SHIELD_HERO_IDS = new Set([
 
 export const MANALESS_HERO_IDS = new Set([
   '238', '157', '777', '86', '36', '55', '84', '64', '85', '68', '58', '23', '98', '107',
-  '266', '82', '875', '234', '233', '154', '8', '102', '150', '240', '222'
+  '266', '82', '875', '234', '233', '154', '8', '102', '150', '240'
 ])
 
 export const TANK_ITEMS = new Set(['3084', '3075', '2502', '3068', '3065', '2504', '3143', '3110', '3076', '3742', '6665'])
@@ -34,7 +36,7 @@ export const ONHIT_ITEMS = new Set(['3153', '3124', '3302', '6672', '3091', '311
 export const AP_ITEMS = new Set(['3118', '4645', '3089', '4646', '3135', '6653', '2503', '3116', '3157', '3165', '6655', '3102', '3152', '4628'])
 export const BURN_ITEMS = new Set(['6653', '2503', '3118'])
 
-export type EffectiveBuildStyle = 'AP' | 'AD_CRIT' | 'AD_ONHIT' | 'TANK' | 'SUPPORT'
+export type { EffectiveBuildStyle } from '@shared/types'
 export type GamePhase = 'early' | 'mid' | 'late'
 
 export interface GlobalMatchContext {
@@ -47,6 +49,7 @@ export interface GlobalMatchContext {
   fedBoss: EnemyPlayerLiveInfo | null
   fedBossHero: HeroMeta | null
   effectiveStyle: EffectiveBuildStyle
+  route: BuildRouteDecision
   inferredFromItems: boolean
   isManalessHero: boolean
   gamePhase: GamePhase
@@ -64,133 +67,6 @@ export interface GlobalMatchContext {
   builtAdCritCount: number
   builtOnHitCount: number
   builtBurnCount: number
-}
-
-function inferPlayerBuildStyle(
-  myHero: HeroMeta | undefined,
-  bundle: SeedBundle,
-  currentItemIds: string[],
-  pickedMetas: AugmentMeta[]
-): {
-  effectiveStyle: EffectiveBuildStyle
-  inferredFromItems: boolean
-  builtTankCount: number
-  builtApCount: number
-  builtAdCritCount: number
-  builtOnHitCount: number
-  builtBurnCount: number
-} {
-  let builtTankCount = 0
-  let builtApCount = 0
-  let builtAdCritCount = 0
-  let builtOnHitCount = 0
-  let builtBurnCount = 0
-
-  for (const id of currentItemIds) {
-    if (TANK_ITEMS.has(id)) builtTankCount++
-    if (AP_ITEMS.has(id)) builtApCount++
-    if (CRIT_ITEMS.has(id)) builtAdCritCount++
-    if (ONHIT_ITEMS.has(id)) builtOnHitCount++
-    if (BURN_ITEMS.has(id)) builtBurnCount++
-
-    const item = bundle.items[id]
-    if (!item) continue
-    if (!TANK_ITEMS.has(id) && item.category === 'tank') builtTankCount++
-    if (!AP_ITEMS.has(id) && item.category === 'mage') builtApCount++
-  }
-
-  // Respect the player's actual purchased items first (solves AP Malphite, AP Kayle/Kai'Sa, Tank bruisers)
-  if (builtApCount >= 1 && builtApCount > builtTankCount && builtApCount >= builtAdCritCount + builtOnHitCount) {
-    return {
-      effectiveStyle: 'AP',
-      inferredFromItems: true,
-      builtTankCount,
-      builtApCount,
-      builtAdCritCount,
-      builtOnHitCount,
-      builtBurnCount
-    }
-  }
-  if (builtTankCount >= 1 && builtTankCount > builtApCount && builtTankCount >= builtAdCritCount + builtOnHitCount) {
-    return {
-      effectiveStyle: 'TANK',
-      inferredFromItems: true,
-      builtTankCount,
-      builtApCount,
-      builtAdCritCount,
-      builtOnHitCount,
-      builtBurnCount
-    }
-  }
-  if (builtOnHitCount >= 1 && builtOnHitCount >= builtAdCritCount) {
-    return {
-      effectiveStyle: 'AD_ONHIT',
-      inferredFromItems: true,
-      builtTankCount,
-      builtApCount,
-      builtAdCritCount,
-      builtOnHitCount,
-      builtBurnCount
-    }
-  }
-  if (builtAdCritCount >= 1) {
-    return {
-      effectiveStyle: 'AD_CRIT',
-      inferredFromItems: true,
-      builtTankCount,
-      builtApCount,
-      builtAdCritCount,
-      builtOnHitCount,
-      builtBurnCount
-    }
-  }
-
-  // Fallback to hero archetype + picked augments
-  const pickedTags = new Set(pickedMetas.flatMap((m) => m.tags))
-  const baseType = myHero?.damageType || 'AP'
-  if (myHero?.roles.includes('tank') || baseType === 'TANK') {
-    return {
-      effectiveStyle: 'TANK',
-      inferredFromItems: false,
-      builtTankCount,
-      builtApCount,
-      builtAdCritCount,
-      builtOnHitCount,
-      builtBurnCount
-    }
-  }
-  if (baseType === 'AD') {
-    const prefersOnHit = pickedTags.has('onhit') && !pickedTags.has('crit')
-    return {
-      effectiveStyle: prefersOnHit ? 'AD_ONHIT' : 'AD_CRIT',
-      inferredFromItems: false,
-      builtTankCount,
-      builtApCount,
-      builtAdCritCount,
-      builtOnHitCount,
-      builtBurnCount
-    }
-  }
-  if (myHero?.roles.includes('support') && !myHero?.roles.includes('mage')) {
-    return {
-      effectiveStyle: 'SUPPORT',
-      inferredFromItems: false,
-      builtTankCount,
-      builtApCount,
-      builtAdCritCount,
-      builtOnHitCount,
-      builtBurnCount
-    }
-  }
-  return {
-    effectiveStyle: 'AP',
-    inferredFromItems: false,
-    builtTankCount,
-    builtApCount,
-    builtAdCritCount,
-    builtOnHitCount,
-    builtBurnCount
-  }
 }
 
 export function analyzeMatchContext(
@@ -265,9 +141,13 @@ export function analyzeMatchContext(
   const fedBoss = state.enemyPlayers.find((ep) => ep.isFedBoss) || null
   const fedBossHero = fedBoss ? bundle.heroes[fedBoss.heroId] || null : null
 
-  const allyApCount = allies.filter((h) => h.damageType === 'AP').length
-  const allyAdCount = allies.filter((h) => h.damageType === 'AD').length
-  const allyTankCount = allies.filter((h) => h.roles.includes('tank')).length
+  const route = inferBuildRoute(bundle, state, myHero || Object.values(bundle.heroes)[0])
+  const allyApCount = otherAllies.filter((h) => h.damageType === 'AP').length +
+    Number(removedSelf && (route.style === 'AP' || route.style === 'SUPPORT'))
+  const allyAdCount = otherAllies.filter((h) => h.damageType === 'AD').length +
+    Number(removedSelf && route.style.startsWith('AD_'))
+  const allyTankCount = otherAllies.filter((h) => h.roles.includes('tank')).length +
+    Number(removedSelf && route.style === 'TANK')
   const otherAllyTankCount = otherAllies.filter((h) => h.roles.includes('tank')).length
   const allyHasNoTank = allies.length >= 4 && otherAllyTankCount === 0
 
@@ -296,7 +176,8 @@ export function analyzeMatchContext(
     allyDamageWarning
   }
 
-  const styleInfo = inferPlayerBuildStyle(myHero, bundle, state.currentItemIds, pickedMetas)
+  const styleInfo = { ...inferItemCommitment(bundle, state.currentItemIds),
+    route, effectiveStyle: route.style, inferredFromItems: route.source === 'items' }
   const level = state.currentLevel ?? 3
   const gamePhase: GamePhase = level <= 6 ? 'early' : level <= 10 ? 'mid' : 'late'
 

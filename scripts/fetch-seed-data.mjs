@@ -420,9 +420,8 @@ async function main() {
     const sub = {}
     for (const [augId, obj] of Object.entries(augMap)) {
       if (!obj.items || obj.items.length === 0) continue
-      const top = obj.items
-        .slice(0, 3)
-        .map((it) => [String(it.item), it.name || items[it.item]?.name || '', it.games, it.wins])
+      const top = obj.items.map((it) => [String(it.item), it.name || items[it.item]?.name || '',
+        it.games, it.wins, { style: it.style, styleHolders: it.style_holders, lowSample: it.low_sample }])
       if (top.length > 0) sub[augId] = top
     }
     if (Object.keys(sub).length > 0) heroAugmentItems[heroId] = sub

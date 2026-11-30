@@ -13,6 +13,8 @@ import {
   computeBenchSuggestions
 } from '../data/synergyEngine'
 import { createSimulatorScene, makeDefaultCardSlots } from '../game/mockSimulator'
+import { observeAugmentOffer, selectionToken } from '../game/augmentSelection'
+import { confirmRecordedAugment, selectBuildArchetype, updateRecordedAugments } from '../game/gameplayActions'
 import { recomputeRealGameState } from '../game/visionLoop'
 import {
   captureScreenAndRecognizeAugments,
@@ -138,16 +140,11 @@ export function registerDataAndGameplayIpc(): void {
     }
   )
 
-  ipcMain.handle('game:set-archetype', (_, archetypeId: string | null) => {
-    runtime.gameState = {
-      ...runtime.gameState,
-      selectedArchetypeId: typeof archetypeId === 'string' && archetypeId.trim() ? archetypeId.trim() : null
-    }
-    broadcastGameState()
-    return runtime.gameState
-  })
+  ipcMain.handle('game:set-archetype', (_, id: string | null) => selectBuildArchetype(id))
 
   ipcMain.handle('game:reroll-sim-slot', (_, slotIndex: AugmentOfferSlotIndex) => {
+    if (!runtime.simulatorActive || !Number.isInteger(slotIndex) || slotIndex < 0 ||
+        slotIndex >= runtime.gameState.candidateAugmentIds.length) return runtime.gameState
     const bundle = syncService.getBundle()
     const pool = Object.values(bundle.augments).filter(
       (a) => a.rarity === 'prismatic' && !runtime.gameState.candidateAugmentIds.includes(a.id)
@@ -156,66 +153,28 @@ export function registerDataAndGameplayIpc(): void {
     if (!randomPick) return runtime.gameState
     const nextCands = [...runtime.gameState.candidateAugmentIds]
     nextCands[slotIndex] = randomPick.id
-    runtime.gameState = {
-      ...runtime.gameState,
-      candidateAugmentIds: nextCands,
-      cardSlots: makeDefaultCardSlots(nextCands)
-    }
+    runtime.gameState = observeAugmentOffer(runtime.gameState, nextCands, makeDefaultCardSlots(nextCands))
     broadcastGameState()
     return runtime.gameState
   })
 
-  ipcMain.handle(
-    'game:update-augments',
-    (
-      _,
-      payload: {
-        pickedAugmentIds?: string[]
-        candidateAugmentIds?: string[]
-        myHeroId?: string | null
-        benchHeroIds?: string[]
-      }
-    ) => {
-      const nextCands =
-        payload.candidateAugmentIds !== undefined
-          ? payload.candidateAugmentIds.slice(0, 4)
-          : runtime.gameState.candidateAugmentIds
-      const w = runtime.lastTrackedDipBounds?.width || 1920
-      const h = runtime.lastTrackedDipBounds?.height || 1080
-      runtime.gameState = {
-        ...runtime.gameState,
-        ...(payload.pickedAugmentIds !== undefined
-          ? { pickedAugmentIds: payload.pickedAugmentIds.slice(0, 6) }
-          : {}),
-        ...(payload.benchHeroIds !== undefined
-          ? { benchHeroIds: payload.benchHeroIds.slice(0, 10) }
-          : {}),
-        candidateAugmentIds: nextCands,
-        cardSlots:
-          payload.candidateAugmentIds !== undefined
-            ? makeDefaultCardSlots(nextCands, w, h)
-            : runtime.gameState.cardSlots,
-        ...(payload.myHeroId !== undefined ? { myHeroId: payload.myHeroId } : {})
-      }
-      broadcastGameState()
-      return runtime.gameState
-    }
-  )
+  ipcMain.handle('game:confirm-augment', (_, augmentId: string, offerId: string) =>
+    confirmRecordedAugment(augmentId, offerId))
+
+  ipcMain.handle('game:update-augments', (_, payload: Parameters<typeof updateRecordedAugments>[0]) =>
+    updateRecordedAugments(payload))
 
   ipcMain.handle('ocr:capture-screen', async () => {
     const bundle = syncService.getBundle()
+    const token = selectionToken(runtime.gameState)
     const res = await captureScreenAndRecognizeAugments(
       bundle.augments,
       runtime.lastTrackedDipBounds,
       runtime.currentPrefs.ocrEngineMode,
       { mode: 'manual', trackedPhysicalBounds: runtime.lastTrackedPhysicalBounds }
     )
-    if (res.matchedAugmentIds.length > 0) {
-      runtime.gameState = {
-        ...runtime.gameState,
-        candidateAugmentIds: res.matchedAugmentIds,
-        cardSlots: res.cardSlots
-      }
+    if (res.matchedAugmentIds.length > 0 && token === selectionToken(runtime.gameState)) {
+      runtime.gameState = observeAugmentOffer(runtime.gameState, res.matchedAugmentIds, res.cardSlots)
       broadcastGameState()
     }
     return res
@@ -223,17 +182,14 @@ export function registerDataAndGameplayIpc(): void {
 
   ipcMain.handle('ocr:recognize-image', async (_, imageDataUrl: string) => {
     const bundle = syncService.getBundle()
+    const token = selectionToken(runtime.gameState)
     const res = await recognizeAugmentsFromDataUrl(
       imageDataUrl,
       bundle.augments,
       runtime.currentPrefs.ocrEngineMode
     )
-    if (res.matchedAugmentIds.length > 0) {
-      runtime.gameState = {
-        ...runtime.gameState,
-        candidateAugmentIds: res.matchedAugmentIds,
-        cardSlots: res.cardSlots
-      }
+    if (res.matchedAugmentIds.length > 0 && token === selectionToken(runtime.gameState)) {
+      runtime.gameState = observeAugmentOffer(runtime.gameState, res.matchedAugmentIds, res.cardSlots)
       broadcastGameState()
     }
     return res

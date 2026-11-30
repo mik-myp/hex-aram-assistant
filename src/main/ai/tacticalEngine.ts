@@ -1,4 +1,7 @@
 import { buildHeroDetailGuide } from '../data/synergyEngine'
+import { shoppingAvailability } from '@shared/augmentSelection'
+import { itemFitsStyle, selectBoundFirstItem } from '../data/boundItemSelection'
+import { availableBuildStyles, routeId, ROUTE_LABELS } from './buildProfiles'
 import type {
   DynamicBuildStep,
   GameLiveState,
@@ -32,12 +35,17 @@ export function computeLocalTacticalAdvice(
   const guide = buildHeroDetailGuide(bundle, heroId)
   const ctx = analyzeMatchContext(bundle, state, heroId)
   const { myHero, threatRadar, fedBoss, fedBossHero } = ctx
-  const availableArchetypes = (guide?.archetypes || []).map((a) => ({
+  const shopping = shoppingAvailability(state)
+  const route = ctx.route
+  const availableArchetypes = [...(myHero ? availableBuildStyles(myHero).map((style) => ({
+    id: routeId(myHero.id, style), title: ROUTE_LABELS[style], badge: '机制路线',
+    itemPivotTip: '手动锁定后统一装备、鞋子、铁砧与海克斯适配；未验证组合胜率'
+  })) : []), ...(guide?.archetypes || []).map((a) => ({
     id: a.id,
     title: a.title,
     badge: a.badge,
     itemPivotTip: a.itemPivotTip
-  }))
+  }))]
   const activeArchetype =
     guide?.archetypes.find((a) => a.id === state.selectedArchetypeId) || null
 
@@ -46,7 +54,8 @@ export function computeLocalTacticalAdvice(
 
   const isEffectiveAp = ctx.effectiveStyle === 'AP' || ctx.effectiveStyle === 'SUPPORT'
   const isEffectiveTank = ctx.effectiveStyle === 'TANK'
-  const isEffectiveAd = ctx.effectiveStyle === 'AD_CRIT' || ctx.effectiveStyle === 'AD_ONHIT'
+  const isEffectiveAd = ctx.effectiveStyle.startsWith('AD_')
+  const customRoute = route.source !== 'hero-default' || route.style === 'AD_CASTER'
 
   // 1. Dynamic Boots recommendation
   const ownedBootId = state.currentItemIds.find((id) => BOOT_IDS.has(id))
@@ -54,25 +63,31 @@ export function computeLocalTacticalAdvice(
   if (ctx.enemies.length >= 3 && threatRadar.enemyApRatio >= 0.68 && bundle.items['3111']) {
     recommendedShoe = {
       itemId: '3111',
-      owned: Boolean(ownedBootId),
+      owned: ownedSet.has('3111'),
       reason: `防敌方 ${Math.round(threatRadar.enemyApRatio * 100)}% 高法伤与控制`
     }
   } else if (ctx.enemies.length >= 3 && threatRadar.enemyAdRatio >= 0.72 && bundle.items['3047']) {
     recommendedShoe = {
       itemId: '3047',
-      owned: Boolean(ownedBootId),
+      owned: ownedSet.has('3047'),
       reason: '克制敌方物理菜刀队普攻'
     }
+  } else if (customRoute && bundle.items[route.bootId]) {
+    recommendedShoe = { itemId: route.bootId, owned: ownedSet.has(route.bootId), reason: `配合${route.title}` }
   } else if (myHero?.topShoes?.[0] && bundle.items[myHero.topShoes[0].itemId]) {
     recommendedShoe = {
       itemId: myHero.topShoes[0].itemId,
-      owned: Boolean(ownedBootId),
+      owned: ownedSet.has(myHero.topShoes[0].itemId),
       reason: '高胜率常规首选鞋'
     }
   }
+  if (ownedBootId && recommendedShoe && recommendedShoe.itemId !== ownedBootId) {
+    recommendedShoe.reason += '；已有其他鞋子，不要重复买，替换前评估成本'
+  }
 
   // 2. Dynamic 5-item build plan driven by chosen archetype OR live inferred style + augments + enemy items
-  const baseCore = guide?.coreBuilds[0]?.items || []
+  const matchingCore = (guide?.coreBuilds[0]?.items || []).filter((id) => itemFitsStyle(bundle, id, route.style))
+  const baseCore = matchingCore.length ? matchingCore : route.itemIds
   const planMap = new Map<string, DynamicBuildStep>()
 
   const pushStep = (
@@ -87,7 +102,7 @@ export function computeLocalTacticalAdvice(
     planMap.set(itemId, {
       itemId,
       owned,
-      affordableNow: !owned && gold >= totalCost && totalCost > 0,
+      affordableNow: shopping.status === 'ready' && !owned && gold >= totalCost && totalCost > 0,
       goldRemaining: rem,
       sourceTag,
       reason
@@ -103,26 +118,26 @@ export function computeLocalTacticalAdvice(
   // When the player explicitly picks a build archetype, lead directly with its 4 distinct core items!
   if (activeArchetype) {
     for (const itemId of activeArchetype.recommendedItems.slice(0, 4)) {
-      pushStep(itemId, '流派定制', `流派【${activeArchetype.title}】核心装`)
+      if (itemFitsStyle(bundle, itemId, route.style)) pushStep(itemId, '流派定制', `流派【${activeArchetype.title}】机制参考`)
+    }
+    if (planMap.size === 0) for (const id of route.itemIds.slice(0, 4)) {
+      pushStep(id, '流派定制', `${route.title} · 机制规则参考`)
     }
   } else {
     // Auto global推演: augment-bound pivot items + inferred build trajectory + standard core
     for (const pst of pickedAugStats) {
-      if (pst.boundItems?.[0]) {
+      const bound = selectBoundFirstItem(pst.boundItems, route.style, bundle)
+      if (bound) {
         const amName = bundle.augments[pst.augmentId]?.name || '已拿海克斯'
-        pushStep(pst.boundItems[0].itemId, '海克斯变阵', `联动已选【${amName}】`)
+        pushStep(bound.itemId, '海克斯变阵', `【${amName}】${bound.style || '未分流派'}首件参考，非套装顺序${bound.lowSample ? '（低样本）' : ''}`)
       }
     }
     if (pickedTags.has('crit') && isEffectiveAp) {
       pushStep('4645', '海克斯变阵', '配合暴击海克斯放大斩杀')
     }
-    if (ctx.inferredFromItems && isEffectiveAp && myHero?.damageType !== 'AP') {
-      for (const [id, why] of [
-        ['4645', '顺应已出法强装，压低血线爆发斩杀'],
-        ['3089', '已走法强路线，大帽放大整套爆发'],
-        ['3135', '补充法穿打穿敌方魔抗']
-      ] as const) {
-        pushStep(id, '海克斯变阵', why)
+    if (customRoute) {
+      for (const itemId of route.itemIds.slice(0, 2)) {
+        pushStep(itemId, route.source === 'manual' ? '流派定制' : '海克斯变阵', `${route.title} · 机制规则参考`)
       }
     } else if (baseCore[0]) {
       pushStep(baseCore[0], '常规核心', bundle.items[baseCore[0]]?.brief || '起手第一核心大件')
@@ -217,18 +232,20 @@ export function computeLocalTacticalAdvice(
   }
 
   // Fill remaining slots up to 5
-  if (!activeArchetype && !(ctx.inferredFromItems && isEffectiveAp && myHero?.damageType === 'TANK')) {
-    for (const cid of baseCore) {
-      pushStep(cid, '常规核心', bundle.items[cid]?.brief || '高胜率成型核心件')
+  if (!activeArchetype) {
+    for (const cid of customRoute ? route.itemIds : baseCore) {
+      pushStep(cid, customRoute ? '海克斯变阵' : '常规核心', customRoute
+        ? `${route.title} · 机制规则参考，非此组合的实测套装` : bundle.items[cid]?.brief || '英雄维度常规核心')
     }
   }
   for (const sit of (guide?.situationalItems || []).slice(0, 4)) {
     if (planMap.size >= 5) break
-    pushStep(sit.itemId, '常规核心', bundle.items[sit.itemId]?.brief || '后期补强神装')
+    if (itemFitsStyle(bundle, sit.itemId, route.style)) pushStep(sit.itemId, '常规核心', bundle.items[sit.itemId]?.brief || '后期补强神装')
   }
 
   const dynamicBuildPlan = [...planMap.values()].slice(0, 5)
-  const immediateNextItem = dynamicBuildPlan.find((s) => !s.owned) || dynamicBuildPlan[0] || null
+  const immediateNextItem = shopping.status === 'ready'
+    ? dynamicBuildPlan.find((s) => !s.owned) || null : null
 
   if (counterItemIds.length === 0 && immediateNextItem) {
     counterItemIds.push({
@@ -266,7 +283,7 @@ export function computeLocalTacticalAdvice(
         ? '综合全局 · 已识别法强变阵，联动出装与海克斯推荐'
         : '综合全局 · 联动已出装备、海克斯与敌我阵容动态推演'
 
-  const playstyleTips: string[] = []
+  const playstyleTips: string[] = route.warning ? [route.warning] : []
   if (threatRadar.allyDamageWarning) playstyleTips.push(threatRadar.allyDamageWarning)
   if (ctx.enemyPokeThreat >= 2) {
     playstyleTips.push(`敌方 ${ctx.enemyPokeThreat} 长手消耗，优先续航或果断开团`)
@@ -278,11 +295,13 @@ export function computeLocalTacticalAdvice(
   const anvilFocus = computeStatAnvilFocus(ctx)
 
   return {
+    route,
+    shopping,
     headline,
     threatRadar,
     recommendedSpells: guide?.bestSpells?.[0]?.label || null,
     availableArchetypes,
-    activeArchetypeId: activeArchetype?.id ?? null,
+    activeArchetypeId: route.source === 'manual' ? state.selectedArchetypeId : null,
     recommendedShoe,
     immediateNextItem,
     dynamicBuildPlan,

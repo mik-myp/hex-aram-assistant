@@ -1,5 +1,7 @@
 import { screen } from 'electron'
+import { augmentMilestone as currentActiveMilestone, getAugmentSelection } from '@shared/augmentSelection'
 import { resolveHoveredAugmentSlot } from '@shared/layoutGeometry'
+import { dismissAugmentOffer, observeAugmentOffer, selectionToken, unobservedSelection } from './augmentSelection'
 import { appendLocalMatchRecord } from '../data/matchHistoryStore'
 import { logDiag } from '../logger/diagLogger'
 import {
@@ -22,13 +24,6 @@ let offerFirstShownAt = 0
 let pendingOpenOfferKey = ''
 let pendingUpdateOfferKey = ''
 
-function currentActiveMilestone(level: number): number {
-  if (level >= 15) return 15
-  if (level >= 11) return 11
-  if (level >= 7) return 7
-  return 3
-}
-
 function showHudForCardsImmediately(): void {
   runtime.manuallyHiddenHud = false
   toggleSpatialHud(true, false)
@@ -40,20 +35,17 @@ export async function triggerManualHudOcr(): Promise<void> {
   toggleSpatialHud(true, true)
   syncHudBoundsToLeagueWindow(true)
   const bundle = syncService.getBundle()
+  const token = selectionToken(runtime.gameState)
   const result = await captureScreenAndRecognizeAugments(
     bundle.augments,
     runtime.lastTrackedDipBounds,
     runtime.currentPrefs.ocrEngineMode,
     { mode: 'manual', trackedPhysicalBounds: runtime.lastTrackedPhysicalBounds }
   )
-  if (result.matchedAugmentIds.length > 0) {
+  if (result.matchedAugmentIds.length > 0 && token === selectionToken(runtime.gameState)) {
     runtime.emptyOfferScans = 0
     offerFirstShownAt = Date.now()
-    runtime.gameState = {
-      ...runtime.gameState,
-      candidateAugmentIds: result.matchedAugmentIds,
-      cardSlots: result.cardSlots
-    }
+    runtime.gameState = observeAugmentOffer(runtime.gameState, result.matchedAugmentIds, result.cardSlots)
     showHudForCardsImmediately()
     broadcastGameState()
   }
@@ -107,6 +99,7 @@ export async function tickSpatialVisionAndCursor(): Promise<void> {
   const m = currentActiveMilestone(runtime.latestLive.currentLevel)
   const offerCurrentlyOpen = runtime.gameState.cardSlots.length > 0
   const now = Date.now()
+  const token = selectionToken(runtime.gameState)
 
   // Phase A: Augment 3-pick badges are currently shown -> watch for reroll or dismissal rapidly (450ms)
   if (offerCurrentlyOpen) {
@@ -121,10 +114,12 @@ export async function tickSpatialVisionAndCursor(): Promise<void> {
         runtime.currentPrefs.ocrEngineMode,
         {
           mode: 'auto-poll',
-          skipIfUnchanged: true,
+          // A pending reroll still needs its second OCR read even if its pixels are stable.
+          skipIfUnchanged: pendingUpdateOfferKey === '',
           trackedPhysicalBounds: runtime.lastTrackedPhysicalBounds
         }
       )
+      if (token !== selectionToken(runtime.gameState)) return
 
       // Strip pixels unchanged -> cards are still open and player is still reading; 0 OCR cost!
       if (res.skippedUnchanged) {
@@ -141,11 +136,7 @@ export async function tickSpatialVisionAndCursor(): Promise<void> {
         } else if (pendingUpdateOfferKey === nextKey) {
           // Confirmed on 2 consecutive scans (genuine reroll, not 1-frame hover/shimmer flicker!)
           pendingUpdateOfferKey = ''
-          runtime.gameState = {
-            ...runtime.gameState,
-            candidateAugmentIds: res.matchedAugmentIds,
-            cardSlots: res.cardSlots
-          }
+          runtime.gameState = observeAugmentOffer(runtime.gameState, res.matchedAugmentIds, res.cardSlots)
           showHudForCardsImmediately()
           broadcastGameState()
         } else {
@@ -161,28 +152,10 @@ export async function tickSpatialVisionAndCursor(): Promise<void> {
           res.visualChanged &&
           now - offerFirstShownAt >= 900
         if (canImmediateDismiss || runtime.emptyOfferScans >= 2) {
-          const chosenSlot =
-            runtime.gameState.cardSlots.find((s) => s.slotIndex === runtime.lastHoveredCardSlot) ||
-            runtime.gameState.cardSlots[0]
-          const chosenId = chosenSlot?.augmentId
-          const shouldRecordPick = now - offerFirstShownAt >= 800
-          const nextPicked =
-            shouldRecordPick && chosenId && !runtime.gameState.pickedAugmentIds.includes(chosenId)
-              ? [...runtime.gameState.pickedAugmentIds, chosenId].slice(-6)
-              : runtime.gameState.pickedAugmentIds
-
-          if (shouldRecordPick) {
-            runtime.resolvedMilestones.add(m)
-          }
           runtime.emptyOfferScans = 0
           pendingOpenOfferKey = ''
           pendingUpdateOfferKey = ''
-          runtime.gameState = {
-            ...runtime.gameState,
-            pickedAugmentIds: nextPicked,
-            candidateAugmentIds: [],
-            cardSlots: []
-          }
+          runtime.gameState = dismissAugmentOffer(runtime.gameState)
           broadcastGameState()
         }
       }
@@ -219,11 +192,19 @@ export async function tickSpatialVisionAndCursor(): Promise<void> {
       runtime.currentPrefs.ocrEngineMode,
       {
         mode: 'auto-poll',
-        skipIfUnchanged: true,
+        skipIfUnchanged: pendingOpenOfferKey === '',
         trackedPhysicalBounds: runtime.lastTrackedPhysicalBounds
       }
     )
+    if (token !== selectionToken(runtime.gameState)) return
     if (res.skippedUnchanged) return
+
+    const selection = getAugmentSelection(runtime.gameState)
+    if (selection.phase === 'confirmed' && selection.candidateIds.length > 0) {
+      if (res.matchedAugmentIds.length === 0) {
+        runtime.gameState.augmentSelection = { ...selection, candidateIds: [] }
+      } else if (res.matchedAugmentIds.every((id) => selection.candidateIds.includes(id))) return
+    }
 
     if (res.matchedAugmentIds.length >= 2 && res.confidence >= 0.76) {
       const nextKey = res.cardSlots.map((c) => `${c.slotIndex}:${c.augmentId}`).join(',')
@@ -237,11 +218,7 @@ export async function tickSpatialVisionAndCursor(): Promise<void> {
         )
         runtime.emptyOfferScans = 0
         offerFirstShownAt = Date.now()
-        runtime.gameState = {
-          ...runtime.gameState,
-          candidateAugmentIds: res.matchedAugmentIds,
-          cardSlots: res.cardSlots
-        }
+        runtime.gameState = observeAugmentOffer(runtime.gameState, res.matchedAugmentIds, res.cardSlots)
         showHudForCardsImmediately()
         broadcastGameState()
       } else {
@@ -274,6 +251,13 @@ export function recomputeRealGameState(): void {
     if (enteredNewMatch) {
       runtime.matchEnteredAt = Date.now()
       runtime.lastLiveMatchStats = null
+      runtime.lastOcrScanAt = 0
+      runtime.emptyOfferScans = 0
+      runtime.lastHoveredCardSlot = 1
+      runtime.lastRespawnedAt = 0
+      runtime.wasDeadInLive = false
+      runtime.wasInChampSelect = false
+      offerFirstShownAt = 0
       lastMilestoneEnteredAt = Date.now()
       pendingOpenOfferKey = ''
       pendingUpdateOfferKey = ''
@@ -324,8 +308,14 @@ export function recomputeRealGameState(): void {
       ...runtime.gameState,
       connectionMode: 'live-in-game',
       simulatorScene: undefined,
-      ...(enteredNewMatch ? { selectedArchetypeId: null } : {}),
-      myHeroId: runtime.latestLive.myHeroId || runtime.gameState.myHeroId,
+      ...(enteredNewMatch ? {
+        augmentSelection: unobservedSelection(runtime.latestLive.currentLevel),
+        selectedArchetypeId: null,
+        pickedAugmentIds: [],
+        candidateAugmentIds: [],
+        cardSlots: []
+      } : {}),
+      myHeroId: runtime.latestLive.myHeroId || (enteredNewMatch ? null : runtime.gameState.myHeroId),
       allyHeroIds: runtime.latestLive.allyHeroIds,
       benchHeroIds: [],
       enemyHeroIds: runtime.latestLive.enemyHeroIds,
@@ -335,6 +325,10 @@ export function recomputeRealGameState(): void {
       isDead: runtime.latestLive.isDead,
       isAugmentMilestone: runtime.latestLive.isAugmentMilestone,
       currentItemIds: runtime.latestLive.currentItemIds
+    }
+    const selection = getAugmentSelection(runtime.gameState)
+    if (selection.phase === 'confirmed' && selection.milestone < milestone) {
+      runtime.gameState.augmentSelection = unobservedSelection(runtime.latestLive.currentLevel)
     }
   } else if (runtime.latestLcu?.inChampSelect) {
     runtime.wasLiveInGame = false
@@ -358,6 +352,7 @@ export function recomputeRealGameState(): void {
       connectionMode: 'lcu-champ-select',
       simulatorScene: undefined,
       selectedArchetypeId: null,
+      augmentSelection: undefined,
       myHeroId: runtime.latestLcu.myHeroId,
       allyHeroIds: runtime.latestLcu.allyHeroIds,
       benchHeroIds: runtime.latestLcu.benchHeroIds,

@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { app } from 'electron'
+import { restoreBoundItemEvidence } from './boundItemMigration'
 import type {
   DatasetMetadata,
   DatasetOption,
@@ -16,6 +17,13 @@ import {
   type RawCoreBuildRow,
   type RawHeroRow
 } from './catalogSelfHeal'
+import {
+  collectRecommendedItemIds,
+  mapRawRecommendationTables,
+  type RawHeroItems,
+  type RawHeroAugmentItems,
+  type RawHeroSpells
+} from './recommendationTables'
 
 const MIRROR_BASES: Array<{ source: 'mirror' | 'github'; baseUrl: string }> = [
   { source: 'mirror', baseUrl: 'https://cdn.jsdelivr.net/gh/czgreat/aramhex-data@main' },
@@ -94,7 +102,7 @@ export class DataSyncService {
 
     if (cached && (!bundled || cached.meta.seq >= bundled.meta.seq)) {
       this.bundle = {
-        ...cached,
+        ...restoreBoundItemEvidence(cached, bundled),
         meta: { ...cached.meta, fromSource: 'cache' }
       }
     } else if (bundled) {
@@ -184,23 +192,31 @@ export class DataSyncService {
     const effectiveBand = band === 'high' && targetOption?.bandsAvailable ? 'high' : 'all'
     const subPrefix = effectiveBand === 'high' ? `${datasetPath}/bands/high` : datasetPath
 
-    const fetchJson = async <T>(relPath: string): Promise<T> => {
+    const missingTables: string[] = []
+    const fetchJson = async <T>(relPath: string, allowMissing = false): Promise<T> => {
       const res = await fetch(`${mirror.baseUrl}/${relPath}`, {
         signal: AbortSignal.timeout(25000)
       })
+      if (allowMissing && res.status === 404) {
+        missingTables.push(relPath.split('/').at(-1) || relPath)
+        return {} as T
+      }
       if (!res.ok) throw new Error(`HTTP ${res.status} for ${relPath}`)
       return (await res.json()) as T
     }
 
-    const [rawHeroes, rawAugments, rawHeroAugments, rawCoreBuilds] = await Promise.all([
+    const [rawHeroes, rawAugments, rawHeroAugments, rawCoreBuilds,
+      rawHeroItems, rawHeroAugmentItems, rawHeroSpells] = await Promise.all([
       fetchJson<Record<string, RawHeroRow>>(`${subPrefix}/heroes.json`),
       fetchJson<Record<string, RawAugmentRow>>(`${datasetPath}/augments.json`),
       fetchJson<Record<string, Record<string, { games: number; wins: number; low_sample?: boolean }>>>(
         `${subPrefix}/hero_augments.json`
       ),
-      fetchJson<Record<string, RawCoreBuildRow[]>>(`${subPrefix}/core_builds.json`).catch(() =>
-        fetchJson<Record<string, RawCoreBuildRow[]>>(`${datasetPath}/core_builds.json`)
-      )
+      // A missing cohort table must never silently fall back to a different cohort.
+      fetchJson<Record<string, RawCoreBuildRow[]>>(`${subPrefix}/core_builds.json`, true),
+      fetchJson<RawHeroItems>(`${subPrefix}/hero_items.json`, true),
+      fetchJson<RawHeroAugmentItems>(`${subPrefix}/hero_augment_items.json`, true),
+      fetchJson<RawHeroSpells>(`${subPrefix}/hero_spells.json`, true)
     ])
 
     const refBundle = diskBundled || current
@@ -211,11 +227,20 @@ export class DataSyncService {
       rawHeroAugments,
       rawCoreBuilds
     })
+    const nextItems = { ...refBundle.items }
+    await selfHealMissingCatalogEntries({
+      heroes: mapped.heroes, augments: mapped.augments, items: nextItems,
+      referencedItemIds: collectRecommendedItemIds(rawCoreBuilds, rawHeroItems)
+    })
+    const recommendations = mapRawRecommendationTables(
+      rawHeroItems, rawHeroAugmentItems, rawHeroSpells, nextItems
+    )
 
     this.bundle = {
       ...refBundle,
       meta: {
         ...refBundle.meta,
+        availableDatasets: current.meta.availableDatasets,
         patch: targetOption?.patch || refBundle.meta.patch,
         mode: targetOption?.mode || 'normal',
         modeLabel: targetOption?.modeLabel || '常规',
@@ -226,8 +251,10 @@ export class DataSyncService {
       },
       heroes: mapped.heroes,
       augments: mapped.augments,
+      items: nextItems,
       heroAugments: mapped.heroAugments,
-      coreBuilds: mapped.coreBuilds
+      coreBuilds: mapped.coreBuilds,
+      ...recommendations
     }
 
     return {
@@ -235,7 +262,7 @@ export class DataSyncService {
       meta: this.bundle.meta,
       message: `已切换至 ${this.bundle.meta.patch} · ${this.bundle.meta.modeLabel}（${
         effectiveBand === 'high' ? '前 5% 高玩分段' : '全体样本'
-      }）`
+      }）${missingTables.length > 0 ? `；目标口径缺少 ${missingTables.sort().join('、')}，相关统计已留空` : ''}`
     }
   }
 
@@ -321,21 +348,9 @@ export class DataSyncService {
         Record<string, Record<string, { games: number; wins: number; low_sample?: boolean }>>
       >('hero_augments.json'),
       fetchVerifiedJson<Record<string, RawCoreBuildRow[]>>('core_builds.json'),
-      fetchVerifiedJson<Record<string, Record<string, { games: number; wins: number }>>>(
-        'hero_items.json'
-      ),
-      fetchVerifiedJson<
-        Record<
-          string,
-          Record<
-            string,
-            { items?: Array<{ item: string; name?: string; games: number; wins: number }> }
-          >
-        >
-      >('hero_augment_items.json'),
-      fetchVerifiedJson<Record<string, Record<string, { games: number; wins: number }>>>(
-        'hero_spells.json'
-      )
+      fetchVerifiedJson<RawHeroItems>('hero_items.json'),
+      fetchVerifiedJson<RawHeroAugmentItems>('hero_augment_items.json'),
+      fetchVerifiedJson<RawHeroSpells>('hero_spells.json')
     ])
 
     const mapped = mapRawDatasetTables({
@@ -347,64 +362,17 @@ export class DataSyncService {
     })
 
     const nextItems: Record<string, ItemMeta> = { ...current.items }
-    const referencedItemIds = new Set<string>()
-    for (const list of Object.values(rawCoreBuilds)) {
-      for (const b of list || []) {
-        for (const iid of b.items || []) referencedItemIds.add(String(iid))
-      }
-    }
-    for (const itemMap of Object.values(rawHeroItems)) {
-      for (const [iid, st] of Object.entries(itemMap)) {
-        if (st.games >= 80) referencedItemIds.add(iid)
-      }
-    }
 
     await selfHealMissingCatalogEntries({
       heroes: mapped.heroes,
       augments: mapped.augments,
       items: nextItems,
-      referencedItemIds
+      referencedItemIds: collectRecommendedItemIds(rawCoreBuilds, rawHeroItems)
     })
 
-    const nextHeroItems: SeedBundle['heroItems'] = {}
-    for (const [heroId, itemMap] of Object.entries(rawHeroItems)) {
-      nextHeroItems[heroId] = Object.entries(itemMap)
-        .filter(
-          ([itemId, st]) =>
-            st.games >= 80 &&
-            nextItems[itemId] &&
-            !(nextItems[itemId].types || []).includes('Boots')
-        )
-        .sort((a, b) => b[1].games - a[1].games)
-        .slice(0, 18)
-        .map(([itemId, st]) => [itemId, st.games, st.wins])
-    }
-
-    const nextHeroAugmentItems: SeedBundle['heroAugmentItems'] = {}
-    for (const [heroId, augMap] of Object.entries(rawHeroAugmentItems)) {
-      const sub: Record<string, Array<[string, string, number, number]>> = {}
-      for (const [augId, obj] of Object.entries(augMap)) {
-        if (!obj.items?.length) continue
-        sub[augId] = obj.items
-          .slice(0, 3)
-          .map((it) => [
-            String(it.item),
-            it.name || current.items[it.item]?.name || '',
-            it.games,
-            it.wins
-          ])
-      }
-      if (Object.keys(sub).length > 0) nextHeroAugmentItems[heroId] = sub
-    }
-
-    const nextHeroSpells: SeedBundle['heroSpells'] = {}
-    for (const [heroId, spMap] of Object.entries(rawHeroSpells)) {
-      nextHeroSpells[heroId] = Object.entries(spMap)
-        .filter(([, st]) => st.games >= 30)
-        .sort((a, b) => b[1].games - a[1].games)
-        .slice(0, 3)
-        .map(([combo, st]) => [combo, st.games, st.wins])
-    }
+    const recommendations = mapRawRecommendationTables(
+      rawHeroItems, rawHeroAugmentItems, rawHeroSpells, nextItems
+    )
 
     const updatedBundle: SeedBundle = {
       meta: {
@@ -428,9 +396,7 @@ export class DataSyncService {
       items: nextItems,
       heroAugments: mapped.heroAugments,
       coreBuilds: mapped.coreBuilds,
-      heroItems: nextHeroItems,
-      heroAugmentItems: nextHeroAugmentItems,
-      heroSpells: nextHeroSpells
+      ...recommendations
     }
 
     const cachePath = resolveCachedBundlePath()

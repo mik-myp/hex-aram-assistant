@@ -14,6 +14,8 @@ import {
   findGoldenAugmentCombo
 } from './augmentCombos'
 import { analyzeMatchContext, type GlobalMatchContext } from './matchContext'
+import { inferBuildRoute } from './playstyleEngine'
+import { selectBoundFirstItem } from '../data/boundItemSelection'
 
 const CROSS_TAG_SYNERGY: Record<string, string[]> = {
   crit: ['haste', 'onhit'],
@@ -117,7 +119,7 @@ export function evaluateSituationalAugments(
         if (ctx.effectiveStyle === 'TANK' && traits.isTankCard) baseWr += 0.008
         else if (ctx.effectiveStyle === 'AP' && traits.isApFriendly) baseWr += 0.008
         else if (
-          (ctx.effectiveStyle === 'AD_CRIT' || ctx.effectiveStyle === 'AD_ONHIT') &&
+          ctx.effectiveStyle.startsWith('AD_') &&
           traits.isAdFriendly
         ) {
           baseWr += 0.008
@@ -221,6 +223,16 @@ export function evaluateSituationalAugments(
         })
       }
 
+      if (!hasConflict && ['manual', 'augments'].includes(ctx.route.source)) {
+        const fits = ctx.effectiveStyle === 'AP' ? traits.isApFriendly
+          : ctx.effectiveStyle === 'AD_CASTER' ? meta.tags.includes('haste')
+            : ctx.effectiveStyle === 'TANK' ? traits.isTankCard
+              : ctx.effectiveStyle === 'SUPPORT' ? meta.tags.some((t) => ['heal', 'shield', 'haste'].includes(t))
+                : traits.isAdFriendly
+        if (fits) factors.push({ delta: 0.016, tag: '契合当前路线',
+          reason: `贴合【${ctx.route.title}】（机制规则）`, priority: 59 })
+      }
+
       // 3. Live purchased-item trajectory alignment
       if (!hasConflict && ctx.inferredFromItems) {
         if (ctx.builtTankCount >= 1 && traits.isTankCard) {
@@ -319,7 +331,8 @@ export function evaluateSituationalAugments(
         }
 
         if (ctx.allyHasNoTank && traits.isTankCard) {
-          const canFrontline = guide.hero.roles.includes('tank') || guide.hero.roles.includes('fighter')
+          const canFrontline = ctx.effectiveStyle === 'TANK' || (ctx.route.source === 'hero-default' &&
+            (guide.hero.roles.includes('tank') || guide.hero.roles.includes('fighter')))
           if (canFrontline) {
             factors.push({
               delta: 0.018,
@@ -363,7 +376,10 @@ export function evaluateSituationalAugments(
         )
       }
 
-      const topBound = stat?.boundItems?.[0]
+      const previewRoute = inferBuildRoute(bundle, {
+        ...state, pickedAugmentIds: [...new Set([...state.pickedAugmentIds, augId])]
+      }, guide.hero)
+      const topBound = selectBoundFirstItem(stat?.boundItems, previewRoute.style, bundle)
       const effectiveVerdict = hasConflict ? 'TRAP' : stat?.verdict || 'B'
 
       return {
@@ -382,6 +398,9 @@ export function evaluateSituationalAugments(
         confidenceLevel,
         userPreference,
         situationReasons: reasons.slice(0, 2),
+        routePreview: { title: `若选【${meta.name}】：${hasConflict ? '与已有海克斯机制冲突' : previewRoute.title}`,
+          itemIds: hasConflict ? [] : previewRoute.itemIds.slice(0, 3),
+          reason: previewRoute.evidence.join('；'), warning: previewRoute.warning },
         pivotItem: topBound
           ? { itemId: topBound.itemId, name: topBound.name, winRate: topBound.winRate }
           : undefined

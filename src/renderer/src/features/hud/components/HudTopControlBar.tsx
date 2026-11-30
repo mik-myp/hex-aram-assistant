@@ -11,6 +11,8 @@ import type {
 } from '@shared/types'
 import { resolveTopPillSurface } from '../hudConstants'
 import { HudFountainRoadmap } from './HudFountainRoadmap'
+import { HudAugmentConfirmation } from './HudAugmentConfirmation'
+import { shoppingAvailability } from '@shared/augmentSelection'
 
 interface HudTopControlBarProps {
   heroId: string
@@ -33,9 +35,8 @@ interface HudTopControlBarProps {
   ocrBusy: boolean
   setOcrBusy: (v: boolean) => void
   aiBriefBusy: boolean
-  setAiBriefBusy: (v: boolean) => void
+  requestAiBrief: () => Promise<void>
   aiBrief: string | null
-  setAiBrief: (v: string | null) => void
   copiedItemTip: string | null
   showAugPicker: boolean
   setShowAugPicker: React.Dispatch<React.SetStateAction<boolean>>
@@ -68,9 +69,8 @@ export const HudTopControlBar: React.FC<HudTopControlBarProps> = ({
   ocrBusy,
   setOcrBusy,
   aiBriefBusy,
-  setAiBriefBusy,
+  requestAiBrief,
   aiBrief,
-  setAiBrief,
   copiedItemTip,
   showAugPicker,
   setShowAugPicker,
@@ -83,6 +83,7 @@ export const HudTopControlBar: React.FC<HudTopControlBarProps> = ({
 }) => {
   const nextStep = advice?.immediateNextItem
   const nextItem = nextStep ? items[nextStep.itemId] : null
+  const blocked = shoppingAvailability(gameState).status === 'blocked'
 
   return (
     <div
@@ -111,15 +112,16 @@ export const HudTopControlBar: React.FC<HudTopControlBarProps> = ({
               className="w-5 h-5 rounded-full border border-[#C8AA6E]/60"
             />
             <span className="font-bold text-[#F0E6D2]">{currentHero.name}</span>
-            {currentHero.skillOrder && (
-              <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#C8AA6E]/20 text-[#E2C992]">
-                {currentHero.skillOrder}
+            {(currentHero.skillOrder || advice?.route) && (
+              <span title={advice?.route.playstyleTip} className="text-[10px] px-1.5 py-0.5 rounded bg-[#C8AA6E]/20 text-[#E2C992]">
+                {blocked ? '流派待确认' : advice?.route.source !== 'hero-default' ? advice?.route.title : currentHero.skillOrder}
               </span>
             )}
           </div>
         )}
 
-        {nextItem && nextStep && !isChampSelect && (
+        {!isChampSelect && blocked && <span className="text-[11px] text-amber-200">先确认海克斯</span>}
+        {nextItem && nextStep && !isChampSelect && !blocked && (
           <div className="flex items-center gap-1.5">
             <span className="text-[11px] text-[#94A3B8]">下一件:</span>
             <img
@@ -141,7 +143,7 @@ export const HudTopControlBar: React.FC<HudTopControlBarProps> = ({
         )}
 
         <div className="flex items-center gap-1 pl-1.5 border-l border-white/15">
-          {!isChampSelect && advice && (
+          {!isChampSelect && advice && !blocked && (
             <button
               type="button"
               onClick={onToggleShoppingDrawer}
@@ -200,7 +202,11 @@ export const HudTopControlBar: React.FC<HudTopControlBarProps> = ({
         </div>
       </div>
 
-      {showShoppingDrawer && !isChampSelect && advice && (
+      {!isChampSelect && blocked && gameState.connectionMode !== 'disconnected' && (
+        <HudAugmentConfirmation gameState={gameState} augments={augments}
+          enterInteractive={enterInteractive} leaveInteractive={leaveInteractive} />
+      )}
+      {showShoppingDrawer && !isChampSelect && advice && !blocked && (
         <HudFountainRoadmap
           heroId={heroId}
           currentGold={gameState.currentGold}
@@ -214,9 +220,8 @@ export const HudTopControlBar: React.FC<HudTopControlBarProps> = ({
           densityMode={densityMode}
           copiedItemTip={copiedItemTip}
           aiBriefBusy={aiBriefBusy}
-          setAiBriefBusy={setAiBriefBusy}
+          requestAiBrief={requestAiBrief}
           aiBrief={aiBrief}
-          setAiBrief={setAiBrief}
           showAugPicker={showAugPicker}
           setShowAugPicker={setShowAugPicker}
           augSearchQuery={augSearchQuery}

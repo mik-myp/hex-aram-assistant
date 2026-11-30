@@ -128,11 +128,10 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
                 <span>特定海克斯变阵首件：</span>
                 {guide.augmentPivotBuilds.slice(0, 2).map((pv) => {
                   const am = augments[pv.augmentId]
-                  const firstIt = pv.items[0]
-                  if (!am || !firstIt) return null
+                  if (!am || !pv.items.length) return null
                   return (
                     <span key={pv.augmentId} className="text-secondary-foreground font-medium">
-                      【{am.name}】→ {firstIt.name}
+                      【{am.name}】各路线首件（择一）：{pv.items.map((it) => `${it.style || '未分流派'} ${it.name}${it.lowSample ? '·低样本' : ''}`).join(' / ')}
                     </span>
                   )
                 })}
@@ -246,9 +245,9 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
               </p>
               {hoveredAug.boundItems && hoveredAug.boundItems.length > 0 && (
                 <div className="pt-1 text-xs text-[#5CF2E5] font-medium">
-                  最佳绑定首件：
+                  分路线首件参考（择一，非购买顺序）：
                   {hoveredAug.boundItems
-                    .map((bi) => `${bi.name} (${(bi.winRate * 100).toFixed(1)}%)`)
+                    .map((bi) => `${bi.style || '未分流派'}：${bi.name}（${bi.games}局${bi.lowSample ? '·低样本' : ''}）`)
                     .join(' / ')}
                 </div>
               )}

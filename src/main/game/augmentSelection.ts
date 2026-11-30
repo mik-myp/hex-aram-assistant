@@ -1,0 +1,48 @@
+import { augmentMilestone, getAugmentSelection } from '@shared/augmentSelection'
+import type { AugmentSelectionState, CardSlotAnchor, GameLiveState, SeedBundle } from '@shared/types'
+
+let offerSequence = 0
+export function unobservedSelection(level: number): AugmentSelectionState {
+  return { phase: 'unobserved', milestone: augmentMilestone(level),
+    offerId: `offer-${Date.now()}-${++offerSequence}`, candidateIds: [] }
+}
+
+export function observeAugmentOffer(
+  state: GameLiveState, candidateIds: string[], cardSlots: CardSlotAnchor[]
+): GameLiveState {
+  const previous = getAugmentSelection(state)
+  const sameOffer = previous.phase !== 'confirmed' &&
+    previous.candidateIds.join(',') === candidateIds.join(',')
+  const selection = sameOffer ? previous : unobservedSelection(state.currentLevel)
+  return { ...state, candidateAugmentIds: candidateIds, cardSlots,
+    augmentSelection: { ...selection, phase: 'offered', candidateIds: [...candidateIds] } }
+}
+
+export function dismissAugmentOffer(state: GameLiveState): GameLiveState {
+  const selection = getAugmentSelection(state)
+  return { ...state, candidateAugmentIds: [], cardSlots: [],
+    augmentSelection: { ...selection, phase: 'pending-confirmation' } }
+}
+
+/** Explicit human/simulator confirmation only. OCR disappearance and hover are not evidence. */
+export function confirmAugmentChoice(
+  state: GameLiveState, bundle: SeedBundle, augmentId: string, offerId: string
+): GameLiveState {
+  const selection = getAugmentSelection(state)
+  if (offerId !== selection.offerId) throw new Error('候选已刷新，请重新确认当前选择')
+  if (selection.phase === 'confirmed') throw new Error('本轮已确认，请使用已选列表校正记录')
+  if (!bundle.augments[augmentId]) throw new Error('海克斯不存在，请重新搜索')
+  if (state.pickedAugmentIds.includes(augmentId)) throw new Error('该海克斯已在记录中')
+  if (state.pickedAugmentIds.length >= 6) throw new Error('已选记录已满，请先校正记录')
+  return { ...state, pickedAugmentIds: [...state.pickedAugmentIds, augmentId],
+    candidateAugmentIds: [], cardSlots: [],
+    augmentSelection: selection.milestone < augmentMilestone(state.currentLevel)
+      ? unobservedSelection(state.currentLevel)
+      : { ...selection, phase: 'confirmed' } }
+}
+
+/** Prevent an in-flight OCR result from reopening an offer after confirmation or a new match. */
+export function selectionToken(state: GameLiveState): string {
+  const s = getAugmentSelection(state)
+  return [state.connectionMode, state.myHeroId, s.offerId, s.phase].join('|')
+}

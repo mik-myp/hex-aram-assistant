@@ -110,12 +110,15 @@ function resolveHeroIdFromPlayer(
 }
 
 const AUGMENT_LEVELS = new Set([3, 7, 11, 15])
+const GAME_WINDOW_EXIT_GRACE_MS = 4500
 
 export class ReadOnlyLiveWatcher {
   private timer: NodeJS.Timeout | null = null
   private hadActiveGame = false
   private pollInFlight = false
   private lastSnapKey = ''
+  private windowMissingSince: number | null = null
+  private endedGameReported = false
   private getHeroes: () => Record<string, HeroMeta>
   private onUpdate: (snapshot: LiveMatchSnapshot | null) => void
 
@@ -142,7 +145,7 @@ export class ReadOnlyLiveWatcher {
     }
   }
 
-  private emitIfChanged(snap: LiveMatchSnapshot | null): void {
+  private emitIfChanged(snap: LiveMatchSnapshot | null, force = false): void {
     const key = snap
       ? [
           snap.myHeroId || '',
@@ -158,7 +161,7 @@ export class ReadOnlyLiveWatcher {
             .join(';')
         ].join('|')
       : 'null'
-    if (key === this.lastSnapKey) return
+    if (!force && key === this.lastSnapKey) return
     this.lastSnapKey = key
     this.onUpdate(snap)
   }
@@ -169,23 +172,25 @@ export class ReadOnlyLiveWatcher {
     try {
       // Zero-network idle short-circuit: do NOT open TCP/TLS sockets to 127.0.0.1:2999 when RiotWindowClass isn't open!
       if (!hasActiveGameWindow()) {
-        if (this.hadActiveGame) {
+        if (this.hadActiveGame && this.windowMissingSince === null) {
+          this.windowMissingSince = Date.now()
+        }
+        if (this.hadActiveGame && this.windowMissingSince !== null &&
+          Date.now() - this.windowMissingSince >= GAME_WINDOW_EXIT_GRACE_MS) {
           this.hadActiveGame = false
+          this.windowMissingSince = null
           this.emitIfChanged(null)
         }
         return
       }
+      this.windowMissingSince = null
 
       const data = await readOnlyGetLive2999()
       if (!data || !Array.isArray(data.allPlayers) || data.allPlayers.length === 0) {
-        if (this.hadActiveGame) {
-          this.hadActiveGame = false
-          this.emitIfChanged(null)
-        }
+        // An unavailable API is not a match-end signal while the game window still exists.
+        // Retain the last session until the window has actually exited through the grace period.
         return
       }
-      this.hadActiveGame = true
-
       const heroes = this.getHeroes()
       const active = data.activePlayer
       const mePlayer =
@@ -243,10 +248,12 @@ export class ReadOnlyLiveWatcher {
       const gameTimeSec = Math.max(0, Math.round(data.gameData?.gameTime ?? 0))
 
       let matchResult: MatchOutcome = 'unknown'
+      let gameEnded = false
       const events = data.events?.Events
       if (Array.isArray(events)) {
         for (let i = events.length - 1; i >= 0; i--) {
           if (events[i]?.EventName === 'GameEnd') {
+            gameEnded = true
             const r = String(events[i]?.Result || '').toLowerCase()
             if (r === 'win') matchResult = 'win'
             else if (r === 'lose') matchResult = 'loss'
@@ -255,6 +262,10 @@ export class ReadOnlyLiveWatcher {
         }
       }
 
+      // GameEnd is cumulative: publish its final stats and close once, even if the window stays open.
+      if (gameEnded && this.endedGameReported) return
+      this.endedGameReported = gameEnded
+      this.hadActiveGame = true
       this.emitIfChanged({
         inGame: true,
         myHeroId,
@@ -271,7 +282,11 @@ export class ReadOnlyLiveWatcher {
         myAssists,
         gameTimeSec,
         matchResult
-      })
+      }, gameEnded) // Always retain final duration, even if only the clock changed.
+      if (gameEnded) {
+        this.hadActiveGame = false
+        this.emitIfChanged(null)
+      }
     } catch {
       // ignore transient LiveClient startup errors
     } finally {

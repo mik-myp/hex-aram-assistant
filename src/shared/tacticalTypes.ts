@@ -3,6 +3,7 @@ import type {
   AugmentVerdict,
   GameLiveState
 } from './types'
+import type { BuildRouteDecision, ShoppingAvailability } from './buildTypes'
 
 export interface ThreatRadar {
   enemyAdRatio: number
@@ -60,6 +61,7 @@ export interface SituationalAugmentEval {
   rerollAction?: RerollAction
   rerollReason?: string
   situationReasons: string[]
+  routePreview?: { title: string; itemIds: string[]; reason: string; warning: string | null }
   pivotItem?: {
     itemId: string
     name: string
@@ -85,6 +87,8 @@ export interface DynamicBuildStep {
 }
 
 export interface TacticalAdvice {
+  route: BuildRouteDecision
+  shopping: ShoppingAvailability
   headline: string
   threatRadar: ThreatRadar
   recommendedSpells?: string | null

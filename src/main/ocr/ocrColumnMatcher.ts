@@ -91,26 +91,7 @@ export function matchWordsAdaptiveColumns(
     }
   }
 
-  const segments: string[] = [...rawLines]
-  for (const line of rawLines) {
-    const parts = line.split(/\s{2,}/).filter((p) => p.trim().length >= 2)
-    if (parts.length > 1) segments.push(...parts)
-  }
-  const fallback = matchAugmentsFromOcrText(segments, augments, 4)
-  if (fallback.confidence < 0.8) {
-    return { matchedIds: [], slotMap: new Map(), rawLines, avgConf: 0 }
-  }
-  const slotMap = new Map<AugmentOfferSlotIndex, string>()
-  fallback.matchedIds.forEach((id, idx) => {
-    slotMap.set(idx as AugmentOfferSlotIndex, id)
-  })
-  const totalSlots: 2 | 3 | 4 =
-    fallback.matchedIds.length >= 4 ? 4 : fallback.matchedIds.length === 2 ? 2 : 3
-  return {
-    matchedIds: fallback.matchedIds,
-    slotMap,
-    totalSlots,
-    rawLines,
-    avgConf: fallback.confidence
-  }
+  // Text match ranking is not screen order. Keep raw text for diagnostics, but never invent slots.
+  // The independent icon channel can still supply reliable card positions when OCR has none.
+  return { matchedIds: [], slotMap: new Map(), rawLines, avgConf: 0 }
 }

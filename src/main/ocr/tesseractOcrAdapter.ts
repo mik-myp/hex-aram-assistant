@@ -1,7 +1,7 @@
 import type { NativeImage } from 'electron'
 import { createWorker, type Worker } from 'tesseract.js'
 import type { AugmentMeta } from '@shared/types'
-import { matchWordsAdaptiveColumns, type ParsedOcrPass } from './winrtOcrAdapter'
+import { matchWordsAdaptiveColumns, type ParsedOcrPass } from './ocrColumnMatcher'
 
 const OCR_IDLE_RELEASE_MS = 18_000
 
@@ -133,21 +133,21 @@ export async function runTesseractPassOnBuffer(
   geomHint?: { stripOriginX: number; stripScale: number; gameW: number; gameH: number }
 ): Promise<ParsedOcrPass> {
   const worker = await getOcrWorker()
-  const ret = await worker.recognize(buf)
+  // Tesseract v6 disables non-text outputs by default; positions live in blocks, not data.words.
+  const ret = await worker.recognize(buf, {}, { blocks: true })
   const fullText = ret.data.text || ''
   const rawLines = fullText
     .split(/[\r\n]+/)
     .map((s) => s.trim())
     .filter(Boolean)
 
-  const dataObj = ret.data as unknown as {
-    words?: Array<{ text: string; bbox?: { x0: number; x1: number; y0: number; y1: number } }>
-  }
-  const normWords = Array.isArray(dataObj.words)
-    ? dataObj.words
-        .filter((w) => Boolean(w.text?.trim() && w.bbox))
-        .map((w) => ({ t: w.text.trim(), x0: w.bbox!.x0, x1: w.bbox!.x1 }))
-    : []
+  const normWords = (ret.data.blocks ?? [])
+    .flatMap((block) => block.paragraphs)
+    .flatMap((paragraph) => paragraph.lines)
+    .flatMap((line) => line.words)
+    .filter((w) => w.text?.trim() && w.bbox &&
+      Number.isFinite(w.bbox.x0) && Number.isFinite(w.bbox.x1) && w.bbox.x1 > w.bbox.x0)
+    .map((w) => ({ t: w.text.trim(), x0: w.bbox.x0, x1: w.bbox.x1 }))
 
   return matchWordsAdaptiveColumns(normWords, stripWidthHint, rawLines, augments, geomHint)
 }

@@ -82,7 +82,8 @@ export function buildHeroDetailGuide(bundle: SeedBundle, heroId: string): HeroDe
       const swr = smoothWinRate(wins, games, hero.smoothedWinRate, BAYES_K)
       const delta = swr - hero.smoothedWinRate
       const boundRaw = boundMap[augId] || []
-      const boundItems = boundRaw.map(([itemId, name, bGames, bWins]) => ({
+      const boundItems = boundRaw.map(([itemId, name, bGames, bWins, evidence]) => ({
+        ...evidence,
         itemId,
         name: name || bundle.items[itemId]?.name || itemId,
         games: bGames,
@@ -122,7 +123,8 @@ export function buildHeroDetailGuide(bundle: SeedBundle, heroId: string): HeroDe
   const augmentPivotBuilds: AugmentPivotBuild[] = Object.entries(boundMap)
     .map(([augId, rows]) => ({
       augmentId: augId,
-      items: rows.map(([itemId, name, bGames, bWins]) => ({
+      items: rows.map(([itemId, name, bGames, bWins, evidence]) => ({
+        ...evidence,
         itemId,
         name: name || bundle.items[itemId]?.name || itemId,
         games: bGames,

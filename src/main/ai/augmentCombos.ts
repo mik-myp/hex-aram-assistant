@@ -81,7 +81,7 @@ const GOLDEN_COMBO_RULES: ComboArchetypeRule[] = [
     comboName: '法术暴走转换',
     bonus: 0.028,
     desc: '高法强/属性转换互相放大，属性面板突破天际',
-    groupA: /物理转魔法|魔法转物理|物法皆修|沃格勒特的巫师帽|大法师/,
+    groupA: /物理转魔法|魔法转物理|物法皆修|沃格勒特的巫师帽/,
     groupB: /尤里卡|超凡邪恶|珠光护手|属性叠属性|全能龙魂|巫师式思考/
   },
   {
@@ -185,6 +185,11 @@ export function computeStatAnvilFocus(
   ctx: GlobalMatchContext
 ): { primary: string; secondary: string; reason: string } {
   const { threatRadar, effectiveStyle } = ctx
+
+  if (effectiveStyle === 'AD_CASTER') {
+    return { primary: '技能急速 / 攻击力', secondary: '穿甲 / 移速',
+      reason: '技能与大招控制路线优先压缩技能真空期，不按暴击普攻流分配属性' }
+  }
 
   if (effectiveStyle === 'TANK') {
     if (threatRadar.enemyApRatio >= 0.65) {

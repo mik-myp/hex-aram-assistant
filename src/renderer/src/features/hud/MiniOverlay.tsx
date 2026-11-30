@@ -1,4 +1,5 @@
 import React, { useState } from 'react'
+import { shoppingAvailability } from '@shared/augmentSelection'
 import {
   clamp,
   computeGameAugmentCardBoxesForCount,
@@ -42,6 +43,7 @@ export const MiniOverlay: React.FC = () => {
     enableFountainStrip &&
     !isChampSelect &&
     !hasThreePick &&
+    shoppingAvailability(gameState).status !== 'blocked' &&
     ((Boolean(gameState.isDead) && !session.fountainCollapsed) || session.manualDrawerOpen)
 
   const handleToggleShoppingDrawer = (): void => {
@@ -173,9 +175,8 @@ export const MiniOverlay: React.FC = () => {
           ocrBusy={session.ocrBusy}
           setOcrBusy={session.setOcrBusy}
           aiBriefBusy={session.aiBriefBusy}
-          setAiBriefBusy={session.setAiBriefBusy}
+          requestAiBrief={session.requestAiBrief}
           aiBrief={session.aiBrief}
-          setAiBrief={session.setAiBrief}
           copiedItemTip={session.copiedItemTip}
           showAugPicker={session.showAugPicker}
           setShowAugPicker={session.setShowAugPicker}

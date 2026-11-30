@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type {
   AugmentMeta,
   BenchSuggestion,
@@ -159,6 +159,11 @@ export function useHudSession() {
   const tacticalFingerprint = gameState
     ? [
         heroId,
+        gameState.connectionMode,
+        gameState.simulatorScene || '',
+        gameState.isDead,
+        gameState.augmentSelection?.phase || '',
+        gameState.augmentSelection?.offerId || '',
         gameState.selectedArchetypeId || '',
         gameState.currentLevel,
         Math.floor((gameState.currentGold || 0) / 50),
@@ -183,10 +188,15 @@ export function useHudSession() {
         (prefs?.preferredRoles || []).join(',')
       ].join('|')
     : ''
+  const briefContext = useRef(tacticalFingerprint)
+  briefContext.current = tacticalFingerprint
 
   useEffect(() => {
     if (!tacticalFingerprint) return
-    window.hexbuddy.getTacticalAdvice(heroId).then(setAdvice)
+    let current = true
+    setAdvice(null)
+    window.hexbuddy.getTacticalAdvice(heroId).then((next) => { if (current) setAdvice(next) })
+    return () => { current = false }
   }, [tacticalFingerprint, heroId])
 
   useEffect(() => {
@@ -229,6 +239,17 @@ export function useHudSession() {
     }, 2400)
   }
 
+  const requestAiBrief = async (): Promise<void> => {
+    const context = briefContext.current
+    setAiBriefBusy(true)
+    try {
+      const result = await window.hexbuddy.askLlmAdvisor(heroId, '__MINI_BRIEF__')
+      if (briefContext.current === context) setAiBrief(result.content)
+    } catch {
+      if (briefContext.current === context) setAiBrief('锦囊获取失败，请稍后重试')
+    } finally { setAiBriefBusy(false) }
+  }
+
   return {
     heroes,
     augments,
@@ -244,6 +265,7 @@ export function useHudSession() {
     ocrBusy,
     setOcrBusy,
     aiBriefBusy,
+    requestAiBrief,
     setAiBriefBusy,
     aiBrief,
     setAiBrief,

@@ -1,3 +1,7 @@
+import type { AugmentSelectionState, BoundItemRecommendation, BoundItemRow } from './buildTypes'
+export type { AugmentSelectionState, BoundItemRecommendation, BoundItemRow, BuildRouteDecision,
+  EffectiveBuildStyle, ShoppingAvailability } from './buildTypes'
+
 export type AugmentRarity = 'silver' | 'gold' | 'prismatic'
 
 export type TierGrade = 'T0' | 'T1' | 'T2' | 'T3' | 'T4'
@@ -80,12 +84,7 @@ export interface HeroAugmentStat {
   lowSample: boolean
   verdict: AugmentVerdict
   verdictLabel: string
-  boundItems?: Array<{
-    itemId: string
-    name: string
-    winRate: number
-    games: number
-  }>
+  boundItems?: BoundItemRecommendation[]
 }
 
 export interface CoreBuild {
@@ -109,12 +108,7 @@ export interface ArchetypeCard {
 
 export interface AugmentPivotBuild {
   augmentId: string
-  items: Array<{
-    itemId: string
-    name: string
-    winRate: number
-    games: number
-  }>
+  items: BoundItemRecommendation[]
 }
 
 export interface HeroDetailGuide {
@@ -179,7 +173,7 @@ export interface SeedBundle {
   heroAugments: Record<string, Array<[string, number, number, number]>>
   coreBuilds: Record<string, CoreBuild[]>
   heroItems: Record<string, Array<[string, number, number]>>
-  heroAugmentItems: Record<string, Record<string, Array<[string, string, number, number]>>>
+  heroAugmentItems: Record<string, Record<string, BoundItemRow[]>>
   heroSpells: Record<string, Array<[string, number, number]>>
 }
 
@@ -256,6 +250,7 @@ export interface GameLiveState {
   connectionMode: 'disconnected' | 'lcu-champ-select' | 'live-in-game' | 'simulator'
   simulatorScene?: 'champ-select' | 'level-7-pick' | 'fountain-buy'
   selectedArchetypeId?: string | null
+  augmentSelection?: AugmentSelectionState
   myHeroId: string | null
   allyHeroIds: string[]
   benchHeroIds: string[]

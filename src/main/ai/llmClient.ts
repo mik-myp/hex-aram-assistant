@@ -115,10 +115,16 @@ export async function askCustomLlmAdvisor(params: {
     .join('、')
 
   const localAdvice = computeLocalTacticalAdvice(bundle, state, heroId)
+  if (localAdvice.shopping.status === 'blocked') {
+    const previews = localAdvice.situationalCandidates.slice(0, 3)
+      .map((ev) => ev.routePreview?.title).filter(Boolean)
+    return { ok: true, content: [localAdvice.shopping.reason, ...previews,
+      '以上为本地机制预览；确认实际选择后再生成购装锦囊。'].join('\n') }
+  }
   const candSummary = localAdvice.situationalCandidates
     .map((ev) => {
       const name = bundle.augments[ev.augmentId]?.name || ev.augmentId
-      return `${name}(综合${(ev.situationalScore * 100).toFixed(1)}%·${ev.primaryTag})`
+      return `${name}(规则评分${(ev.situationalScore * 100).toFixed(1)}分，非胜率·${ev.primaryTag})`
     })
     .join(' vs ')
 
@@ -133,11 +139,13 @@ export async function askCustomLlmAdvisor(params: {
 
   const systemPrompt = `你是英雄联盟海克斯大乱斗局内原位HUD军师。请务必综合我方阵容、已出装备、已拿海克斯、敌方阵容与出装以及等级阶段给出全局最优建议。${
     tonePromptMap[settings.toneStyle || 'concise']
-  }`
+  }必须遵守提供的购物阶段：blocked 时只讨论选卡与“若选某卡”的条件路线，不得指示立即买装；planning 时仅作下次可购物时的规划。机制规则不是已验证的多卡组合胜率。`
 
   const contextPrompt = [
     `玩家英雄：${guide.hero.name}`,
     `等级：${state.currentLevel}级，当前金币：${state.currentGold}`,
+    `购物阶段：${localAdvice.shopping.status}；${localAdvice.shopping.reason}`,
+    `统一路线：${localAdvice.route.title}；依据：${localAdvice.route.evidence.join('；')}；${localAdvice.route.warning || ''}`,
     `我方阵容：${allyNames || '未知'}${localAdvice.threatRadar.allyDamageWarning ? `（${localAdvice.threatRadar.allyDamageWarning}）` : ''}`,
     `我方已出装备：${myItemNames || '暂无成装'}`,
     `已拿海克斯：${pickedNames || '暂无'}`,

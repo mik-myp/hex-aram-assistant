@@ -5,6 +5,7 @@ import type {
   HeroMeta,
   SeedBundle
 } from '@shared/types'
+import { selectBoundFirstItem } from './boundItemSelection'
 
 interface ArchetypeTemplate {
   tag: string
@@ -170,10 +171,10 @@ export function deriveHeroArchetypes(
     const avgDelta =
       topAugs.reduce((sum, x) => sum + x.deltaWinRate, 0) / Math.max(1, topAugs.length)
 
-    const boundItems = topAugs
-      .flatMap((x) => x.boundItems || [])
-      .sort((a, b) => b.winRate - a.winRate)
-    const uniqueBoundIds = [...new Set(boundItems.map((b) => b.itemId))].slice(0, 2)
+    const style = tpl.tag === 'tank' ? 'TANK' : tpl.tag === 'onhit' ? 'AD_ONHIT'
+      : isHeroApLike(hero) ? 'AP' : 'AD_CRIT'
+    const boundItem = selectBoundFirstItem(topAugs.flatMap((x) => x.boundItems || []), style, bundle)
+    const uniqueBoundIds = boundItem ? [boundItem.itemId] : []
     const recItems = buildDistinctItems(uniqueBoundIds, tpl.itemsFn(hero), defaultCoreItems, bundle)
     if (recItems.length === 0) continue
 

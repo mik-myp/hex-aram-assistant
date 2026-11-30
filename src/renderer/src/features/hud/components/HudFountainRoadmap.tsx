@@ -23,9 +23,8 @@ interface HudFountainRoadmapProps {
   densityMode: HudDensityMode
   copiedItemTip: string | null
   aiBriefBusy: boolean
-  setAiBriefBusy: (v: boolean) => void
+  requestAiBrief: () => Promise<void>
   aiBrief: string | null
-  setAiBrief: (v: string | null) => void
   showAugPicker: boolean
   setShowAugPicker: React.Dispatch<React.SetStateAction<boolean>>
   augSearchQuery: string
@@ -50,9 +49,8 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
   densityMode,
   copiedItemTip,
   aiBriefBusy,
-  setAiBriefBusy,
+  requestAiBrief,
   aiBrief,
-  setAiBrief,
   showAugPicker,
   setShowAugPicker,
   augSearchQuery,
@@ -142,12 +140,7 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
 
         <div className="flex items-center gap-1.5 shrink-0">
           <button
-            onClick={async () => {
-              setAiBriefBusy(true)
-              const r = await window.hexbuddy.askLlmAdvisor(heroId, '__MINI_BRIEF__')
-              setAiBrief(r.content)
-              setAiBriefBusy(false)
-            }}
+            onClick={() => void requestAiBrief()}
             disabled={aiBriefBusy}
             className="px-2.5 py-0.5 rounded-full bg-[#C8AA6E]/20 hover:bg-[#C8AA6E]/35 border border-[#C8AA6E]/45 text-[11px] text-[#E2C992] flex items-center gap-1 cursor-pointer shrink-0"
           >
@@ -175,6 +168,10 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
           {aiBrief}
         </div>
       )}
+      <div className="text-[11px] text-[#5CF2E5]">{advice.route.title} · {advice.shopping.reason}
+        {advice.route.warning && <span className="text-amber-200"> · {advice.route.warning}</span>}
+      </div>
+      <div className="text-[10.5px] text-[#AEBCD0]">{advice.route.playstyleTip}</div>
 
       {enemyCount > 0 && (
         <div className="flex items-center gap-1.5 flex-wrap text-[10.5px] pt-0.5">
@@ -331,7 +328,7 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
         <div className="flex items-center gap-1.5 flex-wrap">
           <span className="text-[#94A3B8] shrink-0">本局已拿海克斯（用于算组合/冲突）:</span>
           {pickedAugmentIds.length === 0 && (
-            <span className="text-[#64748B]">选卡后自动记录</span>
+            <span className="text-[#64748B]">在确认面板记录游戏内实际选择</span>
           )}
           {pickedAugmentIds.map((aid) => {
             const am = augments[aid]
@@ -357,7 +354,7 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
             <button
               type="button"
               onClick={() => setShowAugPicker((v) => !v)}
-              title="若自动记录有偏差，点此手动补录（支持拼音）"
+              title="手动校正已选记录（支持拼音）"
               className="px-1.5 py-0.5 rounded bg-white/8 hover:bg-white/15 border border-dashed border-[#C8AA6E]/45 text-[#E2C992] inline-flex items-center gap-0.5 cursor-pointer"
             >
               <Plus className="w-3 h-3" />

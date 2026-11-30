@@ -73,6 +73,7 @@ export interface HexBuddyApi {
     scene: 'off' | 'champ-select' | 'level-7-pick' | 'fountain-buy'
   ) => Promise<GameLiveState>
   setArchetype: (archetypeId: string | null) => Promise<GameLiveState>
+  confirmAugment: (augmentId: string, offerId: string) => Promise<GameLiveState>
   rerollSimSlot: (slotIndex: AugmentOfferSlotIndex) => Promise<GameLiveState>
   updateAugments: (payload: {
     pickedAugmentIds?: string[]
@@ -161,6 +162,7 @@ const api: HexBuddyApi = {
     ipcRenderer.invoke('data:switch-dataset', datasetPath, band),
   setSimulator: (scene) => ipcRenderer.invoke('game:set-simulator', scene),
   setArchetype: (archetypeId) => ipcRenderer.invoke('game:set-archetype', archetypeId),
+  confirmAugment: (augmentId, offerId) => ipcRenderer.invoke('game:confirm-augment', augmentId, offerId),
   rerollSimSlot: (slotIndex) => ipcRenderer.invoke('game:reroll-sim-slot', slotIndex),
   updateAugments: (payload) => ipcRenderer.invoke('game:update-augments', payload),
   captureScreenOcr: () => ipcRenderer.invoke('ocr:capture-screen'),

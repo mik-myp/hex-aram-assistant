@@ -76,6 +76,7 @@ export function createSimulatorScene(
       currentItemIds: ['3118'].filter((id) => bundle.items[id]),
       pickedAugmentIds: firstPicked,
       candidateAugmentIds: cands,
+      augmentSelection: { phase: 'offered', milestone: 7, offerId: `sim-${Date.now()}`, candidateIds: cands },
       cardSlots: makeDefaultCardSlots(cands),
       lastUpdatedAt: Date.now()
     }
@@ -98,6 +99,7 @@ export function createSimulatorScene(
     currentItemIds: ['3118'].filter((id) => bundle.items[id]),
     pickedAugmentIds: pickedTwo,
     candidateAugmentIds: [],
+    augmentSelection: { phase: 'confirmed', milestone: 11, offerId: `sim-${Date.now()}`, candidateIds: [] },
     cardSlots: [],
     lastUpdatedAt: Date.now()
   }

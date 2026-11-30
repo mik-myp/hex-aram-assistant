@@ -175,6 +175,10 @@ export const SpatialCardBadge: React.FC<SpatialCardBadgeProps> = ({
           ))}
         </div>
       )}
+      {ev.routePreview && <div title={[ev.routePreview.reason, ev.routePreview.warning].filter(Boolean).join('；')}
+        className="text-[10.5px] text-[#5CF2E5] whitespace-normal leading-snug">
+        {ev.routePreview.title}<span className="text-[#94A3B8]"> · 机制预览</span>
+      </div>}
     </div>
   )
 }

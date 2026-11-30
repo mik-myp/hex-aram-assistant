@@ -1,4 +1,5 @@
 import React from 'react'
+import { getAugmentSelection } from '@shared/augmentSelection'
 import { Dices, MousePointerClick } from 'lucide-react'
 import {
   clamp,
@@ -57,13 +58,7 @@ export const HudSimulatorUnderlay: React.FC<{
   const teamSlotLayouts = isChampSelect ? computeClientTeamSlotLayouts(viewportW, viewportH) : []
 
   const handleSimPickCard = (augId: string): void => {
-    const nextPicked = gameState.pickedAugmentIds.includes(augId)
-      ? gameState.pickedAugmentIds
-      : [...gameState.pickedAugmentIds, augId].slice(-6)
-    window.hexbuddy.updateAugments({
-      pickedAugmentIds: nextPicked,
-      candidateAugmentIds: []
-    })
+    void window.hexbuddy.confirmAugment(augId, getAugmentSelection(gameState).offerId)
   }
 
   return (
