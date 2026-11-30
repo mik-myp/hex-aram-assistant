@@ -99,6 +99,7 @@ jobs:
           path: |
             .qa/native-*/report.json
             .qa/native-*/hud.png
+            .qa/native-*/ocr-fixture.png
             .qa/package-*/report.json
             .qa/install-*/report.json
             .qa/install-*/installed-package.json

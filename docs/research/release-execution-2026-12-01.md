@@ -2,7 +2,7 @@
 
 日期：2026-12-01，Asia/Shanghai。用户授权：逐个完成剩余事项，然后发版。起点为 `e35acad622624c4ed7ef257e50273719b4a7af3c` 之后尚未提交的第四阶段与阻塞修复改动，未删除或覆盖前期记录。
 
-**当前状态：版本与代码准备进行中，尚未发布。** 不能将本地回归、托管 Windows 冒烟和真实游戏验收混作同一结果。
+**当前状态：候选代码已提交推送，远端门禁修复进行中，尚未发布。** 不能将本地回归、托管 Windows 冒烟和真实游戏验收混作同一结果。
 
 ## 逐项执行
 
@@ -33,6 +33,7 @@
 - **BUG-027，P1**：原 `ocr:capture-screen` IPC 直接识屏写候选，绕过快捷键通路已有的缓存失效处理；导入图片也会覆盖当前实战候选。统一入口并增加实际 IPC handler 回归；截图分析结果只可回填演练状态，不作为当前游戏画面证据。此项按代码路径审查登记，不冒充已进行 Windows 实机复现。
 - **BUG-028，P1**：原 Windows 冒烟用构造时标题 `FindWindowW`，生产页加载后的标题不同，导致门禁在真实打包前失败。工程审查在锁定 Electron 的本机探针核实标题变化；改用 `getNativeWindowHandle()` 直接取本窗口 HWND，Windows 分支仍需实际 runner 验证。
 - **BUG-029，P2**：本地玩家匹配将完整 Riot ID 与显示名用 OR 合并，排在前面的同名不同 tag 玩家会被误认；英雄集合校验无法区分本地玩家是谁。实际 `ReadOnlyLiveWatcher` 回归先失败：期待英雄 1，实际为 222；改为完整 ID 唯一精确匹配，缺失时才允许无冲突的唯一弱标识，删除取第一位玩家的兜底，并补身份优先级回归。
+- **BUG-030，P1（验收门禁）**：首次真实 Windows runner 在创建 OCR 合成样图后，离屏窗口的 `capturePage()` 抛出 `UnknownVizError`，导致安装打包被门禁正确阻止。此前生产 HUD 截图、Win32 HWND／几何、快捷键检查均通过。样图改用前面 HUD 已通过的隐藏普通窗口截图路径，增加非空断言及独立检查名称，保留 PNG 供诊断；不跳过 OCR 或弱化失败门禁。修复等待新提交 Windows 执行验证。
 
 ## 本轮验证与发布结果
 
@@ -45,7 +46,7 @@
 - `RELEASE_TAG=v0.6.0 node scripts/verify-release-version.mjs` 通过；严格提取对应中文更新说明通过。
 - 新增安装自动化仅做本地语法／流程契约检查，必须以远端 Windows 实际执行为准。
 
-提交、远端 CI 与 artifact 结果将在完成后追加。此前 [155 项回归与七项修复](release-blocker-fixes-2026-12-01.md) 保留为历史，不拿旧包证明新代码。
+候选提交 `ceee16794215dac5415fec56d39cfb8bc44b500f` 已推送至 `main`。首次非发布验证：[Actions 46468065781](https://github.com/mik-myp/hex-aram-assistant/actions/runs/46468065781)。Windows 安装依赖、201 项回归、审计与构建通过；原生检查的生产页／preload、Koffi、剪贴板、位图、透明 HUD、显示元数据、未知模式降级、快捷键和 Win32 自有窗口几何通过，随后遇 BUG-030，打包／安装正确跳过。macOS job 当时排队，不能记为远端通过。修复后的 CI 与 artifact 结果将在完成后追加。此前 [155 项回归与七项修复](release-blocker-fixes-2026-12-01.md) 保留为历史，不拿旧包证明新代码。
 
 ## 实际查阅资料
 
@@ -55,5 +56,6 @@
 - LCU schema 维护声明：<https://github.com/MingweiSamuel/lcu-schema/blob/gh-pages/README.md>
 - 提取 schema（可能过期，不是当前实机证据）：<https://raw.githubusercontent.com/MingweiSamuel/lcu-schema/gh-pages/lcu/openapi.json>
 - NSIS 官方静默安装参数：<https://nsis.sourceforge.io/Docs/Chapter3.html>；旧版安装器取自已发布 `v0.5.2`，本轮通过 GitHub Release API 实际核对名称、106428484 字节大小及 `sha256:b63047dd35b72f9e4c61aac9b378709696d5a98596a6c8310addbe289988a99a`，执行前再次校验。
+- Electron 官方离屏绘制与隐藏页面截图：<https://www.electronjs.org/docs/latest/tutorial/offscreen-rendering>、<https://www.electronjs.org/docs/latest/api/web-contents#contentscapturepagerect-opts>。按官方源码文档实际核对；截图修复仍以真实 Windows runner 结果为准。
 
 没有将 raw／镜像或 schema 当作第二份独立胜率数据来源；没有读取游戏内存、模拟输入或触发游戏操作。
