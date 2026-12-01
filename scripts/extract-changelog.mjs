@@ -56,7 +56,7 @@ const RELEASE_FOOTER = `
 ### 📥 下载说明
 - **安装版（推荐）**：\`HexBuddy-Setup-{ver}.exe\`，支持自定义安装路径与桌面快捷方式。
 - **免安装便携版**：\`HexBuddy-Portable-{ver}.exe\`，单文件双击即用。
-- 稳定版本可在「助手设置 → 版本更新与环境自检」中在线更新；预发布版请在对应发布页手动下载。
+- 稳定版本可在「助手设置 → 版本更新与环境自检」中在线更新，也可从对应发布页手动下载。
 
 > 本工具仅调用官方只读接口，不读写游戏内存、不注入、不修改任何游戏文件。完整历史见 [CHANGELOG.md](https://github.com/mik-myp/hex-aram-assistant/blob/main/CHANGELOG.md)。`
 

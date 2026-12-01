@@ -108,4 +108,4 @@ Windows CI 在实际打包后继续执行 `pnpm test:install`：校验固定旧�
 - **打标签前必须先在 `CHANGELOG.md` 写好 `## [vX.Y.Z] - YYYY-MM-DD` 段落**：构建流程第一步即以 `--release` 严格模式提取该段落作为 Release 正文（附下载说明），缺失时 CI 直接失败，不会发布空白说明。
 - 标签必须与 `package.json` 的应用版本一致；`scripts/verify-release-version.mjs` 在说明提取和打包前检查，不通过时禁止发布。
 - **发布后修订说明**：直接修改 `main` 上的 `CHANGELOG.md` 并推送，`sync-release-notes.yml` 会自动把所有已发布版本的 Release 正文同步为最新内容；也可在 Actions 页手动触发。
-- **当前预发布渠道**：0.6.0 尚待真实 Windows 游戏／DPI／在线更新交互验收，tag 工作流在全部自动门禁通过后仅创建预发布版，并设置 `make_latest: false`，供手动下载；不能将构建成功等同于稳定版验收。后续提升稳定版需先补齐对应证据并明确调整渠道策略。
+- **稳定版发布**：推送匹配 `package.json` 版本的 `v*` 标签后，tag 工作流会运行完整检查并发布稳定版，设置 `make_latest: true`。合并代码和发布版本时，应在更新日志及发布说明中准确记录尚未完成的实机验收范围；自动化通过不等于真实游戏环境已验证。

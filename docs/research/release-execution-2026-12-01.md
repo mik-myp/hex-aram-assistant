@@ -2,7 +2,7 @@
 
 日期：2026-12-01，Asia/Shanghai。用户授权：逐个完成剩余事项，然后发版。起点为 `e35acad622624c4ed7ef257e50273719b4a7af3c` 之后尚未提交的第四阶段与阻塞修复改动，未删除或覆盖前期记录。
 
-**当前状态：`c7f997b` 候选代码的 macOS／Windows 验证与 Windows 安装升级已通过，尚未发布；待补录本轮证据并触发 `v0.6.0` 预发布工作流。** 不能将本地回归、托管 Windows 冒烟和真实游戏验收混作同一结果。
+**当前状态：v0.6.0 已提升为 GitHub 稳定版并设为 Latest；Release 附件与 SHA-256 未变。** 正式发布工作流、Windows 安装升级、macOS／Windows 门禁及资产均已核验。真实游戏／多屏 DPI／在线更新交互仍未完成实机验收，现按用户要求发布稳定版并在说明中保留此边界。
 
 ## 逐项执行
 
@@ -76,12 +76,23 @@
 - 修正提交 `c7f997bfe7d99ebb04e204745d49c963c4072096` 的[双平台 Actions](https://github.com/mik-myp/hex-aram-assistant/actions/runs/46555672092) 已全部成功：Windows 213 项测试、依赖审计、生产构建、11 项原生检查、NSIS／Portable 构建、包内入口与原生依赖加载、实际安装升级检查均通过；macOS 端测试、审计、构建、原生检查、arm64 包和包内验证均通过。
 - 同一 Windows run 产物 `HexBuddy-Windows-Candidate` artifact（ID `15444285106`，255,076,183 bytes）已生成。随附 Windows 安装报告确认：已安装经摘要核对的 0.5.2；覆盖升级到 0.6.0 后偏好文件保留；安装版生产入口、种子数据和 Koffi 加载成功；Portable wrapper 实际解包并运行 Electron 45.5.0／Windows x64 的 Koffi。native QA 中 Win32 窗口客户区几何、WinRT OCR 冷／热两次识别也通过。实机游戏截图、目标／非目标模式、DPI／多屏与线上更新仍未验收。
 - 发布前再次查询 GitHub，稳定 latest 仍为 `v0.5.2`（2026-11-28 发布），远端不存在 `v0.6.0` tag；版本校验和严格 CHANGELOG 提取已通过。拟用 `v0.6.0` 标签运行现有发布工作流，所有门禁再次在打包后、发布前执行；工作流只发布 GitHub prerelease (`make_latest: false`)。
+- **正式发版完成：** [`v0.6.0` GitHub Release](https://github.com/mik-myp/hex-aram-assistant/releases/tag/v0.6.0) 于 2026-12-01 02:06 UTC 发布，属性 `prerelease=true`；[发布 Actions 46557807314](https://github.com/mik-myp/hex-aram-assistant/actions/runs/46557807314) 全部成功，包含最后一次 Windows 安装升级验收。标签解引用到 `8c464dc65f305ebfdd4d5c422f5365a537c0b6c`。
+- 已发布附件及 GitHub API 返回的 SHA-256：`HexBuddy-Setup-0.6.0.exe` 136,231,787 bytes，`7debef5fb4699d29abdc46b038ae646df6ffe97bdd79c81f95b9f50521442732`；`HexBuddy-Portable-0.6.0.exe` 118,819,337 bytes，`62bd1c62cf6d59184be58ba857b2314ae80621da4e35a1b443f7ede823de0a45`；`latest.yml` 345 bytes，`568ce1c9a093196162e94e3a048318c8d3f8e07c0658a18d6f104af4b4d98d9c`。
+- 发布后复核 `/releases/latest` 仍返回稳定 `v0.5.2`，因此预发布没有替换稳定下载／自动更新渠道。尚待真实游戏截图与选卡、队列与活动模式样本、高 DPI／多显示器／输入穿透、真实在线更新交互及 Portable 替换脚本；这些边界在发布说明中已明确标注。
 
-### 发布渠道与剩余环境边界
+### 发布渠道与剩余环境边界（发布时记录）
 
-用户要求继续完成直至发版，现将 **0.6.0 作为预发布版**提供手动下载；稳定版放行条件继续保留。发布工作流所有自动门禁仍在上传／发布之前执行，明确 `prerelease: true`、`make_latest: false`，补充契约回归。CHANGELOG 和 README 显式标注待实机范围，说明提取器不再暗示预发布版可由稳定在线通道取得。该渠道选择不能记作真实游戏验收完成，也不提升为稳定版。
+首次发布时曾按当时流程将 0.6.0 作为预发布版；用户后来明确要求直接发布稳定版。本次完成提升后，该段仅作为历史决策记录，不代表当前发布状态。
 
-尚无真实 Windows League 环境／目标与非目标模式样本，以下仍开放：当前 LCU 正向结构兼容、真实中文卡片 OCR／快捷键、游戏内点击与穿透／置顶、死亡与选卡实际遮挡、高 DPI／多屏／Alt+Tab／重连，以及真实在线更新和便携替换脚本交互。后续取得证据后再决定提升稳定版；不能将 hosted runner 合成图、模拟状态或静态审查替代。
+## 稳定版提升记录
+
+- 用户明确要求直接发布稳定版，不再使用预发布版。保留既有 `v0.6.0` 标签与 Release ID `464182948`，将其 Release 属性改为稳定版并设为 Latest，不重建标签、不重传安装包。
+- 更新 tag 工作流为 `prerelease: false`、`make_latest: true`，并调整回归断言，确保后续标签直接生成稳定版；更新 README、徽章、CHANGELOG、贡献指南和提取器下载说明。
+- Windows 自动安装升级、包内原生依赖、冷／热 OCR 检查和 macOS／Windows CI 已通过；真实游戏模式样本、多屏高 DPI、游戏内输入穿透、在线更新交互和 Portable 替换流程仍待对应实机／交互验收。
+- GitHub API 于 2026-12-01 10:32（Asia/Shanghai）确认 `/releases/latest` 返回 `v0.6.0`，Release `prerelease=false`；三个附件仍为原文件，大小与 SHA-256 均未变化。更新说明已同步到 Release 正文。
+- 稳定版提升后的主分支推送会触发发布说明同步工作流；待记录该次 Actions 结果及最终提交号。
+
+尚无真实 Windows League 环境／目标与非目标模式样本，以下仍开放：当前 LCU 正向结构兼容、真实中文卡片 OCR／快捷键、游戏内点击与穿透／置顶、死亡与选卡实际遮挡、高 DPI／多屏／Alt+Tab／重连，以及真实在线更新和便携替换脚本交互。v0.6.0 已按用户要求作为稳定版发布；后续取得实机证据用于持续验证与修复，不能将 hosted runner 合成图、模拟状态或静态审查替代。
 
 ## 实际查阅资料
 

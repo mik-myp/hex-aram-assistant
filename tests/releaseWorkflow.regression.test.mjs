@@ -44,9 +44,10 @@ describe('release workflow safety contracts', () => {
     const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
     expect(manifest.scripts.check).toBe('pnpm check:arch && pnpm typecheck && pnpm test')
   })
-  it('keeps unverified game-environment candidates outside the stable update channel', () => {
+  it('publishes tag builds as stable releases and promotes them to latest', () => {
     const publish = steps.find(step => step.uses?.startsWith('softprops/action-gh-release@'))
-    expect(publish.with.prerelease).toBe(true)
-    expect(publish.with.make_latest).toBe(false)
+    expect(publish.name).toBe('Publish GitHub stable release')
+    expect(publish.with.prerelease).toBe(false)
+    expect(publish.with.make_latest).toBe(true)
   })
 })
