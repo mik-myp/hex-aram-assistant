@@ -125,7 +125,8 @@ async function run(): Promise<void> {
       modeSupport: unknownGameMode(), candidateAugmentIds: [], cardSlots: [], augmentSelection: undefined }
     broadcastGameState()
     await waitFor(hud, "document.body.innerText.includes('模式尚未核验')")
-    assert.equal(await evaluate<number>(hud, "document.querySelectorAll('[data-hud-card-slot],[data-hud-role=shopping-panel],[data-hud-interactive]').length"), 0)
+    assert.equal(await evaluate<number>(hud, "document.querySelectorAll('[data-hud-card-slot],[data-hud-role=shopping-panel]').length"), 0)
+    assert.equal(await evaluate<number>(hud, "document.querySelectorAll('[data-hud-role=restriction-close]').length"), 1)
     runtime.simulatorActive = true
     runtime.gameState = createSimulatorScene('level-7-pick', syncService.getBundle())
     broadcastGameState()

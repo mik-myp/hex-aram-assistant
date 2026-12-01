@@ -40,6 +40,17 @@ export function hasActiveAugmentOffer(state: GameLiveState): boolean {
     state.candidateAugmentIds.length > 0 || state.cardSlots.length > 0
 }
 
+export function adviceContextKey(state: GameLiveState | null, heroId: string): string {
+  if (!state) return ''
+  return [
+    heroId,
+    state.connectionMode,
+    state.modeSupport?.status || '',
+    state.modeSupport?.gameId || '',
+    state.simulatorScene || ''
+  ].join('|')
+}
+
 export function shouldShowShoppingDrawer(
   state: GameLiveState,
   preference: HudDrawerPreference,

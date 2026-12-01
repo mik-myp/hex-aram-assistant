@@ -339,6 +339,7 @@ export interface AppUpdateState {
   releasePageUrl: string
   assetName: string | null
   assetSize: number
+  hasVerifiedDigest?: boolean
   downloadPercent: number
   transferredBytes: number
   downloadedFilePath: string | null

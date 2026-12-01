@@ -1,4 +1,5 @@
 import React, { useState } from 'react'
+import { X } from 'lucide-react'
 import {
   clamp,
   computeGameAugmentCardBoxesForCount,
@@ -24,8 +25,27 @@ export const MiniOverlay: React.FC = () => {
   const restriction = modeRestriction(gameState)
   if (restriction) return (
     <div className="pointer-events-none fixed inset-0 text-xs text-[#AEBCD0]">
-      <div role="status" className="absolute top-2 left-1/2 -translate-x-1/2 rounded-full bg-[#0B1424]/95 border border-white/15 px-3 py-1">
-        {restriction}
+      <div
+        role="status"
+        data-hud-interactive="1"
+        onMouseEnter={session.enterInteractive}
+        onMouseLeave={session.leaveInteractive}
+        className="pointer-events-auto absolute top-2 left-1/2 -translate-x-1/2 rounded-full bg-[#0B1424]/95 border border-white/15 pl-3 pr-1.5 py-1 flex items-center gap-1.5"
+      >
+        <span>{restriction}</span>
+        <button
+          type="button"
+          data-hud-role="restriction-close"
+          onClick={() => {
+            session.leaveInteractive()
+            void window.hexbuddy.toggleMiniOverlay(false)
+          }}
+          title="隐藏 HUD"
+          aria-label="隐藏 HUD"
+          className="p-0.5 rounded-full hover:bg-white/15 text-[#94A3B8] hover:text-white cursor-pointer"
+        >
+          <X className="w-3 h-3" />
+        </button>
       </div>
     </div>
   )
@@ -93,7 +113,7 @@ export const MiniOverlay: React.FC = () => {
     : Math.round(8 * hudUiScale)
   const topBarCenterX = isChampSelect
     ? Math.round(clientEffective.x + clientEffective.width / 2)
-    : hasThreePick ? viewportW - Math.round(56 * hudUiScale) : Math.round(viewportW / 2)
+    : Math.round(viewportW / 2)
 
   return (
     <div

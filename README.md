@@ -1,7 +1,7 @@
 # HexBuddy（海斗军师）
 
 <p>
-  <a href="https://github.com/mik-myp/hex-aram-assistant/releases/latest"><img src="./docs/badges/release.svg" alt="Stable v0.6.0" /></a>
+  <a href="https://github.com/mik-myp/hex-aram-assistant/releases/latest"><img src="./docs/badges/release.svg" alt="Stable v0.6.1" /></a>
   <img src="./docs/badges/safety.svg" alt="100% Read-Only Safe" />
   <img src="./docs/badges/platform.svg" alt="Windows 10/11" />
   <img src="./docs/badges/license.svg" alt="CC BY-NC 4.0" />
@@ -17,7 +17,7 @@
 
 前往 [**GitHub Releases**](https://github.com/mik-myp/hex-aram-assistant/releases/latest) 下载最新版本：
 
-当前稳定版为 [`v0.6.0`](https://github.com/mik-myp/hex-aram-assistant/releases/tag/v0.6.0)，Windows 安装包与便携版均可下载。自动化构建、原生检查和安装升级门禁已通过；真实游戏模式样本、多屏高 DPI、游戏内输入穿透和在线更新交互仍待实机验收，详见[发版执行记录](docs/research/release-execution-2026-12-01.md)。
+当前稳定版为 [`v0.6.1`](https://github.com/mik-myp/hex-aram-assistant/releases/tag/v0.6.1)，Windows 安装包与便携版均可下载。自动化构建、原生检查和安装升级门禁已通过；真实游戏模式样本、多屏高 DPI、游戏内输入穿透和在线更新交互仍待实机验收，详见[发版执行记录](docs/research/release-execution-2026-12-01.md)。
 
 - **安装版（推荐）**：`HexBuddy-Setup-x.y.z.exe`（支持自定义安装路径与桌面快捷方式）
 - **免安装便携版**：`HexBuddy-Portable-x.y.z.exe`（单文件双击即用）
@@ -155,14 +155,4 @@ macOS（13 或以上）可使用攻略图鉴和 HUD 演练。游戏窗口边界�
 - **推荐数值说明**：局内“推荐分”用于机制、阵容、装备与偏好的规则排序，不是百分比或当前对局胜率；另列原始观测胜率、平滑估计与低样本提示。重随提示只比较同阶已收录参考卡，不代表完整可抽取池、抽取概率或严格数学期望。
 - **统计数据署名声明**：国服海克斯大乱斗对局胜率与出装统计数据源自 [czgreat/aramhex-data](https://github.com/czgreat/aramhex-data)，遵循 [**CC BY-NC 4.0（署名-非商业性使用 4.0 国际）**](https://creativecommons.org/licenses/by-nc/4.0/deed.zh-hans) 协议（客户端内置离线快照并支持启动静默增量热更与分段口径切换）。本项目完全免费开源，严禁用于任何商业售卖或收费引流用途。
 - **静态图鉴资源**：英雄、装备、海克斯中文描述及图标源自腾讯官方公开图鉴接口与 CommunityDragon，游戏资产版权归 Riot Games 所有。
-
-### 当前开发进度（2026-11-30，未发布新版本）
-
-> 2026-12-01：已准备 `0.6.0` 版本及中文更新说明，补充模式准入、手动识屏统一入口和 Windows 候选包输出。是否已发布、CI 与实机验收进度以[最新执行记录](docs/research/release-execution-2026-12-01.md)为准；下文保留此前阶段的历史状态。
-
-- 快捷键设置统一支持修改、删除停用和单项重置，覆盖 HUD、手动识屏与主窗口命令搜索；删除不会关闭对应按钮功能。
-- HUD 不再要求确认或补录海克斯。当前实现尚无可靠的实战已选海克斯自动来源，未知时按英雄、已有装备与阵容提供出装参考；选卡时保留“若选此卡”的玩法预览，不把候选当作已经持有。
-- 已有用户的 HUD 密度偏好保留；新配置默认简洁。出装面板始终先显示简要内容，完整路线按需展开。
-- [本轮功能、BUG-009～017、依赖风险与后续迭代计划](docs/research/zero-extra-actions-and-audit-2026-11-30.md)。首轮六项及后续两项问题继续保留原编号。
-- [按第四阶段顺序执行的进展、DEP-001 迁移、BUG-018 与验收边界](docs/research/phase-four-follow-up-execution-2026-11-30.md)：Electron 45.5.0、工具链迁移和本机原生／打包检查完成，全依赖审计为零已知告警；Windows 真实游戏与安装更新验收仍待完成，版本保持 0.5.2。
-- [实战已选信息、模式边界与逐表血缘核验](docs/research/live-evidence-and-mode-boundaries-2026-11-30.md)：资料已核验，可靠已选来源、模式筛选和血缘功能尚未开发完成，不将调查结论当作已实现功能。
+- **工程审计与发版记录**：各阶段缺陷审计、数据核验与发版执行记录归档于 [`docs/research/`](./docs/research/)。

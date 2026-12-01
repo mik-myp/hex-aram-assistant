@@ -38,10 +38,14 @@ export const HudTopControlBar: React.FC<HudTopControlBarProps> = ({
   const blocked = hasActiveAugmentOffer(gameState)
   const nextStep = advice?.immediateNextItem || advice?.dynamicBuildPlan.find((step) => !step.owned)
   const nextItem = nextStep ? items[nextStep.itemId] : null
+  const containerStyle = blocked
+    ? { right: Math.round(12 * hudUiScale), top: topBarTopPx,
+        transform: `scale(${hudUiScale})`, transformOrigin: 'top right' }
+    : { left: topBarCenterX, top: topBarTopPx,
+        transform: `translateX(-50%) scale(${hudUiScale})`, transformOrigin: 'top center' }
   return (
-    <div style={{ left: topBarCenterX, top: topBarTopPx,
-      transform: `translateX(-50%) scale(${hudUiScale})`, transformOrigin: 'top center' }}
-      className="pointer-events-none absolute z-40 flex flex-col items-center whitespace-nowrap">
+    <div style={containerStyle}
+      className={`pointer-events-none absolute z-40 flex flex-col whitespace-nowrap ${blocked ? 'items-end' : 'items-center'}`}>
       <div data-hud-interactive="1" onMouseEnter={enterInteractive} onMouseLeave={leaveInteractive}
         className={`pointer-events-auto px-2.5 py-1 rounded-full border flex items-center gap-2 shadow-xl ${
           resolveTopPillSurface(opacityMode, hoveredBar || gameState.isDead || isSimulator || showShoppingDrawer)}`}>
@@ -55,7 +59,7 @@ export const HudTopControlBar: React.FC<HudTopControlBarProps> = ({
               {nextStep.affordableNow ? '金币够' : `差${nextStep.goldRemaining}金`}</span>}
           </span>
         )}
-        <div className="flex items-center gap-1 border-l border-white/15 pl-1.5">
+        <div className={`flex items-center gap-1 ${blocked ? '' : 'border-l border-white/15 pl-1.5'}`}>
           {!isChampSelect && advice && !blocked && <button type="button" onClick={onToggleShoppingDrawer}
             aria-label={showShoppingDrawer ? '收起出装' : '展开出装'} title={showShoppingDrawer ? '收起出装' : '展开简要出装'}
             className="px-1.5 py-0.5 rounded-full hover:bg-white/15 text-[#CBD5E1] flex items-center gap-0.5 cursor-pointer">

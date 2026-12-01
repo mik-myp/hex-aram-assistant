@@ -162,6 +162,7 @@ export class AppUpdateService {
         releasePageUrl: data.html_url || RELEASES_PAGE_URL,
         assetName: matchedAsset?.name || null,
         assetSize: matchedAsset?.size || 0,
+        hasVerifiedDigest: Boolean(matchedAsset && publishedSha256(matchedAsset.digest)),
         downloadPercent: existingVerifiedPath ? 100 : 0,
         transferredBytes: existingVerifiedPath ? matchedAsset?.size || 0 : 0,
         downloadedFilePath: existingVerifiedPath,
@@ -172,7 +173,7 @@ export class AppUpdateService {
       return this.updateState({
         phase: 'error',
         errorMessage:
-          err instanceof Error && err.name === 'AbortError'
+          err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError')
             ? '连接 GitHub 检查更新超时，请稍后重试或前往发布页查看'
             : err instanceof Error
               ? err.message

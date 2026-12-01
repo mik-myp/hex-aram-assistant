@@ -39,16 +39,18 @@ export function smoothWinRate(wins: number, games: number, prior = 0.5, k = BAYE
 export function classifyAugmentVerdict(
   deltaWr: number,
   games: number,
-  rankIndex: number
+  rankIndex: number,
+  lowSample = false
 ): { verdict: AugmentVerdict; label: string } {
+  const isLowSample = lowSample || games < MIN_AUGMENT_SAMPLE
   if (deltaWr <= -0.032 && games >= 220) {
     return { verdict: 'TRAP', label: '避坑 · 胜率倒挂' }
   }
-  if ((deltaWr >= 0.042 && games >= 100) || (rankIndex < 3 && deltaWr >= 0.028)) {
+  if (!isLowSample && ((deltaWr >= 0.042 && games >= MIN_AUGMENT_SAMPLE) || (rankIndex < 3 && deltaWr >= 0.028))) {
     return { verdict: 'S+', label: 'S+ 单卡观测较高' }
   }
   if (deltaWr >= 0.018) {
-    return { verdict: 'S', label: 'S 单卡观测较高' }
+    return { verdict: 'S', label: isLowSample ? 'S 单卡参考（低样本）' : 'S 单卡观测较高' }
   }
   if (deltaWr >= -0.008) {
     return { verdict: 'A', label: 'A 单卡参考' }
@@ -110,7 +112,7 @@ export function buildHeroDetailGuide(bundle: SeedBundle, heroId: string): HeroDe
     .sort((a, b) => b.smoothedWinRate - a.smoothedWinRate)
 
   const augments: HeroAugmentStat[] = tempStats.map((st, idx) => {
-    const { verdict, label } = classifyAugmentVerdict(st.deltaWinRate, st.games, idx)
+    const { verdict, label } = classifyAugmentVerdict(st.deltaWinRate, st.games, idx, st.lowSample)
     return {
       ...st,
       verdict,

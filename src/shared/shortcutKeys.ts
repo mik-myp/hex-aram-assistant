@@ -18,10 +18,14 @@ export function keyboardEventToAccelerator(event: ShortcutKeyEvent): string | nu
   if (event.shiftKey) modifiers.push('Shift')
   let key = event.key
   if (/^Key[A-Z]$/.test(event.code || '')) key = event.code!.slice(3)
+  else if (/^Digit[0-9]$/.test(event.code || '')) key = event.code!.slice(5)
   else if (key === ' ') key = 'Space'
   else if (key === '+') key = 'Plus'
   else if (key.startsWith('Arrow')) key = key.slice(5)
-  else if (key.length === 1) key = key.toUpperCase()
+  else if (key.length === 1) {
+    if (!/^[\x21-\x7E]$/.test(key)) return null
+    key = key.toUpperCase()
+  }
   if (modifiers.length === 0 && !/^F([1-9]|1\d|2[0-4])$/.test(key)) return null
   return [...modifiers, key].join('+')
 }

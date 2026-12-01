@@ -241,8 +241,10 @@ export function computeLocalTacticalAdvice(
 
   // Fill remaining slots up to 5
   if (!activeArchetype) {
+    const fillTag: DynamicBuildStep['sourceTag'] =
+      route.source === 'manual' ? '流派定制' : customRoute ? '海克斯变阵' : '常规核心'
     for (const cid of customRoute ? route.itemIds : baseCore) {
-      pushStep(cid, customRoute ? '海克斯变阵' : '常规核心', customRoute
+      pushStep(cid, fillTag, customRoute
         ? `${route.title} · 机制规则参考，非此组合的实测套装` : bundle.items[cid]?.brief || '英雄维度常规核心')
     }
   }
@@ -291,11 +293,15 @@ export function computeLocalTacticalAdvice(
 
   const headline = activeArchetype
     ? `流派路线 · ${activeArchetype.title}（${activeArchetype.badge}）`
-    : fedBossHero
-      ? `综合全局 · 留意敌方 ${fedBoss!.kills} 杀【${fedBossHero.name}】威胁`
-      : ctx.inferredFromItems && isEffectiveAp && myHero?.damageType === 'TANK'
-        ? '综合全局 · 已识别法强变阵，联动出装与海克斯推荐'
-        : '综合全局 · 联动已出装备、海克斯与敌我阵容动态推演'
+    : route.source === 'manual'
+      ? `流派路线 · ${route.title}（手动锁定）`
+      : fedBossHero
+        ? `综合全局 · 留意敌方 ${fedBoss!.kills} 杀【${fedBossHero.name}】威胁`
+        : ctx.inferredFromItems && isEffectiveAp && myHero?.damageType === 'TANK'
+          ? '综合全局 · 已识别法强变阵，联动出装与海克斯推荐'
+          : state.pickedAugmentIds.length > 0
+            ? '综合全局 · 联动已出装备、海克斯与敌我阵容动态推演'
+            : '综合全局 · 联动已出装备与敌我阵容动态推演'
 
   const playstyleTips: string[] = route.warning ? [route.warning] : []
   if (threatRadar.allyDamageWarning) playstyleTips.push(threatRadar.allyDamageWarning)

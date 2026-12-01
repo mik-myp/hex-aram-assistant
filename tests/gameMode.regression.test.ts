@@ -20,6 +20,30 @@ describe('current-match mode admission', () => {
     expect(result).toMatchObject({ status: 'supported', queueId: 2400, gameId: '123', ruleset: 'unverified' })
     expect(result.reason).toContain('活动规则未核验')
   })
+  it('admits real ARAM: Mayhem gameMode KIWI with LCU queue 2400 and when LCU is closed during game', () => {
+    const kiwiLive = { ...live, gameMode: 'KIWI', playerCount: 10 }
+    expect(assessLiveMode(evidence(), evidence(), kiwiLive, now).status).toBe('supported')
+    expect(assessLiveMode(null, null, kiwiLive, now)).toMatchObject({
+      status: 'supported', queueId: 2400, gameId: null, ruleset: 'unverified'
+    })
+    // LCU explicit rejection still takes precedence over KIWI
+    expect(assessLiveMode(evidence(450), evidence(450), kiwiLive, now).status).toBe('unsupported')
+    expect(assessLiveMode({ ...evidence(), customGame: true }, evidence(), kiwiLive, now).status).toBe('unknown')
+    // Without LCU, replay / wrong map / partial player count still fail closed
+    expect(assessLiveMode(null, null, { ...kiwiLive, activePlayerMatched: false }, now).status).toBe('unknown')
+    expect(assessLiveMode(null, null, { ...kiwiLive, mapNumber: 11 }, now).status).toBe('unknown')
+    expect(assessLiveMode(null, null, { ...kiwiLive, playerCount: 9 }, now).status).toBe('unknown')
+    // Without LCU, plain ARAM still fails closed (cannot distinguish queue 450 from 2400)
+    expect(assessLiveMode(null, null, live, now).status).toBe('unknown')
+  })
+  it('tolerates an unmapped new champion in a 10-player match while rejecting mismatched rosters', () => {
+    expect(assessLiveMode(evidence(), evidence(), {
+      ...live, gameMode: 'KIWI', heroIds: heroes.slice(1), playerCount: 10
+    }, now).status).toBe('supported')
+    expect(assessLiveMode(evidence(), evidence(), {
+      ...live, gameMode: 'KIWI', heroIds: [...heroes.slice(1), '999'], playerCount: 10
+    }, now).status).toBe('unknown')
+  })
   it.each([450, 720, 1700, 1710, 420])('rejects non-Mayhem queue %s', queue => {
     expect(assessLiveMode(evidence(queue), evidence(queue), live, now).status).toBe('unsupported')
   })

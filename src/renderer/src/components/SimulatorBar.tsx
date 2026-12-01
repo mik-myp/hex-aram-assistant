@@ -114,7 +114,12 @@ export const SimulatorBar: React.FC<SimulatorBarProps> = ({
             <span>全局速查...</span>
           </span>
           <kbd className="px-1.5 py-0.2 rounded bg-black/35 border border-white/10 text-[10px] font-mono text-[#c8c1b2]">
-            {commandShortcut ? commandShortcut.replace(/CommandOrControl/g, isMac ? '⌘' : 'Ctrl') : '未绑定'}
+            {commandShortcut
+              ? commandShortcut
+                  .replace(/CommandOrControl/g, isMac ? '⌘' : 'Ctrl')
+                  .replace(/\bSuper\b/g, isMac ? '⌘' : 'Win')
+                  .replace(/\bControl\b/g, 'Ctrl')
+              : '未绑定'}
           </kbd>
         </button>
       </div>

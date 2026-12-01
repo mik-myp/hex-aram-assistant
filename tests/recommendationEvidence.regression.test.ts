@@ -2,7 +2,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { computeLocalTacticalAdvice } from '../src/main/ai/tacticalEngine'
-import { buildAugmentReverseDetail } from '../src/main/data/synergyEngine'
+import { buildAugmentReverseDetail, classifyAugmentVerdict } from '../src/main/data/synergyEngine'
 import { SpatialCardBadge } from '../src/renderer/src/features/hud/components/SpatialCardBadge'
 import type { AugmentMeta, SeedBundle, UserPreferences } from '../src/shared/types'
 import { makeGameState, readSeedBundle } from './helpers/regressionFixtures'
@@ -178,5 +178,12 @@ describe('recommendation scores and statistical evidence', () => {
     const bundle = fixture()
     bundle.heroAugments = {}
     expect(buildAugmentReverseDetail(bundle, 'a')?.avgWinRate).toBeNull()
+  })
+
+  it('caps low-sample high-delta augments below S+ to stay consistent with the 3000-game threshold', () => {
+    expect(classifyAugmentVerdict(0.06, 500, 0).verdict).toBe('S')
+    expect(classifyAugmentVerdict(0.06, 500, 0).label).toContain('低样本')
+    expect(classifyAugmentVerdict(0.06, 5000, 0, true).verdict).toBe('S')
+    expect(classifyAugmentVerdict(0.06, 3000, 0, false).verdict).toBe('S+')
   })
 })

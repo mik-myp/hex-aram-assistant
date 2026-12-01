@@ -200,6 +200,7 @@ export class ReadOnlyLiveWatcher {
         if (this.hadActiveGame && this.windowMissingSince !== null &&
           Date.now() - this.windowMissingSince >= GAME_WINDOW_EXIT_GRACE_MS) {
           this.hadActiveGame = false
+          this.endedGameReported = false
           this.windowMissingSince = null
           this.emitIfChanged(null)
         }
@@ -265,7 +266,8 @@ export class ReadOnlyLiveWatcher {
       const myAssists = mePlayer?.scores?.assists ?? 0
       const gameTimeSec = Math.max(0, Math.round(data.gameData?.gameTime ?? 0))
       const modeSupport = assessLiveMode(beforeMode, await this.readMode().catch(() => null), {
-        heroIds: [...allyHeroIds, ...enemyHeroIds], activePlayerMatched: Boolean(mePlayer),
+        heroIds: [...allyHeroIds, ...enemyHeroIds], playerCount: data.allPlayers.length,
+        activePlayerMatched: Boolean(mePlayer),
         gameMode: data.gameData?.gameMode, mapNumber: data.gameData?.mapNumber
       })
 

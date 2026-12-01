@@ -110,6 +110,14 @@ export const AboutDiagnosticsSection: React.FC<AboutDiagnosticsSectionProps> = (
                         <Rocket data-icon="inline-start" />
                         立即重启并升级
                       </Button>
+                    ) : updateState.hasVerifiedDigest === false ? (
+                      <Button
+                        variant="outline"
+                        onClick={() => window.hexbuddy.openExternal(updateState.releasePageUrl)}
+                      >
+                        <ExternalLink data-icon="inline-start" />
+                        前往发布页手动下载
+                      </Button>
                     ) : (
                       <Button
                         disabled={updateState.phase === 'downloading'}
@@ -126,6 +134,12 @@ export const AboutDiagnosticsSection: React.FC<AboutDiagnosticsSectionProps> = (
                       </Button>
                     )}
                   </div>
+
+                  {updateState.hasVerifiedDigest === false && (
+                    <p className="text-2xs text-amber-200/90">
+                      本次检查未获取到官方 SHA-256 摘要（可能受 GitHub API 限流影响），为保障安全已停用自动安装，请前往发布页手动下载。
+                    </p>
+                  )}
 
                   {updateState.phase === 'downloading' && (
                     <div className="flex flex-col gap-1">

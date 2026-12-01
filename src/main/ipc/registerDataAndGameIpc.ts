@@ -75,20 +75,6 @@ export function registerDataAndGameplayIpc(): void {
     buildAugmentReverseDetail(syncService.getBundle(), augmentId)
   )
 
-  ipcMain.handle('data:search-augments', (_, query: string) => {
-    const q = (query || '').trim().toLowerCase()
-    const all = Object.values(syncService.getBundle().augments)
-    if (!q) return all.slice(0, 12)
-    return all
-      .filter(
-        (a) =>
-          a.name.toLowerCase().includes(q) ||
-          a.pinyinInitials.includes(q) ||
-          a.pinyinFull.includes(q)
-      )
-      .slice(0, 12)
-  })
-
   ipcMain.handle(
     'data:get-bench-suggestions',
     (_, myHeroId: string | null, allyIds: string[], benchIds: string[]) =>

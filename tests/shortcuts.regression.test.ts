@@ -72,9 +72,12 @@ describe('shortcut controls and lifecycle', () => {
     setShortcutRecordingPaused(false, handlers, owner, 'second')
     expect(mocks.runtime.shortcutRecordingPaused).toBe(false)
   })
-  it('uses physical letters under Alt and maps the plus key to Electron Plus', () => {
+  it('uses physical letters and digits under Alt/Shift and rejects non-ASCII layout glyphs', () => {
     const event = { key: '˙', code: 'KeyH', ctrlKey: false, metaKey: false, altKey: true, shiftKey: false }
     expect(keyboardEventToAccelerator(event)).toBe('Alt+H')
+    expect(keyboardEventToAccelerator({ ...event, key: '¡', code: 'Digit1' })).toBe('Alt+1')
+    expect(keyboardEventToAccelerator({ ...event, key: '!', code: 'Digit1', altKey: false, shiftKey: true })).toBe('Shift+1')
+    expect(keyboardEventToAccelerator({ ...event, key: '…', code: 'Semicolon' })).toBeNull()
     expect(keyboardEventToAccelerator({ ...event, key: '+', code: 'Equal', shiftKey: true })).toBe('Alt+Shift+Plus')
     expect(keyboardEventToAccelerator({ ...event, repeat: true })).toBeNull()
     expect(matchesShortcut({ ...event, key: 'k', code: 'KeyK', altKey: false, ctrlKey: true }, '', false)).toBe(false)

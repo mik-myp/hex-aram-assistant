@@ -208,6 +208,7 @@ export class ReadOnlyLcuWatcher {
   private hadActiveSession = false
   private lastSnapKey = ''
   private pollInFlight = false
+  private pendingPoll = false
   private onUpdate: (snapshot: LcuChampSelectSnapshot | null) => void
 
   constructor(onUpdate: (snapshot: LcuChampSelectSnapshot | null) => void) {
@@ -253,7 +254,10 @@ export class ReadOnlyLcuWatcher {
   }
 
   private async pollOnce(): Promise<void> {
-    if (this.pollInFlight) return
+    if (this.pollInFlight) {
+      this.pendingPoll = true
+      return
+    }
     this.pollInFlight = true
     try {
       const creds = await detectLcuCredentials()
@@ -287,6 +291,10 @@ export class ReadOnlyLcuWatcher {
       // ignore transient LCU startup/teardown errors
     } finally {
       this.pollInFlight = false
+      if (this.pendingPoll) {
+        this.pendingPoll = false
+        void this.pollOnce()
+      }
     }
   }
 

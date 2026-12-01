@@ -11,7 +11,8 @@ const mocks = vi.hoisted(() => ({
   appendRecord: vi.fn().mockResolvedValue(undefined),
   request: vi.fn(),
   hasWindow: vi.fn(() => true),
-  getBundle: vi.fn()
+  getBundle: vi.fn(),
+  toggleHud: vi.fn()
 }))
 vi.mock('electron', () => ({ screen: { getCursorScreenPoint: () => ({ x: 0, y: 0 }) } }))
 vi.mock('../src/main/state/runtimeStore', () => ({
@@ -31,7 +32,7 @@ vi.mock('../src/main/window/windowManager', () => ({
   isLeagueCurrentlyForeground: () => true,
   scheduleIdleHudHibernation: vi.fn(),
   syncHudBoundsToLeagueWindow: vi.fn(),
-  toggleSpatialHud: vi.fn()
+  toggleSpatialHud: mocks.toggleHud
 }))
 vi.mock('../src/main/game/windowTracker', () => ({ hasActiveGameWindow: mocks.hasWindow }))
 vi.mock('node:https', () => ({ default: { Agent: class {}, request: mocks.request } }))
@@ -526,4 +527,17 @@ describe('OCR confirmation and live session regressions', () => {
     } finally { watcher.stop() }
     }
   )
+
+  it('auto-hides the HUD when entering an unsupported queue instead of leaving a lingering banner', () => {
+    mocks.toggleHud.mockClear()
+    mocks.runtime.latestLive = {
+      inGame: true,
+      modeSupport: { status: 'unsupported', queueId: 450, gameId: '999', ruleset: 'unverified', reason: '当前模式不支持海克斯推荐，已暂停局内识屏与推荐' },
+      myHeroId: '22', allyHeroIds: ['22'], enemyHeroIds: ['1'], enemyPlayers: [],
+      currentLevel: 3, currentGold: 1400, isDead: false, isAugmentMilestone: true,
+      currentItemIds: [], myKills: 0, myDeaths: 0, myAssists: 0, gameTimeSec: 10, matchResult: 'unknown'
+    }
+    recomputeRealGameState()
+    expect(mocks.toggleHud).toHaveBeenCalledWith(false, false)
+  })
 })

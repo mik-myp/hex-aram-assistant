@@ -106,21 +106,24 @@ export const HudAppearanceSection: React.FC<HudAppearanceSectionProps> = ({
                   <span className="text-xs font-bold text-foreground">珠光护手</span>
                 </div>
                 <div className="tabular-nums">
-                  <span className="font-extrabold text-sm text-foreground">56.8%</span>
-                  <span className="ml-1 text-2xs font-semibold text-accent">+4.6%</span>
+                  <span className="text-[9px] text-muted-foreground mr-1">推荐分</span>
+                  <span className="font-extrabold text-sm text-foreground">56.8分</span>
                 </div>
               </div>
               <div className="flex items-center justify-between gap-2 text-2xs">
-                <span className="font-semibold text-[#5cf2e5]">🔥 技能暴击核心神卡</span>
-                <span className="text-2xs px-1.5 py-0.5 rounded bg-black/45 text-secondary-foreground">
-                  配装: 无尽之刃
+                <span className="font-semibold text-[#5cf2e5]">单卡观测表现较高</span>
+                <span className="text-2xs px-1.5 py-0.5 rounded bg-white/10 text-[#94A3B8]">
+                  5.2k场
                 </span>
               </div>
               {prefs.hudDensity === 'detailed' && (
                 <div className="text-2xs text-[#c8c1b2] truncate">
-                  技能可直接暴击，配合法爆与无尽中期一套秒脆皮
+                  规则+2.4分 · 契合当前法强技能输出路线
                 </div>
               )}
+              <div className="text-2xs text-[#5cf2e5] truncate">
+                若选【珠光护手】：AP 技能输出<span className="text-[#94A3B8]"> · 机制预览</span>
+              </div>
             </div>
 
             {prefs.badgePosition === 'top' && (

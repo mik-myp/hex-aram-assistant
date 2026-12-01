@@ -277,6 +277,8 @@ export function recomputeRealGameState(): void {
     if (support.status === 'unsupported') runtime.eligibleMatchForHistory = false
     if (support.status === 'supported' && (enteredNewMatch || becameSupported || !runtime.hudWindow || runtime.hudWindow.isDestroyed())) {
       toggleSpatialHud(true, false)
+    } else if (support.status === 'unsupported' && (enteredNewMatch || runtime.gameState.modeSupport?.status !== 'unsupported')) {
+      toggleSpatialHud(false, false)
     }
 
     runtime.lastLiveMatchStats = {
@@ -341,8 +343,12 @@ export function recomputeRealGameState(): void {
     runtime.wasInChampSelect = true
     clearHudIdleDestroyTimer()
     runtime.userPinnedHudWhileDisconnected = false
-    if (enteredChampSelect || !runtime.hudWindow || runtime.hudWindow.isDestroyed()) {
+    const champSupport = runtime.latestLcu.modeSupport || unknownGameMode()
+    const champBecameSupported = champSupport.status === 'supported' && runtime.gameState.modeSupport?.status !== 'supported'
+    if (champSupport.status === 'supported' && (enteredChampSelect || champBecameSupported || !runtime.hudWindow || runtime.hudWindow.isDestroyed())) {
       toggleSpatialHud(true, false)
+    } else if (champSupport.status === 'unsupported' && (enteredChampSelect || runtime.gameState.modeSupport?.status !== 'unsupported')) {
+      toggleSpatialHud(false, false)
     }
     runtime.gameState = {
       ...runtime.gameState,

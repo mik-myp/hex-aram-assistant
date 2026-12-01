@@ -15,6 +15,7 @@ describe('renderer API after model removal', () => {
     expect(name).toBe('hexbuddy')
     expect(api).not.toHaveProperty('askLlmAdvisor')
     expect(api).not.toHaveProperty('testAiConnection')
+    expect(api).not.toHaveProperty('searchAugments')
     await api.getTacticalAdvice('22')
     expect(mocks.invoke).toHaveBeenLastCalledWith('game:get-tactical-advice', '22')
     await api.saveSettings({ shortcutOverlay: 'Ctrl+H', shortcutOcr: 'Alt+S', shortcutCommand: 'CommandOrControl+K' })

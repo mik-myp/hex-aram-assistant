@@ -148,4 +148,27 @@ describe('updater cache validation', () => {
     expect(state.phase).toBe('error')
     expect(state.errorMessage).toBe('fallback unavailable')
   })
+  it('maps TimeoutError from AbortSignal.timeout to the friendly timeout notice and exposes digest status', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new DOMException('timed out', 'TimeoutError') }))
+    const timedOut = await new AppUpdateService().checkForUpdates()
+    expect(timedOut.phase).toBe('error')
+    expect(timedOut.errorMessage).toContain('超时')
+
+    mockRelease()
+    const withDigest = await new AppUpdateService().checkForUpdates()
+    expect(withDigest.hasVerifiedDigest).toBe(true)
+
+    vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
+      if (options?.method === 'HEAD') {
+        const response = new Response(null)
+        Object.defineProperty(response, 'url', { value: 'https://github.com/mik-myp/hex-aram-assistant/releases/tag/v0.5.3' })
+        return response
+      }
+      if (url.endsWith('/CHANGELOG.md')) return new Response('## [v0.5.3]\nNotes\n')
+      return new Response('', { status: 403 })
+    }))
+    const fallbackState = await new AppUpdateService().checkForUpdates()
+    expect(fallbackState.hasUpdate).toBe(true)
+    expect(fallbackState.hasVerifiedDigest).toBe(false)
+  })
 })

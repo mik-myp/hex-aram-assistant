@@ -44,7 +44,6 @@ export interface HexBuddyApi {
   releaseRendererCache: () => void
   getHeroGuide: (heroId: string) => Promise<HeroDetailGuide | null>
   getAugmentReverse: (augmentId: string) => Promise<AugmentReverseDetail | null>
-  searchAugments: (query: string) => Promise<AugmentMeta[]>
   getBenchSuggestions: (
     myHeroId: string | null,
     allyIds: string[],
@@ -147,7 +146,6 @@ const api: HexBuddyApi = {
   },
   getHeroGuide: (heroId) => ipcRenderer.invoke('data:get-hero-guide', heroId),
   getAugmentReverse: (augmentId) => ipcRenderer.invoke('data:get-augment-reverse', augmentId),
-  searchAugments: (query) => ipcRenderer.invoke('data:search-augments', query),
   getBenchSuggestions: (myHeroId, allyIds, benchIds) =>
     ipcRenderer.invoke('data:get-bench-suggestions', myHeroId, allyIds, benchIds),
   syncNow: (force) => ipcRenderer.invoke('data:sync-now', force),

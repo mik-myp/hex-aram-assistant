@@ -9,7 +9,7 @@ import type {
   UserPreferences
 } from '@shared/types'
 import { TEN_BENCH_TEST_IDS } from './hudConstants'
-import { hudSessionReducer, INITIAL_HUD_SESSION } from './hudPresentation'
+import { adviceContextKey, hudSessionReducer, INITIAL_HUD_SESSION } from './hudPresentation'
 
 export interface CustomScreenshotState {
   url: string
@@ -30,6 +30,8 @@ export function useHudSession() {
 
   const [ocrBusy, setOcrBusy] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
+  const actionErrorTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const lastAdviceContext = useRef('')
   const ocrInFlight = useRef(false)
   const [hoveredBar, setHoveredBar] = useState(false)
   const [copiedItemTip, setCopiedItemTip] = useState<string | null>(null)
@@ -184,14 +186,36 @@ export function useHudSession() {
         (prefs?.preferredRoles || []).join(',')
       ].join('|')
     : ''
+  const showActionError = (message: string | null): void => {
+    if (actionErrorTimer.current) {
+      clearTimeout(actionErrorTimer.current)
+      actionErrorTimer.current = null
+    }
+    setActionError(message)
+    if (message) {
+      actionErrorTimer.current = setTimeout(() => {
+        actionErrorTimer.current = null
+        setActionError((prev) => (prev === message ? null : prev))
+      }, 4000)
+    }
+  }
+
+  useEffect(() => () => {
+    if (actionErrorTimer.current) clearTimeout(actionErrorTimer.current)
+  }, [])
+
+  const contextKey = adviceContextKey(gameState, heroId)
   useEffect(() => {
     if (!tacticalFingerprint) return
     let current = true
-    setAdvice(null)
+    if (lastAdviceContext.current !== contextKey) {
+      lastAdviceContext.current = contextKey
+      setAdvice(null)
+    }
     window.hexbuddy.getTacticalAdvice(heroId).then((next) => { if (current) setAdvice(next) })
-      .catch(() => { if (current) setActionError('推荐读取失败，可重新识别后重试') })
+      .catch(() => { if (current) showActionError('推荐读取失败，可重新识别后重试') })
     return () => { current = false }
-  }, [tacticalFingerprint, heroId])
+  }, [tacticalFingerprint, contextKey, heroId])
 
   useEffect(() => {
     if (!gameState) return
@@ -221,16 +245,16 @@ export function useHudSession() {
     if (ocrInFlight.current) return
     ocrInFlight.current = true
     setOcrBusy(true)
-    setActionError(null)
+    showActionError(null)
     try {
       const result = await window.hexbuddy.captureScreenOcr()
-      if (!result.matchedAugmentIds.length) setActionError('未识别到卡片，可稍后重试')
-    } catch { setActionError('识屏失败，可稍后重试') }
+      if (!result.matchedAugmentIds.length) showActionError('未识别到卡片，可稍后重试')
+    } catch { showActionError('识屏失败，可稍后重试') }
     finally { ocrInFlight.current = false; setOcrBusy(false) }
   }
 
   const handleCopyShopItemName = async (name: string): Promise<void> => {
-    setActionError(null)
+    showActionError(null)
     try {
       const res = await window.hexbuddy.copyShopItemText(name)
       const msg =
@@ -241,7 +265,7 @@ export function useHudSession() {
       setTimeout(() => {
         setCopiedItemTip((prev) => (prev === msg ? null : prev))
       }, 2400)
-    } catch { setActionError('复制失败，请重试') }
+    } catch { showActionError('复制失败，请重试') }
   }
 
   return {

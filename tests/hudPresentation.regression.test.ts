@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  adviceContextKey,
   cardBadgeCssWidth,
   hasActiveAugmentOffer,
   hudSessionReducer,
@@ -118,6 +119,17 @@ describe('HUD shopping and selection precedence', () => {
     expect(shouldShowShoppingDrawer(state, 'auto', true)).toBe(true)
     state.augmentSelection = { ...state.augmentSelection!, phase: 'offered' } as AugmentSelectionState
     expect(hasActiveAugmentOffer(state)).toBe(true)
+  })
+
+  it('keeps advice context key stable across gold and combat ticks while changing on hero or mode transitions', () => {
+    const base = confirmedState()
+    const afterGold = { ...base, currentGold: base.currentGold + 150, currentLevel: base.currentLevel + 1, isDead: false }
+    expect(adviceContextKey(base, '22')).toBe(adviceContextKey(afterGold, '22'))
+    expect(adviceContextKey(base, '22')).not.toBe(adviceContextKey(base, '54'))
+    expect(adviceContextKey(base, '22')).not.toBe(adviceContextKey({ ...base, connectionMode: 'disconnected' }, '22'))
+    expect(adviceContextKey(base, '22')).not.toBe(
+      adviceContextKey({ ...base, modeSupport: { status: 'unknown', queueId: null, gameId: null, ruleset: 'unverified', reason: '' } }, '22')
+    )
   })
 
 })
