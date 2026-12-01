@@ -2,7 +2,7 @@
 
 日期：2026-12-01，Asia/Shanghai。用户授权：逐个完成剩余事项，然后发版。起点为 `e35acad622624c4ed7ef257e50273719b4a7af3c` 之后尚未提交的第四阶段与阻塞修复改动，未删除或覆盖前期记录。
 
-**当前状态：候选代码已提交推送，远端门禁修复进行中，尚未发布。** 不能将本地回归、托管 Windows 冒烟和真实游戏验收混作同一结果。
+**当前状态：`c7f997b` 候选代码的 macOS／Windows 验证与 Windows 安装升级已通过，尚未发布；待补录本轮证据并触发 `v0.6.0` 预发布工作流。** 不能将本地回归、托管 Windows 冒烟和真实游戏验收混作同一结果。
 
 ## 逐项执行
 
@@ -73,6 +73,9 @@
 - HUD 截图等待调整为三张真实贴标 DOM 就绪后再等待两次动画帧，避免截图取得绘制前的旧表面。本机重新截图人工检查三张贴标可见、文字清晰且互不重叠；受测环境阻断远端图片请求，卡面图标缺图属于隔离测试条件。Windows 冷／热 OCR 后另增加实际临时目录清理断言。
 - 独立复审 `245be02` 的 generation／stopping：未发现确定性新阻塞；隔离探针 5／5 通过，覆盖重复关闭、排队／写图／清理期间关闭和关闭后重启。这不替代 Windows 实际识别。
 - `fd078ff` 推送后，GitHub Windows 因夹具尚未等待 ASAR 输出结束而失败；macOS job 通过。夹具重写后本地 BUG-035 回归连续 5 次通过；完整 `pnpm check && pnpm audit:deps && pnpm build && pnpm test:native` 通过：**26 文件、213 项测试**，依赖审计零已知漏洞，105 源码文件、0 any、无硬上限违规，12 个建议行数预警；本机原生检查 9 项通过，Windows 专属项明确跳过。新的修正尚未提交／推送，必须以其 Windows Actions 中安装／升级结果追加；不沿用先前失败提交的结果。
+- 修正提交 `c7f997bfe7d99ebb04e204745d49c963c4072096` 的[双平台 Actions](https://github.com/mik-myp/hex-aram-assistant/actions/runs/46555672092) 已全部成功：Windows 213 项测试、依赖审计、生产构建、11 项原生检查、NSIS／Portable 构建、包内入口与原生依赖加载、实际安装升级检查均通过；macOS 端测试、审计、构建、原生检查、arm64 包和包内验证均通过。
+- 同一 Windows run 产物 `HexBuddy-Windows-Candidate` artifact（ID `15444285106`，255,076,183 bytes）已生成。随附 Windows 安装报告确认：已安装经摘要核对的 0.5.2；覆盖升级到 0.6.0 后偏好文件保留；安装版生产入口、种子数据和 Koffi 加载成功；Portable wrapper 实际解包并运行 Electron 45.5.0／Windows x64 的 Koffi。native QA 中 Win32 窗口客户区几何、WinRT OCR 冷／热两次识别也通过。实机游戏截图、目标／非目标模式、DPI／多屏与线上更新仍未验收。
+- 发布前再次查询 GitHub，稳定 latest 仍为 `v0.5.2`（2026-11-28 发布），远端不存在 `v0.6.0` tag；版本校验和严格 CHANGELOG 提取已通过。拟用 `v0.6.0` 标签运行现有发布工作流，所有门禁再次在打包后、发布前执行；工作流只发布 GitHub prerelease (`make_latest: false`)。
 
 ### 发布渠道与剩余环境边界
 
