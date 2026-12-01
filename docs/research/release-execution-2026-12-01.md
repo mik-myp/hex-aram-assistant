@@ -90,7 +90,7 @@
 - 更新 tag 工作流为 `prerelease: false`、`make_latest: true`，并调整回归断言，确保后续标签直接生成稳定版；更新 README、徽章、CHANGELOG、贡献指南和提取器下载说明。
 - Windows 自动安装升级、包内原生依赖、冷／热 OCR 检查和 macOS／Windows CI 已通过；真实游戏模式样本、多屏高 DPI、游戏内输入穿透、在线更新交互和 Portable 替换流程仍待对应实机／交互验收。
 - GitHub API 于 2026-12-01 10:32（Asia/Shanghai）确认 `/releases/latest` 返回 `v0.6.0`，Release `prerelease=false`；三个附件仍为原文件，大小与 SHA-256 均未变化。更新说明已同步到 Release 正文。
-- 稳定版提升后的主分支推送会触发发布说明同步工作流；待记录该次 Actions 结果及最终提交号。
+- 主分支提交 `604e198589a9298b91dc5e2bd71db868c0254bf4` 已推送。发布说明同步 [Actions 46562251753](https://github.com/mik-myp/hex-aram-assistant/actions/runs/46562251753) 成功；桌面验证 [Actions 46562251802](https://github.com/mik-myp/hex-aram-assistant/actions/runs/46562251802) 的 Windows 与 macOS jobs 全部成功，包含 Windows 安装升级／Portable 运行时、macOS 包内验证，以及两端回归、依赖审计、生产构建和原生冒烟。
 
 尚无真实 Windows League 环境／目标与非目标模式样本，以下仍开放：当前 LCU 正向结构兼容、真实中文卡片 OCR／快捷键、游戏内点击与穿透／置顶、死亡与选卡实际遮挡、高 DPI／多屏／Alt+Tab／重连，以及真实在线更新和便携替换脚本交互。v0.6.0 已按用户要求作为稳定版发布；后续取得实机证据用于持续验证与修复，不能将 hosted runner 合成图、模拟状态或静态审查替代。
 
