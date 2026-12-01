@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
@@ -89,6 +89,30 @@ describe('production WinRT worker request lifecycle', () => {
     expect(await next).toMatchObject({ status: 'error', errorCode: 'timeout' })
     expect(mocks.spawn).toHaveBeenCalledTimes(1)
     expect(workers[0].killed).toBe(true)
+  })
+
+  it('uses a distinct immutable image for each frame and removes completed files', async () => {
+    const first = request()
+    await vi.waitFor(() => expect(workers[0]?.requests).toHaveLength(1))
+    const firstPath = workers[0].requests[0].trim()
+    expect((await readFile(firstPath)).toString()).toBe('synthetic PNG bytes')
+    workers[0].reply()
+    expect((await first).status).toBe('ok')
+    const second = request()
+    await vi.waitFor(() => expect(workers[0].requests).toHaveLength(2))
+    const secondPath = workers[0].requests[1].trim()
+    workers[0].reply()
+    expect((await second).status).toBe('ok')
+    expect(secondPath).not.toBe(firstPath)
+    expect(await readdir(mocks.temp)).toEqual([])
+  })
+
+  it('removes the request image after worker timeout', async () => {
+    const pending = request()
+    await vi.waitFor(() => expect(workers[0]?.requests).toHaveLength(1))
+    await vi.advanceTimersByTimeAsync(12_001)
+    expect((await pending).status).toBe('error')
+    expect(await readdir(mocks.temp)).toEqual([])
   })
 
   it.each([

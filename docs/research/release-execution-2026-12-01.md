@@ -50,6 +50,14 @@
 
 候选提交 `ceee16794215dac5415fec56d39cfb8bc44b500f` 已推送至 `main`。首次非发布验证：[Actions 46468065781](https://github.com/mik-myp/hex-aram-assistant/actions/runs/46468065781)。Windows 安装依赖、201 项回归、审计与构建通过；原生检查的生产页／preload、Koffi、剪贴板、位图、透明 HUD、显示元数据、未知模式降级、快捷键和 Win32 自有窗口几何通过，随后遇 BUG-030，打包／安装正确跳过。macOS job 当时排队，不能记为远端通过。修复后的 CI 与 artifact 结果将在完成后追加。此前 [155 项回归与七项修复](release-blocker-fixes-2026-12-01.md) 保留为历史，不拿旧包证明新代码。
 
+### 后续执行：WinRT 复用与 HUD 截图
+
+- `3cf349c` 的 [Actions 46473909573](https://github.com/mik-myp/hex-aram-assistant/actions/runs/46473909573) 实际结果为失败：Windows 首次识别通过，第二次在 JS `image-write` 阶段 1ms 内失败，并未进入第二次 WinRT 识别；不能再将其解释为冷启动超时。macOS 则在隐藏 HUD 的 `capturePage(stayHidden: true)` 遇到 `UnknownVizError`，尚未运行该提交的远端打包。
+- 本机上轮 `pnpm pack:mac && pnpm test:package` 已确认成功，仅证明 `3cf349c` 的 macOS arm64 包内入口、种子和 Koffi 正常。
+- 为 WinRT 临时文件增加两个正式回归：每帧路径独立且完成后移除、超时后移除。原实现 **2 失败／5 通过**，确认共享固定文件名与生命周期缺口；这不是在 macOS 上复现 Windows 内核文件占用。随后每次请求创建私有临时目录并在 `finally` 删除，成功、错误与超时均经过清理；关闭 worker 等待已在执行的请求完成。继续保留 WinRT 清理后才回响应的顺序，不能把私有路径当成可省略资源释放的理由。
+- HUD 冒烟按生产流程 `showInactive()` 后等待两次动画帧再截图；仍要求三张生产卡片不重叠、选卡时无购物面板，增加截图非空及尺寸断言，不将截图失败改成跳过。
+- 最新本地 `pnpm check && pnpm build && pnpm test:native`：**25 文件、208 测试通过**；105 源码文件、0 any、无硬上限违规，12 个建议行数预警；原生检查 9 项通过，Windows 专属项目在 macOS 明确跳过。Windows 冷／热双识别、打包与安装仍等待本次修复后的远端结果。
+
 ## 实际查阅资料
 
 - Riot 官方队列：<https://static.developer.riotgames.com/docs/lol/queues.json>

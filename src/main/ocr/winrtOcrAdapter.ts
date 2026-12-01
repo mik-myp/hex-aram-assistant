@@ -1,5 +1,5 @@
 import { spawn, type ChildProcessByStdio } from 'node:child_process'
-import { rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 import { app } from 'electron'
@@ -132,8 +132,8 @@ try {
       $stream = $null
       $file = $null
     }
-    # A response releases the next JS request, which overwrites the same file.
-    # All WinRT image resources must be closed before acknowledging this frame.
+    # JS removes this frame's private directory after receiving the response.
+    # Close all image resources before acknowledging the frame.
     [Console]::Out.WriteLine($response)
     [Console]::Out.Flush()
   }
@@ -181,10 +181,7 @@ function killWorkerProcess(): void {
 
 export async function terminateWinrtOcrWorker(): Promise<void> {
   killWorkerProcess()
-  if (typeof app?.getPath === 'function') {
-    const tmpImg = join(app.getPath('temp'), 'hexbuddy-ocr-strip.png')
-    await rm(tmpImg, { force: true }).catch(() => {})
-  }
+  await requestQueue
 }
 
 function ensureWorkerProcess(): WinrtWorkerProc | null {
@@ -304,9 +301,13 @@ export async function tryWindowsNativeOcrOnBuffer(
 
   let outcome: WinNativeOcrOutcome = { status: 'error' }
   const run = async (): Promise<void> => {
-    const tmpPath = join(app.getPath('temp'), 'hexbuddy-ocr-strip.png')
+    let frameDir: string | undefined
     let stage = 'image-write'
     try {
+      // WinRT may retain native references beyond a response. Never overwrite a
+      // previous frame or share its filename with another application instance.
+      frameDir = await mkdtemp(join(app.getPath('temp'), 'hexbuddy-ocr-'))
+      const tmpPath = join(frameDir, 'strip.png')
       await writeFile(tmpPath, pngBuf)
       stage = 'worker-reply'
       const trimmed = (await queryWinrtWorker(tmpPath)).trim()
@@ -349,8 +350,13 @@ export async function tryWindowsNativeOcrOnBuffer(
       }
     } catch (error: unknown) {
       const code = error && typeof error === 'object' && 'code' in error ? error.code : null
-      const errno = typeof code === 'string' && /^E(?:ACCES|BUSY|PERM|NOENT|IO|NOSPC|ROFS)$/.test(code) ? code : null
+      const errno = typeof code === 'string' && /^(?:E(?:ACCES|BUSY|PERM|NOENT|IO|NOSPC|ROFS)|UNKNOWN)$/.test(code) ? code : null
       outcome = { status: 'error', errorCode: errno ? `${stage}:${errno}` : stage }
+    } finally {
+      if (frameDir) {
+        await rm(frameDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 })
+          .catch(() => logDiag('OCR', 'Could not remove a private WinRT frame directory'))
+      }
     }
   }
 

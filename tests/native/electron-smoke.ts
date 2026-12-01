@@ -107,7 +107,14 @@ async function run(): Promise<void> {
     const [width, height] = hud.getContentSize()
     for (const rect of rects) assert.ok(rect.x >= 0 && rect.y >= 0 && rect.right <= width + 1 && rect.bottom <= height + 1)
     for (let i = 1; i < rects.length; i++) assert.ok(rects[i - 1].right <= rects[i].x, 'card badges overlap')
-    await writeFile(join(reportDir, 'hud.png'), (await hud.webContents.capturePage(undefined, { stayHidden: true })).toPNG())
+    // Exercise the production display lifecycle: a never-shown transparent
+    // window may not have a compositor surface even after DOM layout is ready.
+    hud.showInactive()
+    await evaluate(hud, 'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+    const image = await hud.webContents.capturePage()
+    assert.equal(image.isEmpty(), false, 'HUD capture must contain actual pixels')
+    assert.deepEqual(image.getSize(), { width, height })
+    await writeFile(join(reportDir, 'hud.png'), image.toPNG())
   })
   await check('real desktop display metadata', () => {
     assert.ok(screen.getAllDisplays().every((display) => display.scaleFactor > 0 && display.bounds.width > 0))
