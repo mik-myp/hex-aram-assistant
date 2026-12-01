@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -10,11 +10,33 @@ const builderRequire = createRequire(require.resolve('electron-builder/package.j
 const appRequire = createRequire(builderRequire.resolve('app-builder-lib/package.json'))
 const asar = appRequire('@electron/asar')
 
+async function createCompleteArchive(sourceDir, archive, expectedVersion) {
+  await asar.createPackage(sourceDir, archive)
+  let previousSize = -1
+  let stableReads = 0
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    await new Promise(resolve => setTimeout(resolve, 10))
+    asar.uncache(archive)
+    try {
+      const manifest = JSON.parse(asar.extractFile(archive, 'package.json').toString())
+      if (manifest.version !== expectedVersion) continue
+      const { size } = await stat(archive)
+      stableReads = size === previousSize ? stableReads + 1 : 0
+      previousSize = size
+      if (stableReads >= 3) return
+    } catch {
+      // The ASAR writer resolves before its output stream emits "finish".
+    }
+  }
+  throw new Error(`ASAR archive was not fully written for ${expectedVersion}`)
+}
+
 it('BUG-035 reads the new archive after an NSIS upgrade replaces the same pathname', async () => {
   const temporary = await mkdtemp(join(tmpdir(), 'hexbuddy-asar-upgrade-'))
   const installDir = join(temporary, 'installed')
   const sourceDir = join(temporary, 'source')
   const archive = join(installDir, 'resources', 'app.asar')
+  const candidateArchive = join(temporary, 'candidate.asar')
   try {
     await mkdir(join(installDir, 'resources'), { recursive: true })
     await mkdir(sourceDir)
@@ -23,14 +45,18 @@ it('BUG-035 reads the new archive after an NSIS upgrade replaces the same pathna
     const installedManifest = runInNewContext(`(${functionSource})`, { asar, join, installDir })
     await writeFile(join(sourceDir, 'a.txt'), 'old')
     await writeFile(join(sourceDir, 'package.json'), JSON.stringify({ version: '0.5.2' }))
-    await asar.createPackage(sourceDir, archive)
+    await createCompleteArchive(sourceDir, archive, '0.5.2')
     expect(installedManifest().version).toBe('0.5.2')
     await writeFile(join(sourceDir, 'a.txt'), 'changed payload and offsets'.repeat(20))
     await writeFile(join(sourceDir, 'package.json'), JSON.stringify({ version: '0.6.0', productName: 'HexBuddy' }))
-    await asar.createPackage(sourceDir, archive)
+    await createCompleteArchive(sourceDir, candidateArchive, '0.6.0')
+    await copyFile(candidateArchive, archive)
+    const staleCacheManifest = runInNewContext(`(${functionSource.replace('asar.uncache(archive)', '')})`, { asar, join, installDir })
+    expect(() => staleCacheManifest()).toThrow(/Unexpected token/)
     expect(installedManifest().version).toBe('0.6.0')
   } finally {
     asar.uncache(archive)
+    asar.uncache(candidateArchive)
     await rm(temporary, { recursive: true, force: true })
   }
 })

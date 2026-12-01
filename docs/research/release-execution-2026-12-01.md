@@ -68,10 +68,11 @@
 ### 后续执行：Windows 安装覆盖验证
 
 - `245be02` 的 [Actions 46552756809](https://github.com/mik-myp/hex-aram-assistant/actions/runs/46552756809)：macOS 全部门禁通过；Windows 的 212 项回归、审计、构建、11 项原生检查、NSIS／Portable 构建及包内入口／原生库验证通过，随后在安装升级验收读取 manifest 时失败。旧版 0.5.2 安装已验证，候选安装命令成功退出，但新版版本号、偏好保留、安装后包和 Portable 断言尚未完成，不能记为安装升级通过。
-- **BUG-035，P2（安装验收脚本）**：锁定的 `@electron/asar` 按归档路径缓存包头／文件偏移。脚本读取旧版后，NSIS 覆盖同一路径，第二次读取仍使用旧偏移，CI 报 `Unexpected token 'A'`。新增正式回归实际创建两份内容／偏移不同的 ASAR，读取旧版后原地覆盖为新版；修复前得到 `Unexpected token '\\0'` 解析失败。每次读取安装 manifest 前调用 `asar.uncache(archive)`，保留完整版本、偏好与运行时断言；不以此错误推断发布包损坏。
+- **BUG-035，P2（安装验收脚本）**：锁定的 `@electron/asar` 按归档路径缓存包头／文件偏移。脚本读取旧版后，NSIS 覆盖同一路径，第二次读取仍使用旧偏移，CI 报 `Unexpected token 'A'`。新增正式回归实际创建两份内容／偏移不同的 ASAR，读取旧版后用完整文件覆盖同一路径；修复前分支得到 `Unexpected token '\\0'`，确认缓存的旧偏移读取新版数据会失败。每次读取安装 manifest 前调用 `asar.uncache(archive)`，保留完整版本、偏好与运行时断言；不以此错误推断发布包损坏。
+- 首次 Windows CI `[46554626805](https://github.com/mik-myp/hex-aram-assistant/actions/runs/46554626805)` 在 213 项测试中因回归夹具失败而停止，未进入打包／安装步骤。日志显示 `asar.createPackage()` 返回时其输出流尚未完全写入，测试立即在同一路径重建档案，导致夹具自身读到零字节。保留失败记录并改为先在候选路径构建归档、等待 manifest 可读且文件大小稳定，再通过完整文件复制模拟 NSIS 覆盖；回归显式断言未清缓存时读取失败，再断言生产 `installedManifest()` 读到 `0.6.0`。修正夹具后的 Windows Actions 仍须实际通过后才能确认该门禁闭合。
 - HUD 截图等待调整为三张真实贴标 DOM 就绪后再等待两次动画帧，避免截图取得绘制前的旧表面。本机重新截图人工检查三张贴标可见、文字清晰且互不重叠；受测环境阻断远端图片请求，卡面图标缺图属于隔离测试条件。Windows 冷／热 OCR 后另增加实际临时目录清理断言。
 - 独立复审 `245be02` 的 generation／stopping：未发现确定性新阻塞；隔离探针 5／5 通过，覆盖重复关闭、排队／写图／清理期间关闭和关闭后重启。这不替代 Windows 实际识别。
-- 最新本地 `pnpm check && pnpm build && pnpm test:native` 通过：**26 文件、213 项测试**，105 源码文件、0 any、无硬上限违规，12 个建议行数预警；本机原生检查 9 项通过，Windows 专属项明确跳过。BUG-035 单独回归通过，`git diff --check` 通过。后续以新提交的 Windows 实际安装／升级结果追加，不沿用上一提交结果。
+- `fd078ff` 推送后，GitHub Windows 因夹具尚未等待 ASAR 输出结束而失败；macOS job 通过。夹具重写后本地 BUG-035 回归连续 5 次通过；完整 `pnpm check && pnpm audit:deps && pnpm build && pnpm test:native` 通过：**26 文件、213 项测试**，依赖审计零已知漏洞，105 源码文件、0 any、无硬上限违规，12 个建议行数预警；本机原生检查 9 项通过，Windows 专属项明确跳过。新的修正尚未提交／推送，必须以其 Windows Actions 中安装／升级结果追加；不沿用先前失败提交的结果。
 
 ### 发布渠道与剩余环境边界
 
