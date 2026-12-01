@@ -1,7 +1,7 @@
 # HexBuddy（海斗军师）
 
 <p>
-  <a href="https://github.com/mik-myp/hex-aram-assistant/releases/latest"><img src="./docs/badges/release.svg" alt="Release v0.4.0" /></a>
+  <a href="https://github.com/mik-myp/hex-aram-assistant/releases/latest"><img src="./docs/badges/release.svg" alt="Stable v0.5.2" /></a>
   <img src="./docs/badges/safety.svg" alt="100% Read-Only Safe" />
   <img src="./docs/badges/platform.svg" alt="Windows 10/11" />
   <img src="./docs/badges/license.svg" alt="CC BY-NC 4.0" />

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { app, BrowserWindow, clipboard, globalShortcut, nativeImage, screen, session } from 'electron'
@@ -103,8 +103,8 @@ async function run(): Promise<void> {
     // Showing a window can resize it to the desktop work area on hosted macOS.
     // Measure and capture the same displayed layout used by the production HUD.
     hud.showInactive()
-    await evaluate(hud, 'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
     await waitFor(hud, "document.querySelectorAll('[data-hud-card-slot]').length === 3")
+    await evaluate(hud, 'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
     assert.equal(await evaluate<number>(hud, "document.querySelectorAll('[data-hud-role=shopping-panel]').length"), 0)
     const rects = await evaluate<Array<{ x: number; y: number; right: number; bottom: number }>>(hud,
       "Array.from(document.querySelectorAll('[data-hud-card-slot]'),el=>{const r=el.getBoundingClientRect();return {x:r.x,y:r.y,right:r.right,bottom:r.bottom}})")
@@ -175,6 +175,7 @@ async function run(): Promise<void> {
       assert.equal(warmResult.status, 'ok', JSON.stringify({ status: warmResult.status, errorCode: warmResult.errorCode, elapsedMs: Date.now() - warmStarted }))
       assert.ok(warmResult.pass)
       assert.match(warmResult.pass.rawLines.join(' '), /HELLO\s*WORLD/i)
+      assert.deepEqual((await readdir(isolationDir)).filter(name => name.startsWith('hexbuddy-ocr-')), [], 'WinRT frame images must be removed after recognition')
     })
   } else checks.push({ name: 'Windows geometry and native OCR', status: 'skipped', detail: 'Requires Windows; not validated on macOS' })
 }

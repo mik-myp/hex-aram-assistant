@@ -29,7 +29,11 @@ async function run(executable, args, env = process.env) {
   })
 }
 function installedManifest() {
-  return JSON.parse(asar.extractFile(join(installDir, 'resources', 'app.asar'), 'package.json').toString())
+  const archive = join(installDir, 'resources', 'app.asar')
+  // NSIS replaces this exact path. ASAR caches offsets by pathname, so a header
+  // read before the upgrade must not be reused for the newly installed archive.
+  asar.uncache(archive)
+  return JSON.parse(asar.extractFile(archive, 'package.json').toString())
 }
 
 try {
