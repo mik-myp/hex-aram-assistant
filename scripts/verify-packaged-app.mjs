@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join, normalize, resolve } from 'node:path'
 import { PRODUCTION_ENTRIES, verifyPackagedEntries } from './packaged-entries.mjs'
 
 const root = resolve(import.meta.dirname, '..')
@@ -25,7 +25,7 @@ const checks = []
 try {
   const files = verifyPackagedEntries(asar.listPackage(archive))
   for (const file of PRODUCTION_ENTRIES) {
-    assert.deepEqual(asar.extractFile(archive, file.slice(1)), await readFile(join(root, file.slice(1))), `Packaged entry is stale: ${file}`)
+    assert.deepEqual(asar.extractFile(archive, normalize(file.slice(1))), await readFile(join(root, file.slice(1))), `Packaged entry is stale: ${file}`)
   }
   const nodes = files.filter(file => file.endsWith('.node'))
   assert.ok(nodes.some(file => file.includes('koffi')), 'Koffi native library is missing')

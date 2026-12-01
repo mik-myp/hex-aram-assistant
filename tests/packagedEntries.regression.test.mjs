@@ -1,5 +1,27 @@
 import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { dirname, join, win32 } from 'node:path'
+import { runInNewContext } from 'node:vm'
 import { PRODUCTION_ENTRIES, verifyPackagedEntries } from '../scripts/packaged-entries.mjs'
+
+const require = createRequire(import.meta.url)
+const builderRequire = createRequire(require.resolve('electron-builder/package.json'))
+const appRequire = createRequire(builderRequire.resolve('app-builder-lib/package.json'))
+const asarRequire = createRequire(appRequire.resolve('@electron/asar'))
+const filesystemSource = readFileSync(join(dirname(asarRequire.resolve('@electron/asar')), 'filesystem.js'), 'utf8')
+
+function windowsArchiveFilesystem() {
+  const module = { exports: {} }
+  runInNewContext(filesystemSource, {
+    exports: module.exports,
+    require: id => id === 'path' ? win32 : asarRequire(id),
+    Buffer
+  })
+  const filesystem = new module.exports.Filesystem('C:\\app')
+  filesystem.setHeader({ files: { out: { files: { main: { files: { 'index.js': { size: 1, offset: '0' } } } } } } }, 0)
+  return filesystem
+}
 
 describe('BUG-021 archive entry verification across platforms', () => {
   it.each(['/', '\\'])('accepts required production entries using %s and normalizes native paths', separator => {
@@ -11,5 +33,11 @@ describe('BUG-021 archive entry verification across platforms', () => {
   })
   it('still rejects a genuinely missing renderer entry', () => {
     expect(() => verifyPackagedEntries(PRODUCTION_ENTRIES.slice(0, 2))).toThrow('Missing packaged entry')
+  })
+  it('uses a Windows-native relative path when extracting a verified canonical entry', () => {
+    const source = readFileSync(new URL('../scripts/verify-packaged-app.mjs', import.meta.url), 'utf8')
+    const expression = source.match(/asar\.extractFile\(archive, ([^\n]+?)\), await readFile/)[1]
+    const archivePath = runInNewContext(expression, { file: '/out/main/index.js', normalize: win32.normalize })
+    expect(windowsArchiveFilesystem().getFile(archivePath)).toMatchObject({ size: 1 })
   })
 })

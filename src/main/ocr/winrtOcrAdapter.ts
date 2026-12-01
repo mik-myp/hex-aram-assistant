@@ -33,6 +33,8 @@ let workerIdleTimer: NodeJS.Timeout | null = null
 let stdoutBuf = ''
 let activeResolver: ((line: string) => void) | null = null
 let requestQueue: Promise<void> = Promise.resolve()
+let requestGeneration = 0
+let stopping: Promise<void> | null = null
 
 export function getWinNativeOcrSupportState(): boolean | null {
   return winNativeOcrSupported
@@ -180,8 +182,11 @@ function killWorkerProcess(): void {
 }
 
 export async function terminateWinrtOcrWorker(): Promise<void> {
+  if (stopping) return stopping
+  requestGeneration++
   killWorkerProcess()
-  await requestQueue
+  stopping = requestQueue.finally(() => { stopping = null })
+  await stopping
 }
 
 function ensureWorkerProcess(): WinrtWorkerProc | null {
@@ -207,6 +212,7 @@ function ensureWorkerProcess(): WinrtWorkerProc | null {
     stdoutBuf = ''
     proc.stdout.setEncoding('utf8')
     proc.stdout.on('data', (chunk: string) => {
+      if (workerProc !== proc) return
       stdoutBuf += chunk
       let nl = stdoutBuf.indexOf('\n')
       while (nl !== -1) {
@@ -295,12 +301,18 @@ export async function tryWindowsNativeOcrOnBuffer(
   if (process.platform !== 'win32' || winNativeOcrSupported === false) {
     return { status: 'unsupported' }
   }
+  if (stopping) return { status: 'error', errorCode: 'stopped' }
 
+  const generation = requestGeneration
   onActivity?.()
   touchWorkerIdleTimer()
 
   let outcome: WinNativeOcrOutcome = { status: 'error' }
   const run = async (): Promise<void> => {
+    if (generation !== requestGeneration) {
+      outcome = { status: 'error', errorCode: 'stopped' }
+      return
+    }
     let frameDir: string | undefined
     let stage = 'image-write'
     try {
@@ -309,6 +321,10 @@ export async function tryWindowsNativeOcrOnBuffer(
       frameDir = await mkdtemp(join(app.getPath('temp'), 'hexbuddy-ocr-'))
       const tmpPath = join(frameDir, 'strip.png')
       await writeFile(tmpPath, pngBuf)
+      if (generation !== requestGeneration) {
+        outcome = { status: 'error', errorCode: 'stopped' }
+        return
+      }
       stage = 'worker-reply'
       const trimmed = (await queryWinrtWorker(tmpPath)).trim()
       if (!trimmed || trimmed === 'UNSUPPORTED') {

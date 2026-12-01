@@ -115,6 +115,41 @@ describe('production WinRT worker request lifecycle', () => {
     expect(await readdir(mocks.temp)).toEqual([])
   })
 
+  it('ignores buffered stdout from a terminated worker after a fresh request starts', async () => {
+    const first = request()
+    await vi.waitFor(() => expect(workers[0]?.requests).toHaveLength(1))
+    await vi.advanceTimersByTimeAsync(12_001)
+    expect((await first).status).toBe('error')
+    const second = request()
+    await vi.waitFor(() => expect(workers[1]?.requests).toHaveLength(1))
+    workers[0].reply(JSON.stringify({ ok: true, text: 'STALE-FROM-OLD-WORKER', words: [] }))
+    workers[1].reply(JSON.stringify({ ok: true, text: 'CURRENT-FRAME', words: [] }))
+    expect((await second).pass?.rawLines).toEqual(['CURRENT-FRAME'])
+  })
+
+  it('cancels queued frames on shutdown without restarting a worker', async () => {
+    const active = request()
+    await vi.waitFor(() => expect(workers[0]?.requests).toHaveLength(1))
+    const queued = request()
+    const stopping = adapter.terminateWinrtOcrWorker()
+    // Reply only if the broken implementation starts another worker; otherwise
+    // the test would wait on its request timeout instead of reporting the leak.
+    const restarted = new Promise<void>((done) => {
+      mocks.spawn.mockImplementation(() => {
+        const worker = new Worker()
+        workers.push(worker)
+        worker.stdin.on('data', () => { worker.reply(); done() })
+        return worker
+      })
+    })
+    await Promise.race([stopping, restarted])
+    await stopping
+    expect((await active).status).toBe('error')
+    expect(await queued).toMatchObject({ status: 'error', errorCode: 'stopped' })
+    expect(mocks.spawn).toHaveBeenCalledTimes(1)
+    expect(await readdir(mocks.temp)).toEqual([])
+  })
+
   it.each([
     ['ERROR:recognize:-2147024809', 'recognize:-2147024809'],
     ['ERROR:C:\\Users\\private\\image.png', 'worker-error']

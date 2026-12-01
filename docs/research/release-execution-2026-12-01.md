@@ -58,6 +58,19 @@
 - HUD 冒烟按生产流程 `showInactive()` 后等待两次动画帧再截图；仍要求三张生产卡片不重叠、选卡时无购物面板，增加截图非空及尺寸断言，不将截图失败改成跳过。
 - 最新本地 `pnpm check && pnpm build && pnpm test:native`：**25 文件、208 测试通过**；105 源码文件、0 any、无硬上限违规，12 个建议行数预警；原生检查 9 项通过，Windows 专属项目在 macOS 明确跳过。Windows 冷／热双识别、打包与安装仍等待本次修复后的远端结果。
 
+### 后续执行：首次 Windows 打包与竞态复审
+
+- `54f3f49` 的 [Actions 46550978953](https://github.com/mik-myp/hex-aram-assistant/actions/runs/46550978953) 已实际通过 Windows **11 项原生检查**，包含同一生产适配器的冷／热两次 `HELLO WORLD` 识别，随后 NSIS／Portable 构建成功。包验证在 `asar.extractFile` 读取入口时报 `out/main/index.js was not found`，安装验证尚未执行。这是 BUG-021 原修复只覆盖条目列表、遗漏提取参数的平台分隔符：保留原记录，补充将规范 `/` 路径转回本机 `normalize()` 后传给 asar。新增测试用锁定 asar 的真实 Filesystem 实现配合 `path.win32` 执行脚本中的同一提取表达式，先得到 **1 失败／6 通过**，不能只用模拟字符串通过掩盖实际 Windows 路径问题。
+- 同次 macOS 截图已成功生成，失败变为图像尺寸 1024×677 与显示前 1280×720 不符。显示窗口会被 runner 桌面工作区约束，改在 `showInactive()` 与两次动画帧之后测量布局及窗口尺寸，截图和几何断言采用同一实际画面；本机原生检查继续通过。
+- **BUG-033，P2（生产 OCR）**：独立复审与正式回归复现：旧 worker 超时后，新 worker 已在等待，旧进程缓冲 stdout 才到达，原回调直接使用全局 resolver，使新请求得到 `STALE-FROM-OLD-WORKER`。回归先 **1 失败／7 通过**；stdout 入口增加进程归属检查，仅当前 worker 可改写缓冲或完成请求。
+- **BUG-034，P2（生产 OCR）**：独立复审与正式回归复现：A 正在识别、B 已排队，此时关闭只杀死 A，B 随后重建 worker，关闭等待 B 后返回但新进程仍存活且已没有 idle timer。回归先 **1 失败／8 通过**。关闭以 generation 作废旧排队及写图中的请求，停机期间拒绝新请求，等待旧队列清理完毕；关闭完成后的正常新请求仍可按需启动。
+
+### 发布渠道与剩余环境边界
+
+用户要求继续完成直至发版，现将 **0.6.0 作为预发布版**提供手动下载；稳定版放行条件继续保留。发布工作流所有自动门禁仍在上传／发布之前执行，明确 `prerelease: true`、`make_latest: false`，补充契约回归。CHANGELOG 和 README 显式标注待实机范围，说明提取器不再暗示预发布版可由稳定在线通道取得。该渠道选择不能记作真实游戏验收完成，也不提升为稳定版。
+
+尚无真实 Windows League 环境／目标与非目标模式样本，以下仍开放：当前 LCU 正向结构兼容、真实中文卡片 OCR／快捷键、游戏内点击与穿透／置顶、死亡与选卡实际遮挡、高 DPI／多屏／Alt+Tab／重连，以及真实在线更新和便携替换脚本交互。后续取得证据后再决定提升稳定版；不能将 hosted runner 合成图、模拟状态或静态审查替代。
+
 ## 实际查阅资料
 
 - Riot 官方队列：<https://static.developer.riotgames.com/docs/lol/queues.json>

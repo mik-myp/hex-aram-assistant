@@ -100,6 +100,10 @@ async function run(): Promise<void> {
     hud.setIgnoreMouseEvents(false)
     if (process.platform === 'win32') hud.setContentProtection(true)
     await hud.loadFile(resolve('out/renderer/index.html'), { hash: 'mini' })
+    // Showing a window can resize it to the desktop work area on hosted macOS.
+    // Measure and capture the same displayed layout used by the production HUD.
+    hud.showInactive()
+    await evaluate(hud, 'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
     await waitFor(hud, "document.querySelectorAll('[data-hud-card-slot]').length === 3")
     assert.equal(await evaluate<number>(hud, "document.querySelectorAll('[data-hud-role=shopping-panel]').length"), 0)
     const rects = await evaluate<Array<{ x: number; y: number; right: number; bottom: number }>>(hud,
@@ -107,10 +111,6 @@ async function run(): Promise<void> {
     const [width, height] = hud.getContentSize()
     for (const rect of rects) assert.ok(rect.x >= 0 && rect.y >= 0 && rect.right <= width + 1 && rect.bottom <= height + 1)
     for (let i = 1; i < rects.length; i++) assert.ok(rects[i - 1].right <= rects[i].x, 'card badges overlap')
-    // Exercise the production display lifecycle: a never-shown transparent
-    // window may not have a compositor surface even after DOM layout is ready.
-    hud.showInactive()
-    await evaluate(hud, 'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
     const image = await hud.webContents.capturePage()
     assert.equal(image.isEmpty(), false, 'HUD capture must contain actual pixels')
     assert.deepEqual(image.getSize(), { width, height })

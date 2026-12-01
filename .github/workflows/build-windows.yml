@@ -80,9 +80,13 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Publish GitHub Release
+      # Current candidate still needs real League/DPI/update interaction evidence.
+      # Publish downloadable builds without promoting them to the stable channel.
+      - name: Publish GitHub prerelease
         uses: softprops/action-gh-release@v2
         with:
+          prerelease: true
+          make_latest: false
           body_path: release-notes.md
           generate_release_notes: false
           fail_on_unmatched_files: true
