@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   ArrowUpCircle,
@@ -30,14 +30,21 @@ interface AboutDiagnosticsSectionProps {
   updateState: AppUpdateState | null
   diag: DiagnosticSummary | null
   meta: DatasetMetadata
+  onNotify?: (msg: string) => void
 }
 
 export const AboutDiagnosticsSection: React.FC<AboutDiagnosticsSectionProps> = ({
   updateState,
   diag,
-  meta
+  meta,
+  onNotify
 }) => {
   const [copiedDiag, setCopiedDiag] = useState(false)
+  const copiedDiagTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => () => {
+    if (copiedDiagTimer.current) clearTimeout(copiedDiagTimer.current)
+  }, [])
 
   const parsedChangelog = useMemo(
     () => parseReleaseNotesMarkdown(updateState?.releaseNotes || ''),
@@ -69,7 +76,13 @@ export const AboutDiagnosticsSection: React.FC<AboutDiagnosticsSectionProps> = (
                 variant="secondary"
                 size="sm"
                 disabled={updateState.phase === 'checking' || updateState.phase === 'downloading'}
-                onClick={() => window.hexbuddy.checkForUpdates()}
+                onClick={async () => {
+                  try {
+                    await window.hexbuddy.checkForUpdates()
+                  } catch {
+                    onNotify?.('检查更新失败，请稍后重试')
+                  }
+                }}
               >
                 {updateState.phase === 'checking' ? (
                   <Loader2 data-icon="inline-start" className="animate-spin text-accent" />
@@ -106,7 +119,17 @@ export const AboutDiagnosticsSection: React.FC<AboutDiagnosticsSectionProps> = (
                     </div>
 
                     {updateState.phase === 'downloaded' ? (
-                      <Button variant="cyanSolid" onClick={() => window.hexbuddy.installUpdate()}>
+                      <Button
+                        variant="cyanSolid"
+                        onClick={async () => {
+                          try {
+                            const res = await window.hexbuddy.installUpdate()
+                            if (!res.ok && res.message) onNotify?.(res.message)
+                          } catch {
+                            onNotify?.('启动更新安装失败，请尝试前往发布页手动下载')
+                          }
+                        }}
+                      >
                         <Rocket data-icon="inline-start" />
                         立即重启并升级
                       </Button>
@@ -121,7 +144,13 @@ export const AboutDiagnosticsSection: React.FC<AboutDiagnosticsSectionProps> = (
                     ) : (
                       <Button
                         disabled={updateState.phase === 'downloading'}
-                        onClick={() => window.hexbuddy.downloadUpdate()}
+                        onClick={async () => {
+                          try {
+                            await window.hexbuddy.downloadUpdate()
+                          } catch {
+                            onNotify?.('下载更新失败，请稍后重试')
+                          }
+                        }}
                       >
                         {updateState.phase === 'downloading' ? (
                           <Loader2 data-icon="inline-start" className="animate-spin" />
@@ -230,9 +259,13 @@ export const AboutDiagnosticsSection: React.FC<AboutDiagnosticsSectionProps> = (
                 variant="secondary"
                 size="xs"
                 onClick={() => {
-                  window.hexbuddy.copyText(diag.formattedReport)
+                  void window.hexbuddy.copyText(diag.formattedReport)
                   setCopiedDiag(true)
-                  setTimeout(() => setCopiedDiag(false), 2000)
+                  if (copiedDiagTimer.current) clearTimeout(copiedDiagTimer.current)
+                  copiedDiagTimer.current = setTimeout(() => {
+                    copiedDiagTimer.current = null
+                    setCopiedDiag(false)
+                  }, 2000)
                 }}
               >
                 <ClipboardCopy data-icon="inline-start" className="text-accent" />

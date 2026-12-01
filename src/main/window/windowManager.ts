@@ -22,6 +22,18 @@ export {
   syncHudBoundsToLeagueWindow
 }
 
+export function openSafeExternalUrl(url: unknown): void {
+  if (typeof url !== 'string') return
+  try {
+    const parsed = new URL(url)
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      void shell.openExternal(parsed.toString()).catch(() => {})
+    }
+  } catch {
+    // ignore malformed URL
+  }
+}
+
 function resolveIconPath(): string {
   const prod = resolve(process.resourcesPath || '', '../resources/icon.png')
   if (existsSync(prod)) return prod
@@ -64,6 +76,7 @@ export function scheduleIdleHudHibernation(): void {
       runtime.hudWindow &&
       !runtime.hudWindow.isDestroyed()
     ) {
+      resetHudInteractiveState()
       runtime.hudWindow.destroy()
       runtime.hudWindow = null
       terminateOcrWorker().catch(() => {})
@@ -96,7 +109,7 @@ export function createMainWindow(): void {
   }
 
   runtime.mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url)
+    openSafeExternalUrl(url)
     return { action: 'deny' }
   })
 
@@ -181,6 +194,8 @@ export function createSystemTray(onManualOcr: () => void): void {
   }
 }
 
+let hudDesiredVisible = false
+
 export function toggleSpatialHud(forceShow?: boolean, userInitiated = false): boolean {
   clearHudIdleDestroyTimer()
   const isDisconnectedIdle =
@@ -195,6 +210,7 @@ export function toggleSpatialHud(forceShow?: boolean, userInitiated = false): bo
 
   if (runtime.hudWindow && !runtime.hudWindow.isDestroyed()) {
     if (forceShow === true) {
+      hudDesiredVisible = true
       if (userInitiated) {
         runtime.manuallyHiddenHud = false
         if (isDisconnectedIdle) runtime.userPinnedHudWhileDisconnected = true
@@ -206,11 +222,13 @@ export function toggleSpatialHud(forceShow?: boolean, userInitiated = false): bo
       return true
     }
     if (forceShow === false) {
+      hudDesiredVisible = false
       if (userInitiated) {
         runtime.manuallyHiddenHud = true
         runtime.userPinnedHudWhileDisconnected = false
       }
       if (isDisconnectedIdle) {
+        resetHudInteractiveState()
         runtime.hudWindow.destroy()
         runtime.hudWindow = null
       } else {
@@ -219,9 +237,11 @@ export function toggleSpatialHud(forceShow?: boolean, userInitiated = false): bo
       return false
     }
     if (runtime.hudWindow.isVisible()) {
+      hudDesiredVisible = false
       runtime.manuallyHiddenHud = true
       runtime.userPinnedHudWhileDisconnected = false
       if (isDisconnectedIdle) {
+        resetHudInteractiveState()
         runtime.hudWindow.destroy()
         runtime.hudWindow = null
       } else {
@@ -229,6 +249,7 @@ export function toggleSpatialHud(forceShow?: boolean, userInitiated = false): bo
       }
       return false
     }
+    hudDesiredVisible = true
     runtime.manuallyHiddenHud = false
     if (userInitiated && isDisconnectedIdle) {
       runtime.userPinnedHudWhileDisconnected = true
@@ -238,7 +259,11 @@ export function toggleSpatialHud(forceShow?: boolean, userInitiated = false): bo
     return true
   }
 
-  if (forceShow === false) return false
+  if (forceShow === false) {
+    hudDesiredVisible = false
+    return false
+  }
+  hudDesiredVisible = true
   runtime.manuallyHiddenHud = false
   if (userInitiated && isDisconnectedIdle) {
     runtime.userPinnedHudWhileDisconnected = true
@@ -276,6 +301,7 @@ export function toggleSpatialHud(forceShow?: boolean, userInitiated = false): bo
   })
 
   runtime.hudWindow = hud
+  hud.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   hud.setIgnoreMouseEvents(true, { forward: true })
   // Windows 10 2004+ WDA_EXCLUDEFROMCAPTURE: prevents our own HUD from ever being captured by OCR/GDI!
   if (process.platform === 'win32') {
@@ -287,10 +313,12 @@ export function toggleSpatialHud(forceShow?: boolean, userInitiated = false): bo
   }
 
   const canRevealNow = (): boolean =>
-    userInitiated ||
-    runtime.simulatorActive ||
-    (!runtime.manuallyHiddenHud &&
-      (!runtime.currentPrefs.autoHideWhenUnfocused || isLeagueCurrentlyForeground()))
+    hudDesiredVisible &&
+    !runtime.manuallyHiddenHud &&
+    (runtime.simulatorActive ||
+      runtime.userPinnedHudWhileDisconnected ||
+      !runtime.currentPrefs.autoHideWhenUnfocused ||
+      isLeagueCurrentlyForeground())
 
   hud.webContents.once('did-finish-load', () => {
     if (hud.isDestroyed()) return

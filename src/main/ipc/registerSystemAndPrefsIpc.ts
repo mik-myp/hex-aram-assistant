@@ -20,6 +20,7 @@ import {
   setShortcutRecordingPaused
 } from '../shortcuts/shortcutManager'
 import {
+  broadcastCatalogUpdated,
   computeCacheStats,
   copyShopItemWithOptionalRestore,
   runtime,
@@ -29,7 +30,7 @@ import {
   updateService
 } from '../state/runtimeStore'
 import { setHudInteractiveRects, setHudRendererHover } from '../window/hudInteraction'
-import { showMainWindow, toggleSpatialHud } from '../window/windowManager'
+import { openSafeExternalUrl, showMainWindow, toggleSpatialHud } from '../window/windowManager'
 
 export function registerSystemAndPrefsIpc(): void {
   const shortcutCallbacks = {
@@ -55,6 +56,7 @@ export function registerSystemAndPrefsIpc(): void {
   })
 
   ipcMain.handle('prefs:reset-defaults', async () => {
+    setShortcutRecordingPaused(false, shortcutCallbacks, undefined, undefined, true)
     const nextPrefs = await savePrefsToDisk({
       ...DEFAULT_USER_PREFERENCES,
       onboardingDismissed: true
@@ -72,16 +74,22 @@ export function registerSystemAndPrefsIpc(): void {
       defaultPath: `hexbuddy-config-${new Date().toISOString().slice(0, 10)}.json`,
       filters: [{ name: 'JSON 配置文件', extensions: ['json'] }]
     }
-    const res = runtime.mainWindow
-      ? await dialog.showSaveDialog(runtime.mainWindow, opts)
-      : await dialog.showSaveDialog(opts)
+    const owner = runtime.mainWindow && !runtime.mainWindow.isDestroyed() ? runtime.mainWindow : null
+    const res = owner ? await dialog.showSaveDialog(owner, opts) : await dialog.showSaveDialog(opts)
     if (res.canceled || !res.filePath) return { ok: false, message: '已取消导出' }
-    await writeFile(
-      res.filePath,
-      buildConfigBackupJson(runtime.currentPrefs, runtime.currentSettings),
-      'utf-8'
-    )
-    return { ok: true, message: '已导出偏好与快捷键配置备份' }
+    try {
+      await writeFile(
+        res.filePath,
+        buildConfigBackupJson(runtime.currentPrefs, runtime.currentSettings),
+        'utf-8'
+      )
+      return { ok: true, message: '已导出偏好与快捷键配置备份' }
+    } catch (err) {
+      return {
+        ok: false,
+        message: `导出失败：${err instanceof Error ? err.message : String(err)}`
+      }
+    }
   })
 
   ipcMain.handle('prefs:import-config', async () => {
@@ -90,13 +98,13 @@ export function registerSystemAndPrefsIpc(): void {
       properties: ['openFile' as const],
       filters: [{ name: 'JSON 配置文件', extensions: ['json'] }]
     }
-    const res = runtime.mainWindow
-      ? await dialog.showOpenDialog(runtime.mainWindow, opts)
-      : await dialog.showOpenDialog(opts)
+    const owner = runtime.mainWindow && !runtime.mainWindow.isDestroyed() ? runtime.mainWindow : null
+    const res = owner ? await dialog.showOpenDialog(owner, opts) : await dialog.showOpenDialog(opts)
     if (res.canceled || res.filePaths.length === 0) return { ok: false, message: '已取消导入' }
     try {
       const raw = await readFile(res.filePaths[0], 'utf-8')
       const parsed = parseConfigBackupJson(raw)
+      setShortcutRecordingPaused(false, shortcutCallbacks, undefined, undefined, true)
       const nextPrefs = await savePrefsToDisk(parsed.prefs)
       const nextSettings = await saveSettingsToDisk(parsed.settings, () =>
         registerGlobalShortcuts(shortcutCallbacks)
@@ -129,17 +137,24 @@ export function registerSystemAndPrefsIpc(): void {
       }
     }
     const stats = await computeCacheStats()
+    const b = syncService.getBundle()
+    broadcastCatalogUpdated()
     return {
       ok: true,
       message: '已清理本地图片缓存、热更快照与历史日志（已回退至内置离线种子）',
       stats,
-      meta
+      meta,
+      heroes: b.heroes,
+      augments: b.augments,
+      items: b.items
     }
   })
 
   ipcMain.handle('window:toggle-mini', (_, forceShow?: boolean) => toggleSpatialHud(forceShow, true))
   ipcMain.handle('window:show-main', () => showMainWindow())
-  ipcMain.handle('window:minimize-main', () => runtime.mainWindow?.minimize())
+  ipcMain.handle('window:minimize-main', () => {
+    if (runtime.mainWindow && !runtime.mainWindow.isDestroyed()) runtime.mainWindow.minimize()
+  })
   ipcMain.handle('window:toggle-maximize-main', () => {
     if (!runtime.mainWindow || runtime.mainWindow.isDestroyed()) return false
     if (runtime.mainWindow.isMaximized()) {
@@ -149,7 +164,9 @@ export function registerSystemAndPrefsIpc(): void {
     runtime.mainWindow.maximize()
     return true
   })
-  ipcMain.handle('window:close-main', () => runtime.mainWindow?.close())
+  ipcMain.handle('window:close-main', () => {
+    if (runtime.mainWindow && !runtime.mainWindow.isDestroyed()) runtime.mainWindow.close()
+  })
   ipcMain.handle('window:set-hud-interactive', (_, interactive: boolean) => {
     setHudRendererHover(Boolean(interactive))
   })
@@ -157,7 +174,7 @@ export function registerSystemAndPrefsIpc(): void {
     setHudInteractiveRects(rects)
   })
   ipcMain.handle('window:open-external', (_, url: string) => {
-    if (/^https?:\/\//i.test(url)) shell.openExternal(url)
+    openSafeExternalUrl(url)
   })
 
   ipcMain.handle('updater:get-state', () => updateService.getState())
@@ -201,10 +218,13 @@ export function registerSystemAndPrefsIpc(): void {
     if (process.platform !== 'win32') return false
     const targetExe = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath
     const args = process.env.PORTABLE_EXECUTABLE_FILE ? [] : process.argv.slice(1)
+    app.releaseSingleInstanceLock()
     const launched = relaunchAsWindowsAdmin(targetExe, args)
     if (launched) {
       runtime.isQuitting = true
-      setTimeout(() => app.quit(), 150)
+      app.quit()
+    } else {
+      app.requestSingleInstanceLock()
     }
     return launched
   })

@@ -1,5 +1,6 @@
 import { readdir, readFile } from 'node:fs/promises'
 import { join, relative, resolve } from 'node:path'
+import ts from 'typescript'
 
 const ROOT_DIR = process.cwd()
 const SRC_DIR = resolve(ROOT_DIR, 'src')
@@ -24,10 +25,42 @@ async function collectSourceFiles(dir) {
   return files
 }
 
-function stripCommentsAndStrings(code) {
-  return code
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/\/\/.*$/gm, '')
+function inspectAst(relPath, raw) {
+  const scriptKind = relPath.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+  const sf = ts.createSourceFile(relPath, raw, ts.ScriptTarget.Latest, true, scriptKind)
+  let hasExplicitAny = false
+  let accessesHexbuddyGlobal = false
+  const specifiers = []
+
+  const visit = (node) => {
+    if (node.kind === ts.SyntaxKind.AnyKeyword) {
+      hasExplicitAny = true
+    } else if (
+      (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
+      node.moduleSpecifier &&
+      ts.isStringLiteral(node.moduleSpecifier)
+    ) {
+      specifiers.push(node.moduleSpecifier.text)
+    } else if (
+      ts.isCallExpression(node) &&
+      node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+      node.arguments.length === 1 &&
+      ts.isStringLiteral(node.arguments[0])
+    ) {
+      specifiers.push(node.arguments[0].text)
+    } else if (
+      ts.isPropertyAccessExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === 'window' &&
+      node.name.text === 'hexbuddy'
+    ) {
+      accessesHexbuddyGlobal = true
+    }
+    ts.forEachChild(node, visit)
+  }
+
+  visit(sf)
+  return { hasExplicitAny, accessesHexbuddyGlobal, specifiers }
 }
 
 const files = await collectSourceFiles(SRC_DIR)
@@ -56,22 +89,22 @@ for (const absPath of files) {
     }
   }
 
-  const codeOnly = stripCommentsAndStrings(raw)
+  const { hasExplicitAny, accessesHexbuddyGlobal, specifiers } = inspectAst(relPath, raw)
 
-  // 2. Zero Explicit `any` Enforcement
-  if (/:\s*any\b|\bas\s+any\b|<any>/.test(codeOnly)) {
+  // 2. Zero Explicit `any` Enforcement (AST-backed)
+  if (hasExplicitAny) {
     errors.push(`[类型违规] ${relPath} 检测到显式 any，请改用具体类型或 unknown + 类型守卫`)
   }
 
-  // 3. Architectural Layer Seam Enforcement
+  // 3. Architectural Layer Seam Enforcement (AST-backed)
   if (relPath.startsWith('src/shared/')) {
-    if (/from\s+['"](electron|node:|react|@\/|@renderer)/.test(raw)) {
+    if (specifiers.some((s) => /^(electron|node:|react($|\/)|@\/|@renderer)/.test(s))) {
       errors.push(`[分层违规] 纯共享层 ${relPath} 禁止导入 electron / node:* / react 或渲染层模块`)
     }
   }
 
   if (relPath.startsWith('src/renderer/src/components/ui/')) {
-    if (/window\.hexbuddy|from\s+['"]@\/features\//.test(raw)) {
+    if (accessesHexbuddyGlobal || specifiers.some((s) => s.startsWith('@/features/'))) {
       errors.push(`[分层违规] 原子 UI 组件 ${relPath} 禁止访问 window.hexbuddy 或业务 features 模块`)
     }
   }
@@ -80,7 +113,7 @@ for (const absPath of files) {
     relPath.startsWith('src/renderer/src/features/hud/') ||
     relPath === 'src/renderer/src/components/MiniOverlay.tsx'
   ) {
-    if (/from\s+['"]@\/components\/ui\/(dialog|select|alert-dialog|tooltip)['"]/.test(raw)) {
+    if (specifiers.some((s) => /^@\/components\/ui\/(dialog|select|alert-dialog|tooltip)$/.test(s))) {
       errors.push(`[穿透窗口违规] 原位 HUD 模块 ${relPath} 禁止挂载 Portal 浮层原语以免破坏鼠标穿透`)
     }
   }

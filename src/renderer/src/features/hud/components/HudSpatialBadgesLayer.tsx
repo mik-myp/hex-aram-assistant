@@ -196,7 +196,7 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
             <div
               title={advice.rerollAdvice.limitation}
               style={{
-                left: `${Math.round(viewportW / 2 + offsetX)}px`,
+                left: `${Math.round(viewportW / 2 + (offsetX / 100) * viewportW)}px`,
                 top: `${
                   badgeAtBottom
                     ? Math.max(54, cardBoxes[0].cardFrame.y - Math.round(42 * hudUiScale))

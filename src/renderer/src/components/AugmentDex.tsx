@@ -18,6 +18,7 @@ interface AugmentDexProps {
   blacklistedAugmentIds: string[]
   onUpdatePrefs: (patch: Partial<UserPreferences>) => Promise<void> | void
   initialAugmentId?: string | null
+  focusSeq?: number
   onJumpToHero: (heroId: string) => void
 }
 
@@ -39,6 +40,7 @@ export const AugmentDex: React.FC<AugmentDexProps> = ({
   blacklistedAugmentIds,
   onUpdatePrefs,
   initialAugmentId,
+  focusSeq,
   onJumpToHero
 }) => {
   const [rarity, setRarity] = useState<'all' | AugmentRarity>('all')
@@ -68,7 +70,7 @@ export const AugmentDex: React.FC<AugmentDexProps> = ({
 
   useEffect(() => {
     if (initialAugmentId) setSelectedId(initialAugmentId)
-  }, [initialAugmentId])
+  }, [initialAugmentId, focusSeq])
 
   const filteredList = useMemo(() => {
     const order: Record<AugmentRarity, number> = { prismatic: 0, gold: 1, silver: 2 }

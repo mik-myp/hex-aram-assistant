@@ -57,6 +57,14 @@ export function charBigramSimilarity(a: string, b: string): number {
   return (2 * inter) / (setA.size + setB.size)
 }
 
+function normalizeExactAugmentTitle(input: string): string {
+  return input
+    .trim()
+    .replace(/\s+/g, '')
+    .replace(/！/g, '!')
+    .replace(/？/g, '?')
+}
+
 /**
  * Match noisy OCR Chinese text lines/segments against the ~250 official Hextech augment dictionary.
  * Handles 1-2 OCR misrecognized homophone/lookalike characters (e.g. "珠光护乎" -> "珠光护手").
@@ -69,6 +77,7 @@ export function matchAugmentsFromOcrText(
   const catalog = Object.values(augments).map((aug) => ({
     id: aug.id,
     name: aug.name,
+    exact: normalizeExactAugmentTitle(aug.name),
     norm: normalizeChineseText(aug.name),
     py: aug.pinyinFull
   }))
@@ -76,12 +85,22 @@ export function matchAugmentsFromOcrText(
   const candidateScores = new Map<string, number>()
 
   for (const rawSeg of ocrSegments) {
-    const lines = rawSeg
-      .split(/[\r\n]+/)
-      .map((l) => normalizeChineseText(l))
-      .filter((l) => l.length >= 2)
+    const rawLines = rawSeg.split(/[\r\n]+/)
 
-    for (const line of lines) {
+    for (const rawLine of rawLines) {
+      const exactLine = normalizeExactAugmentTitle(rawLine)
+      if (exactLine) {
+        for (const item of catalog) {
+          if (item.exact && exactLine === item.exact) {
+            const prev = candidateScores.get(item.id) ?? 0
+            if (1.02 > prev) candidateScores.set(item.id, 1.02)
+          }
+        }
+      }
+
+      const line = normalizeChineseText(rawLine)
+      if (line.length < 2) continue
+
       for (const item of catalog) {
         if (!item.norm) continue
 
@@ -138,7 +157,7 @@ export function matchAugmentsFromOcrText(
   if (ranked.length === 0) {
     return { matchedIds: [], confidence: 0 }
   }
-  const avgConf = ranked.reduce((acc, [, s]) => acc + s, 0) / ranked.length
+  const avgConf = ranked.reduce((acc, [, s]) => acc + Math.min(1, s), 0) / ranked.length
   return {
     matchedIds: ranked.map(([id]) => id),
     confidence: Number(avgConf.toFixed(3))

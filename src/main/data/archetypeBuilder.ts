@@ -171,8 +171,11 @@ export function deriveHeroArchetypes(
     const avgDelta =
       topAugs.reduce((sum, x) => sum + x.deltaWinRate, 0) / Math.max(1, topAugs.length)
 
-    const style = tpl.tag === 'tank' ? 'TANK' : tpl.tag === 'onhit' ? 'AD_ONHIT'
-      : isHeroApLike(hero) ? 'AP' : 'AD_CRIT'
+    const style = tpl.tag === 'tank' ? 'TANK'
+      : tpl.tag === 'onhit' ? 'AD_ONHIT'
+        : tpl.tag === 'heal' && hero.roles.includes('support') ? 'SUPPORT'
+          : tpl.tag === 'mobility' && isHeroTankLike(hero) && !isHeroApLike(hero) ? 'TANK'
+            : isHeroApLike(hero) ? 'AP' : 'AD_CRIT'
     const boundItem = selectBoundFirstItem(topAugs.flatMap((x) => x.boundItems || []), style, bundle)
     const uniqueBoundIds = boundItem ? [boundItem.itemId] : []
     const recItems = buildDistinctItems(uniqueBoundIds, tpl.itemsFn(hero), defaultCoreItems, bundle)

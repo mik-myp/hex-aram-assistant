@@ -31,7 +31,7 @@ export function confirmAugmentChoice(
   const selection = getAugmentSelection(state)
   if (offerId !== selection.offerId) throw new Error('候选已刷新，请重新确认当前选择')
   if (selection.phase === 'confirmed') throw new Error('本轮已确认，请使用已选列表校正记录')
-  if (!bundle.augments[augmentId]) throw new Error('海克斯不存在，请重新搜索')
+  if (!Object.hasOwn(bundle.augments, augmentId)) throw new Error('海克斯不存在，请重新搜索')
   if (state.pickedAugmentIds.includes(augmentId)) throw new Error('该海克斯已在记录中')
   if (state.pickedAugmentIds.length >= 6) throw new Error('已选记录已满，请先校正记录')
   return { ...state, pickedAugmentIds: [...state.pickedAugmentIds, augmentId],

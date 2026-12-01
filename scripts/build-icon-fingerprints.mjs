@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { inflateSync } from 'node:zlib'
@@ -189,7 +189,8 @@ async function main() {
   let ok = 0
   let failed = 0
 
-  console.log(`Building 16x16 silhouette fingerprints for ${queue.length} augments...`)
+  const total = queue.length
+  console.log(`Building 16x16 silhouette fingerprints for ${total} augments...`)
   const workers = Array.from({ length: 16 }, async () => {
     while (queue.length > 0) {
       const aug = queue.shift()
@@ -210,6 +211,12 @@ async function main() {
   })
 
   await Promise.all(workers)
+  if (ok === 0 || (total > 0 && failed / total > 0.05)) {
+    throw new Error(
+      `Icon fingerprint build aborted to protect existing file: ${ok} ok, ${failed} failed out of ${total}`
+    )
+  }
+
   const sortedEntries = {}
   for (const id of Object.keys(entries).sort((a, b) => Number(a) - Number(b))) {
     sortedEntries[id] = entries[id]
@@ -217,7 +224,9 @@ async function main() {
 
   const payload = { version: 1, size: FP_SIZE, entries: sortedEntries }
   const json = JSON.stringify(payload)
-  await writeFile(OUT_PATH, json, 'utf-8')
+  const tmpPath = `${OUT_PATH}.tmp`
+  await writeFile(tmpPath, json, 'utf-8')
+  await rename(tmpPath, OUT_PATH)
   console.log(
     `✓ Built ${OUT_PATH} (${(Buffer.byteLength(json) / 1024).toFixed(1)} KB) — ${ok} ok, ${failed} failed.`
   )

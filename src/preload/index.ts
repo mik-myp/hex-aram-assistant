@@ -32,7 +32,6 @@ export interface HexBuddyApi {
     prefs: UserPreferences
     shortcutStatus: ShortcutStatusMap
     updateState: AppUpdateState
-    miniClickThrough: boolean
   }>
   getHudBootstrap: () => Promise<{
     heroes: Record<string, HeroMeta>
@@ -106,6 +105,9 @@ export interface HexBuddyApi {
     message: string
     stats: CacheStatsInfo
     meta: DatasetMetadata
+    heroes: Record<string, HeroMeta>
+    augments: Record<string, AugmentMeta>
+    items: Record<string, ItemMeta>
   }>
   toggleMiniOverlay: (forceShow?: boolean) => Promise<boolean>
   showMainWindow: () => Promise<void>
@@ -127,7 +129,14 @@ export interface HexBuddyApi {
   downloadUpdate: () => Promise<AppUpdateState>
   installUpdate: () => Promise<{ ok: boolean; message?: string }>
   onGameStateUpdated: (cb: (state: GameLiveState) => void) => () => void
-  onOcrResult: (cb: (res: OcrRecognizeResult) => void) => () => void
+  onCatalogUpdated: (
+    cb: (payload: {
+      meta: DatasetMetadata
+      heroes: Record<string, HeroMeta>
+      augments: Record<string, AugmentMeta>
+      items: Record<string, ItemMeta>
+    }) => void
+  ) => () => void
   onPrefsUpdated: (cb: (prefs: UserPreferences) => void) => () => void
   onSettingsUpdated: (cb: (settings: AppSettings) => void) => () => void
   onUpdateStateChanged: (cb: (state: AppUpdateState) => void) => () => void
@@ -192,10 +201,18 @@ const api: HexBuddyApi = {
     ipcRenderer.on('game:state-updated', handler)
     return () => ipcRenderer.removeListener('game:state-updated', handler)
   },
-  onOcrResult: (cb) => {
-    const handler = (_: unknown, res: OcrRecognizeResult): void => cb(res)
-    ipcRenderer.on('ocr:result', handler)
-    return () => ipcRenderer.removeListener('ocr:result', handler)
+  onCatalogUpdated: (cb) => {
+    const handler = (
+      _: unknown,
+      payload: {
+        meta: DatasetMetadata
+        heroes: Record<string, HeroMeta>
+        augments: Record<string, AugmentMeta>
+        items: Record<string, ItemMeta>
+      }
+    ): void => cb(payload)
+    ipcRenderer.on('data:catalog-updated', handler)
+    return () => ipcRenderer.removeListener('data:catalog-updated', handler)
   },
   onPrefsUpdated: (cb) => {
     const handler = (_: unknown, prefs: UserPreferences): void => cb(prefs)

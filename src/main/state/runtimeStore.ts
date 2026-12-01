@@ -13,6 +13,7 @@ import type {
   CacheStatsInfo,
   GameLiveState,
   MatchOutcome,
+  SeedBundle,
   ShortcutStatusMap,
   UserPreferences,
   WindowBoundsRect
@@ -210,6 +211,54 @@ async function persistPrefs(next: Partial<UserPreferences>): Promise<UserPrefere
   return runtime.currentPrefs
 }
 
+export function buildSlimHudCatalogs(bundle: SeedBundle): {
+  heroes: SeedBundle['heroes']
+  augments: SeedBundle['augments']
+  items: SeedBundle['items']
+} {
+  const heroes: SeedBundle['heroes'] = {}
+  for (const [id, h] of Object.entries(bundle.heroes)) {
+    heroes[id] = { ...h, title: '', topShoes: undefined, pinyinFull: '', pinyinInitials: '' }
+  }
+  const augments: SeedBundle['augments'] = {}
+  for (const [id, a] of Object.entries(bundle.augments)) {
+    augments[id] = { ...a, pinyinFull: '', pinyinInitials: '' }
+  }
+  const items: SeedBundle['items'] = {}
+  for (const [id, im] of Object.entries(bundle.items)) {
+    items[id] = { ...im, fullDesc: '' }
+  }
+  return { heroes, augments, items }
+}
+
+export function broadcastCatalogUpdated(): void {
+  const bundle = syncService.getBundle()
+  const mainWin = runtime.mainWindow
+  if (mainWin && !mainWin.isDestroyed() && !mainWin.webContents.isDestroyed()) {
+    try {
+      mainWin.webContents.send('data:catalog-updated', {
+        meta: bundle.meta,
+        heroes: bundle.heroes,
+        augments: bundle.augments,
+        items: bundle.items
+      })
+    } catch {
+      // ignore transient teardown race
+    }
+  }
+  const hudWin = runtime.hudWindow
+  if (hudWin && !hudWin.isDestroyed() && !hudWin.webContents.isDestroyed()) {
+    try {
+      hudWin.webContents.send('data:catalog-updated', {
+        meta: bundle.meta,
+        ...buildSlimHudCatalogs(bundle)
+      })
+    } catch {
+      // ignore transient teardown race
+    }
+  }
+}
+
 export function broadcastGameState(): void {
   runtime.gameState = { ...runtime.gameState, lastUpdatedAt: Date.now() }
   for (const win of [runtime.mainWindow, runtime.hudWindow]) {
@@ -252,6 +301,8 @@ export async function computeCacheStats(): Promise<CacheStatsInfo> {
 
 let clipboardQueue: Promise<void> = Promise.resolve()
 let clipboardRevision = 0
+let pendingOriginalClipboard: string | null = null
+let lastWrittenShopItem: string | null = null
 
 export function copyShopItemWithOptionalRestore(itemName: string): Promise<{ restoredAfterSec: number }> {
   if (typeof itemName !== 'string' || !itemName) return Promise.resolve({ restoredAfterSec: 0 })
@@ -262,8 +313,18 @@ export function copyShopItemWithOptionalRestore(itemName: string): Promise<{ res
   }
   const result = clipboardQueue.then(async () => {
     const restore = runtime.currentPrefs.restoreClipboardAfterCopy
-    const previous = restore ? await clipboard.readText() : ''
+    if (restore) {
+      const currentClip = await clipboard.readText()
+      if (pendingOriginalClipboard === null || currentClip !== lastWrittenShopItem) {
+        pendingOriginalClipboard = currentClip
+      }
+    } else {
+      pendingOriginalClipboard = null
+      lastWrittenShopItem = null
+    }
+    const previous = pendingOriginalClipboard ?? ''
     await clipboard.writeText(itemName)
+    lastWrittenShopItem = restore ? itemName : null
     if (!restore || revision !== clipboardRevision) return { restoredAfterSec: 0 }
     const restorePreviousText = async (): Promise<void> => {
       try {
@@ -274,7 +335,11 @@ export function copyShopItemWithOptionalRestore(itemName: string): Promise<{ res
       } catch {
         logDiag('CLIPBOARD', 'Could not restore previous clipboard text')
       } finally {
-        if (revision === clipboardRevision) runtime.clipboardRestoreTimer = null
+        if (revision === clipboardRevision) {
+          runtime.clipboardRestoreTimer = null
+          pendingOriginalClipboard = null
+          lastWrittenShopItem = null
+        }
       }
     }
     runtime.clipboardRestoreTimer = setTimeout(() => {

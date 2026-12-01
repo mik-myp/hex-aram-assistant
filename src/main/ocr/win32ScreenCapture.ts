@@ -36,7 +36,7 @@ interface GdiCaptureBindings {
     x1: number,
     y1: number,
     rop: number
-  ) => boolean
+  ) => number
   GetDIBits: (
     hdc: unknown,
     hbm: unknown,
@@ -46,8 +46,8 @@ interface GdiCaptureBindings {
     lpbmi: Buffer,
     usage: number
   ) => number
-  DeleteObject: (ho: unknown) => boolean
-  DeleteDC: (hdc: unknown) => boolean
+  DeleteObject: (ho: unknown) => number
+  DeleteDC: (hdc: unknown) => number
 }
 
 const SRCCOPY = 0x00cc0020
@@ -89,15 +89,15 @@ function getGdiCaptureApi(): GdiCaptureBindings | null {
         'void * __stdcall SelectObject(void *hdc, void *h)'
       ) as GdiCaptureBindings['SelectObject'],
       BitBlt: gdi32.func(
-        'bool __stdcall BitBlt(void *hdc, int32 x, int32 y, int32 cx, int32 cy, void *hdcSrc, int32 x1, int32 y1, uint32 rop)'
+        'int32 __stdcall BitBlt(void *hdc, int32 x, int32 y, int32 cx, int32 cy, void *hdcSrc, int32 x1, int32 y1, uint32 rop)'
       ) as GdiCaptureBindings['BitBlt'],
       GetDIBits: gdi32.func(
         'int32 __stdcall GetDIBits(void *hdc, void *hbm, uint32 start, uint32 cLines, void *lpvBits, void *lpbmi, uint32 usage)'
       ) as GdiCaptureBindings['GetDIBits'],
       DeleteObject: gdi32.func(
-        'bool __stdcall DeleteObject(void *ho)'
+        'int32 __stdcall DeleteObject(void *ho)'
       ) as GdiCaptureBindings['DeleteObject'],
-      DeleteDC: gdi32.func('bool __stdcall DeleteDC(void *hdc)') as GdiCaptureBindings['DeleteDC']
+      DeleteDC: gdi32.func('int32 __stdcall DeleteDC(void *hdc)') as GdiCaptureBindings['DeleteDC']
     }
     return gdiApi
   } catch (err) {
@@ -167,7 +167,13 @@ export function captureWin32RegionBgra(rect: WindowBoundsRect): CapturedBgraRegi
     if (hwndAddr(hBitmap) === 0n) return null
 
     hPrevObj = api.SelectObject(hMemDC, hBitmap)
-    if (!api.BitBlt(hMemDC, 0, 0, width, height, hScreenDC, x, y, SRCCOPY)) {
+    const blitted = api.BitBlt(hMemDC, 0, 0, width, height, hScreenDC, x, y, SRCCOPY) !== 0
+    // Per Win32 GetDIBits contract, hBitmap must NOT be selected into any DC during GetDIBits.
+    if (hwndAddr(hPrevObj) !== 0n) {
+      api.SelectObject(hMemDC, hPrevObj)
+      hPrevObj = null
+    }
+    if (!blitted) {
       return null
     }
 
@@ -280,16 +286,21 @@ export async function captureDesktopFallbackImage(
 
   let gameImage = chosen.thumbnail
   if (chosen.id.startsWith('screen:') && trackedGameDipBounds) {
-    const disp = targetDisplay.bounds
-    const thumbSize = gameImage.getSize()
-    const sx = thumbSize.width / Math.max(1, disp.width)
-    const sy = thumbSize.height / Math.max(1, disp.height)
-    const cx = clamp(Math.round((trackedGameDipBounds.x - disp.x) * sx), 0, thumbSize.width - 64)
-    const cy = clamp(Math.round((trackedGameDipBounds.y - disp.y) * sy), 0, thumbSize.height - 64)
-    const cw = clamp(Math.round(trackedGameDipBounds.width * sx), 64, thumbSize.width - cx)
-    const ch = clamp(Math.round(trackedGameDipBounds.height * sy), 64, thumbSize.height - cy)
-    if (cw >= 480 && ch >= 300) {
-      gameImage = gameImage.crop({ x: cx, y: cy, width: cw, height: ch })
+    const sourceDisplay =
+      screen.getAllDisplays().find((d) => String(d.id) === chosen.display_id) ||
+      (chosen.display_id === String(targetDisplay.id) ? targetDisplay : null)
+    if (sourceDisplay && sourceDisplay.id === targetDisplay.id) {
+      const disp = sourceDisplay.bounds
+      const thumbSize = gameImage.getSize()
+      const sx = thumbSize.width / Math.max(1, disp.width)
+      const sy = thumbSize.height / Math.max(1, disp.height)
+      const cx = clamp(Math.round((trackedGameDipBounds.x - disp.x) * sx), 0, thumbSize.width - 64)
+      const cy = clamp(Math.round((trackedGameDipBounds.y - disp.y) * sy), 0, thumbSize.height - 64)
+      const cw = clamp(Math.round(trackedGameDipBounds.width * sx), 64, thumbSize.width - cx)
+      const ch = clamp(Math.round(trackedGameDipBounds.height * sy), 64, thumbSize.height - cy)
+      if (cw >= 480 && ch >= 300) {
+        gameImage = gameImage.crop({ x: cx, y: cy, width: cw, height: ch })
+      }
     }
   }
 

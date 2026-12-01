@@ -29,8 +29,8 @@ export const MANALESS_HERO_IDS = new Set([
 
 export const TANK_ITEMS = new Set(['3084', '3075', '2502', '3068', '3065', '2504', '3143', '3110', '3076', '3742', '6665'])
 export const ARMOR_ITEMS = new Set(['3075', '3143', '3110', '3068', '3742', '2502', '6333', '3157', '3026', '3047'])
-export const MR_ITEMS = new Set(['3065', '2504', '3102', '3156', '4401', '3091', '3111', '8020', '3119'])
-export const HEAL_ITEMS = new Set(['3084', '3065', '2502', '6617', '3153', '3072', '6610', '3147'])
+export const MR_ITEMS = new Set(['3065', '2504', '3102', '3156', '4401', '3091', '3111', '8020'])
+export const HEAL_ITEMS = new Set(['3065', '2502', '6617', '3153', '3072', '6610'])
 export const CRIT_ITEMS = new Set(['3031', '3094', '3085', '3046', '3036', '3033', '6676', '3032', '6675'])
 export const ONHIT_ITEMS = new Set(['3153', '3124', '3302', '6672', '3091', '3115'])
 export const AP_ITEMS = new Set(['3118', '4645', '3089', '4646', '3135', '6653', '2503', '3116', '3157', '3165', '6655', '3102', '3152', '4628'])
@@ -63,10 +63,12 @@ export interface GlobalMatchContext {
   enemyMrStackers: number
   enemyCritThreats: number
   builtTankCount: number
+  builtSupportCount: number
   builtApCount: number
   builtAdCritCount: number
   builtOnHitCount: number
   builtBurnCount: number
+  builtAdCasterCount: number
 }
 
 export function analyzeMatchContext(

@@ -64,7 +64,7 @@ export const HudAppearanceSection: React.FC<HudAppearanceSectionProps> = ({
                 : prefs.overlayOpacity === 'glass'
                   ? '毛玻璃半透'
                   : '极简纯字通透'}{' '}
-              · {prefs.hudDensity === 'compact' ? '老手极简胜率档' : '新手详尽解说档'}
+              · {prefs.hudDensity === 'compact' ? '精简推荐档' : '新手详尽解说档'}
             </CardDescription>
           </div>
           <CardAction>
@@ -198,7 +198,7 @@ export const HudAppearanceSection: React.FC<HudAppearanceSectionProps> = ({
             <div>
               <div className="text-xs font-medium text-foreground">卡片信息精简度</div>
               <p className="text-2xs text-muted-foreground">
-                熟悉海克斯后可切至老手极简档，仅保留评级、胜率与绑定核心装
+                熟悉海克斯后可切至精简推荐档，仅保留首选/避坑标签、推荐分与核心路线预览
               </p>
             </div>
             <ToggleGroup
@@ -209,7 +209,7 @@ export const HudAppearanceSection: React.FC<HudAppearanceSectionProps> = ({
               }}
             >
               <ToggleGroupItem value="detailed">新手详尽解说</ToggleGroupItem>
-              <ToggleGroupItem value="compact">老手极简胜率</ToggleGroupItem>
+              <ToggleGroupItem value="compact">精简推荐档</ToggleGroupItem>
             </ToggleGroup>
           </div>
 

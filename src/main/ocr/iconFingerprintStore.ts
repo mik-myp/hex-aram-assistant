@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { app, nativeImage } from 'electron'
 import {
@@ -15,8 +15,12 @@ import type { AugmentMeta } from '@shared/types'
 import { logDiag } from '../logger/diagLogger'
 
 let rawEntries: Record<string, string> = {}
-let compiledCache: CompiledIconTemplate[] = []
-let compiledSignature = ''
+let userHealedEntries: Record<string, string> = {}
+let storeVersion = 0
+const compiledByCatalog = new WeakMap<
+  Record<string, AugmentMeta>,
+  { version: number; count: number; templates: CompiledIconTemplate[] }
+>()
 let initialized = false
 let healingInFlight = false
 
@@ -40,33 +44,39 @@ export async function initIconFingerprintStore(): Promise<number> {
   if (initialized) return Object.keys(rawEntries).length
   initialized = true
 
-  const merged: Record<string, string> = {}
-  const bundledPath = resolveBundledFpPath()
-  if (existsSync(bundledPath)) {
-    try {
-      const parsed = JSON.parse(await readFile(bundledPath, 'utf-8')) as SerializedIconFingerprintMap
-      if (parsed?.entries && typeof parsed.entries === 'object') {
-        Object.assign(merged, parsed.entries)
-      }
-    } catch (err) {
-      logDiag('ICON-FP', `Failed to load bundled fingerprints: ${String(err).slice(0, 120)}`)
-    }
-  }
-
+  const healed: Record<string, string> = {}
   const userPath = resolveUserCacheFpPath()
   if (userPath && existsSync(userPath)) {
     try {
       const parsed = JSON.parse(await readFile(userPath, 'utf-8')) as SerializedIconFingerprintMap
       if (parsed?.entries && typeof parsed.entries === 'object') {
-        Object.assign(merged, parsed.entries)
+        Object.assign(healed, parsed.entries)
       }
     } catch {
       // ignore corrupted user cache
     }
   }
 
-  rawEntries = merged
-  compiledSignature = ''
+  const bundled: Record<string, string> = {}
+  const bundledPath = resolveBundledFpPath()
+  if (existsSync(bundledPath)) {
+    try {
+      const parsed = JSON.parse(await readFile(bundledPath, 'utf-8')) as SerializedIconFingerprintMap
+      if (parsed?.entries && typeof parsed.entries === 'object') {
+        Object.assign(bundled, parsed.entries)
+      }
+    } catch (err) {
+      logDiag('ICON-FP', `Failed to load bundled fingerprints: ${String(err).slice(0, 120)}`)
+    }
+  }
+
+  // Keep only user-healed entries not shipped in the bundled file so app updates always take precedence.
+  userHealedEntries = {}
+  for (const [id, fp] of Object.entries(healed)) {
+    if (!bundled[id]) userHealedEntries[id] = fp
+  }
+  rawEntries = { ...userHealedEntries, ...bundled }
+  storeVersion++
   const count = Object.keys(rawEntries).length
   logDiag('ICON-FP', `Loaded ${count} offline augment icon fingerprints`)
   return count
@@ -76,9 +86,9 @@ export function getCompiledIconTemplates(
   augments: Record<string, AugmentMeta>
 ): CompiledIconTemplate[] {
   const keys = Object.keys(augments)
-  const sig = `${keys.length}:${Object.keys(rawEntries).length}`
-  if (sig === compiledSignature && compiledCache.length > 0) {
-    return compiledCache
+  const cached = compiledByCatalog.get(augments)
+  if (cached && cached.version === storeVersion && cached.count === keys.length) {
+    return cached.templates
   }
 
   const next: CompiledIconTemplate[] = []
@@ -90,9 +100,8 @@ export function getCompiledIconTemplates(
     if (tpl) next.push(tpl)
   }
 
-  compiledCache = next
-  compiledSignature = sig
-  return compiledCache
+  compiledByCatalog.set(augments, { version: storeVersion, count: keys.length, templates: next })
+  return next
 }
 
 export function getIconFingerprintCount(): number {
@@ -127,7 +136,9 @@ export async function healMissingIconFingerprints(
           sz.height,
           true
         )
-        rawEntries[aug.id] = encodeFingerprintBytesBase64(fp)
+        const encoded = encodeFingerprintBytesBase64(fp)
+        rawEntries[aug.id] = encoded
+        userHealedEntries[aug.id] = encoded
         added++
       } catch {
         // non-fatal
@@ -135,16 +146,18 @@ export async function healMissingIconFingerprints(
     }
 
     if (added > 0) {
-      compiledSignature = ''
+      storeVersion++
       const userPath = resolveUserCacheFpPath()
       if (userPath) {
         const payload: SerializedIconFingerprintMap = {
           version: 1,
           size: ICON_FP_SIZE,
-          entries: rawEntries
+          entries: userHealedEntries
         }
+        const tmpPath = `${userPath}.tmp`
         await mkdir(dirname(userPath), { recursive: true })
-        await writeFile(userPath, JSON.stringify(payload), 'utf-8')
+        await writeFile(tmpPath, JSON.stringify(payload), 'utf-8')
+        await rename(tmpPath, userPath)
       }
       logDiag('ICON-FP', `Auto-healed ${added} new patch augment icon fingerprints`)
     }

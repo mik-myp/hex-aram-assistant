@@ -147,6 +147,7 @@ export interface DatasetOption {
   bandsAvailable: boolean
   activeBand: 'all' | 'high'
   matchesValid: number
+  snapshotAt?: string
 }
 
 export interface DatasetMetadata {

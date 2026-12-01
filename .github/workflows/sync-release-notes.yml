@@ -11,26 +11,38 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: sync-release-notes
+  cancel-in-progress: true
+
 jobs:
   sync:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: 24
 
       - name: Update existing releases
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          for tag in $(node scripts/extract-changelog.mjs --list); do
-            if gh release view "$tag" >/dev/null 2>&1; then
+          set -euo pipefail
+          while IFS= read -r tag; do
+            [ -z "$tag" ] && continue
+            err_out=$(gh release view "$tag" 2>&1 >/dev/null) && status=0 || status=$?
+            if [ "$status" -eq 0 ]; then
               node scripts/extract-changelog.mjs "$tag" "notes-$tag.md" --release
               gh release edit "$tag" --notes-file "notes-$tag.md"
               echo "Synced $tag"
-            else
+            elif echo "$err_out" | grep -qi "release not found\|404"; then
               echo "Skip $tag (no published release yet)"
+            else
+              echo "Failed querying release $tag: $err_out" >&2
+              exit 1
             fi
-          done
+          done < <(node scripts/extract-changelog.mjs --list)

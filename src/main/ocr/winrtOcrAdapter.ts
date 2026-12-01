@@ -34,6 +34,7 @@ let stdoutBuf = ''
 let activeResolver: ((line: string) => void) | null = null
 let requestQueue: Promise<void> = Promise.resolve()
 let requestGeneration = 0
+let activeRequests = 0
 let stopping: Promise<void> | null = null
 
 export function getWinNativeOcrSupportState(): boolean | null {
@@ -67,10 +68,24 @@ try {
     return $netTask.Result
   }
 
-  $lang = New-Object Windows.Globalization.Language("zh-Hans-CN")
-  $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($lang)
+  $engine = $null
+  foreach ($tag in @("zh-Hans-CN", "zh-Hans", "zh-Hant-TW", "zh-Hant-HK")) {
+    if ($null -eq $engine) {
+      $cand = New-Object Windows.Globalization.Language($tag)
+      $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($cand)
+    }
+  }
   if ($null -eq $engine) {
-    $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+    $avail = [Windows.Media.Ocr.OcrEngine]::AvailableRecognizerLanguages | Where-Object { $_.LanguageTag -like 'zh*' } | Select-Object -First 1
+    if ($null -ne $avail) {
+      $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($avail)
+    }
+  }
+  if ($null -eq $engine) {
+    $prof = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+    if ($null -ne $prof -and $prof.RecognizerLanguage.LanguageTag -like 'zh*') {
+      $engine = $prof
+    }
   }
   if ($null -eq $engine) {
     [Console]::Out.WriteLine("UNSUPPORTED")
@@ -146,10 +161,16 @@ try {
 `
 
 function touchWorkerIdleTimer(): void {
-  if (workerIdleTimer) clearTimeout(workerIdleTimer)
+  if (workerIdleTimer) {
+    clearTimeout(workerIdleTimer)
+    workerIdleTimer = null
+  }
+  if (activeRequests > 0 || stopping) return
   workerIdleTimer = setTimeout(() => {
     workerIdleTimer = null
-    terminateWinrtOcrWorker().catch(() => {})
+    if (activeRequests === 0) {
+      terminateWinrtOcrWorker().catch(() => {})
+    }
   }, WINRT_WORKER_IDLE_MS)
 }
 
@@ -167,11 +188,13 @@ function killWorkerProcess(): void {
     fn('ERROR:stopped')
   }
   if (proc && !proc.killed) {
-    try {
-      proc.stdin.write('__QUIT__\n')
-      proc.stdin.end()
-    } catch {
-      // ignore
+    if (proc.exitCode === null && !proc.stdin.destroyed && proc.stdin.writable) {
+      try {
+        proc.stdin.write('__QUIT__\n')
+        proc.stdin.end()
+      } catch {
+        // ignore
+      }
     }
     try {
       proc.kill()
@@ -210,6 +233,14 @@ function ensureWorkerProcess(): WinrtWorkerProc | null {
     )
 
     stdoutBuf = ''
+    proc.stdin.on('error', () => {
+      if (workerProc === proc) {
+        const fn = activeResolver
+        activeResolver = null
+        killWorkerProcess()
+        fn?.('ERROR:write')
+      }
+    })
     proc.stdout.setEncoding('utf8')
     proc.stdout.on('data', (chunk: string) => {
       if (workerProc !== proc) return
@@ -305,7 +336,11 @@ export async function tryWindowsNativeOcrOnBuffer(
 
   const generation = requestGeneration
   onActivity?.()
-  touchWorkerIdleTimer()
+  activeRequests++
+  if (workerIdleTimer) {
+    clearTimeout(workerIdleTimer)
+    workerIdleTimer = null
+  }
 
   let outcome: WinNativeOcrOutcome = { status: 'error' }
   const run = async (): Promise<void> => {
@@ -377,6 +412,13 @@ export async function tryWindowsNativeOcrOnBuffer(
   }
 
   requestQueue = requestQueue.then(run, run)
-  await requestQueue
+  try {
+    await requestQueue
+  } finally {
+    activeRequests = Math.max(0, activeRequests - 1)
+    if (activeRequests === 0 && workerProc && !stopping) {
+      touchWorkerIdleTimer()
+    }
+  }
   return outcome
 }

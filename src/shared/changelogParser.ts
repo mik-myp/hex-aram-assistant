@@ -28,7 +28,7 @@ export function parseReleaseNotesMarkdown(markdown: string): ParsedReleaseNotes 
   }
 
   const lines = clean.split(/\r?\n/)
-  let summaryLine: string | null = null
+  const summaryLines: string[] = []
   const sections: ParsedReleaseSection[] = []
   let current: ParsedReleaseSection | null = null
 
@@ -41,8 +41,9 @@ export function parseReleaseNotesMarkdown(markdown: string): ParsedReleaseNotes 
       continue
     }
 
-    if (/^>\s+/.test(line) && !summaryLine) {
-      summaryLine = line.replace(/^>\s*/, '').replace(/\*\*/g, '').trim()
+    if (/^>\s*/.test(line) && sections.length === 0) {
+      const text = line.replace(/^>\s*/, '').replace(/\*\*/g, '').trim()
+      if (text) summaryLines.push(text)
       continue
     }
 
@@ -74,7 +75,7 @@ export function parseReleaseNotesMarkdown(markdown: string): ParsedReleaseNotes 
   }
 
   return {
-    summaryLine,
+    summaryLine: summaryLines.length > 0 ? summaryLines.join(' ') : null,
     sections: sections.filter((s) => s.items.length > 0),
     rawFallback: clean
   }

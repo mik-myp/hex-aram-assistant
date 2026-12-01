@@ -1,7 +1,7 @@
 # HexBuddy（海斗军师）
 
 <p>
-  <a href="https://github.com/mik-myp/hex-aram-assistant/releases/latest"><img src="./docs/badges/release.svg" alt="Stable v0.6.1" /></a>
+  <a href="https://github.com/mik-myp/hex-aram-assistant/releases/latest"><img src="./docs/badges/release.svg" alt="Stable v0.6.2" /></a>
   <img src="./docs/badges/safety.svg" alt="100% Read-Only Safe" />
   <img src="./docs/badges/platform.svg" alt="Windows 10/11" />
   <img src="./docs/badges/license.svg" alt="CC BY-NC 4.0" />
@@ -17,7 +17,7 @@
 
 前往 [**GitHub Releases**](https://github.com/mik-myp/hex-aram-assistant/releases/latest) 下载最新版本：
 
-当前稳定版为 [`v0.6.1`](https://github.com/mik-myp/hex-aram-assistant/releases/tag/v0.6.1)，Windows 安装包与便携版均可下载。自动化构建、原生检查和安装升级门禁已通过；真实游戏模式样本、多屏高 DPI、游戏内输入穿透和在线更新交互仍待实机验收，详见[发版执行记录](docs/research/release-execution-2026-12-01.md)。
+当前稳定版为 [`v0.6.2`](https://github.com/mik-myp/hex-aram-assistant/releases/tag/v0.6.2)，Windows 安装包与便携版均可下载。自动化构建、原生检查和安装升级门禁已通过；真实游戏模式样本、多屏高 DPI、游戏内输入穿透和在线更新交互仍待实机验收，详见[发版执行记录](docs/research/release-execution-2026-12-01.md)。
 
 - **安装版（推荐）**：`HexBuddy-Setup-x.y.z.exe`（支持自定义安装路径与桌面快捷方式）
 - **免安装便携版**：`HexBuddy-Portable-x.y.z.exe`（单文件双击即用）

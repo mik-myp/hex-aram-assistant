@@ -27,8 +27,38 @@ const HWND_TOPMOST = -1
 const SWP_NOSIZE = 0x0001
 const SWP_NOMOVE = 0x0002
 const SWP_NOACTIVATE = 0x0010
-const SWP_SHOWWINDOW = 0x0040
 const SWP_NOOWNERZORDER = 0x0200
+
+const LEAGUE_OR_APP_EXE_NAMES = new Set([
+  'league of legends.exe',
+  'leagueclientux.exe',
+  'leagueclient.exe',
+  'hexbuddy.exe'
+])
+
+export function quoteWin32Arg(arg: string): string {
+  if (arg.length === 0) return '""'
+  if (!/[\s"]/u.test(arg)) return arg
+  let out = '"'
+  let backslashes = 0
+  for (let i = 0; i < arg.length; i++) {
+    const ch = arg[i]
+    if (ch === '\\') {
+      backslashes++
+    } else if (ch === '"') {
+      out += '\\'.repeat(backslashes * 2 + 1) + '"'
+      backslashes = 0
+    } else {
+      if (backslashes > 0) {
+        out += '\\'.repeat(backslashes)
+        backslashes = 0
+      }
+      out += ch
+    }
+  }
+  if (backslashes > 0) out += '\\'.repeat(backslashes * 2)
+  return `${out}"`
+}
 
 export function startLeagueWindowTracker(): void {
   getWin32()
@@ -50,8 +80,8 @@ export function raiseWindowTopmostNoActivate(nativeHandleBuf: Buffer): boolean {
         ? nativeHandleBuf.readBigUInt64LE(0)
         : BigInt(nativeHandleBuf.readUInt32LE(0))
     if (hwndVal === 0n) return false
-    const flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW
-    return Boolean(api.SetWindowPos(hwndVal, HWND_TOPMOST, 0, 0, 0, 0, flags))
+    const flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER
+    return api.SetWindowPos(hwndVal, HWND_TOPMOST, 0, 0, 0, 0, flags) !== 0
   } catch {
     return false
   }
@@ -71,11 +101,11 @@ export function getActiveLeagueWindow(): TrackedLeagueWindow | null {
     let targetAddr = 0n
     let kind: 'game' | 'client' = 'game'
 
-    if (gameAddr !== 0n && api.IsWindowVisible(gameHwnd) && !api.IsIconic(gameHwnd)) {
+    if (gameAddr !== 0n && api.IsWindowVisible(gameHwnd) !== 0 && api.IsIconic(gameHwnd) === 0) {
       target = gameHwnd
       targetAddr = gameAddr
       kind = 'game'
-    } else if (clientAddr !== 0n && api.IsWindowVisible(clientHwnd) && !api.IsIconic(clientHwnd)) {
+    } else if (clientAddr !== 0n && api.IsWindowVisible(clientHwnd) !== 0 && api.IsIconic(clientHwnd) === 0) {
       target = clientHwnd
       targetAddr = clientAddr
       kind = 'client'
@@ -84,7 +114,7 @@ export function getActiveLeagueWindow(): TrackedLeagueWindow | null {
     if (!target || targetAddr === 0n) return null
 
     const rc = { left: 0, top: 0, right: 0, bottom: 0 }
-    if (!api.GetClientRect(target, rc)) return null
+    if (api.GetClientRect(target, rc) === 0) return null
 
     const width = Math.round(rc.right - rc.left)
     const height = Math.round(rc.bottom - rc.top)
@@ -93,7 +123,7 @@ export function getActiveLeagueWindow(): TrackedLeagueWindow | null {
     }
 
     const pt = { x: 0, y: 0 }
-    if (!api.ClientToScreen(target, pt)) return null
+    if (api.ClientToScreen(target, pt) === 0) return null
     if (
       !Number.isFinite(pt.x) ||
       !Number.isFinite(pt.y) ||
@@ -117,12 +147,9 @@ export function getActiveLeagueWindow(): TrackedLeagueWindow | null {
       if (fgPid === process.pid) {
         isForeground = true
       } else if (fgPid > 0) {
-        const exeLower = queryExePathByPid(api, fgPid).toLowerCase()
-        if (
-          exeLower.includes('hexbuddy') ||
-          exeLower.includes('electron') ||
-          exeLower.includes('league')
-        ) {
+        const exePath = queryExePathByPid(api, fgPid)
+        const exeBase = exePath.split(/[\\/]/).pop()?.toLowerCase() || ''
+        if (LEAGUE_OR_APP_EXE_NAMES.has(exeBase)) {
           isForeground = true
         }
       }
@@ -183,12 +210,12 @@ export function checkWindowsElevationParity(): {
       try {
         const tokOut: [unknown] = [null]
         if (
-          api.OpenProcessToken(api.GetCurrentProcess(), TOKEN_QUERY, tokOut) &&
+          api.OpenProcessToken(api.GetCurrentProcess(), TOKEN_QUERY, tokOut) !== 0 &&
           hwndAddr(tokOut[0]) !== 0n
         ) {
           const elevBuf = Buffer.alloc(4)
           const retLen: [number] = [0]
-          if (api.GetTokenInformation(tokOut[0], TOKEN_ELEVATION_CLASS, elevBuf, 4, retLen)) {
+          if (api.GetTokenInformation(tokOut[0], TOKEN_ELEVATION_CLASS, elevBuf, 4, retLen) !== 0) {
             cachedSelfElevated = elevBuf.readUInt32LE(0) !== 0
           }
           api.CloseHandle(tokOut[0])
@@ -209,12 +236,12 @@ export function checkWindowsElevationParity(): {
     const pid = pidOut[0]
     if (pid <= 0) return { isSelfElevated: false, leagueElevatedMismatch: false }
 
-    const hFull = api.OpenProcess(PROCESS_QUERY_INFORMATION, false, pid)
+    const hFull = api.OpenProcess(PROCESS_QUERY_INFORMATION, 0, pid)
     if (hwndAddr(hFull) !== 0n) {
       api.CloseHandle(hFull)
       return { isSelfElevated: false, leagueElevatedMismatch: false }
     }
-    const hLim = api.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+    const hLim = api.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid)
     if (hwndAddr(hLim) !== 0n) {
       api.CloseHandle(hLim)
       return { isSelfElevated: false, leagueElevatedMismatch: true }
@@ -229,7 +256,7 @@ export function relaunchAsWindowsAdmin(execPath: string, args: string[]): boolea
   const api = getWin32()
   if (!api) return false
   try {
-    const paramStr = args.map((a) => (a.includes(' ') ? `"${a}"` : a)).join(' ')
+    const paramStr = args.map(quoteWin32Arg).join(' ')
     const res = api.ShellExecuteW(null, 'runas', execPath, paramStr || null, null, 1)
     return hwndAddr(res) > 32n
   } catch {

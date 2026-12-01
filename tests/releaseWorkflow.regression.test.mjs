@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { describe, expect, it } from 'vitest'
 import { verifyReleaseVersion } from '../scripts/verify-release-version.mjs'
+import { buildReleaseBody } from '../scripts/extract-changelog.mjs'
 
 const require = createRequire(import.meta.url)
 const builderRequire = createRequire(require.resolve('electron-builder/package.json'))
@@ -49,5 +50,9 @@ describe('release workflow safety contracts', () => {
     expect(publish.name).toBe('Publish GitHub stable release')
     expect(publish.with.prerelease).toBe(false)
     expect(publish.with.make_latest).toBe(true)
+  })
+  it('refuses to publish an empty version section without falling back to Unreleased', () => {
+    const md = '## [Unreleased]\n- pending\n\n## [v0.6.2] - 2026-12-01\n\n## [v0.6.1] - 2026-12-01\n- ok\n'
+    expect(() => buildReleaseBody(md, 'v0.6.2')).toThrow(/empty/i)
   })
 })

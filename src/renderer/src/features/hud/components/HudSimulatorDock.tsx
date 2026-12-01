@@ -39,6 +39,7 @@ export const HudSimulatorDock: React.FC<{
   leaveInteractive
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const uploadSeqRef = useRef(0)
 
   const handleToggleFullBenchTest = (): void => {
     const isFull = gameState.benchHeroIds.length >= 8
@@ -61,11 +62,24 @@ export const HudSimulatorDock: React.FC<{
   const handleUploadScreenshot = (e: React.ChangeEvent<HTMLInputElement>): void => {
     const file = e.target.files?.[0]
     if (!file) return
+    const seq = ++uploadSeqRef.current
     const reader = new FileReader()
+    reader.onerror = () => {
+      if (seq !== uploadSeqRef.current) return
+      setOcrBusy(false)
+      setCustomScreenshot(null)
+    }
     reader.onload = () => {
+      if (seq !== uploadSeqRef.current) return
       const dataUrl = String(reader.result || '')
       const img = new Image()
+      img.onerror = () => {
+        if (seq !== uploadSeqRef.current) return
+        setOcrBusy(false)
+        setCustomScreenshot(null)
+      }
       img.onload = async () => {
+        if (seq !== uploadSeqRef.current) return
         const w = img.naturalWidth || 1920
         const h = img.naturalHeight || 1080
         setCustomScreenshot({
@@ -76,19 +90,28 @@ export const HudSimulatorDock: React.FC<{
           ocrSummary: '正在执行窄带标题 OCR 识别...'
         })
         setOcrBusy(true)
-        const ocrRes = await window.hexbuddy.recognizeImageOcr(dataUrl)
-        setOcrBusy(false)
-        setCustomScreenshot((prev) =>
-          prev
-            ? {
-                ...prev,
-                ocrSummary:
-                  ocrRes.matchedAugmentIds.length > 0
-                    ? `OCR 识别命中 ${ocrRes.matchedAugmentIds.length} 张海克斯 (${ocrRes.elapsedMs}ms)`
-                    : '未检出三选一文字（可切至对应场景比对坐标框）'
-              }
-            : null
-        )
+        try {
+          const ocrRes = await window.hexbuddy.recognizeImageOcr(dataUrl)
+          if (seq !== uploadSeqRef.current) return
+          setCustomScreenshot((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  ocrSummary:
+                    ocrRes.matchedAugmentIds.length > 0
+                      ? `OCR 识别命中 ${ocrRes.matchedAugmentIds.length} 张海克斯 (${ocrRes.elapsedMs}ms)`
+                      : '未检出三选一文字（可切至对应场景比对坐标框）'
+                }
+              : null
+          )
+        } catch {
+          if (seq !== uploadSeqRef.current) return
+          setCustomScreenshot((prev) =>
+            prev ? { ...prev, ocrSummary: '截图 OCR 识别失败，可重新导入重试' } : null
+          )
+        } finally {
+          if (seq === uploadSeqRef.current) setOcrBusy(false)
+        }
       }
       img.src = dataUrl
     }

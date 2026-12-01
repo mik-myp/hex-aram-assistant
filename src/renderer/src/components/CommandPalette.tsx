@@ -82,9 +82,9 @@ const QUICK_SETTINGS_ENTRIES: Array<{
   },
   {
     section: 'data',
-    title: '开局默认心态、前 5% 高玩分段与缓存清理',
-    subtitle: '设置每局默认稳健/独爽/折磨心态及大乱斗数据集口径',
-    keywords: 'data xintai gaowan huancun 心态 高玩 分段 缓存 剪贴板'
+    title: '常玩定位、前 5% 高玩分段与缓存清理',
+    subtitle: '设置替补席常玩定位加权、商店剪贴板还原及大乱斗数据集口径',
+    keywords: 'data dingwei gaowan huancun 定位 高玩 分段 缓存 剪贴板'
   },
   {
     section: 'about',
@@ -108,6 +108,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const [query, setQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
   const inputRef = useRef<HTMLInputElement | null>(null)
+  const itemRefs = useRef<Array<HTMLButtonElement | null>>([])
 
   useEffect(() => {
     if (open) {
@@ -193,6 +194,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     setActiveIndex(0)
   }, [query])
 
+  useEffect(() => {
+    if (open) {
+      itemRefs.current[activeIndex]?.scrollIntoView({ block: 'nearest' })
+    }
+  }, [open, activeIndex])
+
   const executeEntry = (entry: CommandEntry | undefined): void => {
     if (!entry) return
     onOpenChange(false)
@@ -254,6 +261,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               return (
                 <button
                   key={entry.id}
+                  ref={(el) => { itemRefs.current[idx] = el }}
                   type="button"
                   onMouseEnter={() => setActiveIndex(idx)}
                   onClick={() => executeEntry(entry)}

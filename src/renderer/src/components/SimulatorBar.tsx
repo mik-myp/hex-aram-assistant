@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import {
   ArrowUpCircle,
   BookMarked,
@@ -43,12 +43,31 @@ export const SimulatorBar: React.FC<SimulatorBarProps> = ({
 }) => {
   const [showDemoMenu, setShowDemoMenu] = useState(false)
   const [isMaximized, setIsMaximized] = useState(false)
+  const demoMenuRef = useRef<HTMLDivElement | null>(null)
   const isMac = navigator.userAgent.includes('Mac')
   const restriction = modeRestriction(gameState)
 
   useEffect(() => {
     return window.hexbuddy.onWindowMaximizedChanged(setIsMaximized)
   }, [])
+
+  useEffect(() => {
+    if (!showDemoMenu) return
+    const onPointerDown = (e: PointerEvent): void => {
+      if (demoMenuRef.current && !demoMenuRef.current.contains(e.target as Node)) {
+        setShowDemoMenu(false)
+      }
+    }
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') setShowDemoMenu(false)
+    }
+    window.addEventListener('pointerdown', onPointerDown)
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [showDemoMenu])
 
   return (
     <header
@@ -145,7 +164,7 @@ export const SimulatorBar: React.FC<SimulatorBarProps> = ({
             </Button>
           )}
 
-          <div className="relative">
+          <div ref={demoMenuRef} className="relative">
             <Button
               variant={gameState.connectionMode === 'simulator' ? 'default' : 'secondary'}
               size="sm"
@@ -164,7 +183,7 @@ export const SimulatorBar: React.FC<SimulatorBarProps> = ({
                   [
                     { key: 'champ-select', label: '① 预览：选人替补席头像贴标' },
                     { key: 'level-7-pick', label: '② 预览：局内三选一卡片贴标' },
-                    { key: 'fountain-buy', label: '③ 预览：阵亡泉水五档动态出装' },
+                    { key: 'fountain-buy', label: '③ 预览：阵亡泉水动态出装' },
                     { key: 'off', label: '关闭演练（恢复真实监听）' }
                   ] as const
                 ).map((item) => (

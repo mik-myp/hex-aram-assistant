@@ -4,6 +4,32 @@ HexBuddy（海斗军师）的所有面向玩家的功能演进、体验优化与
 
 ---
 
+## [v0.6.2] - 2026-12-01
+> 🎯 **版本核心**：全项目深度体检与安全/稳定性加固——彻底修复更新器脚本注入与路径穿越、Win32 FFI `BOOL` 截断、多屏高 DPI 与 HUD 生命周期、OCR/LCU 管道可靠性、AI 出装风格与冲突判定及多项渲染层交互问题。
+
+### 🛡️ 安全与可靠性加固（P0）
+- **在线更新器全面加固**：使用参数化 PowerShell 脚本（`-File` + 独立参数）替代 `.cmd` 字符串拼接执行便携版替换，彻底消除特殊字符/命令注入风险；严格校验 GitHub 资产文件名与 `github.com` HTTPS 链接，限制更新目录路径包含关系，加入防重入锁，并在外部进程成功拉起后再退出主进程。
+- **数据同步与缓存路径防穿越**：限制远端与切换的数据集路径仅允许 `patches/<patch>/<mode>` 白名单，序列化 `checkAndSync` / `switchDataset` / `clearCachedBundle` 操作，落盘改用 `.tmp` 原子替换并通过 `parseSeedBundle` 校验；补齐 `data:catalog-updated` 跨窗口广播，确保清理缓存或切换数据集后主窗口与 HUD 同步刷新。
+- **外链协议与生产 CSP 保护**：统一主窗口 `setWindowOpenHandler` 与 `window:open-external` 为 `new URL()` 严格校验仅放行 `http:` / `https:`，HUD 窗口禁止弹窗；生产包 `file://` 页面注入严格 Content-Security-Policy 响应头。
+
+### 🐛 核心功能与底层修复（P1 / P2）
+- **修复 Win32 FFI `BOOL` 截断与截图契约**：将 `win32Native.ts` 与 `win32ScreenCapture.ts` 中全部 Win32 `BOOL` 返回值与 `OpenProcess` 参数由 1 字节 `bool` 改为 4 字节 `int32`；在调用 `GetDIBits` 前先解除位图选入 DC；多屏桌面回退截图时严格核对实际采集显示器，避免按错屏坐标裁切。
+- **修复窗口追踪、多屏高 DPI 与 HUD 生命周期**：`screen.screenToDipRect` 改传 `null` 避免跨屏 DPI 偏差；移除 `SWP_SHOWWINDOW` 防止隐藏 HUD 被置顶刷新重新唤出；收紧前台进程判定为精确可执行文件名（移除过宽的 `electron` 子串）；修复切出/关闭自动隐藏、重新关闭自动隐藏恢复显示、按 Windows `CommandLineToArgvW` 规则转义提权参数及提权前释放单实例锁；退出 `will-quit` 等待 OCR 清理（上限 1.5s）后再退出。
+- **修复 OCR 管道、LCU 连接与海克斯精确匹配**：
+  - WinRT OCR 校验识别语言必须为中文（`zh*`），非中文系统干净回退至 Tesseract；绑定 `stdin` 错误监听与空闲计时器防中断，Tesseract 指定可写 `userData/tesseract-cache` 目录。
+  - 修复 `ReadOnlyLcuWatcher` 停止后悬挂轮询、`CONNECTING` 阶段重复建连与 `close()` 未捕获异常。
+  - 修复 `ocrColumnMatcher` 多字标题聚类右边缘间距与真实中心点计算；`pinyin.ts` 增加标点精确匹配优先层，彻底区分 `罪恶快感` 与 `罪恶快感！` 并正确识别 `邦！`；`iconFusionPass` 改为两阶段融合确保 OCR 槽位优先，图标指纹缓存改为仅持久化用户自愈条目并以版本号 + `WeakMap` 隔离。
+- **修复 AI 出装风格分类、冲突判定与对局记录**：
+  - 修正软辅英雄（索拉卡、娜美、璐璐等）默认归类为 `SUPPORT` 而赛娜保持 `AD_CRIT`；修复辅助装（月石/救赎/香炉等）被误判为 AP、鬼索/智慧末刃被误判为 AP/TANK，以及纯坦选雪球流派错判为 `AD_CRIT` 的问题。
+  - 修复 `老练狙神`（非终极技能）与 `终极九头蛇` 与 `回归基本功` 的 `-16` 误判冲突，以及 `由心及物`/`溢流` 无蓝条告警运算符优先级缺陷；清理 `HEAL_ITEMS` / `MR_ITEMS` 中的错误装备 ID；硬冲突卡片明确展示 `避坑 · 机制冲突` 标签。
+  - 本地战绩本 `matchHistoryStore` 改为串行队列 + 原子写，补齐连续换局或直接回到选人界面时的上局归档；连点复制两件商店装备时保留用户最初剪贴板内容。
+- **修复渲染层、HUD 交互与共享模块**：
+  - 修复 HUD 透明窗口首帧深色闪烁、演练模式卡片与刷新按钮缺少 `data-hud-interactive="1"`、重随提示条横向偏移按像素误算、关闭泉水条后顶栏仍露「出装」按钮、断开连接时误拉取 1 号英雄推荐以及滑块 `overflow-hidden` 裁切圆点的问题。
+  - 设置中心切换与海克斯百科跳转改为受控/带导航序列，修复多次点击同一目标无响应、移除过时的 `0.3.2` 版本占位与「默认心态」旧文案，补齐各异步操作错误处理与定时器卸载清理；清理 3 个无用渲染层文件。
+  - 加固 `clampFinite` 与配置备份校验、1024×576 替补席贴标防重叠、`AltGraph`/`CapsLock` 热键过滤、多行引用更新摘要解析；`check-architecture.mjs` 升级为 TypeScript AST 静态检查，工作流 Actions 固定 Commit SHA 并避免安装验证覆盖打包报告。
+
+---
+
 ## [v0.6.1] - 2026-12-01
 > 🎯 **版本核心**：修复海克斯大乱斗实机 `KIWI` 模式准入误拦截、HUD 金币刷新闪烁折叠及多项交互与可靠性问题。
 

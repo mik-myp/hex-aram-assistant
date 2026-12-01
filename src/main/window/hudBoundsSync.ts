@@ -47,7 +47,7 @@ export function isLeagueCurrentlyForeground(): boolean {
 }
 
 export function ensureHudTopmost(win: BrowserWindow | null = runtime.hudWindow): void {
-  if (!win || win.isDestroyed()) return
+  if (!win || win.isDestroyed() || !win.isVisible()) return
   try {
     win.setAlwaysOnTop(true, 'screen-saver', 1)
     win.moveTop()
@@ -69,6 +69,15 @@ export function syncHudBoundsToLeagueWindow(forceRaiseTopmost = false): void {
     runtime.lastTrackedDipBounds = undefined
     runtime.lastTrackedPhysicalBounds = undefined
     lastLeagueForeground = false
+    if (
+      runtime.currentPrefs.autoHideWhenUnfocused &&
+      !runtime.manuallyHiddenHud &&
+      !runtime.userPinnedHudWhileDisconnected &&
+      runtime.hudWindow.isVisible()
+    ) {
+      runtime.hudWindow.hide()
+      stopHudCursorHitTestLoop()
+    }
     return
   }
 
@@ -94,13 +103,22 @@ export function syncHudBoundsToLeagueWindow(forceRaiseTopmost = false): void {
       ensureHudTopmost(runtime.hudWindow)
       startHudCursorHitTestLoop()
     }
+  } else if (
+    !runtime.currentPrefs.autoHideWhenUnfocused &&
+    !runtime.manuallyHiddenHud &&
+    inActiveSession &&
+    !runtime.hudWindow.isVisible()
+  ) {
+    runtime.hudWindow.showInactive()
+    ensureHudTopmost(runtime.hudWindow)
+    startHudCursorHitTestLoop()
   }
 
   let dipRect: WindowBoundsRect | null = null
   try {
     const rawDip =
       process.platform === 'win32'
-        ? screen.screenToDipRect(runtime.hudWindow, tracked.physicalBounds)
+        ? screen.screenToDipRect(null, tracked.physicalBounds)
         : tracked.physicalBounds
     dipRect = normalizeIntegerBounds(rawDip)
   } catch (err) {

@@ -16,10 +16,10 @@ export interface Win32Bindings {
   GetClientRect: (
     hWnd: unknown,
     lpRect: { left: number; top: number; right: number; bottom: number }
-  ) => boolean
-  ClientToScreen: (hWnd: unknown, lpPoint: { x: number; y: number }) => boolean
-  IsIconic: (hWnd: unknown) => boolean
-  IsWindowVisible: (hWnd: unknown) => boolean
+  ) => number
+  ClientToScreen: (hWnd: unknown, lpPoint: { x: number; y: number }) => number
+  IsIconic: (hWnd: unknown) => number
+  IsWindowVisible: (hWnd: unknown) => number
   GetForegroundWindow: () => unknown
   GetWindowThreadProcessId: (hWnd: unknown, lpdwProcessId: [number]) => number
   SetWindowPos: (
@@ -30,28 +30,28 @@ export interface Win32Bindings {
     cx: number,
     cy: number,
     uFlags: number
-  ) => boolean
+  ) => number
   GetCurrentProcess: () => unknown
-  OpenProcess: (dwDesiredAccess: number, bInheritHandle: boolean, dwProcessId: number) => unknown
-  CloseHandle: (hObject: unknown) => boolean
+  OpenProcess: (dwDesiredAccess: number, bInheritHandle: number, dwProcessId: number) => unknown
+  CloseHandle: (hObject: unknown) => number
   QueryFullProcessImageNameW: (
     hProcess: unknown,
     dwFlags: number,
     lpExeName: Buffer,
     lpdwSize: [number]
-  ) => boolean
+  ) => number
   OpenProcessToken: (
     ProcessHandle: unknown,
     DesiredAccess: number,
     TokenHandle: [unknown]
-  ) => boolean
+  ) => number
   GetTokenInformation: (
     TokenHandle: unknown,
     TokenInformationClass: number,
     TokenInformation: Buffer,
     TokenInformationLength: number,
     ReturnLength: [number]
-  ) => boolean
+  ) => number
   ShellExecuteW: (
     hwnd: unknown,
     lpOperation: string | null,
@@ -120,14 +120,14 @@ export function getWin32(): Win32Bindings | null {
         'void * __stdcall FindWindowW(str16 lpClassName, str16 lpWindowName)'
       ) as Win32Bindings['FindWindowW'],
       GetClientRect: user32.func(
-        'bool __stdcall GetClientRect(void *hWnd, _Out_ WIN32_RECT *lpRect)'
+        'int32 __stdcall GetClientRect(void *hWnd, _Out_ WIN32_RECT *lpRect)'
       ) as Win32Bindings['GetClientRect'],
       ClientToScreen: user32.func(
-        'bool __stdcall ClientToScreen(void *hWnd, _Inout_ WIN32_POINT *lpPoint)'
+        'int32 __stdcall ClientToScreen(void *hWnd, _Inout_ WIN32_POINT *lpPoint)'
       ) as Win32Bindings['ClientToScreen'],
-      IsIconic: user32.func('bool __stdcall IsIconic(void *hWnd)') as Win32Bindings['IsIconic'],
+      IsIconic: user32.func('int32 __stdcall IsIconic(void *hWnd)') as Win32Bindings['IsIconic'],
       IsWindowVisible: user32.func(
-        'bool __stdcall IsWindowVisible(void *hWnd)'
+        'int32 __stdcall IsWindowVisible(void *hWnd)'
       ) as Win32Bindings['IsWindowVisible'],
       GetForegroundWindow: user32.func(
         'void * __stdcall GetForegroundWindow()'
@@ -136,25 +136,25 @@ export function getWin32(): Win32Bindings | null {
         'uint32 __stdcall GetWindowThreadProcessId(void *hWnd, _Out_ uint32 *lpdwProcessId)'
       ) as Win32Bindings['GetWindowThreadProcessId'],
       SetWindowPos: user32.func(
-        'bool __stdcall SetWindowPos(void *hWnd, intptr hWndInsertAfter, int32 X, int32 Y, int32 cx, int32 cy, uint32 uFlags)'
+        'int32 __stdcall SetWindowPos(void *hWnd, intptr hWndInsertAfter, int32 X, int32 Y, int32 cx, int32 cy, uint32 uFlags)'
       ) as Win32Bindings['SetWindowPos'],
       GetCurrentProcess: kernel32.func(
         'void * __stdcall GetCurrentProcess()'
       ) as Win32Bindings['GetCurrentProcess'],
       OpenProcess: kernel32.func(
-        'void * __stdcall OpenProcess(uint32 dwDesiredAccess, bool bInheritHandle, uint32 dwProcessId)'
+        'void * __stdcall OpenProcess(uint32 dwDesiredAccess, int32 bInheritHandle, uint32 dwProcessId)'
       ) as Win32Bindings['OpenProcess'],
       CloseHandle: kernel32.func(
-        'bool __stdcall CloseHandle(void *hObject)'
+        'int32 __stdcall CloseHandle(void *hObject)'
       ) as Win32Bindings['CloseHandle'],
       QueryFullProcessImageNameW: kernel32.func(
-        'bool __stdcall QueryFullProcessImageNameW(void *hProcess, uint32 dwFlags, void *lpExeName, _Inout_ uint32 *lpdwSize)'
+        'int32 __stdcall QueryFullProcessImageNameW(void *hProcess, uint32 dwFlags, void *lpExeName, _Inout_ uint32 *lpdwSize)'
       ) as Win32Bindings['QueryFullProcessImageNameW'],
       OpenProcessToken: advapi32.func(
-        'bool __stdcall OpenProcessToken(void *ProcessHandle, uint32 DesiredAccess, _Out_ void **TokenHandle)'
+        'int32 __stdcall OpenProcessToken(void *ProcessHandle, uint32 DesiredAccess, _Out_ void **TokenHandle)'
       ) as Win32Bindings['OpenProcessToken'],
       GetTokenInformation: advapi32.func(
-        'bool __stdcall GetTokenInformation(void *TokenHandle, int32 TokenInformationClass, void *TokenInformation, uint32 TokenInformationLength, _Out_ uint32 *ReturnLength)'
+        'int32 __stdcall GetTokenInformation(void *TokenHandle, int32 TokenInformationClass, void *TokenInformation, uint32 TokenInformationLength, _Out_ uint32 *ReturnLength)'
       ) as Win32Bindings['GetTokenInformation'],
       ShellExecuteW: shell32.func(
         'void * __stdcall ShellExecuteW(void *hwnd, str16 lpOperation, str16 lpFile, str16 lpParameters, str16 lpDirectory, int32 nShowCmd)'
@@ -181,11 +181,11 @@ export function queryExePathByPid(api: Win32Bindings, pid: number): string {
   if (pid <= 0) return ''
   let hProc: unknown = null
   try {
-    hProc = api.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+    hProc = api.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid)
     if (hwndAddr(hProc) === 0n) return ''
     const buf = Buffer.alloc(2048)
     const chars: [number] = [1024]
-    if (api.QueryFullProcessImageNameW(hProc, 0, buf, chars) && chars[0] > 0) {
+    if (api.QueryFullProcessImageNameW(hProc, 0, buf, chars) !== 0 && chars[0] > 0) {
       return buf.toString('utf16le', 0, Math.min(buf.length, chars[0] * 2))
     }
     return ''

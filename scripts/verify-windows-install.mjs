@@ -65,8 +65,12 @@ try {
   assert.equal(installedManifest().version, manifest.version)
   assert.equal(await readFile(prefsPath, 'utf8'), marker)
   checks.push({ name: 'NSIS upgrade from 0.5.2 preserves the preference file', status: 'passed' })
-  await run(process.execPath, [join(root, 'scripts', 'verify-packaged-app.mjs'), installDir])
-  await writeFile(join(reportDir, 'installed-package.json'), await readFile(join(root, '.qa', 'package-win32-x64', 'report.json')))
+  await run(process.execPath, [
+    join(root, 'scripts', 'verify-packaged-app.mjs'),
+    installDir,
+    '--report',
+    join(reportDir, 'installed-package.json')
+  ])
   checks.push({ name: 'installed production entries, seed and native dependency load', status: 'passed' })
 
   const portableReport = join(temporary, 'portable.json')

@@ -82,9 +82,10 @@ export function setShortcutRecordingPaused(
     onManualOcr: () => void
   },
   owner?: RecordingOwner,
-  token?: string
+  token?: string,
+  force = false
 ): void {
-  if (!paused && token && token !== recordingToken) return
+  if (!paused && !force && recordingToken && token !== recordingToken) return
   clearRecordingOwner?.()
   clearRecordingOwner = null
   runtime.shortcutRecordingPaused = Boolean(paused)
@@ -92,7 +93,7 @@ export function setShortcutRecordingPaused(
   if (runtime.shortcutRecordingPaused) {
     globalShortcut.unregisterAll()
     if (owner) {
-      const resume = (): void => setShortcutRecordingPaused(false, handlers)
+      const resume = (): void => setShortcutRecordingPaused(false, handlers, undefined, token, true)
       owner.once('destroyed', resume)
       owner.once('render-process-gone', resume)
       clearRecordingOwner = () => {

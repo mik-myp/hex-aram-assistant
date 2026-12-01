@@ -10,7 +10,8 @@ export type RawHeroSpells = Record<string, Record<string, { games: number; wins:
 
 export function collectRecommendedItemIds(
   rawCoreBuilds: Record<string, RawCoreBuildRow[]>,
-  rawHeroItems: RawHeroItems
+  rawHeroItems: RawHeroItems,
+  rawHeroAugmentItems?: RawHeroAugmentItems
 ): Set<string> {
   const ids = new Set<string>()
   for (const list of Object.values(rawCoreBuilds)) {
@@ -21,6 +22,15 @@ export function collectRecommendedItemIds(
   for (const itemMap of Object.values(rawHeroItems)) {
     for (const [id, stat] of Object.entries(itemMap)) {
       if (stat.games >= 80) ids.add(id)
+    }
+  }
+  if (rawHeroAugmentItems) {
+    for (const augMap of Object.values(rawHeroAugmentItems)) {
+      for (const obj of Object.values(augMap || {})) {
+        for (const it of obj.items || []) {
+          if (it.item) ids.add(String(it.item))
+        }
+      }
     }
   }
   return ids

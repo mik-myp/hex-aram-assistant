@@ -68,4 +68,20 @@ describe('asynchronous native clipboard', () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(text).toBe('无终恨意')
   })
+
+  it('preserves the original user clipboard across back-to-back shop item copies within 10s', async () => {
+    let text = 'original user text'
+    clipboard.readText.mockImplementation(async () => text)
+    clipboard.writeText.mockImplementation(async (next: string) => { text = next })
+
+    await copyShopItemWithOptionalRestore('卢登的伙伴')
+    expect(text).toBe('卢登的伙伴')
+    await vi.advanceTimersByTimeAsync(3000)
+
+    await copyShopItemWithOptionalRestore('灭世者的死亡之帽')
+    expect(text).toBe('灭世者的死亡之帽')
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(text).toBe('original user text')
+  })
 })

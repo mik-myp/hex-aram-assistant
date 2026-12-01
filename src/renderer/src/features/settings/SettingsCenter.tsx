@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import {
   Database,
   Keyboard,
@@ -9,9 +9,12 @@ import {
 import type {
   AppSettings,
   AppUpdateState,
+  AugmentMeta,
   CacheStatsInfo,
   DatasetMetadata,
   DiagnosticSummary,
+  HeroMeta,
+  ItemMeta,
   SettingsSectionId,
   ShortcutStatusMap,
   UserPreferences
@@ -30,7 +33,8 @@ export interface SettingsCenterProps {
   shortcutStatus: ShortcutStatusMap | null
   updateState: AppUpdateState | null
   syncing: boolean
-  initialSection?: SettingsSectionId
+  activeSection: SettingsSectionId
+  onSelectSection: (section: SettingsSectionId) => void
   onSwitchDataset: (path: string, band: 'all' | 'high') => void
   onSyncNow: () => void
   onUpdatePrefs: (patch: Partial<UserPreferences>) => Promise<void>
@@ -41,7 +45,12 @@ export interface SettingsCenterProps {
     prefs?: UserPreferences
     shortcutStatus?: ShortcutStatusMap
   }) => void
-  onCacheCleared: (nextMeta: DatasetMetadata) => void
+  onCacheCleared: (payload: {
+    meta: DatasetMetadata
+    heroes: Record<string, HeroMeta>
+    augments: Record<string, AugmentMeta>
+    items: Record<string, ItemMeta>
+  }) => void
   onOpenSimPreview: () => void
   onNotify: (msg: string) => void
 }
@@ -55,7 +64,7 @@ const SECTION_NAV: Array<{
   { id: 'general', label: '常规与系统', desc: '自启、内存休眠与备份', icon: SlidersHorizontal },
   { id: 'hud', label: '原位 HUD 外观与校准', desc: '缩放、透明度与实时预览', icon: ScanEye },
   { id: 'hotkeys', label: '识屏与快捷键', desc: '按键录制与 OCR 策略', icon: Keyboard },
-  { id: 'data', label: '攻略偏好与数据口径', desc: '默认心态、高玩分段与缓存', icon: Database },
+  { id: 'data', label: '攻略偏好与数据口径', desc: '常玩定位、高玩分段与缓存', icon: Database },
   { id: 'about', label: '版本更新与环境自检', desc: '在线升级、诊断与开源协议', icon: ShieldCheck }
 ]
 
@@ -66,7 +75,8 @@ export const SettingsCenter: React.FC<SettingsCenterProps> = ({
   shortcutStatus,
   updateState,
   syncing,
-  initialSection = 'general',
+  activeSection,
+  onSelectSection,
   onSwitchDataset,
   onSyncNow,
   onUpdatePrefs,
@@ -77,23 +87,29 @@ export const SettingsCenter: React.FC<SettingsCenterProps> = ({
   onOpenSimPreview,
   onNotify
 }) => {
-  const [activeSection, setActiveSection] = useState<SettingsSectionId>(initialSection)
   const [diag, setDiag] = useState<DiagnosticSummary | null>(null)
   const [cacheStats, setCacheStats] = useState<CacheStatsInfo | null>(null)
   const [autoSaveFlash, setAutoSaveFlash] = useState(false)
+  const saveFlashTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => () => {
+    if (saveFlashTimer.current) clearTimeout(saveFlashTimer.current)
+  }, [])
 
   useEffect(() => {
-    setActiveSection(initialSection)
-  }, [initialSection])
-
-  useEffect(() => {
-    window.hexbuddy.getDiagnostics().then(setDiag).catch(() => {})
-    window.hexbuddy.getCacheStats().then(setCacheStats).catch(() => {})
+    let mounted = true
+    window.hexbuddy.getDiagnostics().then((d) => { if (mounted) setDiag(d) }).catch(() => {})
+    window.hexbuddy.getCacheStats().then((c) => { if (mounted) setCacheStats(c) }).catch(() => {})
+    return () => { mounted = false }
   }, [activeSection, meta.seq])
 
   const triggerSavedIndicator = (): void => {
+    if (saveFlashTimer.current) clearTimeout(saveFlashTimer.current)
     setAutoSaveFlash(true)
-    setTimeout(() => setAutoSaveFlash(false), 1400)
+    saveFlashTimer.current = setTimeout(() => {
+      saveFlashTimer.current = null
+      setAutoSaveFlash(false)
+    }, 1400)
   }
 
   const patchPref = async (patch: Partial<UserPreferences>): Promise<void> => {
@@ -131,7 +147,7 @@ export const SettingsCenter: React.FC<SettingsCenterProps> = ({
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setActiveSection(item.id)}
+                onClick={() => onSelectSection(item.id)}
                 className={`w-full rounded-lg px-3 py-2.5 text-left transition flex items-start gap-2.5 cursor-pointer ${
                   active
                     ? 'bg-[#16243b] border border-primary/45 text-foreground shadow-sm'
@@ -161,7 +177,9 @@ export const SettingsCenter: React.FC<SettingsCenterProps> = ({
 
         <div className="p-2.5 rounded-lg bg-[#0d1524] border border-border text-[11px] text-muted-foreground flex flex-col gap-1.5">
           <div className="flex items-center justify-between text-foreground font-medium">
-            <span>HexBuddy v{updateState?.currentVersion || '0.3.2'}</span>
+            <span>
+              {updateState?.currentVersion ? `HexBuddy v${updateState.currentVersion}` : 'HexBuddy'}
+            </span>
             <Badge variant="cyan">100% 纯只读</Badge>
           </div>
           <span>对局进行中自动静默免打扰，绝不后台抢占网速或弹窗。</span>
@@ -208,16 +226,21 @@ export const SettingsCenter: React.FC<SettingsCenterProps> = ({
               onPatchPref={patchPref}
               onSwitchDataset={onSwitchDataset}
               onSyncNow={onSyncNow}
-              onRefreshCacheStats={(stats, nextMeta) => {
+              onRefreshCacheStats={(stats, payload) => {
                 setCacheStats(stats)
-                onCacheCleared(nextMeta)
+                onCacheCleared(payload)
               }}
               onNotify={onNotify}
             />
           )}
 
           {activeSection === 'about' && (
-            <AboutDiagnosticsSection updateState={updateState} diag={diag} meta={meta} />
+            <AboutDiagnosticsSection
+              updateState={updateState}
+              diag={diag}
+              meta={meta}
+              onNotify={onNotify}
+            />
           )}
         </div>
       </main>

@@ -40,8 +40,8 @@ export function hasActiveAugmentOffer(state: GameLiveState): boolean {
     state.candidateAugmentIds.length > 0 || state.cardSlots.length > 0
 }
 
-export function adviceContextKey(state: GameLiveState | null, heroId: string): string {
-  if (!state) return ''
+export function adviceContextKey(state: GameLiveState | null, heroId: string | null): string {
+  if (!state || !heroId) return ''
   return [
     heroId,
     state.connectionMode,

@@ -51,7 +51,14 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
 }
 
 function clampFinite(val: unknown, min: number, max: number, fallback: number): number {
-  const num = typeof val === 'number' ? val : Number(val)
+  let num: number
+  if (typeof val === 'number') {
+    num = val
+  } else if (typeof val === 'string' && val.trim().length > 0) {
+    num = Number(val.trim())
+  } else {
+    return fallback
+  }
   if (!Number.isFinite(num)) return fallback
   return Math.min(max, Math.max(min, num))
 }
@@ -226,16 +233,33 @@ export function buildConfigBackupJson(prefs: UserPreferences, settings: AppSetti
   return JSON.stringify(payload, null, 2)
 }
 
+function isPlainObject(val: unknown): val is Record<string, unknown> {
+  return val !== null && typeof val === 'object' && !Array.isArray(val)
+}
+
+const KNOWN_PREF_KEYS = new Set(Object.keys(DEFAULT_USER_PREFERENCES))
+
 export function parseConfigBackupJson(jsonText: string): { prefs: UserPreferences; settings: AppSettings } {
-  const parsed = JSON.parse(jsonText) as Record<string, unknown>
-  if (!parsed || typeof parsed !== 'object') {
+  const parsed: unknown = JSON.parse(jsonText)
+  if (!isPlainObject(parsed)) {
     throw new Error('配置文件格式无效')
   }
-  const rawPrefs = parsed.prefs ?? parsed
-  const rawSettings =
-    parsed.settings && typeof parsed.settings === 'object'
-      ? (parsed.settings as Record<string, unknown>)
-      : {}
+  if ('app' in parsed && parsed.app !== 'HexBuddy') {
+    throw new Error('该配置文件不属于 HexBuddy')
+  }
+  if ('prefs' in parsed && !isPlainObject(parsed.prefs)) {
+    throw new Error('配置文件 prefs 字段格式无效')
+  }
+  if ('settings' in parsed && !isPlainObject(parsed.settings)) {
+    throw new Error('配置文件 settings 字段格式无效')
+  }
+  const hasEnvelope = 'prefs' in parsed || 'settings' in parsed
+  if (!hasEnvelope && !Object.keys(parsed).some((k) => KNOWN_PREF_KEYS.has(k))) {
+    throw new Error('未在文件中识别到有效的 HexBuddy 配置项')
+  }
+
+  const rawPrefs = isPlainObject(parsed.prefs) ? parsed.prefs : hasEnvelope ? {} : parsed
+  const rawSettings = isPlainObject(parsed.settings) ? parsed.settings : {}
 
   const prefs = sanitizeUserPreferences(rawPrefs)
   const settings = sanitizeAppSettings(rawSettings)

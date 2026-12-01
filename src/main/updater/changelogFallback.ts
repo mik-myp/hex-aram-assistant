@@ -28,11 +28,28 @@ export function compareSemver(a: string, b: string): -1 | 0 | 1 {
   return 0
 }
 
+export function isSafeReleaseAssetName(name: unknown): name is string {
+  return typeof name === 'string' && /^[A-Za-z0-9._-]+\.exe$/i.test(name) && !name.includes('..')
+}
+
+export function sanitizeReleasePageUrl(url: unknown, fallback: string): string {
+  if (typeof url !== 'string') return fallback
+  try {
+    const parsed = new URL(url)
+    if (parsed.protocol === 'https:' && parsed.hostname === 'github.com') {
+      return parsed.toString()
+    }
+  } catch {
+    // ignore malformed URL
+  }
+  return fallback
+}
+
 export function selectMatchingReleaseAsset(
   assets: GithubReleaseAsset[],
   isPortable: boolean
 ): GithubReleaseAsset | null {
-  const exeAssets = assets.filter((a) => a.name.toLowerCase().endsWith('.exe'))
+  const exeAssets = assets.filter((a) => isSafeReleaseAssetName(a.name))
   if (exeAssets.length === 0) return null
 
   if (isPortable) {

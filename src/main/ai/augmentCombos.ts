@@ -121,6 +121,14 @@ export function findGoldenAugmentCombo(
   return best
 }
 
+const NON_ULT_EXCLUSION_RE = /回归基本功|终极九头蛇|舞会女王/
+
+function isUltDependentAugment(meta: AugmentMeta): boolean {
+  if (NON_ULT_EXCLUSION_RE.test(meta.name)) return false
+  const text = `${meta.name} ${meta.desc}`
+  return /(?<!非)终极技能|施放终极|大招|终极刷新|终极唤醒|终极循环|终极不可阻挡/.test(text)
+}
+
 export function evaluateSpecialConflicts(
   pickedMetas: AugmentMeta[],
   candidateMeta: AugmentMeta,
@@ -129,10 +137,10 @@ export function evaluateSpecialConflicts(
 ): SpecialConflictHit | null {
   const text = `${candidateMeta.name} ${candidateMeta.desc}`
   const hasBackToBasics = pickedMetas.some((m) => m.name.includes('回归基本功'))
-  const hasUltAugment = pickedMetas.some((m) => /终极|大招/.test(`${m.name} ${m.desc}`))
+  const hasUltAugment = pickedMetas.some(isUltDependentAugment)
 
   if (
-    (hasBackToBasics && /终极技能|施放终极|大招/.test(text)) ||
+    (hasBackToBasics && isUltDependentAugment(candidateMeta)) ||
     (hasUltAugment && candidateMeta.name.includes('回归基本功'))
   ) {
     return {
@@ -157,9 +165,10 @@ export function evaluateSpecialConflicts(
     }
   }
 
+  const isExplicitManaAugment = /溢流|由心及物|没法力|蓝色屏障|注魔/.test(candidateMeta.name)
   const isManaOnly =
-    (/法力值|法力回复|最大法力|回蓝/.test(text) || /溢流|由心及物|没法力/.test(candidateMeta.name)) &&
-    !/生命|护盾|暴击/.test(text)
+    isExplicitManaAugment ||
+    (/法力值|法力回复|最大法力|回蓝/.test(text) && !/生命|护盾|暴击/.test(text))
   if (isManalessHero && isManaOnly) {
     return {
       hardConflict: false,

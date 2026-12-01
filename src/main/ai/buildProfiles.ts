@@ -11,10 +11,10 @@ export function supportsApRoute(hero: HeroMeta): boolean {
 }
 
 export function defaultBuildStyle(hero: HeroMeta): EffectiveBuildStyle {
-  if (hero.damageType === 'TANK' || hero.roles.includes('tank')) return 'TANK'
+  if (hero.damageType === 'TANK' || (hero.roles.includes('tank') && !hero.roles.includes('marksman'))) return 'TANK'
   if (hero.id === '81') return 'AD_CASTER'
-  if (hero.damageType === 'AD') return 'AD_CRIT'
-  if (hero.roles.includes('support') && !hero.roles.includes('mage')) return 'SUPPORT'
+  if (hero.damageType === 'AD' || (hero.roles.includes('marksman') && !hero.roles.includes('mage'))) return 'AD_CRIT'
+  if (hero.roles[0] === 'support' && !hero.roles.includes('marksman') && !hero.roles.includes('assassin')) return 'SUPPORT'
   return 'AP'
 }
 
@@ -51,6 +51,7 @@ export function routePlaystyleTip(heroId: string, style: EffectiveBuildStyle): s
 
 export function availableBuildStyles(hero: HeroMeta): EffectiveBuildStyle[] {
   const styles: EffectiveBuildStyle[] = [defaultBuildStyle(hero)]
+  if (hero.roles.includes('support')) styles.push('SUPPORT')
   if (supportsApRoute(hero)) styles.push('AP')
   if (hero.roles.includes('marksman') || hero.damageType === 'AD') styles.push('AD_CRIT', 'AD_ONHIT')
   if (AD_CASTER_HERO_IDS.has(hero.id)) styles.push('AD_CASTER')

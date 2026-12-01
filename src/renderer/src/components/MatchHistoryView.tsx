@@ -45,22 +45,43 @@ export const MatchHistoryView: React.FC<MatchHistoryViewProps> = ({
 }) => {
   const [summary, setSummary] = useState<LocalMatchHistorySummary | null>(null)
   const [loading, setLoading] = useState(true)
+  const [clearing, setClearing] = useState(false)
 
   const loadHistory = async (): Promise<void> => {
     setLoading(true)
-    const data = await window.hexbuddy.getMatchHistorySummary()
-    setSummary(data)
-    setLoading(false)
+    try {
+      const data = await window.hexbuddy.getMatchHistorySummary()
+      setSummary(data)
+    } catch {
+      onNotify('读取本地对局战绩失败，请重试')
+    } finally {
+      setLoading(false)
+    }
   }
 
   useEffect(() => {
-    loadHistory()
+    let active = true
+    setLoading(true)
+    window.hexbuddy
+      .getMatchHistorySummary()
+      .then((data) => { if (active) setSummary(data) })
+      .catch(() => { if (active) onNotify('读取本地对局战绩失败，请重试') })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
   }, [])
 
   const handleClear = async (): Promise<void> => {
-    const empty = await window.hexbuddy.clearMatchHistory()
-    setSummary(empty)
-    onNotify('已清空纯本地对局战绩本')
+    if (clearing) return
+    setClearing(true)
+    try {
+      const empty = await window.hexbuddy.clearMatchHistory()
+      setSummary(empty)
+      onNotify('已清空纯本地对局战绩本')
+    } catch {
+      onNotify('清空战绩本失败，请重试')
+    } finally {
+      setClearing(false)
+    }
   }
 
   return (
@@ -82,7 +103,7 @@ export const MatchHistoryView: React.FC<MatchHistoryViewProps> = ({
               刷新
             </Button>
             {summary && summary.totalMatches > 0 && (
-              <Button variant="outline" size="sm" onClick={handleClear}>
+              <Button variant="outline" size="sm" onClick={handleClear} disabled={clearing || loading}>
                 <Trash2 data-icon="inline-start" className="text-rose-400" />
                 清空记录
               </Button>

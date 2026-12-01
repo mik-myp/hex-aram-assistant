@@ -4,13 +4,14 @@ import { AD_CASTER_HERO_IDS, availableBuildStyles, defaultBuildStyle, routeId, r
 import { itemFitsStyle } from '../data/boundItemSelection'
 
 export function inferItemCommitment(bundle: SeedBundle, itemIds: string[]) {
-  const counts = { builtTankCount: 0, builtApCount: 0, builtAdCritCount: 0,
+  const counts = { builtTankCount: 0, builtSupportCount: 0, builtApCount: 0, builtAdCritCount: 0,
     builtOnHitCount: 0, builtBurnCount: 0, builtAdCasterCount: 0 }
   for (const id of itemIds) {
     const item = bundle.items[id]
     // Components and consumables alone must not lock the player into a full build.
     if (!item || item.totalGold < 2000 || item.types.includes('Boots')) continue
     if (itemFitsStyle(bundle, id, 'TANK')) counts.builtTankCount++
+    if (itemFitsStyle(bundle, id, 'SUPPORT')) counts.builtSupportCount++
     if (itemFitsStyle(bundle, id, 'AP')) counts.builtApCount++
     if (['3031', '3094', '3085', '3046', '3036', '3033', '6676', '3032', '6675'].includes(id)) counts.builtAdCritCount++
     if (['3153', '3124', '3302', '6672', '3091', '3115'].includes(id)) counts.builtOnHitCount++
@@ -22,6 +23,7 @@ export function inferItemCommitment(bundle: SeedBundle, itemIds: string[]) {
 
 function committedStyle(counts: ReturnType<typeof inferItemCommitment>): EffectiveBuildStyle | null {
   const ranked: Array<[EffectiveBuildStyle, number]> = [
+    ['SUPPORT', counts.builtSupportCount],
     ['AP', counts.builtApCount], ['TANK', counts.builtTankCount],
     ['AD_ONHIT', counts.builtOnHitCount], ['AD_CRIT', counts.builtAdCritCount],
     ['AD_CASTER', counts.builtAdCasterCount]
@@ -35,14 +37,16 @@ function lockedStyle(hero: HeroMeta, selected: string | null | undefined): Effec
   if (explicit) return explicit
   if (!selected?.startsWith(`${hero.id}-`)) return null
   const legacy = selected.slice(hero.id.length + 1)
+  const isTankHero = hero.damageType === 'TANK' || (hero.roles.includes('tank') && !hero.roles.includes('marksman'))
+  const apPreferred = supportsApRoute(hero) && (hero.damageType !== 'AD' || hero.roles.includes('mage'))
   if (legacy === 'staple') return defaultBuildStyle(hero)
   if (legacy === 'tank') return 'TANK'
   if (legacy === 'onhit') return 'AD_ONHIT'
   if (legacy === 'haste') return AD_CASTER_HERO_IDS.has(hero.id) ? 'AD_CASTER' : defaultBuildStyle(hero)
   if (legacy === 'heal') return hero.roles.includes('support') ? 'SUPPORT' : 'TANK'
-  if (['crit', 'burn', 'mobility'].includes(legacy)) {
-    return supportsApRoute(hero) && (hero.damageType !== 'AD' || hero.roles.includes('mage')) ? 'AP' : 'AD_CRIT'
-  }
+  if (legacy === 'mobility') return isTankHero && !hero.roles.includes('mage') ? 'TANK' : apPreferred ? 'AP' : 'AD_CRIT'
+  if (legacy === 'burn') return apPreferred ? 'AP' : isTankHero ? 'TANK' : 'AD_CRIT'
+  if (legacy === 'crit') return apPreferred ? 'AP' : 'AD_CRIT'
   return null
 }
 

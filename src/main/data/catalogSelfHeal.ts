@@ -107,11 +107,13 @@ export function mapRawDatasetTables(params: {
   const augments: Record<string, AugmentMeta> = { ...refBundle.augments }
   for (const [id, aug] of Object.entries(rawAugments)) {
     const prev = refBundle.augments[id]
-    const py = prev ? { full: prev.pinyinFull, initials: prev.pinyinInitials } : toPinyinIndex(aug.name)
+    const py = prev && prev.name === aug.name
+      ? { full: prev.pinyinFull, initials: prev.pinyinInitials }
+      : toPinyinIndex(aug.name)
     augments[id] = {
       id,
       name: aug.name,
-      rarity: prev?.rarity || aug.rarity,
+      rarity: aug.rarity || prev?.rarity,
       desc: prev?.desc || aug.name,
       iconUrl: prev?.iconUrl || '',
       tags: prev?.tags || ['general'],

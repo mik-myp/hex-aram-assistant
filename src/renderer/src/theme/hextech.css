@@ -76,6 +76,11 @@ html {
   font-size: 16px;
 }
 
+html.hud-mode,
+html.hud-mode body {
+  background-color: transparent !important;
+}
+
 html[data-font-scale="normal"] {
   font-size: 15.5px;
 }

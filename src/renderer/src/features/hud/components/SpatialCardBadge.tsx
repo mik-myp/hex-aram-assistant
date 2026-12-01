@@ -123,17 +123,8 @@ export const SpatialCardBadge: React.FC<SpatialCardBadgeProps> = ({
       </div>
 
       {densityMode === 'detailed' && ev.situationReasons.length > 0 && (
-        <div className="space-y-0.5">
-          {ev.situationReasons.slice(0, 1).map((reason, idx) => (
-            <div
-              key={`${ev.augmentId}-r-${idx}`}
-              className={`truncate ${
-                idx === 0 ? 'text-[11.5px] text-[#E2E8F0]' : 'text-[10.5px] text-[#94A3B8]'
-              }`}
-            >
-              {idx === 0 ? `规则${ev.ruleAdjustment >= 0 ? '+' : ''}${ev.ruleAdjustment.toFixed(1)}分 · ${reason}` : `· ${reason}`}
-            </div>
-          ))}
+        <div className="truncate text-[11.5px] text-[#E2E8F0]">
+          {`规则${ev.ruleAdjustment >= 0 ? '+' : ''}${ev.ruleAdjustment.toFixed(1)}分 · ${ev.situationReasons[0]}`}
         </div>
       )}
       {ev.routePreview && <div title={[ev.routePreview.reason, ev.routePreview.warning].filter(Boolean).join('；')}

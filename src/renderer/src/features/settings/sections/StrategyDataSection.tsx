@@ -1,9 +1,12 @@
 import React, { useMemo, useState } from 'react'
 import { RefreshCw, Trash2 } from 'lucide-react'
 import type {
+  AugmentMeta,
   CacheStatsInfo,
   DatasetMetadata,
+  HeroMeta,
   HeroRole,
+  ItemMeta,
   UserPreferences
 } from '@shared/types'
 import { Button } from '@/components/ui/button'
@@ -51,7 +54,15 @@ interface StrategyDataSectionProps {
   onPatchPref: (patch: Partial<UserPreferences>) => Promise<void>
   onSwitchDataset: (path: string, band: 'all' | 'high') => void
   onSyncNow: () => void
-  onRefreshCacheStats: (stats: CacheStatsInfo, meta: DatasetMetadata) => void
+  onRefreshCacheStats: (
+    stats: CacheStatsInfo,
+    payload: {
+      meta: DatasetMetadata
+      heroes: Record<string, HeroMeta>
+      augments: Record<string, AugmentMeta>
+      items: Record<string, ItemMeta>
+    }
+  ) => void
   onNotify: (msg: string) => void
 }
 
@@ -164,10 +175,11 @@ export const StrategyDataSection: React.FC<StrategyDataSectionProps> = ({
           <div className="flex items-center gap-3 flex-wrap">
             <div className="flex-1 min-w-56">
               <Select
+                disabled={syncing}
                 items={datasetItems}
                 value={currentDatasetPath}
                 onValueChange={(val) => {
-                  if (val) onSwitchDataset(val as string, meta.activeBand)
+                  if (val && !syncing) onSwitchDataset(val as string, meta.activeBand)
                 }}
               >
                 <SelectTrigger>
@@ -187,10 +199,11 @@ export const StrategyDataSection: React.FC<StrategyDataSectionProps> = ({
 
             {meta.bandsAvailable && (
               <ToggleGroup
+                disabled={syncing}
                 value={[meta.activeBand]}
                 onValueChange={(vals) => {
                   const nextBand = vals[0] as 'all' | 'high' | undefined
-                  if (nextBand && nextBand !== meta.activeBand) {
+                  if (nextBand && nextBand !== meta.activeBand && !syncing) {
                     onSwitchDataset(currentDatasetPath, nextBand)
                   }
                 }}
@@ -228,13 +241,23 @@ export const StrategyDataSection: React.FC<StrategyDataSectionProps> = ({
           <Button
             variant="outline"
             size="xs"
-            disabled={clearingCache}
+            disabled={clearingCache || syncing}
             onClick={async () => {
               setClearingCache(true)
-              const res = await window.hexbuddy.clearLocalCache()
-              onRefreshCacheStats(res.stats, res.meta)
-              onNotify(res.message)
-              setClearingCache(false)
+              try {
+                const res = await window.hexbuddy.clearLocalCache()
+                onRefreshCacheStats(res.stats, {
+                  meta: res.meta,
+                  heroes: res.heroes,
+                  augments: res.augments,
+                  items: res.items
+                })
+                onNotify(res.message)
+              } catch {
+                onNotify('清理本地缓存失败，请稍后重试')
+              } finally {
+                setClearingCache(false)
+              }
             }}
           >
             <Trash2 data-icon="inline-start" />

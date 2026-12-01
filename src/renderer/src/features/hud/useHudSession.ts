@@ -35,6 +35,8 @@ export function useHudSession() {
   const ocrInFlight = useRef(false)
   const [hoveredBar, setHoveredBar] = useState(false)
   const [copiedItemTip, setCopiedItemTip] = useState<string | null>(null)
+  const copiedTipTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const lastGameStateTs = useRef(0)
 
   const [hostSize, setHostSize] = useState<{ w: number; h: number }>({
     w: typeof window !== 'undefined' ? window.innerWidth : 1920,
@@ -100,23 +102,41 @@ export function useHudSession() {
   }, [])
 
   useEffect(() => {
-    window.hexbuddy.getHudBootstrap().then((boot) => {
-      setHeroes(boot.heroes)
-      setAugments(boot.augments)
-      setItems(boot.items)
-      dispatchHud({ type: 'game-state', state: boot.gameState })
-      setPrefs(boot.prefs)
-    })
+    let mounted = true
+    window.hexbuddy
+      .getHudBootstrap()
+      .then((boot) => {
+        if (!mounted) return
+        setHeroes(boot.heroes)
+        setAugments(boot.augments)
+        setItems(boot.items)
+        if (boot.gameState.lastUpdatedAt >= lastGameStateTs.current) {
+          lastGameStateTs.current = boot.gameState.lastUpdatedAt
+          dispatchHud({ type: 'game-state', state: boot.gameState })
+        }
+        setPrefs(boot.prefs)
+      })
+      .catch(() => {})
 
     const unsubState = window.hexbuddy.onGameStateUpdated((st) => {
-      dispatchHud({ type: 'game-state', state: st })
+      if (st.lastUpdatedAt >= lastGameStateTs.current) {
+        lastGameStateTs.current = st.lastUpdatedAt
+        dispatchHud({ type: 'game-state', state: st })
+      }
     })
     const unsubPrefs = window.hexbuddy.onPrefsUpdated((p) => {
       setPrefs(p)
     })
+    const unsubCatalog = window.hexbuddy.onCatalogUpdated((cat) => {
+      setHeroes(cat.heroes)
+      setAugments(cat.augments)
+      setItems(cat.items)
+    })
     return () => {
+      mounted = false
       unsubState()
       unsubPrefs()
+      unsubCatalog()
     }
   }, [])
 
@@ -150,32 +170,33 @@ export function useHudSession() {
     }
   }, [heroes])
 
-  const heroId = gameState?.myHeroId || '1'
-  const tacticalFingerprint = gameState
-    ? [
-        heroId,
-        gameState.connectionMode,
-        gameState.modeSupport?.status || '',
-        gameState.modeSupport?.gameId || '',
-        gameState.simulatorScene || '',
-        gameState.isDead,
-        gameState.augmentSelection?.phase || '',
-        gameState.augmentSelection?.offerId || '',
-        gameState.selectedArchetypeId || '',
-        gameState.currentLevel,
-        Math.floor((gameState.currentGold || 0) / 50),
-        gameState.allyHeroIds.join(','),
-        gameState.enemyHeroIds.join(','),
-        gameState.enemyPlayers
-          .map((e) => `${e.heroId}:${e.kills}/${e.deaths}:${e.itemIds.join('.')}`)
-          .join(';'),
-        gameState.pickedAugmentIds.join(','),
-        gameState.candidateAugmentIds.join(','),
-        gameState.currentItemIds.join(','),
-        (prefs?.favoriteAugmentIds || []).join(','),
-        (prefs?.blacklistedAugmentIds || []).join(',')
-      ].join('|')
-    : ''
+  const heroId = gameState?.myHeroId || null
+  const tacticalFingerprint =
+    gameState && heroId
+      ? [
+          heroId,
+          gameState.connectionMode,
+          gameState.modeSupport?.status || '',
+          gameState.modeSupport?.gameId || '',
+          gameState.simulatorScene || '',
+          gameState.isDead,
+          gameState.augmentSelection?.phase || '',
+          gameState.augmentSelection?.offerId || '',
+          gameState.selectedArchetypeId || '',
+          gameState.currentLevel,
+          Math.floor((gameState.currentGold || 0) / 50),
+          gameState.allyHeroIds.join(','),
+          gameState.enemyHeroIds.join(','),
+          gameState.enemyPlayers
+            .map((e) => `${e.heroId}:${e.kills}/${e.deaths}:${e.itemIds.join('.')}`)
+            .join(';'),
+          gameState.pickedAugmentIds.join(','),
+          gameState.candidateAugmentIds.join(','),
+          gameState.currentItemIds.join(','),
+          (prefs?.favoriteAugmentIds || []).join(','),
+          (prefs?.blacklistedAugmentIds || []).join(',')
+        ].join('|')
+      : ''
   const benchFingerprint = gameState
     ? [
         gameState.myHeroId || '',
@@ -202,11 +223,16 @@ export function useHudSession() {
 
   useEffect(() => () => {
     if (actionErrorTimer.current) clearTimeout(actionErrorTimer.current)
+    if (copiedTipTimer.current) clearTimeout(copiedTipTimer.current)
   }, [])
 
   const contextKey = adviceContextKey(gameState, heroId)
   useEffect(() => {
-    if (!tacticalFingerprint) return
+    if (!tacticalFingerprint || !heroId) {
+      lastAdviceContext.current = ''
+      setAdvice(null)
+      return
+    }
     let current = true
     if (lastAdviceContext.current !== contextKey) {
       lastAdviceContext.current = contextKey
@@ -262,7 +288,9 @@ export function useHudSession() {
           ? `✓ 已复制「${name}」（${res.restoredAfterSec}秒后还原原剪贴板）`
           : `✓ 已复制「${name}」，游戏商店 Ctrl+V 秒搜`
       setCopiedItemTip(msg)
-      setTimeout(() => {
+      if (copiedTipTimer.current) clearTimeout(copiedTipTimer.current)
+      copiedTipTimer.current = setTimeout(() => {
+        copiedTipTimer.current = null
         setCopiedItemTip((prev) => (prev === msg ? null : prev))
       }, 2400)
     } catch { showActionError('复制失败，请重试') }

@@ -208,7 +208,7 @@ export function buildAugmentReverseDetail(
 
     const swr = smoothWinRate(wins, games, hero.smoothedWinRate, BAYES_K)
     const delta = swr - hero.smoothedWinRate
-    const { verdict } = classifyAugmentVerdict(delta, games, 5)
+    const { verdict } = classifyAugmentVerdict(delta, games, 5, Boolean(hit[3]))
     fits.push({
       heroId,
       games,

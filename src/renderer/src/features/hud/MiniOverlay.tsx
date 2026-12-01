@@ -66,6 +66,10 @@ export const MiniOverlay: React.FC = () => {
   const offsetX = prefs?.hudOffsetX ?? 0
   const offsetY = prefs?.hudOffsetY ?? 0
 
+  const canShowShoppingDrawer =
+    enableFountainStrip &&
+    !isChampSelect &&
+    (gameState.connectionMode === 'live-in-game' || isSimulator)
   const showShoppingDrawer = shouldShowShoppingDrawer(gameState, session.drawerPreference, enableFountainStrip)
   const handleToggleShoppingDrawer = (): void => session.setShoppingDrawerOpen(!showShoppingDrawer)
 
@@ -168,12 +172,13 @@ export const MiniOverlay: React.FC = () => {
         )}
 
         <HudTopControlBar
-          currentHero={heroes[session.heroId]}
+          currentHero={session.heroId ? heroes[session.heroId] : undefined}
           gameState={gameState}
           items={items}
           advice={advice}
           isChampSelect={isChampSelect}
           isSimulator={isSimulator}
+          canShowShoppingDrawer={canShowShoppingDrawer}
           showShoppingDrawer={showShoppingDrawer}
           onToggleShoppingDrawer={handleToggleShoppingDrawer}
           hoveredBar={session.hoveredBar}

@@ -209,6 +209,7 @@ export class ReadOnlyLcuWatcher {
   private lastSnapKey = ''
   private pollInFlight = false
   private pendingPoll = false
+  private running = false
   private onUpdate: (snapshot: LcuChampSelectSnapshot | null) => void
 
   constructor(onUpdate: (snapshot: LcuChampSelectSnapshot | null) => void) {
@@ -217,6 +218,7 @@ export class ReadOnlyLcuWatcher {
 
   start(): void {
     if (this.timer) return
+    this.running = true
     this.pollOnce().catch(() => {})
     this.timer = setInterval(() => {
       this.pollOnce().catch(() => {})
@@ -224,6 +226,8 @@ export class ReadOnlyLcuWatcher {
   }
 
   stop(): void {
+    this.running = false
+    this.pendingPoll = false
     if (this.timer) {
       clearInterval(this.timer)
       this.timer = null
@@ -242,18 +246,26 @@ export class ReadOnlyLcuWatcher {
 
   private closeWs(): void {
     if (this.ws) {
+      const ws = this.ws
+      this.ws = null
       try {
-        this.ws.removeAllListeners()
-        this.ws.close()
+        ws.removeAllListeners()
+        // Keep a noop error handler so terminating a CONNECTING socket never emits unhandled 'error'.
+        ws.on('error', () => {})
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.close()
+        } else {
+          ws.terminate()
+        }
       } catch {
         // ignore
       }
-      this.ws = null
     }
     this.currentPort = null
   }
 
   private async pollOnce(): Promise<void> {
+    if (!this.running) return
     if (this.pollInFlight) {
       this.pendingPoll = true
       return
@@ -261,6 +273,7 @@ export class ReadOnlyLcuWatcher {
     this.pollInFlight = true
     try {
       const creds = await detectLcuCredentials()
+      if (!this.running) return
       if (!creds) {
         this.closeWs()
         if (this.hadActiveSession) {
@@ -270,7 +283,10 @@ export class ReadOnlyLcuWatcher {
         return
       }
 
-      if (this.currentPort !== creds.port || !this.ws || this.ws.readyState !== WebSocket.OPEN) {
+      const wsAlive =
+        this.ws &&
+        (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)
+      if (this.currentPort !== creds.port || !wsAlive) {
         this.connectWs(creds)
       }
 
@@ -278,9 +294,11 @@ export class ReadOnlyLcuWatcher {
         creds,
         '/lol-champ-select/v1/session'
       )
+      if (!this.running) return
       const snap = parseSession(session)
       if (snap.inChampSelect) {
         const flow = await lcuReadOnlyGet<unknown>(creds, '/lol-gameflow/v1/session')
+        if (!this.running) return
         snap.modeSupport = assessChampSelectMode(parseGameflowMode(flow), session?.gameId)
       }
       if (snap.inChampSelect || this.hadActiveSession) {
@@ -291,7 +309,7 @@ export class ReadOnlyLcuWatcher {
       // ignore transient LCU startup/teardown errors
     } finally {
       this.pollInFlight = false
-      if (this.pendingPoll) {
+      if (this.running && this.pendingPoll) {
         this.pendingPoll = false
         void this.pollOnce()
       }
@@ -299,6 +317,7 @@ export class ReadOnlyLcuWatcher {
   }
 
   private connectWs(creds: LcuCredentials): void {
+    if (!this.running) return
     this.closeWs()
     const portNum = Number(creds.port)
     if (!Number.isInteger(portNum) || portNum <= 0 || portNum > 65535) return

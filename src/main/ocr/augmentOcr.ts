@@ -343,7 +343,12 @@ async function recognizeAugmentsFromNativeImage(
   }
 
   // Manual full-frame fallback (e.g. custom cropped screenshots imported in simulator)
-  const fullPass = await runBestAvailableOcrOnBuffer(natImg.toPNG(), imgW, augments, engineMode, false)
+  const fullPass = await runBestAvailableOcrOnBuffer(natImg.toPNG(), imgW, augments, engineMode, false, {
+    stripOriginX: 0,
+    stripScale: 1,
+    gameW: imgW,
+    gameH: imgH
+  })
   return buildResultFromPass(fullPass, imgW, imgH, start, '全图OCR', true, false)
 }
 

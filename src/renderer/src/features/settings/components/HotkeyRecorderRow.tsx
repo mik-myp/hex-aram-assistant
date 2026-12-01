@@ -58,16 +58,22 @@ export const HotkeyRecorderRow: React.FC<HotkeyRecorderRowProps> = ({
     }
   }
   const commit = async (next: string): Promise<void> => {
+    const wasRecording = active.current
+    const token = sessionToken.current
     active.current = false
     setError('')
     setPhase('saving')
     try {
-      // Re-enable the previous bindings before saving so registration reports real OS conflicts.
-      await window.hexbuddy.setShortcutRecording(false, sessionToken.current)
+      if (wasRecording) {
+        // Re-enable the previous bindings before saving so registration reports real OS conflicts.
+        await window.hexbuddy.setShortcutRecording(false, token)
+      }
       await onCommit(next)
+    } catch {
+      if (mounted.current) setError('保存失败，原绑定未更改，请重试')
+    } finally {
+      if (mounted.current && sessionToken.current === token) setPhase('idle')
     }
-    catch { if (mounted.current) setError('保存失败，原绑定未更改，请重试') }
-    finally { await finish() }
   }
   useEffect(() => {
     if (phase !== 'recording' && phase !== 'starting') return

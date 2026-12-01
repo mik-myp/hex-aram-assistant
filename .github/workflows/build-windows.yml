@@ -82,7 +82,7 @@ jobs:
 
       # Publish the verified build as the stable release and make it latest.
       - name: Publish GitHub stable release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           prerelease: false
           make_latest: true

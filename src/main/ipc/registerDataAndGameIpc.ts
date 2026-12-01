@@ -19,8 +19,18 @@ import {
   recognizeAugmentsFromDataUrl
 } from '../ocr/augmentOcr'
 import { healMissingIconFingerprints } from '../ocr/iconFingerprintStore'
-import { broadcastGameState, runtime, syncService, updateService } from '../state/runtimeStore'
+import {
+  broadcastCatalogUpdated,
+  broadcastGameState,
+  buildSlimHudCatalogs,
+  runtime,
+  syncService,
+  updateService
+} from '../state/runtimeStore'
+import { normalizeIntegerBounds } from '../window/hudBoundsSync'
 import { toggleSpatialHud } from '../window/windowManager'
+
+const VALID_SIM_SCENES = new Set(['off', 'champ-select', 'level-7-pick', 'fountain-buy'])
 
 export function registerDataAndGameplayIpc(): void {
   ipcMain.handle('data:get-bootstrap', () => {
@@ -34,35 +44,14 @@ export function registerDataAndGameplayIpc(): void {
       settings: runtime.currentSettings,
       prefs: runtime.currentPrefs,
       shortcutStatus: runtime.shortcutStatus,
-      updateState: updateService.getState(),
-      miniClickThrough: true
+      updateState: updateService.getState()
     }
   })
 
   ipcMain.handle('data:get-hud-bootstrap', () => {
     const bundle = syncService.getBundle()
-    const slimHeroes: Record<string, (typeof bundle.heroes)[string]> = {}
-    for (const [id, h] of Object.entries(bundle.heroes)) {
-      slimHeroes[id] = {
-        ...h,
-        title: '',
-        topShoes: undefined,
-        pinyinFull: '',
-        pinyinInitials: ''
-      }
-    }
-    const slimAugments: Record<string, (typeof bundle.augments)[string]> = {}
-    for (const [id, a] of Object.entries(bundle.augments)) {
-      slimAugments[id] = { ...a, pinyinFull: '', pinyinInitials: '' }
-    }
-    const slimItems: Record<string, (typeof bundle.items)[string]> = {}
-    for (const [id, im] of Object.entries(bundle.items)) {
-      slimItems[id] = { ...im, fullDesc: '' }
-    }
     return {
-      heroes: slimHeroes,
-      augments: slimAugments,
-      items: slimItems,
+      ...buildSlimHudCatalogs(bundle),
       gameState: runtime.gameState,
       prefs: runtime.currentPrefs
     }
@@ -77,32 +66,47 @@ export function registerDataAndGameplayIpc(): void {
 
   ipcMain.handle(
     'data:get-bench-suggestions',
-    (_, myHeroId: string | null, allyIds: string[], benchIds: string[]) =>
-      modeRestriction(runtime.gameState) ? [] : computeBenchSuggestions(
-        syncService.getBundle(),
-        myHeroId,
-        allyIds,
-        benchIds,
-        runtime.currentPrefs
-      )
+    (_, myHeroId: string | null, allyIds: string[], benchIds: string[]) => {
+      const safeMyHeroId = typeof myHeroId === 'string' && myHeroId ? myHeroId : null
+      const safeAllies = Array.isArray(allyIds)
+        ? allyIds.filter((id): id is string => typeof id === 'string')
+        : []
+      const safeBench = Array.isArray(benchIds)
+        ? benchIds.filter((id): id is string => typeof id === 'string')
+        : []
+      return modeRestriction(runtime.gameState)
+        ? []
+        : computeBenchSuggestions(
+            syncService.getBundle(),
+            safeMyHeroId,
+            safeAllies,
+            safeBench,
+            runtime.currentPrefs
+          )
+    }
   )
 
   ipcMain.handle('data:sync-now', async (_, force?: boolean) => {
     const res = await syncService.checkAndSync(Boolean(force))
     const b = syncService.getBundle()
     healMissingIconFingerprints(b.augments).catch(() => {})
+    broadcastCatalogUpdated()
     return { ...res, heroes: b.heroes, augments: b.augments, items: b.items }
   })
 
   ipcMain.handle('data:switch-dataset', async (_, datasetPath: string, band: 'all' | 'high') => {
     const res = await syncService.switchDataset(datasetPath, band)
     const b = syncService.getBundle()
+    if (res.ok) broadcastCatalogUpdated()
     return { ...res, heroes: b.heroes, augments: b.augments, items: b.items }
   })
 
   ipcMain.handle(
     'game:set-simulator',
     (_, scene: 'off' | 'champ-select' | 'level-7-pick' | 'fountain-buy') => {
+      if (typeof scene !== 'string' || !VALID_SIM_SCENES.has(scene)) {
+        return runtime.gameState
+      }
       if (scene === 'off') {
         runtime.simulatorActive = false
         recomputeRealGameState()
@@ -116,10 +120,13 @@ export function registerDataAndGameplayIpc(): void {
       toggleSpatialHud(true, true)
       if (runtime.hudWindow && !runtime.hudWindow.isDestroyed()) {
         const b = screen.getPrimaryDisplay().bounds
-        runtime.hudWindow.setBounds(
-          { x: b.x, y: b.y, width: b.width, height: Math.max(360, b.height - 1) },
-          false
-        )
+        const safeBounds = normalizeIntegerBounds({
+          x: b.x,
+          y: b.y,
+          width: b.width,
+          height: Math.max(360, b.height - 1)
+        })
+        if (safeBounds) runtime.hudWindow.setBounds(safeBounds, false)
       }
       runtime.gameState = createSimulatorScene(scene, syncService.getBundle())
       broadcastGameState()
@@ -133,8 +140,14 @@ export function registerDataAndGameplayIpc(): void {
     if (!runtime.simulatorActive || !Number.isInteger(slotIndex) || slotIndex < 0 ||
         slotIndex >= runtime.gameState.candidateAugmentIds.length) return runtime.gameState
     const bundle = syncService.getBundle()
+    const currentId = runtime.gameState.candidateAugmentIds[slotIndex]
+    const targetRarity = bundle.augments[currentId]?.rarity ?? 'prismatic'
+    const excluded = new Set([
+      ...runtime.gameState.candidateAugmentIds,
+      ...runtime.gameState.pickedAugmentIds
+    ])
     const pool = Object.values(bundle.augments).filter(
-      (a) => a.rarity === 'prismatic' && !runtime.gameState.candidateAugmentIds.includes(a.id)
+      (a) => a.rarity === targetRarity && !excluded.has(a.id)
     )
     const randomPick = pool[Math.floor(Math.random() * pool.length)]
     if (!randomPick) return runtime.gameState

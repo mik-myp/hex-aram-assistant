@@ -23,8 +23,12 @@ const MainWorkspace: React.FC = () => {
   const ws = useWorkspaceBootstrap()
   const [mainView, setMainView] = useState<MainViewTab>('heroes')
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId>('general')
-  const [dexFocusAugmentId, setDexFocusAugmentId] = useState<string | null>(null)
+  const [dexFocus, setDexFocus] = useState<{ id: string; seq: number } | null>(null)
   const [commandOpen, setCommandOpen] = useState(false)
+  const jumpToAugment = (aid: string): void => {
+    setDexFocus((prev) => ({ id: aid, seq: (prev?.seq ?? 0) + 1 }))
+    setMainView('augments')
+  }
   useEffect(() => {
     document.documentElement.dataset.fontScale = ws.prefs?.uiFontScale || 'comfortable'
     return () => { delete document.documentElement.dataset.fontScale }
@@ -114,7 +118,8 @@ const MainWorkspace: React.FC = () => {
           shortcutStatus={ws.shortcutStatus}
           updateState={ws.updateState}
           syncing={ws.syncing}
-          initialSection={settingsSection}
+          activeSection={settingsSection}
+          onSelectSection={setSettingsSection}
           onSwitchDataset={ws.handleSwitchDataset}
           onSyncNow={ws.handleSyncNow}
           onUpdatePrefs={updatePrefs}
@@ -135,7 +140,7 @@ const MainWorkspace: React.FC = () => {
             if (payload.prefs) ws.setPrefs(payload.prefs)
             if (payload.shortcutStatus) ws.setShortcutStatus(payload.shortcutStatus)
           }}
-          onCacheCleared={ws.setMeta}
+          onCacheCleared={ws.handleCacheCleared}
           onOpenSimPreview={() => handleLaunchSimDemo('level-7-pick')}
           onNotify={ws.showNotice}
         />
@@ -145,7 +150,7 @@ const MainWorkspace: React.FC = () => {
           augments={ws.augments}
           items={ws.items}
           onJumpToHero={(hid) => { ws.setSelectedHeroId(hid); setMainView('heroes') }}
-          onJumpToAugment={(aid) => { setDexFocusAugmentId(aid); setMainView('augments') }}
+          onJumpToAugment={jumpToAugment}
           onNotify={ws.showNotice}
         />
       ) : mainView === 'augments' ? (
@@ -155,7 +160,8 @@ const MainWorkspace: React.FC = () => {
           favoriteAugmentIds={ws.prefs.favoriteAugmentIds || []}
           blacklistedAugmentIds={ws.prefs.blacklistedAugmentIds || []}
           onUpdatePrefs={updatePrefs}
-          initialAugmentId={dexFocusAugmentId}
+          initialAugmentId={dexFocus?.id ?? null}
+          focusSeq={dexFocus?.seq ?? 0}
           onJumpToHero={(hid) => { ws.setSelectedHeroId(hid); setMainView('heroes') }}
         />
       ) : (
@@ -177,10 +183,7 @@ const MainWorkspace: React.FC = () => {
               onToggleFavorite={() =>
                 ws.selectedHeroId && ws.handleToggleFavoriteHero(ws.selectedHeroId)
               }
-              onOpenInAugmentDex={(aid) => {
-                setDexFocusAugmentId(aid)
-                setMainView('augments')
-              }}
+              onOpenInAugmentDex={jumpToAugment}
             />
           ) : null}
         </div>
@@ -196,10 +199,7 @@ const MainWorkspace: React.FC = () => {
           ws.setSelectedHeroId(hid)
           setMainView('heroes')
         }}
-        onSelectAugment={(aid) => {
-          setDexFocusAugmentId(aid)
-          setMainView('augments')
-        }}
+        onSelectAugment={jumpToAugment}
         onSelectSetting={(section) => {
           setSettingsSection(section)
           setMainView('settings')

@@ -22,13 +22,41 @@ function countRow(value: unknown, length: number): boolean {
     value.slice(1, length).every((v) => typeof v === 'number' && Number.isFinite(v))
 }
 
+function validBoundEvidence(ev: unknown): boolean {
+  if (ev === undefined) return true
+  if (!record(ev)) return false
+  if (ev.style !== undefined && typeof ev.style !== 'string') return false
+  if (ev.styleHolders !== undefined && (typeof ev.styleHolders !== 'number' || !Number.isFinite(ev.styleHolders))) return false
+  if (ev.lowSample !== undefined && typeof ev.lowSample !== 'boolean') return false
+  return true
+}
+
+function validTopShoes(val: unknown): boolean {
+  if (val === undefined) return true
+  return Array.isArray(val) && val.every((s) => record(s) && fields(s, ['itemId'], ['pickRate', 'winRate']))
+}
+
+function validAvailableDatasets(val: unknown): boolean {
+  if (val === undefined) return true
+  return Array.isArray(val) && val.every((d) =>
+    record(d) &&
+    fields(d, ['id', 'patch', 'mode', 'modeLabel', 'path'], ['matchesValid']) &&
+    typeof d.bandsAvailable === 'boolean' &&
+    (d.activeBand === 'all' || d.activeBand === 'high') &&
+    (d.snapshotAt === undefined || typeof d.snapshotAt === 'string')
+  )
+}
+
 /** Reject unusable cached snapshots before they reach scoring or renderer bootstrap. */
 export function parseSeedBundle(value: unknown): SeedBundle | null {
   if (!record(value) || !record(value.meta) ||
       !fields(value.meta, ['patch', 'mode', 'modeLabel', 'snapshotAt'], ['seq', 'matchesValid'])) return null
+  if (value.meta.activeBand !== undefined && value.meta.activeBand !== 'all' && value.meta.activeBand !== 'high') return null
+  if (!validAvailableDatasets(value.meta.availableDatasets)) return null
   if (!catalog(value.heroes, (h) => fields(h,
     ['id', 'alias', 'name', 'title', 'avatarUrl', 'pinyinFull', 'pinyinInitials'],
     ['games', 'wins', 'winRate', 'smoothedWinRate', 'pickRate', 'rank']) && strings(h.roles) &&
+    validTopShoes(h.topShoes) &&
     ['AD', 'AP', 'MIXED', 'TANK'].includes(String(h.damageType)) &&
     ['T0', 'T1', 'T2', 'T3', 'T4'].includes(String(h.tier)))) return null
   if (!catalog(value.augments, (a) => fields(a, ['id', 'name', 'desc', 'iconUrl', 'pinyinFull', 'pinyinInitials']) &&
@@ -41,6 +69,7 @@ export function parseSeedBundle(value: unknown): SeedBundle | null {
     fields(r, [], ['games', 'winRate', 'pickRate']) && typeof r.ordered === 'boolean')) return null
   if (!record(value.heroAugmentItems) || !Object.values(value.heroAugmentItems).every((table) =>
     rowTable(table, (r) => Array.isArray(r) && typeof r[0] === 'string' && typeof r[1] === 'string' &&
-      typeof r[2] === 'number' && Number.isFinite(r[2]) && typeof r[3] === 'number' && Number.isFinite(r[3])))) return null
+      typeof r[2] === 'number' && Number.isFinite(r[2]) && typeof r[3] === 'number' && Number.isFinite(r[3]) &&
+      validBoundEvidence(r[4])))) return null
   return value as unknown as SeedBundle
 }

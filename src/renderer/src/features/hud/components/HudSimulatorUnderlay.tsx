@@ -76,9 +76,9 @@ export const HudSimulatorUnderlay: React.FC<{
           <div
             style={{
               transform: `scale(${clamp(hudUiScale, 0.8, 1.8)})`,
-              transformOrigin: 'top right'
+              transformOrigin: hasThreePick ? 'top left' : 'top right'
             }}
-            className="absolute top-2.5 right-3 z-10 px-2.5 py-1 rounded bg-[#091322]/90 border border-[#0AC8B9]/45 text-[11px] text-[#5CF2E5] font-mono"
+            className={`absolute top-2.5 ${hasThreePick ? 'left-3' : 'right-3'} z-10 px-2.5 py-1 rounded bg-[#091322]/90 border border-[#0AC8B9]/45 text-[11px] text-[#5CF2E5] font-mono`}
           >
             模拟客户区 {viewportW}×{viewportH} ({(viewportW / viewportH).toFixed(2)}:1) · UI缩放{' '}
             {hudUiScale.toFixed(2)}x
@@ -197,6 +197,7 @@ export const HudSimulatorUnderlay: React.FC<{
               return (
                 <React.Fragment key={`wire-card-${slot.slotIndex}`}>
                   <div
+                    data-hud-interactive="1"
                     onMouseEnter={enterInteractive}
                     onMouseLeave={leaveInteractive}
                     style={{
@@ -276,6 +277,8 @@ export const HudSimulatorUnderlay: React.FC<{
                   </div>
 
                   <button
+                    type="button"
+                    data-hud-interactive="1"
                     onMouseEnter={enterInteractive}
                     onMouseLeave={leaveInteractive}
                     onClick={() => window.hexbuddy.rerollSimSlot(slot.slotIndex)}

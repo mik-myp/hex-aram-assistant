@@ -2,45 +2,50 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+function matchChangelogSection(changelogText, matcher) {
+  const lines = changelogText.split(/\r?\n/)
+  let capturing = false
+  const collected = []
+
+  for (const line of lines) {
+    if (/^##\s+\[/.test(line)) {
+      if (capturing) break
+      if (matcher(line)) {
+        capturing = true
+        continue
+      }
+    } else if (capturing) {
+      collected.push(line)
+    }
+  }
+
+  const body = collected
+    .join('\n')
+    .replace(/^\s*---\s*$/gm, '')
+    .trim()
+  return body.length > 0 ? body : null
+}
+
+/**
+ * Strictly extracts the exact Markdown section for `rawVersion` without falling back to `[Unreleased]`.
+ */
+export function extractExactChangelogSection(changelogText, rawVersion) {
+  const cleanVer = (rawVersion || '').trim().replace(/^[vV]/, '')
+  if (!cleanVer) return null
+  const escaped = cleanVer.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const exactRegex = new RegExp(`^##\\s+\\[v?${escaped}\\]`, 'i')
+  return matchChangelogSection(changelogText, (h) => exactRegex.test(h))
+}
+
 /**
  * Extracts the Markdown release notes body for a given tag/version (e.g. `v0.4.0` or `0.4.0`)
  * from `CHANGELOG.md`. Falls back to `[Unreleased]` if an exact version section is not found.
  */
 export function extractChangelogSection(changelogText, rawVersion) {
-  const cleanVer = (rawVersion || '').trim().replace(/^[vV]/, '')
-  const lines = changelogText.split(/\r?\n/)
+  const exactMatch = extractExactChangelogSection(changelogText, rawVersion)
+  if (exactMatch) return exactMatch
 
-  const matchSection = (matcher) => {
-    let capturing = false
-    const collected = []
-
-    for (const line of lines) {
-      if (/^##\s+\[/.test(line)) {
-        if (capturing) break
-        if (matcher(line)) {
-          capturing = true
-          continue
-        }
-      } else if (capturing) {
-        collected.push(line)
-      }
-    }
-
-    const body = collected
-      .join('\n')
-      .replace(/^\s*---\s*$/gm, '')
-      .trim()
-    return body.length > 0 ? body : null
-  }
-
-  if (cleanVer) {
-    const escaped = cleanVer.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    const exactRegex = new RegExp(`^##\\s+\\[v?${escaped}\\]`, 'i')
-    const exactMatch = matchSection((h) => exactRegex.test(h))
-    if (exactMatch) return exactMatch
-  }
-
-  const unreleasedMatch = matchSection((h) => /^##\s+\[unreleased\]/i.test(h))
+  const unreleasedMatch = matchChangelogSection(changelogText, (h) => /^##\s+\[unreleased\]/i.test(h))
   if (unreleasedMatch) return unreleasedMatch
 
   return `HexBuddy ${rawVersion || '新版本'} 发布（100% 纯只读安全模式）。`
@@ -62,20 +67,27 @@ const RELEASE_FOOTER = `
 
 /** Returns every released version tag (e.g. `v0.4.0`) that has its own section in CHANGELOG.md. */
 export function listChangelogVersions(changelogText) {
-  return [...changelogText.matchAll(/^##\s+\[v?(\d+\.\d+\.\d+[^\]]*)\]/gim)].map((m) => `v${m[1]}`)
+  return [...changelogText.matchAll(/^##\s+\[v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\]/gim)].map(
+    (m) => `v${m[1]}`
+  )
 }
 
 /**
- * Builds the GitHub Release body for a tag. Strict: throws if the exact version section is missing,
+ * Builds the GitHub Release body for a tag. Strict: throws if the exact version section is missing or empty,
  * so CI fails loudly instead of publishing a placeholder body.
  */
 export function buildReleaseBody(changelogText, rawVersion) {
   const cleanVer = (rawVersion || '').trim().replace(/^[vV]/, '')
   if (!cleanVer) throw new Error('[extract-changelog] Missing version/tag argument')
-  if (!listChangelogVersions(changelogText).includes(`v${cleanVer}`)) {
+  const versions = listChangelogVersions(changelogText)
+  if (!versions.some((v) => v.toLowerCase() === `v${cleanVer.toLowerCase()}`)) {
     throw new Error(`[extract-changelog] CHANGELOG.md has no "## [v${cleanVer}]" section`)
   }
-  return extractChangelogSection(changelogText, cleanVer) + RELEASE_FOOTER.replaceAll('{ver}', cleanVer)
+  const exactSection = extractExactChangelogSection(changelogText, cleanVer)
+  if (!exactSection) {
+    throw new Error(`[extract-changelog] CHANGELOG.md section "## [v${cleanVer}]" is empty`)
+  }
+  return exactSection + RELEASE_FOOTER.replaceAll('{ver}', cleanVer)
 }
 
 if (isCliEntry) {

@@ -1,11 +1,18 @@
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { app } from 'electron'
 import type { LocalMatchHistoryRecord, LocalMatchHistorySummary } from '@shared/types'
 import { logDiag } from '../logger/diagLogger'
 
 const MAX_HISTORY_RECORDS = 100
+let historyQueue: Promise<void> = Promise.resolve()
+
+function enqueueHistory<T>(fn: () => Promise<T>): Promise<T> {
+  const next = historyQueue.then(fn)
+  historyQueue = next.then(() => {}, () => {})
+  return next
+}
 
 function getHistoryPath(): string | null {
   if (typeof app?.getPath !== 'function') return null
@@ -64,7 +71,7 @@ export function summarizeMatchHistoryRecords(
   }
 }
 
-export async function readLocalMatchHistory(): Promise<LocalMatchHistoryRecord[]> {
+async function readHistoryUnlocked(): Promise<LocalMatchHistoryRecord[]> {
   const p = getHistoryPath()
   if (!p || !existsSync(p)) return []
   try {
@@ -75,48 +82,58 @@ export async function readLocalMatchHistory(): Promise<LocalMatchHistoryRecord[]
   }
 }
 
+export function readLocalMatchHistory(): Promise<LocalMatchHistoryRecord[]> {
+  return enqueueHistory(() => readHistoryUnlocked())
+}
+
 export async function getLocalMatchHistorySummary(): Promise<LocalMatchHistorySummary> {
   const records = await readLocalMatchHistory()
   return summarizeMatchHistoryRecords(records)
 }
 
-export async function clearLocalMatchHistory(): Promise<LocalMatchHistorySummary> {
-  const p = getHistoryPath()
-  if (p && existsSync(p)) {
-    await rm(p, { force: true }).catch(() => {})
-  }
-  return summarizeMatchHistoryRecords([])
+export function clearLocalMatchHistory(): Promise<LocalMatchHistorySummary> {
+  return enqueueHistory(async () => {
+    const p = getHistoryPath()
+    if (p && existsSync(p)) {
+      await rm(p, { force: true }).catch(() => {})
+    }
+    return summarizeMatchHistoryRecords([])
+  })
 }
 
-export async function appendLocalMatchRecord(
+export function appendLocalMatchRecord(
   record: Omit<LocalMatchHistoryRecord, 'id' | 'endedAt'>
 ): Promise<boolean> {
-  const p = getHistoryPath()
-  if (!p || !record.heroId) return false
-  if (
-    record.durationSec < 60 &&
-    record.pickedAugmentIds.length === 0 &&
-    record.finalItemIds.length === 0
-  ) {
-    return false
-  }
-
-  try {
-    const existing = await readLocalMatchHistory()
-    const entry: LocalMatchHistoryRecord = {
-      id: `${Date.now()}-${record.heroId}`,
-      endedAt: new Date().toISOString(),
-      ...record
+  return enqueueHistory(async () => {
+    const p = getHistoryPath()
+    if (!p || !record.heroId) return false
+    if (
+      record.durationSec < 60 &&
+      record.pickedAugmentIds.length === 0 &&
+      record.finalItemIds.length === 0
+    ) {
+      return false
     }
-    const next = [entry, ...existing].slice(0, MAX_HISTORY_RECORDS)
-    await mkdir(dirname(p), { recursive: true })
-    await writeFile(p, JSON.stringify(next, null, 2), 'utf-8')
-    logDiag(
-      'HISTORY',
-      `Recorded local match: hero=${entry.heroId}, lv=${entry.finalLevel}, augs=${entry.pickedAugmentIds.length}, dur=${entry.durationSec}s`
-    )
-    return true
-  } catch {
-    return false
-  }
+
+    try {
+      const existing = await readHistoryUnlocked()
+      const entry: LocalMatchHistoryRecord = {
+        id: `${Date.now()}-${record.heroId}`,
+        endedAt: new Date().toISOString(),
+        ...record
+      }
+      const next = [entry, ...existing].slice(0, MAX_HISTORY_RECORDS)
+      const tmpPath = `${p}.tmp`
+      await mkdir(dirname(p), { recursive: true })
+      await writeFile(tmpPath, JSON.stringify(next, null, 2), 'utf-8')
+      await rename(tmpPath, p)
+      logDiag(
+        'HISTORY',
+        `Recorded local match: hero=${entry.heroId}, lv=${entry.finalLevel}, augs=${entry.pickedAugmentIds.length}, dur=${entry.durationSec}s`
+      )
+      return true
+    } catch {
+      return false
+    }
+  })
 }

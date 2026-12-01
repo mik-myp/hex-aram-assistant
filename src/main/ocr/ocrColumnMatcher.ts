@@ -35,15 +35,15 @@ export function matchWordsAdaptiveColumns(
     .sort((a, b) => a.x0 - b.x0)
 
   const gapThreshold = Math.max(20, maxX * 0.055)
-  const clusters: Array<{ text: string; cx: number }> = []
+  const clusters: Array<{ text: string; x0: number; x1: number }> = []
   for (const wd of sortedWords) {
     const t = wd.t.trim()
     const prev = clusters[clusters.length - 1]
-    if (!prev || wd.x0 - prev.cx > gapThreshold) {
-      clusters.push({ text: t, cx: (wd.x0 + wd.x1) / 2 })
+    if (!prev || wd.x0 - prev.x1 > gapThreshold) {
+      clusters.push({ text: t, x0: wd.x0, x1: wd.x1 })
     } else {
       prev.text += t
-      prev.cx = (prev.cx + (wd.x0 + wd.x1) / 2) / 2
+      prev.x1 = Math.max(prev.x1, wd.x1)
     }
   }
 
@@ -52,9 +52,10 @@ export function matchWordsAdaptiveColumns(
     const m = matchAugmentsFromOcrText([cl.text], augments, 1)
     const id = m.matchedIds[0]
     if (!id || hits.some((h) => h.id === id)) continue
+    const cx = (cl.x0 + cl.x1) / 2
     const gameCx = geomHint
-      ? geomHint.stripOriginX + cl.cx / Math.max(0.01, geomHint.stripScale)
-      : cl.cx
+      ? geomHint.stripOriginX + cx / Math.max(0.01, geomHint.stripScale)
+      : cx
     hits.push({ id, conf: m.confidence, gameCx })
   }
 

@@ -187,8 +187,12 @@ export const GeneralSection: React.FC<GeneralSectionProps> = ({
                 variant="secondary"
                 size="sm"
                 onClick={async () => {
-                  const res = await window.hexbuddy.exportConfigFile()
-                  if (res.ok) onNotify(res.message)
+                  try {
+                    const res = await window.hexbuddy.exportConfigFile()
+                    if (res.message !== '已取消导出') onNotify(res.message)
+                  } catch {
+                    onNotify('导出配置失败，请重试')
+                  }
                 }}
               >
                 <FileDown data-icon="inline-start" />
@@ -198,9 +202,13 @@ export const GeneralSection: React.FC<GeneralSectionProps> = ({
                 variant="secondary"
                 size="sm"
                 onClick={async () => {
-                  const res = await window.hexbuddy.importConfigFile()
-                  if (res.ok) onImportedConfig(res)
-                  if (res.message !== '已取消导入') onNotify(res.message)
+                  try {
+                    const res = await window.hexbuddy.importConfigFile()
+                    if (res.ok) onImportedConfig(res)
+                    if (res.message !== '已取消导入') onNotify(res.message)
+                  } catch {
+                    onNotify('导入配置失败，请检查文件格式')
+                  }
                 }}
               >
                 <FileUp data-icon="inline-start" />
@@ -213,7 +221,7 @@ export const GeneralSection: React.FC<GeneralSectionProps> = ({
             <div className="min-w-0 flex-1">
               <div className="text-xs font-semibold text-foreground">恢复出厂默认设置</div>
               <p className="text-2xs text-muted-foreground mt-0.5">
-                将 HUD 缩放、透明度、坐标微调偏移、默认心态及全局快捷键重置为初始推荐值
+                将 HUD 缩放、透明度、坐标微调偏移、常玩定位偏好及全局快捷键重置为初始推荐值
               </p>
             </div>
 
@@ -225,16 +233,20 @@ export const GeneralSection: React.FC<GeneralSectionProps> = ({
               <AlertDialogContent>
                 <AlertDialogTitle>确认恢复出厂默认设置？</AlertDialogTitle>
                 <AlertDialogDescription>
-                  此操作会将 HUD 缩放、透明度、坐标微调偏移、默认心态及全局快捷键重置为初始推荐状态。
+                  此操作会将 HUD 缩放、透明度、坐标微调偏移、常玩定位偏好及全局快捷键重置为初始推荐状态。
                 </AlertDialogDescription>
                 <div className="flex justify-end gap-2 pt-2">
                   <AlertDialogClose render={<Button variant="secondary" />}>取消</AlertDialogClose>
                   <Button
                     variant="destructive"
                     onClick={async () => {
-                      await onResetAll()
-                      setResetDialogOpen(false)
-                      onNotify('已恢复全部默认设置')
+                      try {
+                        await onResetAll()
+                        setResetDialogOpen(false)
+                        onNotify('已恢复全部默认设置')
+                      } catch {
+                        onNotify('恢复默认设置失败，请重试')
+                      }
                     }}
                   >
                     确认重置

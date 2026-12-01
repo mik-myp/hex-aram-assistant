@@ -30,35 +30,58 @@ function showHudForCardsImmediately(): void {
   ensureHudTopmost(runtime.hudWindow)
 }
 
+function flushCompletedMatchHistory(): void {
+  if (!runtime.wasLiveInGame || !runtime.eligibleMatchForHistory || !runtime.gameState.myHeroId) {
+    return
+  }
+  const wallSec = Math.max(0, Math.round((Date.now() - runtime.matchEnteredAt) / 1000))
+  const stats = runtime.lastLiveMatchStats
+  const durationSec = stats && stats.gameTimeSec > 0 ? stats.gameTimeSec : wallSec
+  appendLocalMatchRecord({
+    durationSec,
+    heroId: runtime.gameState.myHeroId,
+    finalLevel: runtime.gameState.currentLevel,
+    pickedAugmentIds: [...runtime.gameState.pickedAugmentIds],
+    finalItemIds: [...runtime.gameState.currentItemIds],
+    kills: stats?.kills,
+    deaths: stats?.deaths,
+    assists: stats?.assists,
+    result: stats?.result ?? 'unknown'
+  }).catch(() => {})
+  runtime.lastLiveMatchStats = null
+  runtime.eligibleMatchForHistory = false
+}
+
 export async function triggerManualHudOcr(): Promise<ExtendedOcrResult> {
   const restriction = modeRestriction(runtime.gameState)
   if (restriction) throw new Error(restriction)
-  toggleSpatialHud(true, true)
-  syncHudBoundsToLeagueWindow(true)
-  const bundle = syncService.getBundle()
-  const token = selectionToken(runtime.gameState)
-  const result = await captureScreenAndRecognizeAugments(
-    bundle.augments,
-    runtime.lastTrackedDipBounds,
-    runtime.currentPrefs.ocrEngineMode,
-    { mode: 'manual', trackedPhysicalBounds: runtime.lastTrackedPhysicalBounds }
-  )
-  if (result.matchedAugmentIds.length > 0 && token === selectionToken(runtime.gameState)) {
-    runtime.emptyOfferScans = 0
-    pendingOpenOfferKey = ''
-    pendingUpdateOfferKey = ''
-    // Manual OCR does not update the automatic signature; discard an older empty strip.
-    resetAutoOcrVisualCache()
-    runtime.gameState = observeAugmentOffer(runtime.gameState, result.matchedAugmentIds, result.cardSlots)
-    showHudForCardsImmediately()
-    broadcastGameState()
-  }
-  for (const win of [runtime.mainWindow, runtime.hudWindow]) {
-    if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) {
-      win.webContents.send('ocr:result', result)
+  if (runtime.ocrBusy) throw new Error('正在识别中，请稍候重试')
+  runtime.ocrBusy = true
+  try {
+    toggleSpatialHud(true, true)
+    syncHudBoundsToLeagueWindow(true)
+    const bundle = syncService.getBundle()
+    const token = selectionToken(runtime.gameState)
+    const result = await captureScreenAndRecognizeAugments(
+      bundle.augments,
+      runtime.lastTrackedDipBounds,
+      runtime.currentPrefs.ocrEngineMode,
+      { mode: 'manual', trackedPhysicalBounds: runtime.lastTrackedPhysicalBounds }
+    )
+    if (result.matchedAugmentIds.length > 0 && token === selectionToken(runtime.gameState)) {
+      runtime.emptyOfferScans = 0
+      pendingOpenOfferKey = ''
+      pendingUpdateOfferKey = ''
+      // Manual OCR does not update the automatic signature; discard an older empty strip.
+      resetAutoOcrVisualCache()
+      runtime.gameState = observeAugmentOffer(runtime.gameState, result.matchedAugmentIds, result.cardSlots)
+      showHudForCardsImmediately()
+      broadcastGameState()
     }
+    return result
+  } finally {
+    runtime.ocrBusy = false
   }
-  return result
 }
 
 export async function tickSpatialVisionAndCursor(): Promise<void> {
@@ -235,6 +258,7 @@ export function recomputeRealGameState(): void {
     const enteredNewMatch = !runtime.wasLiveInGame || runtime.gameState.connectionMode === 'simulator' ||
       Boolean(support.gameId && runtime.liveGameId && support.gameId !== runtime.liveGameId)
     if (enteredNewMatch) {
+      if (runtime.wasLiveInGame) flushCompletedMatchHistory()
       runtime.liveGameId = null
       runtime.eligibleMatchForHistory = false
       runtime.matchEnteredAt = Date.now()
@@ -254,14 +278,16 @@ export function recomputeRealGameState(): void {
         'LIVE',
         `Entered live match (hero=${runtime.latestLive.myHeroId}, lv=${runtime.latestLive.currentLevel})`
       )
-      if (
-        support.status === 'supported' && runtime.currentPrefs.releaseMainOnMatch !== false &&
-        runtime.mainWindow &&
-        !runtime.mainWindow.isDestroyed()
-      ) {
-        runtime.mainWindow.destroy()
-        runtime.mainWindow = null
-      }
+    }
+    if (
+      support.status === 'supported' &&
+      (enteredNewMatch || becameSupported) &&
+      runtime.currentPrefs.releaseMainOnMatch !== false &&
+      runtime.mainWindow &&
+      !runtime.mainWindow.isDestroyed()
+    ) {
+      runtime.mainWindow.destroy()
+      runtime.mainWindow = null
     }
     if (runtime.wasDeadInLive && !runtime.latestLive.isDead) {
       runtime.lastRespawnedAt = Date.now()
@@ -330,7 +356,9 @@ export function recomputeRealGameState(): void {
       runtime.gameState.augmentSelection = unobservedSelection(runtime.latestLive.currentLevel)
     }
   } else if (runtime.latestLcu?.inChampSelect) {
+    flushCompletedMatchHistory()
     runtime.wasLiveInGame = false
+    runtime.liveGameId = null
     const enteredChampSelect = !runtime.wasInChampSelect
     if (enteredChampSelect) {
       runtime.closedOfferMilestones.clear()
@@ -372,23 +400,7 @@ export function recomputeRealGameState(): void {
       cardSlots: []
     }
   } else {
-    if (runtime.wasLiveInGame && runtime.eligibleMatchForHistory && runtime.gameState.myHeroId) {
-      const wallSec = Math.max(0, Math.round((Date.now() - runtime.matchEnteredAt) / 1000))
-      const stats = runtime.lastLiveMatchStats
-      const durationSec = stats && stats.gameTimeSec > 0 ? stats.gameTimeSec : wallSec
-      appendLocalMatchRecord({
-        durationSec,
-        heroId: runtime.gameState.myHeroId,
-        finalLevel: runtime.gameState.currentLevel,
-        pickedAugmentIds: [...runtime.gameState.pickedAugmentIds],
-        finalItemIds: [...runtime.gameState.currentItemIds],
-        kills: stats?.kills,
-        deaths: stats?.deaths,
-        assists: stats?.assists,
-        result: stats?.result ?? 'unknown'
-      }).catch(() => {})
-      runtime.lastLiveMatchStats = null
-    }
+    flushCompletedMatchHistory()
     runtime.wasLiveInGame = false
     runtime.liveGameId = null
     runtime.eligibleMatchForHistory = false

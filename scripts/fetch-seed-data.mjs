@@ -55,7 +55,7 @@ function cleanAugmentDesc(rawDesc, dataValues = {}) {
       const num = mult100 ? val * 100 : val
       return Number.isInteger(num) ? String(num) : Number(num.toFixed(1)).toString()
     }
-    return ''
+    return '一定'
   })
 
   // Clean Riot inline icon tokens (%i:scaleCrit%, etc.) and leftover @Var@ placeholders

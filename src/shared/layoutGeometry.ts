@@ -126,8 +126,8 @@ export function computeClientBenchSlotLayout(
   const portraitH = 72 * sy
   const centerX = portraitX + portraitW / 2
   const badgeTopY = portraitY + portraitH + Math.max(3, 5 * sy)
-  // Pitch between centers is 88 * sx; 84 * sx leaves clean 4px @ 1080p gap between all 10 slots!
-  const badgeWidth = Math.max(48, Math.round(84 * sx))
+  // Pitch between centers is 88 * sx; cap strictly below pitch so 10 adjacent slots never overlap even at 1024x576!
+  const badgeWidth = Math.max(36, Math.min(Math.floor(88 * sx - 2), Math.round(84 * sx)))
   const uiScale = clamp(sy, 0.62, 1.8)
 
   return {

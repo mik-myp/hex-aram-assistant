@@ -19,8 +19,8 @@ function Slider<Value extends number | readonly number[] = number>({
       {...props}
     >
       <SliderPrimitive.Control className="flex w-full items-center py-2 cursor-pointer">
-        <SliderPrimitive.Track className="relative h-1.5 w-full grow overflow-hidden rounded-full bg-[#162338] border border-white/10">
-          <SliderPrimitive.Indicator className="h-full bg-accent" />
+        <SliderPrimitive.Track className="relative h-1.5 w-full grow rounded-full bg-[#162338] border border-white/10">
+          <SliderPrimitive.Indicator className="h-full rounded-full bg-accent" />
           {Array.from({ length: thumbCount }).map((_, idx) => (
             <SliderPrimitive.Thumb
               key={idx}

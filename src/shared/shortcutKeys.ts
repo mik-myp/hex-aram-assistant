@@ -9,8 +9,14 @@ export interface ShortcutKeyEvent {
   isComposing?: boolean
 }
 
+const IGNORED_SHORTCUT_KEYS = new Set([
+  'Control', 'Shift', 'Alt', 'AltGraph', 'Meta', 'OS',
+  'CapsLock', 'NumLock', 'ScrollLock', 'ContextMenu',
+  'Dead', 'Process', 'Unidentified'
+])
+
 export function keyboardEventToAccelerator(event: ShortcutKeyEvent): string | null {
-  if (event.repeat || event.isComposing || ['Control', 'Shift', 'Alt', 'Meta', 'Dead', 'Process', 'Unidentified'].includes(event.key)) return null
+  if (event.repeat || event.isComposing || IGNORED_SHORTCUT_KEYS.has(event.key)) return null
   const modifiers: string[] = []
   if (event.ctrlKey) modifiers.push('Control')
   if (event.metaKey) modifiers.push('Super')

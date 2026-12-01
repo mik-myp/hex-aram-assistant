@@ -64,6 +64,9 @@ function matchIconsForCardCount(
   }
   if (majorityRarity) {
     for (const { slotIndex, rect } of localRects) {
+      if (rect.x < -10 || rect.y < -10 || rect.x + rect.width > bandW + 10 || rect.y + rect.height > bandH + 10) {
+        continue
+      }
       const existing = slotMatches.get(slotIndex)
       if (existing?.confident) continue
       const refined = matchIconSlotFromBuffer(
@@ -190,17 +193,24 @@ export function mergeIconAndOcrPasses(
   const ocrMatchesLayout =
     ocrPass && (!ocrPass.totalSlots || ocrPass.totalSlots === totalSlots) ? ocrPass : null
 
+  // Pass 1: exact/strong OCR title hits claim their slots first so an earlier icon misread cannot steal an OCR ID.
   for (let i = 0; i < totalSlots; i++) {
     const col = i as AugmentOfferSlotIndex
-    const iconHit = iconMatchesLayout?.slotMatches.get(col)
     const ocrId = ocrMatchesLayout?.slotMap.get(col)
+    if (!ocrId || usedIds.has(ocrId)) continue
+    const iconHit = iconMatchesLayout?.slotMatches.get(col)
+    slotMap.set(col, ocrId)
+    usedIds.add(ocrId)
+    const baseOcrConf = ocrMatchesLayout?.avgConf || 0.84
+    confSum += iconHit?.augmentId === ocrId ? Math.min(0.99, baseOcrConf + 0.1) : baseOcrConf
+  }
 
-    if (ocrId && !usedIds.has(ocrId)) {
-      slotMap.set(col, ocrId)
-      usedIds.add(ocrId)
-      const baseOcrConf = ocrMatchesLayout?.avgConf || 0.84
-      confSum += iconHit?.augmentId === ocrId ? Math.min(0.99, baseOcrConf + 0.1) : baseOcrConf
-    } else if (iconHit && iconHit.confident && !usedIds.has(iconHit.augmentId)) {
+  // Pass 2: fill any remaining empty slots with confident icon matches that do not collide with OCR IDs.
+  for (let i = 0; i < totalSlots; i++) {
+    const col = i as AugmentOfferSlotIndex
+    if (slotMap.has(col)) continue
+    const iconHit = iconMatchesLayout?.slotMatches.get(col)
+    if (iconHit && iconHit.confident && !usedIds.has(iconHit.augmentId)) {
       slotMap.set(col, iconHit.augmentId)
       usedIds.add(iconHit.augmentId)
       confSum += iconHit.score

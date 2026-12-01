@@ -232,15 +232,19 @@ export function evaluateSituationalAugments(
 
       // 3. Live purchased-item trajectory alignment
       if (!hasConflict && ctx.inferredFromItems) {
-        if (ctx.builtTankCount >= 1 && traits.isTankCard) {
+        if (ctx.effectiveStyle === 'TANK' && ctx.builtTankCount >= 1 && traits.isTankCard) {
           factors.push({ deltaPoints: 2, tag: '🛡️ 契合已出肉装', reason: '已走坦克装路线，最大化生命/双抗联动', priority: 64 })
-        } else if (ctx.builtBurnCount >= 1 && (meta.tags.includes('burn') || meta.tags.includes('haste'))) {
+        } else if (ctx.effectiveStyle === 'AP' && ctx.builtBurnCount >= 1 && (meta.tags.includes('burn') || meta.tags.includes('haste'))) {
           factors.push({ deltaPoints: 2.2, tag: '🔥 放大灼烧出装', reason: '与已出灼烧/法强装备形成持续融化链', priority: 64 })
-        } else if (ctx.builtApCount >= 1 && traits.isApFriendly) {
+        } else if (ctx.effectiveStyle === 'AP' && ctx.builtApCount >= 1 && traits.isApFriendly) {
           factors.push({ deltaPoints: 1.8, tag: '✨ 契合已出法强装', reason: '本局已走 AP 输出路线，伤害收益放大', priority: 60 })
-        } else if ((ctx.builtAdCritCount >= 1 || ctx.builtOnHitCount >= 1) && traits.isAdFriendly) {
+        } else if (ctx.effectiveStyle === 'SUPPORT' && ctx.builtSupportCount >= 1 && meta.tags.some((t) => ['heal', 'shield', 'haste'].includes(t))) {
+          factors.push({ deltaPoints: 1.8, tag: '💚 契合已出辅助装', reason: '已走辅助续航装路线，治疗护盾收益放大', priority: 60 })
+        } else if (ctx.effectiveStyle === 'AD_CASTER' && ctx.builtAdCasterCount >= 1 && (meta.tags.includes('haste') || traits.isAdFriendly)) {
+          factors.push({ deltaPoints: 1.8, tag: '⚔️ 契合已出技能物理装', reason: '与已出技能冷却物理装高度契合', priority: 60 })
+        } else if ((ctx.effectiveStyle === 'AD_CRIT' || ctx.effectiveStyle === 'AD_ONHIT') && (ctx.builtAdCritCount >= 1 || ctx.builtOnHitCount >= 1) && traits.isAdFriendly) {
           factors.push({ deltaPoints: 1.8, tag: '⚔️ 契合已出物理装', reason: '与已出暴击/攻速特效装高度契合', priority: 60 })
-        } else if (ctx.builtTankCount >= 2 && traits.isFragilePenalty) {
+        } else if (ctx.effectiveStyle === 'TANK' && ctx.builtTankCount >= 2 && traits.isFragilePenalty) {
           factors.push({ deltaPoints: -2.8, tag: '⚠️ 与已出肉装背离', reason: '已出多件肉装，再拿脆皮增伤互相抵消', priority: 66 })
         }
       }
@@ -385,7 +389,7 @@ export function evaluateSituationalAugments(
         rankingScore: Number((baseline + adjustment).toFixed(2)),
         ruleAdjustment: Number(adjustment.toFixed(2)),
         verdict: effectiveVerdict,
-        verdictLabel: stat?.verdictLabel || '可用',
+        verdictLabel: hasConflict ? '避坑 · 机制冲突' : stat?.verdictLabel || '可用',
         primaryTag,
         comboName,
         userPreference,

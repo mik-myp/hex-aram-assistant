@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { join, normalize, resolve } from 'node:path'
+import { dirname, join, normalize, resolve } from 'node:path'
 import { PRODUCTION_ENTRIES, verifyPackagedEntries } from './packaged-entries.mjs'
 
 const root = resolve(import.meta.dirname, '..')
@@ -13,13 +13,23 @@ const appLibRequire = createRequire(builderRequire.resolve('app-builder-lib/pack
 const asar = appLibRequire('@electron/asar')
 const mac = process.platform === 'darwin'
 if (!mac && process.platform !== 'win32') throw new Error('Packaged QA currently supports macOS and Windows')
-const packageDir = resolve(process.argv[2] || (mac
+const cliArgs = process.argv.slice(2)
+let customReportPath = null
+const positionalArgs = []
+for (let i = 0; i < cliArgs.length; i++) {
+  if (cliArgs[i] === '--report' && cliArgs[i + 1]) {
+    customReportPath = resolve(cliArgs[++i])
+  } else {
+    positionalArgs.push(cliArgs[i])
+  }
+}
+const packageDir = resolve(positionalArgs[0] || (mac
   ? join(root, 'release', process.arch === 'x64' ? 'mac' : `mac-${process.arch}`, 'HexBuddy.app')
   : join(root, 'release', 'win-unpacked')))
 const resources = join(packageDir, ...(mac ? ['Contents', 'Resources'] : ['resources']))
 const executable = join(packageDir, ...(mac ? ['Contents', 'MacOS', 'HexBuddy'] : ['HexBuddy.exe']))
 const archive = join(resources, 'app.asar')
-const reportDir = join(root, '.qa', `package-${process.platform}-${process.arch}`)
+const reportPath = customReportPath || join(root, '.qa', `package-${process.platform}-${process.arch}`, 'report.json')
 const temporary = await mkdtemp(join(tmpdir(), 'hexbuddy-packaged-'))
 const checks = []
 try {
@@ -64,8 +74,8 @@ try {
   process.exitCode = 1
 } finally {
   const report = { packageDir, checks }
-  await mkdir(reportDir, { recursive: true })
-  await writeFile(join(reportDir, 'report.json'), JSON.stringify(report, null, 2))
+  await mkdir(dirname(reportPath), { recursive: true })
+  await writeFile(reportPath, JSON.stringify(report, null, 2))
   await rm(temporary, { recursive: true, force: true })
   console.log(JSON.stringify(report, null, 2))
 }

@@ -1,4 +1,4 @@
-import { app, globalShortcut, Menu } from 'electron'
+import { app, globalShortcut, Menu, session } from 'electron'
 import { ReadOnlyLcuWatcher } from './game/lcuWatcher'
 import { ReadOnlyLiveWatcher } from './game/liveWatcher'
 import { readGameflowMode } from './game/modeProbe'
@@ -64,6 +64,23 @@ if (!gotSingleInstanceLock) {
   app.whenReady().then(async () => {
     if (process.platform !== 'darwin') {
       Menu.setApplicationMenu(null)
+    }
+
+    if (!process.env.ELECTRON_RENDERER_URL) {
+      session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+        if (details.url.startsWith('file://')) {
+          callback({
+            responseHeaders: {
+              ...details.responseHeaders,
+              'Content-Security-Policy': [
+                "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'"
+              ]
+            }
+          })
+          return
+        }
+        callback({ responseHeaders: details.responseHeaders })
+      })
     }
 
     await loadSettingsAndPrefs()
@@ -151,7 +168,11 @@ app.on('window-all-closed', () => {
   }
 })
 
-app.on('will-quit', async () => {
+let finalizedQuit = false
+app.on('will-quit', (event) => {
+  if (finalizedQuit) return
+  event.preventDefault()
+  finalizedQuit = true
   globalShortcut.unregisterAll()
   clearHudIdleDestroyTimer()
   if (runtime.hudLoopTimer) clearInterval(runtime.hudLoopTimer)
@@ -159,5 +180,10 @@ app.on('will-quit', async () => {
   runtime.lcuWatcher?.stop()
   runtime.liveWatcher?.stop()
   runtime.tray?.destroy()
-  await terminateOcrWorker()
+  void Promise.race([
+    terminateOcrWorker().catch(() => {}),
+    new Promise<void>((resolve) => setTimeout(resolve, 1500))
+  ]).finally(() => {
+    app.quit()
+  })
 })

@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve, sep } from 'node:path'
 import { app, shell } from 'electron'
 import type { AppUpdateState } from '@shared/types'
 import { isValidUpdateAsset, publishedSha256 } from './updateIntegrity'
@@ -9,7 +9,9 @@ import { downloadVerifiedFile } from './updateDownload'
 import {
   compareSemver,
   fetchFallbackChangelogSection,
+  isSafeReleaseAssetName,
   normalizeVersion,
+  sanitizeReleasePageUrl,
   selectMatchingReleaseAsset,
   type GithubReleaseAsset
 } from './changelogFallback'
@@ -34,11 +36,34 @@ interface GithubLatestRelease {
   assets?: GithubReleaseAsset[]
 }
 
+function resolveUpdateAssetPath(updateDir: string, assetName: string): string | null {
+  if (!isSafeReleaseAssetName(assetName)) return null
+  const base = resolve(updateDir)
+  const target = resolve(base, assetName)
+  return target.startsWith(`${base}${sep}`) ? target : null
+}
+
+const PORTABLE_UPDATE_PS1 = [
+  'param([string]$Source, [string]$Target, [int]$WaitPid)',
+  'try { Wait-Process -Id $WaitPid -Timeout 20 -ErrorAction SilentlyContinue } catch {}',
+  'for ($i = 0; $i -lt 15; $i++) {',
+  '  try {',
+  '    Move-Item -LiteralPath $Source -Destination $Target -Force -ErrorAction Stop',
+  '    Start-Process -FilePath $Target',
+  '    break',
+  '  } catch {',
+  '    Start-Sleep -Seconds 1',
+  '  }',
+  '}',
+  'Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue'
+].join('\r\n')
+
 export class AppUpdateService {
   private state: AppUpdateState
   private selectedAsset: GithubReleaseAsset | null = null
   private listeners = new Set<(state: AppUpdateState) => void>()
   private activeAbort: AbortController | null = null
+  private installing = false
 
   constructor() {
     this.state = {
@@ -147,8 +172,8 @@ export class AppUpdateService {
 
       let existingVerifiedPath: string | null = null
       if (hasUpdate && matchedAsset) {
-        const candidatePath = join(app.getPath('temp'), 'hexbuddy-updates', matchedAsset.name)
-        if (await isValidUpdateAsset(candidatePath, matchedAsset)) {
+        const candidatePath = resolveUpdateAssetPath(join(app.getPath('temp'), 'hexbuddy-updates'), matchedAsset.name)
+        if (candidatePath && await isValidUpdateAsset(candidatePath, matchedAsset)) {
           existingVerifiedPath = candidatePath
         }
       }
@@ -159,7 +184,7 @@ export class AppUpdateService {
         hasUpdate,
         releaseNotes: (data.body || '').trim(),
         publishedAt: data.published_at || null,
-        releasePageUrl: data.html_url || RELEASES_PAGE_URL,
+        releasePageUrl: sanitizeReleasePageUrl(data.html_url, RELEASES_PAGE_URL),
         assetName: matchedAsset?.name || null,
         assetSize: matchedAsset?.size || 0,
         hasVerifiedDigest: Boolean(matchedAsset && publishedSha256(matchedAsset.digest)),
@@ -196,7 +221,7 @@ export class AppUpdateService {
     }
 
     if (process.platform !== 'win32') {
-      shell.openExternal(this.state.releasePageUrl)
+      void shell.openExternal(sanitizeReleasePageUrl(this.state.releasePageUrl, RELEASES_PAGE_URL)).catch(() => {})
       return this.getState()
     }
 
@@ -210,9 +235,12 @@ export class AppUpdateService {
       downloadedFilePath: null, errorMessage: undefined })
 
     const updateDir = join(app.getPath('temp'), 'hexbuddy-updates')
+    const finalPath = resolveUpdateAssetPath(updateDir, asset.name)
+    if (!finalPath) {
+      return this.updateState({ phase: 'error', errorMessage: '更新包文件名无效，已拒绝下载' })
+    }
     try { await mkdir(updateDir, { recursive: true }) }
     catch { return this.updateState({ phase: 'error', errorMessage: '无法创建更新目录，请检查磁盘空间及权限后重试' }) }
-    const finalPath = join(updateDir, asset.name)
     const partPath = `${finalPath}.part`
 
     let lastErr: Error | null = null
@@ -287,6 +315,7 @@ export class AppUpdateService {
   async installDownloadedUpdate(
     prepareQuit: () => void
   ): Promise<{ ok: boolean; message?: string }> {
+    if (this.installing) return { ok: false, message: '正在启动更新安装，请稍候' }
     const filePath = this.state.downloadedFilePath
     if (!filePath || !existsSync(filePath)) {
       return { ok: false, message: '尚未下载更新安装包' }
@@ -297,36 +326,36 @@ export class AppUpdateService {
     }
 
     if (process.platform !== 'win32') {
-      shell.openExternal(this.state.releasePageUrl)
+      void shell.openExternal(sanitizeReleasePageUrl(this.state.releasePageUrl, RELEASES_PAGE_URL)).catch(() => {})
       return { ok: true }
     }
 
+    this.installing = true
     const portableTarget = process.env.PORTABLE_EXECUTABLE_FILE
-    prepareQuit()
-
-    if (portableTarget) {
-      const batPath = join(app.getPath('temp'), 'hexbuddy-updates', 'apply-portable-update.cmd')
-      const script = [
-        '@echo off',
-        'chcp 65001 >nul',
-        'ping 127.0.0.1 -n 3 >nul',
-        `move /Y "${filePath}" "${portableTarget}" >nul`,
-        `start "" "${portableTarget}"`,
-        'del "%~f0"'
-      ].join('\r\n')
-      await writeFile(batPath, script, 'utf-8')
-      const child = spawn('cmd.exe', ['/c', batPath], {
-        detached: true,
-        windowsHide: true,
-        stdio: 'ignore'
-      })
-      child.unref()
-    } else {
-      const child = spawn(filePath, [], {
-        detached: true,
-        stdio: 'ignore'
-      })
-      child.unref()
+    try {
+      if (portableTarget) {
+        const scriptPath = join(app.getPath('temp'), 'hexbuddy-updates', 'apply-portable-update.ps1')
+        await writeFile(scriptPath, PORTABLE_UPDATE_PS1, 'utf-8')
+        const child = spawn(
+          'powershell.exe',
+          [
+            '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+            '-File', scriptPath, '-Source', filePath, '-Target', portableTarget, '-WaitPid', String(process.pid)
+          ],
+          { detached: true, windowsHide: true, stdio: 'ignore' }
+        )
+        child.unref()
+      } else {
+        const child = spawn(filePath, [], {
+          detached: true,
+          stdio: 'ignore'
+        })
+        child.unref()
+      }
+      prepareQuit()
+    } catch {
+      this.installing = false
+      return { ok: false, message: '启动更新安装程序失败，请尝试前往发布页手动更新' }
     }
 
     setTimeout(() => {

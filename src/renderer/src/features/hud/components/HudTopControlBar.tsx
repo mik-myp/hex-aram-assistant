@@ -12,6 +12,7 @@ interface HudTopControlBarProps {
   advice: TacticalAdvice | null
   isChampSelect: boolean
   isSimulator: boolean
+  canShowShoppingDrawer: boolean
   showShoppingDrawer: boolean
   onToggleShoppingDrawer: () => void
   hoveredBar: boolean
@@ -31,13 +32,14 @@ interface HudTopControlBarProps {
 
 export const HudTopControlBar: React.FC<HudTopControlBarProps> = ({
   currentHero, gameState, items, advice, isChampSelect, isSimulator,
-  showShoppingDrawer, onToggleShoppingDrawer, hoveredBar, topBarCenterX, topBarTopPx,
+  canShowShoppingDrawer, showShoppingDrawer, onToggleShoppingDrawer, hoveredBar, topBarCenterX, topBarTopPx,
   hudUiScale, maxPanelHeight, opacityMode, ocrBusy, onManualOcr, actionError, copiedItemTip,
   enterInteractive, leaveInteractive, onCopyShopItemName
 }) => {
   const blocked = hasActiveAugmentOffer(gameState)
   const nextStep = advice?.immediateNextItem || advice?.dynamicBuildPlan.find((step) => !step.owned)
   const nextItem = nextStep ? items[nextStep.itemId] : null
+  const showShoppingControls = canShowShoppingDrawer && !isChampSelect && Boolean(advice) && !blocked
   const containerStyle = blocked
     ? { right: Math.round(12 * hudUiScale), top: topBarTopPx,
         transform: `scale(${hudUiScale})`, transformOrigin: 'top right' }
@@ -50,7 +52,7 @@ export const HudTopControlBar: React.FC<HudTopControlBarProps> = ({
         className={`pointer-events-auto px-2.5 py-1 rounded-full border flex items-center gap-2 shadow-xl ${
           resolveTopPillSurface(opacityMode, hoveredBar || gameState.isDead || isSimulator || showShoppingDrawer)}`}>
         {currentHero && !blocked && <span className="font-semibold text-[#F0E6D2]">{currentHero.name}</span>}
-        {nextItem && nextStep && !isChampSelect && !blocked && (
+        {nextItem && nextStep && showShoppingControls && (
           <span className="flex items-center gap-1.5 border-l border-white/15 pl-2">
             <span className="text-[10px] text-[#94A3B8]">{gameState.isDead ? '下一件' : '预备'}</span>
             <img src={nextItem.iconUrl} alt="" className="w-5 h-5 rounded" />
@@ -59,8 +61,8 @@ export const HudTopControlBar: React.FC<HudTopControlBarProps> = ({
               {nextStep.affordableNow ? '金币够' : `差${nextStep.goldRemaining}金`}</span>}
           </span>
         )}
-        <div className={`flex items-center gap-1 ${blocked ? '' : 'border-l border-white/15 pl-1.5'}`}>
-          {!isChampSelect && advice && !blocked && <button type="button" onClick={onToggleShoppingDrawer}
+        <div className={`flex items-center gap-1 ${blocked || (!currentHero && !showShoppingControls) ? '' : 'border-l border-white/15 pl-1.5'}`}>
+          {showShoppingControls && <button type="button" onClick={onToggleShoppingDrawer}
             aria-label={showShoppingDrawer ? '收起出装' : '展开出装'} title={showShoppingDrawer ? '收起出装' : '展开简要出装'}
             className="px-1.5 py-0.5 rounded-full hover:bg-white/15 text-[#CBD5E1] flex items-center gap-0.5 cursor-pointer">
             {showShoppingDrawer ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}出装
