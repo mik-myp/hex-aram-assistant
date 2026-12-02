@@ -6,6 +6,17 @@ import type {
 import type { BuildRouteDecision, ShoppingAvailability } from './buildTypes'
 
 export interface ThreatRadar {
+  damageEstimateBasis?: string
+  allyAntiHealNames?: string[]
+  allyAntiShieldNames?: string[]
+  allyHasStrongEnchanter?: boolean
+  allyHasNoEngage?: boolean
+  allyFedCarryName?: string | null
+  enemyHealthStackers?: number
+  enemyCcThreat?: number
+  armorFocus?: boolean
+  mrFocus?: boolean
+  killerWarning?: string | null
   enemyAdRatio: number
   enemyApRatio: number
   enemyTankCount: number
@@ -49,6 +60,12 @@ export interface SituationalAugmentEval {
   augmentId: string
   slotIndex?: AugmentOfferSlotIndex
   isRecommendedPick: boolean
+  excluded?: boolean
+  lowSampleRelative?: boolean
+  referenceOnly?: boolean
+  rarityRank?: { rank: number; total: number; label: string }
+  baselineScore?: number
+  adjustmentBuckets?: { combo: number; route: number; team: number; timing: number; conflict: number }
   hasConflict: boolean
   statistics: {
     games: number

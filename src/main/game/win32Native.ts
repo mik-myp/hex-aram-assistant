@@ -12,6 +12,8 @@ export interface KoffiModule {
 }
 
 export interface Win32Bindings {
+  GetAsyncKeyState: (key: number) => number
+  GetCursorPos: (point: { x: number; y: number }) => number
   FindWindowW: (lpClassName: string | null, lpWindowName: string | null) => unknown
   GetClientRect: (
     hWnd: unknown,
@@ -116,6 +118,8 @@ export function getWin32(): Win32Bindings | null {
     }
 
     win32 = {
+      GetAsyncKeyState: user32.func('int16 __stdcall GetAsyncKeyState(int32 vKey)') as Win32Bindings['GetAsyncKeyState'],
+      GetCursorPos: user32.func('int32 __stdcall GetCursorPos(_Out_ WIN32_POINT *point)') as Win32Bindings['GetCursorPos'],
       FindWindowW: user32.func(
         'void * __stdcall FindWindowW(str16 lpClassName, str16 lpWindowName)'
       ) as Win32Bindings['FindWindowW'],

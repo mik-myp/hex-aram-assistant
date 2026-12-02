@@ -1,0 +1,92 @@
+import type { ArchetypeCard, AugmentMeta, GameLiveState, SeedBundle } from '@shared/types'
+import { evaluateSpecialConflicts, findGoldenAugmentCombo } from './augmentCombos'
+import type { GlobalMatchContext } from './matchContext'
+import { completedItemIds } from './itemConstraints'
+import { classifyCardTraits, type ScoreBucket, type ScoreFactor } from './augmentTraits'
+const clamp = (n: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, n))
+
+export function scoreFactors(bundle: SeedBundle, state: GameLiveState, ctx: GlobalMatchContext, meta: AugmentMeta,
+  baseline: number, hasStage: boolean, activeArchetype?: ArchetypeCard | null, preference?: 'favorite' | 'blacklisted') {
+  const tags = [...new Set([...meta.tags, ...bundle.augmentEffects?.[meta.id]?.synergyTags ?? []])]
+  const traits = classifyCardTraits(meta, tags)
+  const factors: ScoreFactor[] = []
+  const add = (bucket: ScoreBucket, deltaPoints: number, reason: string, tag?: string, priority = 50): void => {
+    factors.push({ bucket, deltaPoints, reason, tag, priority })
+  }
+  const conflict = ctx.myHero && evaluateSpecialConflicts(ctx.pickedMetas, meta, ctx.myHero, ctx.isManalessHero)
+  if (conflict) add(conflict.hardConflict ? 'conflict' : 'conflict', conflict.penaltyPoints, conflict.reason, conflict.tag, 100)
+  let comboName: string | undefined
+  const observed = (bundle.heroAugmentCombos?.[ctx.myHero?.id ?? ''] ?? []).filter(row => row.games >= 500 &&
+    row.augmentIds.includes(meta.id) && row.augmentIds.every(id => id === meta.id || state.pickedAugmentIds.includes(id)))
+    .sort((a, b) => b.games - a.games)[0]
+  if (observed) {
+    add('combo', (observed.wins + baseline / 100 * 300) / (observed.games + 300) * 100 - baseline,
+      `同英雄组合观测样本 ${observed.games} 场；相关关系不代表选择收益`, '组合观测参考', 88)
+    comboName = '已观测组合'
+  } else {
+    const golden = findGoldenAugmentCombo(ctx.pickedMetas, meta)
+    if (golden) {
+      comboName = golden.comboName
+      add('combo', golden.bonusPoints, `${golden.reason}；机制推断，非联合胜率`, `⚡ ${comboName}`, 80)
+    } else if (ctx.pickedMetas.some(p => p.tags.some(tag => tag !== 'general' && tags.includes(tag)))) {
+      add('combo', 1, '与已选海克斯同机制标签，尚无联合观测', '同系机制联动', 45)
+    }
+  }
+  const fits = ctx.effectiveStyle === 'TANK' ? traits.isTankCard : ctx.effectiveStyle === 'AP' ? traits.isApFriendly
+    : ctx.effectiveStyle === 'SUPPORT' ? tags.some(tag => ['heal', 'shield', 'haste'].includes(tag))
+      : ctx.effectiveStyle === 'AD_CASTER' ? tags.includes('haste') : traits.isAdFriendly
+  if (completedItemIds(bundle, state.currentItemIds).length > 0 || ctx.route.source === 'augments' || ctx.route.source === 'manual') {
+    if (fits) add('route', 1.6, `贴合【${ctx.route.title}】与当前投入（机制规则）`, '契合当前路线', 59)
+    if (ctx.builtTankCount >= 2 && traits.isFragilePenalty) add('route', -2.5, '减生命机制背离已有坦克投入', '与肉装背离', 65)
+    if (activeArchetype?.coreAugmentIds.includes(meta.id)) add('route', 1.2, `所选流派【${activeArchetype.title}】核心机制`, '契合所选流派', 60)
+  }
+  if (preference === 'favorite') add('route', 0.8, '个人心愿单偏好', undefined, 30)
+  if (preference === 'blacklisted') add('route', -2.5, '个人避坑名单', '⊘ 个人避坑名单', 90)
+  if (!hasStage && traits.isScalingQuest) {
+    if (state.currentLevel < 7) add('timing', 1.2, '早期有更多时间完成成长或任务；机制参考', '前期成长空间', 48)
+    if (state.currentLevel >= 15) add('timing', -1.5, '本轮剩余成长时间有限；机制参考', '后期慢热风险', 58)
+  }
+  const radar = ctx.threatRadar
+  if (radar.enemyTankCount >= 2 && traits.isTankBuster) add('team', 1.5, `针对敌方 ${radar.enemyTankCount} 名前排`, '🎯 敌方前排·融前排', 68)
+  if (radar.enemyDiveThreat >= 2) {
+    if (traits.isFragilePenalty) add('team', -2, `敌 ${radar.enemyDiveThreat} 名突进，减血加剧生存风险`, `⚠️ 敌${radar.enemyDiveThreat}突脸慎选`, 85)
+    else if (traits.isAntiDive) add('team', 1.2, `防敌方 ${radar.enemyDiveThreat} 名突进`, '防突脸容错', 65)
+  }
+  if (ctx.fedBossHero) {
+    if (traits.isAntiDive) add('team', 1.2, `防 ${radar.fedBossKills} 杀【${ctx.fedBossHero.name}】`, `🎯 防${ctx.fedBossHero.name}`, 78)
+    if (traits.isFragilePenalty) add('team', -1.5, `敌方【${ctx.fedBossHero.name}】发育领先，慎减生命`, `防${ctx.fedBossHero.name}秒杀`, 80)
+  }
+  if (ctx.enemyPokeThreat >= 2 && traits.isSustainAntiPoke) add('team', 1, `敌 ${ctx.enemyPokeThreat} 名消耗英雄，续航有助拉扯`, '抵抗消耗', 54)
+  const ownFrontline = ctx.effectiveStyle === 'TANK' || ctx.myHero?.roles.includes('fighter') === true
+  const ownProtector = ctx.effectiveStyle === 'TANK' || ctx.effectiveStyle === 'SUPPORT' ||
+    ctx.myHero?.roles.includes('support') === true || ctx.myHero?.roles.includes('tank') === true
+  const hasProtectionOrCc = traits.isAntiDive || /禁锢|定身|击飞|晕眩|眩晕|压制|恐惧|嘲讽|魅惑|stun|root|knock.?up|suppress/i.test(traits.text)
+  if (ctx.allyHasNoTank && traits.isTankCard && ownFrontline) {
+    add('team', 1.3, '我方实际阵容缺少坦克前排', '🤝 补全队前排', 66)
+  }
+  if (ctx.team.allyHasStrongEnchanter && tags.some(tag => ['heal', 'shield', 'haste', 'onhit'].includes(tag))) {
+    add('team', 0.8, '队友软辅可放大续航或持续作战收益', '🤝 联动软辅续航', 63)
+  }
+  if (ctx.team.allyHasNoEngage && ownFrontline && (tags.includes('mobility') || /雪球|突进|位移|进场/.test(traits.text))) {
+    add('team', 1, '我方缺少先手开团，进场能力可补足阵容', '🤝 补全队先手开团', 64)
+  }
+  if (ctx.team.allyFedCarry && ownProtector && hasProtectionOrCc) {
+    add('team', 1, `保护我方发育领先的【${ctx.team.allyFedCarry.name}】`, '🤝 保护我方大核', 67)
+  }
+  if (ctx.allyApCount >= 3 && (traits.isTankBuster || tags.includes('onhit') || /护甲穿透|穿甲|减抗|侵蚀|撕裂/.test(traits.text))) {
+    add('team', 1, '我方偏法伤，物理穿透或特效可补充伤害结构', '🤝 破魔抗/混伤补位', 62)
+  }
+  const mixedDamageHero = ctx.myHero?.damageType === 'MIXED' || ctx.effectiveStyle === 'AD_ONHIT'
+  if (ctx.allyAdCount >= 3 && mixedDamageHero && (tags.includes('burn') || traits.isApFriendly)) {
+    add('team', 1, '我方偏物理，混伤英雄补充法术伤害可避免叠甲', '🤝 补法伤防叠甲', 61)
+  }
+  const buckets = { combo: 0, route: 0, team: 0, timing: 0, conflict: 0 }
+  for (const factor of factors) buckets[factor.bucket] += factor.deltaPoints
+  buckets.combo = clamp(buckets.combo, -0.5, 2.8)
+  buckets.route = clamp(buckets.route, -2.5, 1.8)
+  buckets.team = clamp(buckets.team, -2, 2)
+  buckets.timing = clamp(buckets.timing, -1.5, 1.2)
+  buckets.conflict = clamp(buckets.conflict, -6, 0)
+  return { hasConflict: Boolean(conflict?.hardConflict), comboName, factors: factors.sort((a, b) => b.priority - a.priority), buckets,
+    adjustment: conflict?.hardConflict ? -20 : clamp(Object.values(buckets).reduce((a, b) => a + b, 0), -6, 4.5) }
+}

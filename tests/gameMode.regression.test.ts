@@ -28,11 +28,12 @@ describe('current-match mode admission', () => {
     })
     // LCU explicit rejection still takes precedence over KIWI
     expect(assessLiveMode(evidence(450), evidence(450), kiwiLive, now).status).toBe('unsupported')
-    expect(assessLiveMode({ ...evidence(), customGame: true }, evidence(), kiwiLive, now).status).toBe('unknown')
+    expect(assessLiveMode({ ...evidence(), customGame: true }, evidence(), kiwiLive, now).status).toBe('supported')
     // Without LCU, replay / wrong map / partial player count still fail closed
     expect(assessLiveMode(null, null, { ...kiwiLive, activePlayerMatched: false }, now).status).toBe('unknown')
     expect(assessLiveMode(null, null, { ...kiwiLive, mapNumber: 11 }, now).status).toBe('unknown')
     expect(assessLiveMode(null, null, { ...kiwiLive, playerCount: 9 }, now).status).toBe('unknown')
+    expect(assessLiveMode(null, null, { ...kiwiLive, heroIds: heroes.slice(0, 5) }, now).status).toBe('unknown')
     // Without LCU, plain ARAM still fails closed (cannot distinguish queue 450 from 2400)
     expect(assessLiveMode(null, null, live, now).status).toBe('unknown')
   })
@@ -41,30 +42,48 @@ describe('current-match mode admission', () => {
       ...live, gameMode: 'KIWI', heroIds: heroes.slice(1), playerCount: 10
     }, now).status).toBe('supported')
     expect(assessLiveMode(evidence(), evidence(), {
-      ...live, gameMode: 'KIWI', heroIds: [...heroes.slice(1), '999'], playerCount: 10
+      ...live, heroIds: [...heroes.slice(1), '999'], playerCount: 10
     }, now).status).toBe('unknown')
+  })
+  it('keeps 9 known KIWI heroes supported during an LCU reconnect while 10 players are present', () => {
+    const reconnect = { ...evidence(), phase: 'Reconnect', clientRunning: false, queueId: 0, championIds: [] }
+    expect(assessLiveMode(reconnect, reconnect, {
+      gameMode: 'KIWI', mapNumber: 12, activePlayerMatched: true, playerCount: 10,
+      heroIds: heroes.slice(0, 9)
+    }, now).status).toBe('supported')
+    const stoppedClientOtherQueue = { ...evidence(450), clientRunning: false }
+    expect(assessLiveMode(stoppedClientOtherQueue, null, {
+      gameMode: 'KIWI', mapNumber: 12, activePlayerMatched: true, playerCount: 10,
+      heroIds: heroes.slice(0, 9)
+    }, now).status).toBe('supported')
+    const explicitUnsupported = { ...evidence(450), phase: 'InProgress' }
+    expect(assessLiveMode(explicitUnsupported, null, {
+      gameMode: 'KIWI', mapNumber: 12, activePlayerMatched: true, playerCount: 10, heroIds: heroes
+    }, now).status).toBe('unsupported')
   })
   it.each([450, 720, 1700, 1710, 420])('rejects non-Mayhem queue %s', queue => {
     expect(assessLiveMode(evidence(queue), evidence(queue), live, now).status).toBe('unsupported')
   })
   it.each([
-    ['missing evidence', null, evidence(), live],
-    ['old evidence', { ...evidence(), observedAt: now - 6001 }, evidence(), live],
-    ['future timestamp', evidence(), { ...evidence(), observedAt: now + 1 }, live],
+    ['old evidence', { ...evidence(), observedAt: now - 6001 }, { ...evidence(), observedAt: now - 6001 }, live],
+    ['future timestamp', { ...evidence(), observedAt: now + 1 }, { ...evidence(), observedAt: now + 1 }, live],
     ['new match', evidence(), evidence(2400, 124), live],
-    ['changed queue', evidence(450), evidence(), live],
-    ['reconnect', evidence(), { ...evidence(), phase: 'Reconnect' }, live],
-    ['stopped client', evidence(), { ...evidence(), clientRunning: false }, live],
-    ['custom game', { ...evidence(), customGame: true }, evidence(), live],
-    ['missing custom flag', evidence(), { ...evidence(), customGame: null }, live],
+    ['reconnect', null, { ...evidence(), phase: 'Reconnect' }, live],
+    ['stopped client', null, { ...evidence(), clientRunning: false }, live],
+    ['custom game', { ...evidence(), customGame: true }, { ...evidence(), customGame: true }, live],
+    ['missing custom flag', { ...evidence(), customGame: null }, { ...evidence(), customGame: null }, live],
     ['different roster', evidence(), evidence(), { ...live, heroIds: [...heroes.slice(1), '2'] }],
-    ['partial roster', evidence(), evidence(), { ...live, heroIds: heroes.slice(1) }],
+    ['roster outside the LCU set', evidence(), evidence(), { ...live, heroIds: [...heroes.slice(1), '999'] }],
     ['no local player (e.g. replay)', evidence(), evidence(), { ...live, activePlayerMatched: false }],
     ['different map', evidence(), evidence(), { ...live, mapNumber: 11 }],
     ['missing map', evidence(), evidence(), { ...live, mapNumber: undefined }],
     ['different mode', evidence(), evidence(), { ...live, gameMode: 'CLASSIC' }]
   ] as const)('fails closed on %s', (_name, before, after, snapshot) => {
     expect(assessLiveMode(before, after, snapshot, now).status).toBe('unknown')
+  })
+  it('admits a single fresh ARAM bracket during initial connection', () => {
+    expect(assessLiveMode(null, evidence(), live, now).status).toBe('supported')
+    expect(assessLiveMode(evidence(), null, live, now).status).toBe('supported')
   })
   it('requires champion-select evidence from the same game and phase', () => {
     const current = { ...evidence(), phase: 'ChampSelect' }

@@ -6,6 +6,8 @@ packages:
 overrides:
   "app-builder-lib@26.18.0>minimatch": "11.0.9"
   "@electron/universal@2.0.3>minimatch": "11.0.9"
+  "app-builder-lib@26.18.0>tar": "8.0.5"
+  "node-gyp@12.4.0>tar": "8.0.5"
 
 allowBuilds:
   electron: true
@@ -13,3 +15,6 @@ allowBuilds:
   esbuild: true
   koffi: true
   tesseract.js: true
+
+minimumReleaseAgeExclude:
+  - tar@8.0.5

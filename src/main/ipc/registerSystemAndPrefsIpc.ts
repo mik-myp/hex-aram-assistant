@@ -8,7 +8,7 @@ import {
   DEFAULT_USER_PREFERENCES,
   parseConfigBackupJson
 } from '@shared/configSchema'
-import type { AppSettings, UserPreferences, WindowBoundsRect } from '@shared/types'
+import type { AppSettings, HudCaptureMaskRect, UserPreferences, WindowBoundsRect } from '@shared/types'
 import { triggerManualHudOcr } from '../game/visionLoop'
 import { checkWindowsElevationParity, relaunchAsWindowsAdmin } from '../game/windowTracker'
 import { readLocalMatchHistory } from '../data/matchHistoryStore'
@@ -172,6 +172,20 @@ export function registerSystemAndPrefsIpc(): void {
   })
   ipcMain.on('window:set-hud-interactive-rects', (_, rects: WindowBoundsRect[]) => {
     setHudInteractiveRects(rects)
+  })
+  ipcMain.on('window:set-hud-capture-mask-rects', (_, payload: unknown) => {
+    if (!Array.isArray(payload)) return
+    const masks: HudCaptureMaskRect[] = []
+    for (const value of payload.slice(0, 32)) {
+      if (value === null || typeof value !== 'object') continue
+      const rect = value as Partial<HudCaptureMaskRect>
+      const { xRatio, yRatio, widthRatio, heightRatio } = rect
+      if ([xRatio, yRatio, widthRatio, heightRatio].some((n) => typeof n !== 'number' || !Number.isFinite(n))) continue
+      if (xRatio! < 0 || yRatio! < 0 || widthRatio! <= 0 || heightRatio! <= 0 ||
+          xRatio! + widthRatio! > 1.01 || yRatio! + heightRatio! > 1.01) continue
+      masks.push({ xRatio: xRatio!, yRatio: yRatio!, widthRatio: widthRatio!, heightRatio: heightRatio! })
+    }
+    runtime.hudCaptureMaskRects = masks
   })
   ipcMain.handle('window:open-external', (_, url: string) => {
     openSafeExternalUrl(url)

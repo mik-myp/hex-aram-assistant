@@ -116,7 +116,9 @@ if (!gotSingleInstanceLock) {
         runtime.latestLive = snap
         recomputeRealGameState()
       },
-      readGameflowMode
+      readGameflowMode,
+      () => runtime.gameState.cardSlots.length > 0 || runtime.gameState.candidateAugmentIds.length > 0 ||
+        runtime.pickTracker.dismissedAt > 0 && Date.now() - runtime.pickTracker.dismissedAt <= 6000
     )
 
     startLeagueWindowTracker()

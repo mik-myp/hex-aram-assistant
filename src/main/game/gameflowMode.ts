@@ -83,32 +83,26 @@ export function assessLiveMode(
   now = Date.now()
 ): GameModeSupport {
   const playerCount = live.playerCount ?? live.heroIds.length
-  // When "Close Client During Game" is enabled, LCU is absent on both reads.
-  // Riot's dedicated ARAM: Mayhem mode string ("KIWI") on Howling Abyss (map 12)
-  // with 10 players and a matched local player provides direct live evidence.
-  if (before === null && after === null) {
-    if (live.gameMode === 'KIWI' && live.mapNumber === 12 &&
-        live.activePlayerMatched && playerCount === 10 && live.heroIds.length > 0) {
-      return {
-        status: 'supported', queueId: 2400, gameId: null, ruleset: 'unverified',
-        reason: '已按实时模式 KIWI 识别海克斯大乱斗；活动规则未核验，统计仅按所选资料参考'
-      }
-    }
-    return unknownGameMode()
+  const liveValid = live.mapNumber === 12 && live.activePlayerMatched && playerCount === 10 &&
+    live.heroIds.length >= 6 && Boolean(live.gameMode && MAYHEM_LIVE_MODES.has(live.gameMode))
+  if (!liveValid) return unknownGameMode()
+  const brackets = [before, after].filter((entry): entry is GameflowModeEvidence => entry !== null)
+  const explicitOtherQueue = brackets.find(entry => fresh(entry, now) && entry.phase === 'InProgress' &&
+    entry.clientRunning && entry.customGame === false && entry.gameId !== null && entry.queueId > 0 && entry.queueId !== 2400)
+  if (explicitOtherQueue) return classify(explicitOtherQueue)
+  // KIWI plus a complete live player count is authoritative when LCU is absent or reconnecting.
+  if (live.gameMode === 'KIWI') return {
+    status: 'supported', queueId: 2400, gameId: brackets.find(entry => fresh(entry, now))?.gameId ?? null,
+    ruleset: 'unverified', reason: '已按实时模式 KIWI 识别海克斯大乱斗；活动规则未核验'
   }
-  if (!fresh(before, now) || !fresh(after, now) || !before.gameId || before.gameId !== after.gameId ||
-      before.queueId !== after.queueId || before.phase !== 'InProgress' || after.phase !== 'InProgress' ||
-      !before.clientRunning || !after.clientRunning || before.customGame !== false || after.customGame !== false) {
-    return unknownGameMode()
-  }
-  const mode = classify(after)
-  if (mode.status === 'unsupported') return mode
-  if (!live.activePlayerMatched || playerCount !== 10 || live.heroIds.length === 0 ||
-      !live.gameMode || !MAYHEM_LIVE_MODES.has(live.gameMode) || live.mapNumber !== 12 ||
-      before.championIds.length !== 10 || after.championIds.length !== 10 ||
-      before.championIds.join(',') !== after.championIds.join(',') ||
-      !isMultisetSubset(live.heroIds, after.championIds)) {
+  const activeBrackets = brackets.filter(entry => fresh(entry, now) && entry.phase === 'InProgress')
+  if (activeBrackets.some(entry => !entry.clientRunning || entry.customGame !== false || !entry.gameId)) return unknownGameMode()
+  if (activeBrackets.length > 1 && (activeBrackets[0].gameId !== activeBrackets[1].gameId ||
+      activeBrackets[0].queueId !== activeBrackets[1].queueId ||
+      activeBrackets[0].championIds.join(',') !== activeBrackets[1].championIds.join(','))) return unknownGameMode()
+  if (activeBrackets.some(entry => entry.championIds.length < 6 || !isMultisetSubset(live.heroIds, entry.championIds))) {
     return unknownGameMode('当前对局与模式信息尚未对应，已暂停局内识屏与推荐')
   }
-  return mode
+  if (activeBrackets.length) return classify(activeBrackets[0])
+  return unknownGameMode()
 }

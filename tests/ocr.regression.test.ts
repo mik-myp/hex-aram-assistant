@@ -10,6 +10,7 @@ vi.mock('tesseract.js', () => ({ createWorker: vi.fn(async () => worker) }))
 import { runTesseractPassOnBuffer, terminateTesseractWorker } from '../src/main/ocr/tesseractOcrAdapter'
 import { matchWordsAdaptiveColumns } from '../src/main/ocr/ocrColumnMatcher'
 import { mergeIconAndOcrPasses } from '../src/main/ocr/iconFusionPass'
+import type { IconBandMatchPass } from '../src/main/ocr/iconFusionPass'
 
 afterEach(() => terminateTesseractWorker())
 
@@ -72,5 +73,39 @@ describe('BUG-002 spatial OCR', () => {
       slotMatches: icons, totalSlots: 3, confidentCount: 3, matchedIds: ids, avgScore: 0.94, elapsedMs: 1
     }, pass)
     expect([...withIcons.slotMap.values()]).toEqual(ids)
+  })
+
+  it.each([
+    { width: 3440, height: 1440 },
+    { width: 1920, height: 1080 }
+  ])('keeps a single left OCR hit in slot 0 when the icon channel sees four cards at $width×$height', ({ width, height }) => {
+    const bundle = readSeedBundle()
+    const leftThreeCard = computeGameAugmentCardBoxesForCount(width, height, 3)[0]
+    const augmentId = '1041'
+    const ocrPass = matchWordsAdaptiveColumns([{
+      t: bundle.augments[augmentId].name,
+      x0: leftThreeCard.centerX - 60,
+      x1: leftThreeCard.centerX + 60
+    }], width, [], bundle.augments, {
+      stripOriginX: 0,
+      stripScale: 1,
+      gameW: width,
+      gameH: height
+    })
+    const iconPass: IconBandMatchPass = {
+      totalSlots: 4,
+      confidentCount: 2,
+      matchedIds: ['icon-third', 'icon-fourth'],
+      avgScore: 0.92,
+      elapsedMs: 1,
+      slotMatches: new Map([
+        [2, { augmentId: 'icon-third', score: 0.92, margin: 0.2, confident: true }],
+        [3, { augmentId: 'icon-fourth', score: 0.92, margin: 0.2, confident: true }]
+      ])
+    }
+
+    expect(ocrPass.totalSlots).toBe(3)
+    expect(ocrPass.slotOffsetsByStep?.[0]).toBeCloseTo(-1, 2)
+    expect(mergeIconAndOcrPasses(iconPass, ocrPass).slotMap.get(0)).toBe(augmentId)
   })
 })

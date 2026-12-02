@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { app, type BrowserWindow, clipboard, session, type Tray } from 'electron'
+import { app, type BrowserWindow, session, type Tray } from 'electron'
 import {
   DEFAULT_APP_SETTINGS,
   DEFAULT_USER_PREFERENCES,
@@ -12,6 +12,7 @@ import type {
   AppSettings,
   CacheStatsInfo,
   GameLiveState,
+  HudCaptureMaskRect,
   MatchOutcome,
   SeedBundle,
   ShortcutStatusMap,
@@ -21,8 +22,11 @@ import type {
 import { DataSyncService } from '../data/syncService'
 import type { LcuChampSelectSnapshot, ReadOnlyLcuWatcher } from '../game/lcuWatcher'
 import type { LiveMatchSnapshot, ReadOnlyLiveWatcher } from '../game/liveWatcher'
+import { createMidGameRecoveryState, type MidGameRecoveryState } from '../game/midGameRecovery'
 import { getLogDirPath, logDiag } from '../logger/diagLogger'
 import { AppUpdateService } from '../updater/updateService'
+
+import { createPickTracker } from '../game/augmentPickTracker'
 
 export const syncService = new DataSyncService()
 export const updateService = new AppUpdateService()
@@ -42,7 +46,10 @@ export const runtime = {
   simulatorActive: false,
 
   closedOfferMilestones: new Set<number>(),
+  closedOfferAt: new Map<number, number>(),
   milestoneAttempts: new Map<number, number>(),
+  midGameRecovery: createMidGameRecoveryState() as MidGameRecoveryState,
+  pickTracker: createPickTracker(),
   ocrBusy: false,
   lastOcrScanAt: 0,
   emptyOfferScans: 0,
@@ -51,6 +58,7 @@ export const runtime = {
   hudIdleDestroyTimer: null as NodeJS.Timeout | null,
 
   wasLiveInGame: false,
+  manualModeSignature: '',
   liveGameId: null as string | null,
   eligibleMatchForHistory: false,
   wasInChampSelect: false,
@@ -66,6 +74,8 @@ export const runtime = {
   } | null,
   lastTrackedDipBounds: undefined as WindowBoundsRect | undefined,
   lastTrackedPhysicalBounds: undefined as WindowBoundsRect | undefined,
+  hudCaptureMaskRects: [] as HudCaptureMaskRect[],
+  elevationMismatchActive: false,
 
   shortcutRecordingPaused: false,
   clipboardRestoreTimer: null as NodeJS.Timeout | null,
@@ -299,56 +309,4 @@ export async function computeCacheStats(): Promise<CacheStatsInfo> {
   }
 }
 
-let clipboardQueue: Promise<void> = Promise.resolve()
-let clipboardRevision = 0
-let pendingOriginalClipboard: string | null = null
-let lastWrittenShopItem: string | null = null
-
-export function copyShopItemWithOptionalRestore(itemName: string): Promise<{ restoredAfterSec: number }> {
-  if (typeof itemName !== 'string' || !itemName) return Promise.resolve({ restoredAfterSec: 0 })
-  const revision = ++clipboardRevision
-  if (runtime.clipboardRestoreTimer) {
-    clearTimeout(runtime.clipboardRestoreTimer)
-    runtime.clipboardRestoreTimer = null
-  }
-  const result = clipboardQueue.then(async () => {
-    const restore = runtime.currentPrefs.restoreClipboardAfterCopy
-    if (restore) {
-      const currentClip = await clipboard.readText()
-      if (pendingOriginalClipboard === null || currentClip !== lastWrittenShopItem) {
-        pendingOriginalClipboard = currentClip
-      }
-    } else {
-      pendingOriginalClipboard = null
-      lastWrittenShopItem = null
-    }
-    const previous = pendingOriginalClipboard ?? ''
-    await clipboard.writeText(itemName)
-    lastWrittenShopItem = restore ? itemName : null
-    if (!restore || revision !== clipboardRevision) return { restoredAfterSec: 0 }
-    const restorePreviousText = async (): Promise<void> => {
-      try {
-        if (revision === clipboardRevision && await clipboard.readText() === itemName &&
-            revision === clipboardRevision) {
-          await clipboard.writeText(previous)
-        }
-      } catch {
-        logDiag('CLIPBOARD', 'Could not restore previous clipboard text')
-      } finally {
-        if (revision === clipboardRevision) {
-          runtime.clipboardRestoreTimer = null
-          pendingOriginalClipboard = null
-          lastWrittenShopItem = null
-        }
-      }
-    }
-    runtime.clipboardRestoreTimer = setTimeout(() => {
-      // A restoration already writing must finish before a newer copy writes.
-      const restoration = clipboardQueue.then(restorePreviousText)
-      clipboardQueue = restoration.then(() => {}, () => {})
-    }, 10_000)
-    return { restoredAfterSec: 10 }
-  })
-  clipboardQueue = result.then(() => {}, () => {})
-  return result
-}
+export { copyShopItemWithOptionalRestore } from './shopClipboard'

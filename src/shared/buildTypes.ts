@@ -6,7 +6,7 @@ export interface BuildRouteDecision {
   style: EffectiveBuildStyle
   tempo: PlayTempo
   title: string
-  source: 'hero-default' | 'augments' | 'items' | 'manual'
+  source: 'hero-default' | 'augments' | 'items' | 'manual' | 'team'
   evidence: string[]
   warning: string | null
   itemIds: string[]

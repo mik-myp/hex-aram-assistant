@@ -1,3 +1,4 @@
+import { createPickTracker } from '../src/main/game/augmentPickTracker'
 import { EventEmitter } from 'node:events'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildResolutionAwareCardSlots } from '../src/shared/layoutGeometry'
@@ -32,8 +33,10 @@ vi.mock('../src/main/window/windowManager', () => ({
   isLeagueCurrentlyForeground: () => true,
   scheduleIdleHudHibernation: vi.fn(),
   syncHudBoundsToLeagueWindow: vi.fn(),
+  updateElevationMismatchWarning: vi.fn(),
   toggleSpatialHud: mocks.toggleHud
 }))
+vi.mock('../src/main/ocr/ocrEngineRouter', () => ({ prewarmWindowsNativeOcr: vi.fn() }))
 vi.mock('../src/main/game/windowTracker', () => ({ hasActiveGameWindow: mocks.hasWindow }))
 vi.mock('node:https', () => ({ default: { Agent: class {}, request: mocks.request } }))
 
@@ -112,9 +115,10 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-11-30T10:00:00+08:00'))
   vi.clearAllMocks()
   Object.assign(mocks.runtime, {
-    simulatorActive: false, latestLive: null, latestLcu: null,
+    pickTracker: createPickTracker(), simulatorActive: false, latestLive: null, latestLcu: null,
     gameState: makeGameState(), wasLiveInGame: false, wasInChampSelect: false,
     wasDeadInLive: false, lastLiveMatchStats: null, lastRespawnedAt: 0,
+    closedOfferAt: new Map(), hudCaptureMaskRects: [],
     closedOfferMilestones: new Set(), milestoneAttempts: new Map(),
     currentPrefs: { autoOcrOnMilestone: true, releaseMainOnMatch: false },
     hudWindow: null, mainWindow: null, lastOcrScanAt: 0, ocrBusy: false,
@@ -128,6 +132,23 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 describe('OCR confirmation and live session regressions', () => {
+  it('does not rebroadcast ten Live API polls that only advance game time', async () => {
+    const data = liveDataFixture()
+    mockLiveEndpoint(() => data)
+    const onUpdate = vi.fn()
+    const watcher = new ReadOnlyLiveWatcher(() => readSeedBundle().heroes, onUpdate, readModeFixture)
+    try {
+      watcher.start()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(onUpdate).toHaveBeenCalledTimes(1)
+      for (let poll = 0; poll < 10; poll++) {
+        data.gameData.gameTime += 1
+        await vi.advanceTimersByTimeAsync(1500)
+      }
+      expect(onUpdate).toHaveBeenCalledTimes(1)
+    } finally { watcher.stop() }
+  })
+
   it('blocks automatic OCR when a connected match has no verified mode', async () => {
     mocks.runtime.latestLive = liveSnapshot('22')
     recomputeRealGameState()
@@ -206,6 +227,23 @@ describe('OCR confirmation and live session regressions', () => {
     } finally { watcher.stop() }
   })
 
+  it('does not rebroadcast ten Live API polls when only the game clock advances', async () => {
+    const data = liveDataFixture()
+    mockLiveEndpoint(() => data)
+    const updates: Array<LiveMatchSnapshot | null> = []
+    const watcher = new ReadOnlyLiveWatcher(() => readSeedBundle().heroes, snapshot => updates.push(snapshot), readModeFixture)
+    try {
+      watcher.start()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(updates).toHaveLength(1)
+      for (let tick = 0; tick < 10; tick++) {
+        data.gameData.gameTime += 1
+        await vi.advanceTimersByTimeAsync(1500)
+      }
+      expect(updates).toHaveLength(1)
+    } finally { watcher.stop() }
+  })
+
   it('BUG-024 closes manually observed cards even when automatic discovery is disabled', async () => {
     mocks.runtime.latestLive = { ...liveSnapshot('22'), isDead: true }
     recomputeRealGameState()
@@ -239,7 +277,7 @@ describe('OCR confirmation and live session regressions', () => {
     mocks.capture.mockImplementation(async (_a, _b, _c, options: { skipIfUnchanged: boolean }) => ({
       ...recognized([]), visualChanged: false, skippedUnchanged: options.skipIfUnchanged
     }))
-    vi.advanceTimersByTime(500)
+    vi.advanceTimersByTime(1300)
     await tickSpatialVisionAndCursor()
     expect(mocks.runtime.gameState.augmentSelection?.phase).toBe('dismissed')
     expect(shoppingAvailability(mocks.runtime.gameState).status).toBe('ready')

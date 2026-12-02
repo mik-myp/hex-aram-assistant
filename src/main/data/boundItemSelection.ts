@@ -20,6 +20,8 @@ export function itemFitsStyle(bundle: SeedBundle, itemId: string, style: Effecti
   if (style === 'SUPPORT') return support
   if (style === 'AP') return ap
   if (style === 'TANK') return tank
+  if (style === 'AD_CASTER') return ad && !item.types.includes('CriticalStrike') && !item.types.includes('AttackSpeed') &&
+    (item.types.includes('AbilityHaste') || item.types.includes('CooldownReduction') || item.types.includes('ArmorPenetration'))
   return ad
 }
 
@@ -28,6 +30,7 @@ export function selectBoundFirstItem(
   rows: BoundItemRecommendation[] | undefined, style: EffectiveBuildStyle, bundle: SeedBundle
 ): BoundItemRecommendation | undefined {
   return rows?.find((row) => {
+    if (row.lowSample) return false
     if (row.style === 'AP' && style !== 'AP') return false
     if (row.style === 'AD' && !style.startsWith('AD_')) return false
     if (row.style === '坦克' && style !== 'TANK') return false

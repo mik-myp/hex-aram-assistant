@@ -1,3 +1,4 @@
+import { confirmLiveAugmentPick, addManualPickedAugment, replaceLiveAugmentPick, removeLiveAugmentPick, skipLiveAugmentConfirmation } from '../game/liveAugmentActions'
 import { ipcMain, screen } from 'electron'
 import type { AugmentOfferSlotIndex } from '@shared/types'
 import { computeLocalTacticalAdvice } from '../ai/tacticalEngine'
@@ -30,9 +31,17 @@ import {
 import { normalizeIntegerBounds } from '../window/hudBoundsSync'
 import { toggleSpatialHud } from '../window/windowManager'
 
+import { confirmCurrentMayhemMode } from '../game/manualModeConfirmation'
+
 const VALID_SIM_SCENES = new Set(['off', 'champ-select', 'level-7-pick', 'fountain-buy'])
 
 export function registerDataAndGameplayIpc(): void {
+  ipcMain.handle('game:confirm-live-augment', (_, id: string, offerId: string) => confirmLiveAugmentPick(id, offerId))
+  ipcMain.handle('game:add-live-augment', (_, id: string) => addManualPickedAugment(id))
+  ipcMain.handle('game:replace-live-augment', (_, oldId: string, newId: string) => replaceLiveAugmentPick(oldId, newId))
+  ipcMain.handle('game:remove-live-augment', (_, id: string) => removeLiveAugmentPick(id))
+  ipcMain.handle('game:skip-live-confirmation', (_, offerId: string) => skipLiveAugmentConfirmation(offerId))
+  ipcMain.handle('game:confirm-mayhem-mode', () => confirmCurrentMayhemMode())
   ipcMain.handle('data:get-bootstrap', () => {
     const bundle = syncService.getBundle()
     return {

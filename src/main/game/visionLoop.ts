@@ -1,27 +1,39 @@
+import { analyzeTeamComposition } from '../ai/teamCompAnalyzer'
+import { trackBuildPath } from '../ai/buildPathTracker'
+import { syncAugmentClickObserver } from './augmentClickObserver'
+import { createPickTracker, inferredPick, applyTrackedPick, trackOffer, refreshPreDismissBaseline } from './augmentPickTracker'
 import { augmentMilestone as currentActiveMilestone, getAugmentSelection } from '@shared/augmentSelection'
 import { modeRestriction, unknownGameMode } from '@shared/gameMode'
-import { dismissAugmentOffer, observeAugmentOffer, selectionToken, unobservedSelection } from './augmentSelection'
+import {
+  findMissingOfferSlots,
+  recordPartialOfferFrame,
+  resolveOfferSlotCount
+} from './midGameRecovery'
+import { observeAugmentOffer, selectionToken, unobservedSelection } from './augmentSelection'
 import { appendLocalMatchRecord } from '../data/matchHistoryStore'
 import { logDiag } from '../logger/diagLogger'
+import { observeMidGameProgress, createMidGameRecoveryState } from './midGameRecovery'
+import { resetVisionOfferPollingState, tickSpatialOfferRecognition } from './visionOfferLoop'
 import {
   captureScreenAndRecognizeAugments,
   resetAutoOcrVisualCache,
   type ExtendedOcrResult
 } from '../ocr/augmentOcr'
 import { broadcastGameState, runtime, syncService } from '../state/runtimeStore'
+import { prewarmWindowsNativeOcr } from '../ocr/ocrEngineRouter'
+import { checkWindowsElevationParity } from './windowTracker'
 import {
   clearHudIdleDestroyTimer,
   ensureHudTopmost,
-  isLeagueCurrentlyForeground,
   scheduleIdleHudHibernation,
   syncHudBoundsToLeagueWindow,
-  toggleSpatialHud
+  toggleSpatialHud,
+  updateElevationMismatchWarning
 } from '../window/windowManager'
 
+import { resolveManualMode } from './manualModeConfirmation'
+
 let lastSeenMilestone = 0
-let lastMilestoneEnteredAt = 0
-let pendingOpenOfferKey = ''
-let pendingUpdateOfferKey = ''
 
 function showHudForCardsImmediately(): void {
   if (runtime.manuallyHiddenHud) return
@@ -66,15 +78,29 @@ export async function triggerManualHudOcr(): Promise<ExtendedOcrResult> {
       bundle.augments,
       runtime.lastTrackedDipBounds,
       runtime.currentPrefs.ocrEngineMode,
-      { mode: 'manual', trackedPhysicalBounds: runtime.lastTrackedPhysicalBounds }
+        {
+          mode: 'manual',
+          trackedPhysicalBounds: runtime.lastTrackedPhysicalBounds,
+          hudCaptureMaskRects: runtime.hudCaptureMaskRects
+        }
     )
     if (result.matchedAugmentIds.length > 0 && token === selectionToken(runtime.gameState)) {
       runtime.emptyOfferScans = 0
-      pendingOpenOfferKey = ''
-      pendingUpdateOfferKey = ''
+      resetVisionOfferPollingState()
+      const totalSlots = resolveOfferSlotCount(
+        result.totalSlots, result.cardSlots, result.matchedAugmentIds.length
+      )
+      runtime.midGameRecovery = recordPartialOfferFrame(
+        runtime.midGameRecovery, Date.now(), result.matchedAugmentIds.length, totalSlots
+      )
       // Manual OCR does not update the automatic signature; discard an older empty strip.
       resetAutoOcrVisualCache()
-      runtime.gameState = observeAugmentOffer(runtime.gameState, result.matchedAugmentIds, result.cardSlots)
+      runtime.gameState = {
+        ...observeAugmentOffer(runtime.gameState, result.matchedAugmentIds, result.cardSlots),
+        offerTotalSlots: totalSlots,
+        unrecognizedCardSlots: findMissingOfferSlots(totalSlots, result.cardSlots)
+      }
+      runtime.pickTracker = trackOffer(runtime.pickTracker, runtime.gameState)
       showHudForCardsImmediately()
       broadcastGameState()
     }
@@ -86,154 +112,7 @@ export async function triggerManualHudOcr(): Promise<ExtendedOcrResult> {
 
 export async function tickSpatialVisionAndCursor(): Promise<void> {
   syncHudBoundsToLeagueWindow()
-
-  if (
-    runtime.simulatorActive ||
-    !runtime.latestLive?.inGame ||
-    modeRestriction(runtime.gameState) !== null ||
-    runtime.ocrBusy
-  ) {
-    return
-  }
-
-  // Pause auto-OCR while League is not foreground so Alt+Tab never causes false dismissal or wasted CPU
-  if (!isLeagueCurrentlyForeground()) {
-    return
-  }
-
-  const m = currentActiveMilestone(runtime.latestLive.currentLevel)
-  const offerCurrentlyOpen = runtime.gameState.cardSlots.length > 0 ||
-    runtime.gameState.candidateAugmentIds.length > 0
-  // The preference disables discovery, not cleanup of cards already shown by manual OCR.
-  if (!runtime.currentPrefs.autoOcrOnMilestone && !offerCurrentlyOpen) return
-  const now = Date.now()
-  const token = selectionToken(runtime.gameState)
-
-  // Phase A: Augment 3-pick badges are currently shown -> watch for reroll or dismissal rapidly (450ms)
-  if (offerCurrentlyOpen) {
-    if (now - runtime.lastOcrScanAt < 450) return
-    runtime.ocrBusy = true
-    runtime.lastOcrScanAt = now
-    try {
-      const bundle = syncService.getBundle()
-      const res = await captureScreenAndRecognizeAugments(
-        bundle.augments,
-        runtime.lastTrackedDipBounds,
-        runtime.currentPrefs.ocrEngineMode,
-        {
-          mode: 'auto-poll',
-          // Both a reroll and a possible closure need their second read on stable pixels.
-          skipIfUnchanged: pendingUpdateOfferKey === '' && runtime.emptyOfferScans === 0,
-          trackedPhysicalBounds: runtime.lastTrackedPhysicalBounds
-        }
-      )
-      if (token !== selectionToken(runtime.gameState)) return
-
-      // Strip pixels unchanged -> cards are still open and player is still reading; 0 OCR cost!
-      if (res.skippedUnchanged) {
-        return
-      }
-
-      if (res.matchedAugmentIds.length >= 2) {
-        runtime.emptyOfferScans = 0
-        const prevKey = runtime.gameState.cardSlots.map((c) => `${c.slotIndex}:${c.augmentId}`).join(',')
-        const nextKey = res.cardSlots.map((c) => `${c.slotIndex}:${c.augmentId}`).join(',')
-        if (prevKey === nextKey) {
-          pendingUpdateOfferKey = ''
-        } else if (pendingUpdateOfferKey === nextKey) {
-          // Confirmed on 2 consecutive scans (genuine reroll, not 1-frame hover/shimmer flicker!)
-          pendingUpdateOfferKey = ''
-          runtime.gameState = observeAugmentOffer(runtime.gameState, res.matchedAugmentIds, res.cardSlots)
-          showHudForCardsImmediately()
-          broadcastGameState()
-        } else {
-          pendingUpdateOfferKey = nextKey
-        }
-      } else {
-        pendingUpdateOfferKey = ''
-        // Always confirm closure twice. One noisy frame is insufficient at any offer age.
-        runtime.emptyOfferScans++
-        if (runtime.emptyOfferScans >= 2) {
-          runtime.emptyOfferScans = 0
-          pendingOpenOfferKey = ''
-          pendingUpdateOfferKey = ''
-          // Only throttle this milestone's scans; disappearance is not a chosen-card signal.
-          runtime.closedOfferMilestones.add(getAugmentSelection(runtime.gameState).milestone)
-          runtime.gameState = dismissAugmentOffer(runtime.gameState)
-          broadcastGameState()
-        }
-      }
-    } finally {
-      runtime.ocrBusy = false
-    }
-    return
-  }
-
-  // Phase B: Waiting for 3/4-pick modal to appear -> allow up to 6 picked augments (covers Transmute Chaos & bonus rounds!)
-  if (runtime.gameState.pickedAugmentIds.length >= 6) return
-
-  const milestoneUnresolved = !runtime.closedOfferMilestones.has(m)
-  const inRespawnFountainGrace = now - runtime.lastRespawnedAt <= 25_000
-  const inLevel3OpeningGrace = m === 3 && now - runtime.matchEnteredAt <= 180_000
-  const inFreshMilestoneGrace = now - lastMilestoneEnteredAt <= 90_000
-  const isHotWindow =
-    milestoneUnresolved &&
-    (inLevel3OpeningGrace ||
-      runtime.latestLive.isDead ||
-      inRespawnFountainGrace ||
-      inFreshMilestoneGrace)
-
-  const pollIntervalMs = isHotWindow ? 700 : 2200
-  if (now - runtime.lastOcrScanAt < pollIntervalMs) return
-
-  runtime.ocrBusy = true
-  runtime.lastOcrScanAt = now
-  try {
-    const bundle = syncService.getBundle()
-    const res = await captureScreenAndRecognizeAugments(
-      bundle.augments,
-      runtime.lastTrackedDipBounds,
-      runtime.currentPrefs.ocrEngineMode,
-      {
-        mode: 'auto-poll',
-        skipIfUnchanged: pendingOpenOfferKey === '',
-        trackedPhysicalBounds: runtime.lastTrackedPhysicalBounds
-      }
-    )
-    if (token !== selectionToken(runtime.gameState)) return
-    if (res.skippedUnchanged) return
-
-    const selection = getAugmentSelection(runtime.gameState)
-    if (selection.phase === 'confirmed' && selection.candidateIds.length > 0) {
-      if (res.matchedAugmentIds.length === 0) {
-        runtime.gameState.augmentSelection = { ...selection, candidateIds: [] }
-      } else if (res.matchedAugmentIds.every((id) => selection.candidateIds.includes(id))) return
-    }
-
-    if (res.matchedAugmentIds.length >= 2 && res.confidence >= 0.76) {
-      const nextKey = res.cardSlots.map((c) => `${c.slotIndex}:${c.augmentId}`).join(',')
-      const instantFullConfirm = res.matchedAugmentIds.length >= 3 && res.confidence >= 0.85
-      if (instantFullConfirm || pendingOpenOfferKey === nextKey) {
-        pendingOpenOfferKey = ''
-        pendingUpdateOfferKey = ''
-        logDiag(
-          'OCR',
-          `Auto-detected Lv${runtime.latestLive.currentLevel} (M${m}) cards: ${res.matchedAugmentIds.join(',')} (${res.elapsedMs}ms, conf=${res.confidence})`
-        )
-        runtime.emptyOfferScans = 0
-        runtime.gameState = observeAugmentOffer(runtime.gameState, res.matchedAugmentIds, res.cardSlots)
-        showHudForCardsImmediately()
-        broadcastGameState()
-      } else {
-        // Hold partial/borderline 2-card hits until confirmed on a 2nd consecutive scan to stop combat false popups
-        pendingOpenOfferKey = nextKey
-      }
-    } else {
-      pendingOpenOfferKey = ''
-    }
-  } finally {
-    runtime.ocrBusy = false
-  }
+  await tickSpatialOfferRecognition()
 }
 
 export function recomputeRealGameState(): void {
@@ -249,16 +128,18 @@ export function recomputeRealGameState(): void {
     const milestone = currentActiveMilestone(runtime.latestLive.currentLevel)
     if (milestone !== lastSeenMilestone) {
       lastSeenMilestone = milestone
-      lastMilestoneEnteredAt = Date.now()
       resetAutoOcrVisualCache()
     }
 
-    const support = runtime.latestLive.modeSupport || unknownGameMode()
+    const support = resolveManualMode(runtime.latestLive, runtime.latestLive.modeSupport || unknownGameMode())
     const becameSupported = support.status === 'supported' && runtime.gameState.modeSupport?.status !== 'supported'
     const enteredNewMatch = !runtime.wasLiveInGame || runtime.gameState.connectionMode === 'simulator' ||
       Boolean(support.gameId && runtime.liveGameId && support.gameId !== runtime.liveGameId)
+    const now = Date.now()
     if (enteredNewMatch) {
       if (runtime.wasLiveInGame) flushCompletedMatchHistory()
+      runtime.manualModeSignature = ''
+      runtime.pickTracker = createPickTracker()
       runtime.liveGameId = null
       runtime.eligibleMatchForHistory = false
       runtime.matchEnteredAt = Date.now()
@@ -268,19 +149,35 @@ export function recomputeRealGameState(): void {
       runtime.lastRespawnedAt = 0
       runtime.wasDeadInLive = false
       runtime.wasInChampSelect = false
-      lastMilestoneEnteredAt = Date.now()
-      pendingOpenOfferKey = ''
-      pendingUpdateOfferKey = ''
+      resetVisionOfferPollingState()
       runtime.closedOfferMilestones.clear()
+      runtime.closedOfferAt.clear()
       runtime.milestoneAttempts.clear()
+      runtime.midGameRecovery = createMidGameRecoveryState(
+        now, runtime.latestLive.currentLevel, runtime.latestLive.currentGold
+      )
       resetAutoOcrVisualCache()
       logDiag(
         'LIVE',
         `Entered live match (hero=${runtime.latestLive.myHeroId}, lv=${runtime.latestLive.currentLevel})`
       )
     }
+    runtime.midGameRecovery = observeMidGameProgress(runtime.midGameRecovery, {
+      now,
+      level: runtime.latestLive.currentLevel,
+      gold: runtime.latestLive.currentGold,
+      enteredNewMatch: enteredNewMatch || becameSupported
+    })
+    const elevationMismatch = process.platform === 'win32' &&
+      checkWindowsElevationParity().leagueElevatedMismatch
+    updateElevationMismatchWarning(elevationMismatch)
+    if (support.status === 'supported' &&
+      (enteredNewMatch || becameSupported || [6, 10, 14].includes(runtime.latestLive.currentLevel))) {
+      prewarmWindowsNativeOcr()
+    }
     if (
       support.status === 'supported' &&
+      !elevationMismatch &&
       (enteredNewMatch || becameSupported) &&
       runtime.currentPrefs.releaseMainOnMatch !== false &&
       runtime.mainWindow &&
@@ -328,26 +225,38 @@ export function recomputeRealGameState(): void {
       simulatorScene: undefined,
       ...(enteredNewMatch || support.status === 'unsupported' ? {
         augmentSelection: unobservedSelection(runtime.latestLive.currentLevel),
-        selectedArchetypeId: null,
+        selectedArchetypeId: null, buildPathId: undefined, resistanceFocus: undefined,
         pickedAugmentIds: [],
+        pickedAugments: [], suppressedInferredAugmentIds: [], pendingAugmentConfirmation: undefined,
         candidateAugmentIds: [],
-        cardSlots: []
+        cardSlots: [],
+        unrecognizedCardSlots: [],
+        offerTotalSlots: undefined
       } : {}),
       myHeroId: runtime.latestLive.myHeroId || (enteredNewMatch ? null : runtime.gameState.myHeroId),
       allyHeroIds: runtime.latestLive.allyHeroIds,
       benchHeroIds: [],
       enemyHeroIds: runtime.latestLive.enemyHeroIds,
       enemyPlayers: runtime.latestLive.enemyPlayers,
+      allyPlayers: runtime.latestLive.allyPlayers ?? [],
+      lastKillerHeroId: runtime.latestLive.lastKillerHeroId ?? null,
       currentLevel: runtime.latestLive.currentLevel,
       currentGold: runtime.latestLive.currentGold,
       isDead: runtime.latestLive.isDead,
       isAugmentMilestone: runtime.latestLive.isAugmentMilestone,
+      liveStats: runtime.latestLive.liveStats,
       currentItemIds: runtime.latestLive.currentItemIds
     }
+    runtime.pickTracker = refreshPreDismissBaseline(runtime.pickTracker, runtime.gameState)
+    runtime.gameState.resistanceFocus = analyzeTeamComposition(syncService.getBundle(), runtime.gameState).resistanceFocus
+    runtime.gameState.buildPathId = runtime.gameState.myHeroId
+      ? trackBuildPath(syncService.getBundle(), runtime.gameState, runtime.gameState.myHeroId, runtime.gameState.buildPathId)?.id : undefined
+    const inferred = inferredPick(syncService.getBundle(), runtime.gameState, runtime.pickTracker, now)
+    if (inferred && inferred.confidence >= 0.82) runtime.gameState = applyTrackedPick(runtime.gameState, inferred)
     if (support.status !== 'supported') {
       runtime.gameState = { ...runtime.gameState, candidateAugmentIds: [], cardSlots: [],
         augmentSelection: unobservedSelection(runtime.latestLive.currentLevel) }
-      pendingOpenOfferKey = pendingUpdateOfferKey = ''
+      resetVisionOfferPollingState()
       runtime.emptyOfferScans = 0
       resetAutoOcrVisualCache()
     }
@@ -357,15 +266,17 @@ export function recomputeRealGameState(): void {
     }
   } else if (runtime.latestLcu?.inChampSelect) {
     flushCompletedMatchHistory()
+    runtime.pickTracker = createPickTracker()
+    runtime.manualModeSignature = ''
     runtime.wasLiveInGame = false
     runtime.liveGameId = null
     const enteredChampSelect = !runtime.wasInChampSelect
     if (enteredChampSelect) {
       runtime.closedOfferMilestones.clear()
+      runtime.closedOfferAt.clear()
       runtime.milestoneAttempts.clear()
       lastSeenMilestone = 0
-      pendingOpenOfferKey = ''
-      pendingUpdateOfferKey = ''
+      resetVisionOfferPollingState()
       resetAutoOcrVisualCache()
     }
     runtime.wasInChampSelect = true
@@ -389,41 +300,49 @@ export function recomputeRealGameState(): void {
       allyHeroIds: runtime.latestLcu.allyHeroIds,
       benchHeroIds: runtime.latestLcu.benchHeroIds,
       enemyHeroIds: [],
-      enemyPlayers: [],
+      enemyPlayers: [], allyPlayers: [], lastKillerHeroId: null, liveStats: undefined, resistanceFocus: undefined, buildPathId: undefined,
       currentLevel: 3,
       currentGold: 1400,
       isDead: false,
       isAugmentMilestone: false,
       currentItemIds: [],
       pickedAugmentIds: [],
+      pickedAugments: [], suppressedInferredAugmentIds: [], pendingAugmentConfirmation: undefined,
       candidateAugmentIds: [],
       cardSlots: []
     }
   } else {
     flushCompletedMatchHistory()
+    runtime.pickTracker = createPickTracker()
+    runtime.manualModeSignature = ''
     runtime.wasLiveInGame = false
     runtime.liveGameId = null
     runtime.eligibleMatchForHistory = false
     runtime.wasInChampSelect = false
     runtime.wasDeadInLive = false
     lastSeenMilestone = 0
-    pendingOpenOfferKey = ''
-    pendingUpdateOfferKey = ''
+    resetVisionOfferPollingState()
+    runtime.closedOfferAt.clear()
+    runtime.midGameRecovery = createMidGameRecoveryState()
     resetAutoOcrVisualCache()
     runtime.gameState = {
       ...runtime.gameState,
       connectionMode: 'disconnected',
+      enemyPlayers: [], allyPlayers: [], lastKillerHeroId: null, liveStats: undefined, resistanceFocus: undefined, buildPathId: undefined,
+      myHeroId: null, allyHeroIds: [], enemyHeroIds: [], currentItemIds: [],
       modeSupport: undefined,
       simulatorScene: undefined,
       benchHeroIds: [],
       cardSlots: [],
       candidateAugmentIds: [],
       pickedAugmentIds: [],
+      pickedAugments: [], suppressedInferredAugmentIds: [], pendingAugmentConfirmation: undefined,
       selectedArchetypeId: null,
       augmentSelection: undefined,
       isDead: false
     }
     scheduleIdleHudHibernation()
   }
+  syncAugmentClickObserver()
   broadcastGameState()
 }

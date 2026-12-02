@@ -41,6 +41,10 @@ export function getWinNativeOcrSupportState(): boolean | null {
   return winNativeOcrSupported
 }
 
+export function isWinrtWorkerAlive(): boolean {
+  return Boolean(workerProc && !workerProc.killed && workerProc.exitCode === null)
+}
+
 /**
  * Persistent on-demand PowerShell WinRT OCR worker:
  * - Reuses the Windows.Media.Ocr.OcrEngine instead of starting PowerShell + CLR

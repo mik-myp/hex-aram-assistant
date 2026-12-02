@@ -1,0 +1,255 @@
+import { nativeImage } from 'electron'
+import {
+  buildResolutionAwareCardSlots,
+  computeGameAugmentCardBoxesForCount,
+  computeOcrCardBandCropRect,
+  computeOcrTitleStripCropRect
+} from '@shared/layoutGeometry'
+import type {
+  AugmentMeta,
+  AugmentOfferSlotIndex,
+  CardSlotAnchor,
+  HudCaptureMaskRect,
+  OcrEngineMode,
+  OcrRecognizeResult,
+  WindowBoundsRect
+} from '@shared/types'
+import { getIconFingerprintCount } from './iconFingerprintStore'
+import type { ParsedOcrPass } from './ocrColumnMatcher'
+import {
+  mergeIconAndOcrPasses,
+  rerunIconMatchForCardCount,
+  runIconMatchOnCardBand,
+  type IconBandMatchPass
+} from './iconFusionPass'
+import { runBestAvailableOcrOnBuffer } from './ocrEngineRouter'
+import { recoverMissingOcrSlots } from './ocrRecoveryPipeline'
+import { maskHudPixelsFromCapture } from './ocrCaptureMask'
+import {
+  computeBgraVisualSignature,
+  hasVisualFrameChanged,
+  terminateTesseractWorker,
+  touchTesseractIdleTimer
+} from './tesseractOcrAdapter'
+import {
+  captureDesktopFallbackImage,
+  captureWin32RegionBgra,
+  cropBgraSubRegion,
+  isWin32FastCaptureAvailable
+} from './win32ScreenCapture'
+import { getWinNativeOcrSupportState, terminateWinrtOcrWorker } from './winrtOcrAdapter'
+
+let lastOcrStatsSummary = '尚未触发选卡识屏'
+let lastAutoStripSig: Uint8Array | null = null
+export function getLastOcrStatsSummary(): string { return lastOcrStatsSummary }
+export function resetAutoOcrVisualCache(): void { lastAutoStripSig = null }
+import type { ExtendedOcrResult } from './augmentOcr'
+
+export function buildResultFromPass(
+  finalPass: ParsedOcrPass,
+  gameW: number,
+  gameH: number,
+  startMs: number,
+  channelTag: string,
+  visualChanged: boolean,
+  isAutoPoll: boolean
+): ExtendedOcrResult {
+  const totalSlots: 2 | 3 | 4 =
+    finalPass.totalSlots ?? (finalPass.matchedIds.length >= 4 ? 4 : 3)
+  const boxes = computeGameAugmentCardBoxesForCount(gameW, gameH, totalSlots)
+  const cardSlots: CardSlotAnchor[] = []
+  if (finalPass.slotMap.size > 0) {
+    for (let i = 0; i < totalSlots; i++) {
+      const colIdx = i as AugmentOfferSlotIndex
+      const aid = finalPass.slotMap.get(colIdx)
+      if (!aid) continue
+      const box = boxes[colIdx]
+      if (!box) continue
+      cardSlots.push({
+        slotIndex: colIdx,
+        totalSlots,
+        augmentId: aid,
+        xRatio: Number(box.centerXRatio.toFixed(4)),
+        yRatio: 0.208,
+        cardWidthRatio: Number((box.cardFrame.width / gameW).toFixed(4))
+      })
+    }
+  } else {
+    cardSlots.push(...buildResolutionAwareCardSlots(finalPass.matchedIds, gameW, gameH, totalSlots))
+  }
+
+  const elapsedMs = Date.now() - startMs
+  if (finalPass.matchedIds.length > 0 || !isAutoPoll) {
+    lastOcrStatsSummary = `${channelTag}命中 ${finalPass.matchedIds.length} 张 (${elapsedMs}ms, ${gameW}x${gameH})`
+  }
+
+  return {
+    success: finalPass.matchedIds.length > 0,
+    visualChanged,
+    matchedAugmentIds: finalPass.matchedIds,
+    cardSlots,
+    rawTexts: finalPass.rawLines.slice(0, 8),
+    confidence: finalPass.avgConf,
+    totalSlots,
+    elapsedMs,
+    error: finalPass.matchedIds.length === 0 ? '未检测到三选一海克斯卡片' : undefined
+  }
+}
+
+/**
+ * Dual-channel recognition on a cropped BGRA card band (Icons + Titles):
+ * 1) <0.2ms visual signature gate skips unchanged frames
+ * 2) ~3ms Icon ZNCC Fingerprint pass (zero OS OCR dependency, handles missing language packs!)
+ * 3) On-demand OCR title strip fallback & per-slot fusion only when icon pass has < 3 confident hits
+ */
+export async function recognizeFromCardBandBgra(params: {
+  bandBgra: Buffer
+  bandRect: WindowBoundsRect
+  gameW: number
+  gameH: number
+  augments: Record<string, AugmentMeta>
+  engineMode: OcrEngineMode
+  isAutoPoll: boolean
+  skipIfUnchanged: boolean
+  startMs: number
+  sourceTag: string
+  hudCaptureMaskRects?: HudCaptureMaskRect[]
+}): Promise<ExtendedOcrResult> {
+  const {
+    bandBgra: capturedBandBgra,
+    bandRect,
+    gameW,
+    gameH,
+    augments,
+    engineMode,
+    isAutoPoll,
+    skipIfUnchanged,
+    startMs,
+    sourceTag,
+    hudCaptureMaskRects = []
+  } = params
+  const bandBgra = maskHudPixelsFromCapture(
+    capturedBandBgra, bandRect.width, bandRect.height, bandRect, gameW, gameH, hudCaptureMaskRects
+  )
+
+  let visualChanged = true
+  if (isAutoPoll) {
+    const { sig, contrastSpan } = computeBgraVisualSignature(bandBgra, bandRect.width, bandRect.height)
+    visualChanged = hasVisualFrameChanged(lastAutoStripSig, sig)
+    if (skipIfUnchanged && !visualChanged) {
+      return {
+        success: false,
+        skippedUnchanged: true,
+        visualChanged: false,
+        matchedAugmentIds: [],
+        cardSlots: [],
+        rawTexts: [],
+        confidence: 0,
+        elapsedMs: Date.now() - startMs
+      }
+    }
+    lastAutoStripSig = sig
+    if (contrastSpan < 22) {
+      return {
+        success: false,
+        visualChanged,
+        matchedAugmentIds: [],
+        cardSlots: [],
+        rawTexts: [],
+        confidence: 0,
+        elapsedMs: Date.now() - startMs
+      }
+    }
+  }
+
+  // Primary channel: ~3ms illumination-invariant icon silhouette + edge ZNCC matching
+  const iconPass: IconBandMatchPass = runIconMatchOnCardBand(
+    bandBgra,
+    bandRect.width,
+    bandRect.height,
+    bandRect.x,
+    bandRect.y,
+    gameW,
+    gameH,
+    augments,
+    true
+  )
+
+  // Fast exit ONLY when every offered slot matched with ultra-high icon confidence (prevents combat false positives & shimmer flips)
+  const expectedFull = iconPass.totalSlots
+  if (iconPass.confidentCount >= expectedFull && iconPass.avgScore >= 0.84) {
+    const fused = mergeIconAndOcrPasses(iconPass, null)
+    return buildResultFromPass(fused, gameW, gameH, startMs, `${sourceTag}图标秒识`, visualChanged, isAutoPoll)
+  }
+
+  // Secondary channel: run OCR on narrow title strip only if WinRT/Tesseract is needed
+  // Note: during auto-poll on machines without WinRT zh-CN, avoid heavy Tesseract if icons found 0 cards
+  const winrtUnavailable = process.platform === 'win32' && getWinNativeOcrSupportState() === false
+  if (isAutoPoll && engineMode === 'auto' && winrtUnavailable && iconPass.matchedIds.length === 0) {
+    const fused = mergeIconAndOcrPasses(iconPass, null)
+    return buildResultFromPass(fused, gameW, gameH, startMs, `${sourceTag}图标`, visualChanged, isAutoPoll)
+  }
+
+  const titleRect = computeOcrTitleStripCropRect(gameW, gameH)
+  const subTitle = cropBgraSubRegion(
+    bandBgra,
+    bandRect.width,
+    bandRect.height,
+    titleRect.x - bandRect.x,
+    titleRect.y - bandRect.y,
+    titleRect.width,
+    titleRect.height
+  )
+
+  let ocrPass: ParsedOcrPass | null = null
+  if (subTitle) {
+    let stripImg = nativeImage.createFromBitmap(subTitle.bgra, {
+      width: subTitle.width,
+      height: subTitle.height
+    })
+    let stripWidth = subTitle.width
+    let stripScale = 1
+    if (subTitle.height < 92) {
+      stripScale = 104 / Math.max(1, subTitle.height)
+      stripWidth = Math.round(subTitle.width * stripScale)
+      stripImg = stripImg.resize({ width: stripWidth, height: 104, quality: 'good' })
+    }
+    ocrPass = await runBestAvailableOcrOnBuffer(
+      stripImg.toPNG(),
+      stripWidth,
+      augments,
+      engineMode,
+      isAutoPoll,
+      { stripOriginX: titleRect.x, stripScale, gameW, gameH }
+    )
+  }
+
+  let fused = mergeIconAndOcrPasses(iconPass, ocrPass)
+  const totalSlots = fused.totalSlots ?? 3
+  if ((totalSlots === 3 || totalSlots === 4) && fused.matchedIds.length > 0 && fused.matchedIds.length < totalSlots) {
+    const unresolved = Array.from({ length: totalSlots }, (_, index) => index)
+      .filter((index) => !fused.slotMap.has(index as 0 | 1 | 2 | 3))
+    const recoveredIcons = rerunIconMatchForCardCount(
+      bandBgra, bandRect.width, bandRect.height, bandRect.x, bandRect.y,
+      gameW, gameH, totalSlots, augments, true, unresolved
+    )
+    const recovery = await recoverMissingOcrSlots({
+      bandBgra, bandRect, gameW, gameH,
+      totalSlots,
+      current: fused,
+      augments,
+      runOcr: (png, width, catalog, geom) =>
+        runBestAvailableOcrOnBuffer(png, width, catalog, engineMode, isAutoPoll, geom)
+    })
+    const recovered = mergeIconAndOcrPasses(recoveredIcons, recovery)
+    if (recovered.matchedIds.length > fused.matchedIds.length) fused = recovered
+  }
+  const tag =
+    iconPass.confidentCount > 0 && (ocrPass?.matchedIds.length ?? 0) > 0
+      ? `${sourceTag}图标+OCR融合`
+      : iconPass.matchedIds.length > 0
+        ? `${sourceTag}图标`
+        : `${sourceTag}OCR`
+  return buildResultFromPass(fused, gameW, gameH, startMs, tag, visualChanged, isAutoPoll)
+}
+

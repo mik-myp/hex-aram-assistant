@@ -26,6 +26,7 @@ beforeEach(async () => {
   const rawHero = { name: '测试英雄', title: '测试', games: 2000, wins: 1200, win_rate: 0.6, pick_rate: 0.1, rank: 1 }
   responses = {
     'latest.json': {},
+    [`${datasetPath}/meta.json`]: { excluded_augments: { '1337': 'replaced' }, components: { core: { reused_from: { patch: '16.22' } } } },
     [`${datasetPath}/augments.json`]: { '1001': { name: '泰坦的坚决', rarity: 'gold' } }
   }
   for (const [prefix, n] of [[datasetPath, 200], [`${datasetPath}/bands/high`, 100]] as const) {
@@ -70,6 +71,10 @@ describe('BUG-005 consistent dataset switching', () => {
       expect(result.ok).toBe(true)
       const next = service.getBundle()
       expect(next.meta.patch).toBe('regression')
+      expect(next.excludedAugmentIds).toEqual(['1337'])
+      expect(next.componentSources?.core).toContain('16.22')
+      expect(next.heroAugmentStages).toBeUndefined()
+      if (band === 'high') expect(next.heroAugmentsAll?.['222']).toEqual([['1001', 200, 100, 0]])
       expect(next.meta.activeBand).toBe(band)
       expect(Object.keys(next.heroes)).toEqual(['222'])
       expect(next.heroAugments['222']).toEqual([['1001', n, n / 2, 0]])

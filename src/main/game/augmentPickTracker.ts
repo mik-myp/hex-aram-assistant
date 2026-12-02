@@ -1,0 +1,124 @@
+import type { GameLiveState, PickedAugmentRecord, SeedBundle } from '@shared/types'
+import { augmentMilestone, getAugmentSelection } from '@shared/augmentSelection'
+import { augmentEffect } from '../ai/augmentItemRules'
+
+export interface PickTrackerState {
+  offerId: string
+  candidateIds: string[]
+  milestone: number
+  baseline: GameLiveState | null
+  preDismissBaseline: GameLiveState | null
+  firstMissingAt: number
+  dismissedAt: number
+  click?: { augmentId: string; at: number }
+  residualId?: string
+  residualFrames: number
+}
+export function createPickTracker(): PickTrackerState {
+  return { offerId: '', candidateIds: [], milestone: 3, baseline: null,
+    preDismissBaseline: null, firstMissingAt: 0, dismissedAt: 0, residualFrames: 0 }
+}
+function snapshot(state: GameLiveState): GameLiveState {
+  return { ...state, currentItemIds: [...state.currentItemIds], liveStats: state.liveStats
+    ? { ...state.liveStats, stats: { ...state.liveStats.stats }, summonerSpells: [...state.liveStats.summonerSpells] }
+    : undefined }
+}
+export function trackOffer(tracker: PickTrackerState, state: GameLiveState): PickTrackerState {
+  const selection = getAugmentSelection(state)
+  if (selection.offerId === tracker.offerId) return tracker
+  const baseline = snapshot(state)
+  return { ...createPickTracker(), offerId: selection.offerId, candidateIds: [...selection.candidateIds],
+    milestone: selection.milestone, baseline, preDismissBaseline: baseline }
+}
+export function refreshPreDismissBaseline(tracker: PickTrackerState, state: GameLiveState): PickTrackerState {
+  if (!tracker.offerId || (!state.cardSlots.length && !state.candidateAugmentIds.length)) return tracker
+  return { ...tracker, preDismissBaseline: snapshot(state) }
+}
+export function markFirstMissingFrame(tracker: PickTrackerState, now: number): PickTrackerState {
+  return tracker.firstMissingAt > 0 ? tracker : { ...tracker, firstMissingAt: now }
+}
+export function clearFirstMissingFrame(tracker: PickTrackerState): PickTrackerState {
+  return tracker.firstMissingAt === 0 ? tracker : { ...tracker, firstMissingAt: 0 }
+}
+export function trackResidual(tracker: PickTrackerState, ids: string[]): PickTrackerState {
+  if (!ids.length) return tracker
+  const id = ids.length === 1 && tracker.candidateIds.includes(ids[0]) ? ids[0] : undefined
+  return { ...tracker, residualId: id, residualFrames: id ? id === tracker.residualId ? tracker.residualFrames + 1 : 1 : 0 }
+}
+export function inferredPick(
+  bundle: SeedBundle, state: GameLiveState, tracker: PickTrackerState, now: number
+): PickedAugmentRecord | null {
+  if (state.connectionMode !== 'live-in-game' || state.modeSupport?.status !== 'supported') return null
+  const previous = tracker.preDismissBaseline ?? tracker.baseline
+  const justClosed = tracker.dismissedAt > 0 && now >= tracker.dismissedAt && now - tracker.dismissedAt <= 6000
+  const candidates = justClosed ? tracker.candidateIds : Object.keys(bundle.augments)
+  const newItems = state.currentItemIds.filter(id => !previous?.currentItemIds.includes(id))
+  const stats = state.liveStats?.stats
+  const baseStats = previous?.liveStats?.stats
+  const baseRange = state.myHeroId ? bundle.heroCombatProfiles?.[state.myHeroId]?.attackRange : undefined
+  const deltaGold = previous ? state.currentGold - previous.currentGold : 0
+  const signals: PickedAugmentRecord[] = []
+  const add = (id: string, confidence: number, evidence: string, source: PickedAugmentRecord['source']): void => {
+    signals.push({ augmentId: id, milestone: tracker.milestone || augmentMilestone(state.currentLevel), source,
+      confidence, evidence, pickedAt: now })
+  }
+  for (const id of candidates) {
+    if (state.pickedAugmentIds.includes(id) || state.suppressedInferredAugmentIds?.includes(id)) continue
+    const effect = augmentEffect(bundle, id)
+    if (effect.rangeChange === 'melee' && baseRange !== undefined && baseRange >= 300 &&
+        stats?.attackRange !== undefined && stats.attackRange < 300) add(id, 0.99, '实时射程变为近战', 'api-verified')
+    const rangeBonus = baseRange !== undefined && baseRange < 300 ? effect.rangeBonusMelee ?? effect.rangeBonus : effect.rangeBonus
+    if (justClosed && rangeBonus && stats?.attackRange !== undefined && baseStats?.attackRange !== undefined &&
+        Math.abs(stats.attackRange - baseStats.attackRange - rangeBonus) <= 5) add(id, 0.99, '实时射程增量吻合', 'api-verified')
+    const grantedSpells = [...(effect.grantsSummonerSpells ?? []), ...(effect.grantsSummonerSpell ? [effect.grantsSummonerSpell] : [])]
+    if (grantedSpells.some(spell => state.liveStats?.summonerSpells.includes(spell) &&
+        !previous?.liveStats?.summonerSpells.includes(spell))) add(id, 0.98, '专属召唤师技能替换', 'api-verified')
+    if (justClosed && previous && deltaGold >= -50 && effect.givesItems?.some(item => newItems.includes(item))) {
+      add(id, 0.95, '选卡后免费赠装入包', 'api-verified')
+    }
+    if (effect.requiredItems && effect.requiredItems.length >= 2 && effect.allowsExclusiveGroups?.length &&
+        effect.requiredItems.every(item => state.currentItemIds.includes(item))) add(id, 0.95, '任务互斥装备共存', 'api-verified')
+    const combatAt = state.liveStats?.lastCombatEventAt
+    if (justClosed && now - tracker.dismissedAt <= 5000 && effect.grantsGold && effect.grantsGold >= 200 &&
+        previous && state.liveStats && previous.liveStats &&
+        state.liveStats.gameTime - previous.liveStats.gameTime >= 0 &&
+        (combatAt === null || combatAt === undefined || combatAt < previous.liveStats.gameTime) &&
+        (() => {
+          const deltaTime = state.liveStats.gameTime - previous.liveStats.gameTime
+          const adjustedGold = deltaGold - deltaTime * 3.5
+          const tolerance = Math.max(45, deltaTime * 5)
+          return adjustedGold >= -20 && adjustedGold <= effect.grantsGold + tolerance &&
+            Math.abs(adjustedGold - effect.grantsGold) <= tolerance
+        })()) add(id, 0.86, '无击杀/助攻的赠金增量吻合', 'auto-inferred')
+    const clickClosedQuickly = tracker.click && tracker.firstMissingAt >= tracker.click.at
+      ? tracker.firstMissingAt - tracker.click.at <= 1500
+      : tracker.click && tracker.firstMissingAt === 0
+        ? tracker.dismissedAt - tracker.click.at <= 1500
+        : false
+    if (justClosed && tracker.click?.augmentId === id && clickClosedQuickly) {
+      add(id, 0.86, '只读点击落点与选卡闭合吻合（已排除刷新区）', 'auto-inferred')
+    }
+    if (justClosed && tracker.residualId === id && tracker.residualFrames >= 2) {
+      const jumped = stats && baseStats && ((stats.critChance ?? 0) - (baseStats.critChance ?? 0) >= 0.25 ||
+        (stats.abilityHaste ?? 0) - (baseStats.abilityHaste ?? 0) >= 50 ||
+        (stats.maxHealth ?? 0) - (baseStats.maxHealth ?? 0) >= 300)
+      add(id, jumped ? 0.88 : 0.80, jumped ? '连续单卡残留与面板跃升交叉验证' : '连续两帧单卡残留，待人工确认', 'auto-inferred')
+    }
+  }
+  // Ambiguous independent signals never silently choose one candidate.
+  const unique = [...new Set(signals.map(signal => signal.augmentId))]
+  return unique.length === 1 ? signals.sort((a, b) => b.confidence - a.confidence)[0] : null
+}
+export function applyTrackedPick(state: GameLiveState, record: PickedAugmentRecord): GameLiveState {
+  if (state.pickedAugmentIds.includes(record.augmentId) || state.pickedAugmentIds.length >= 6) return state
+  return { ...state, pickedAugmentIds: [...state.pickedAugmentIds, record.augmentId],
+    pickedAugments: [...(state.pickedAugments ?? []), record], pendingAugmentConfirmation: undefined }
+}
+export function closeTrackedOffer(bundle: SeedBundle, state: GameLiveState, tracker: PickTrackerState, now: number): GameLiveState {
+  const record = inferredPick(bundle, state, tracker, now)
+  if (record && record.confidence >= 0.82) return applyTrackedPick(state, record)
+  if (!tracker.candidateIds.length) return state
+  return { ...state, pendingAugmentConfirmation: { offerId: tracker.offerId, milestone: tracker.milestone,
+    candidateIds: [...tracker.candidateIds], inferredAugmentId: record?.augmentId, inferredReason: record?.evidence,
+    createdAt: now, expiresAt: now + 12_000 } }
+}

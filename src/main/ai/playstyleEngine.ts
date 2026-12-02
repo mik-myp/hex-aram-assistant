@@ -1,3 +1,7 @@
+import { analyzeTeamComposition } from './teamCompAnalyzer'
+import { augmentEffect } from './augmentItemRules'
+import { trackBuildPath } from './buildPathTracker'
+import { completedItemIds } from './itemConstraints'
 import type { BuildRouteDecision, EffectiveBuildStyle, GameLiveState, HeroMeta, SeedBundle } from '@shared/types'
 import { AD_CASTER_HERO_IDS, availableBuildStyles, defaultBuildStyle, routeId, routeItems,
   ROUTE_LABELS, supportsApRoute, routePlaystyleTip } from './buildProfiles'
@@ -73,15 +77,29 @@ export function inferBuildRoute(bundle: SeedBundle, state: GameLiveState, hero: 
     proposed = 'AD_ONHIT'
     evidence.push('已选普攻特效机制，优先持续普攻路线')
   }
+  const effects = state.pickedAugmentIds.map(id => augmentEffect(bundle, id))
+  const transformation = effects.find(effect => effect.shiftsStyleTo)?.shiftsStyleTo
+  if (transformation) { proposed = transformation; evidence.push('已选属性转换海克斯重心') }
+  const team = analyzeTeamComposition(bundle, state, hero.id)
+  let teamShift = false
+  if (!transformation && ['22', '110', '81', '145', '10', '96', '24', '17'].includes(hero.id)) {
+    if (team.allyApCount >= 4 && routeItems('AD_ONHIT', hero, bundle).length) {
+      proposed = 'AD_ONHIT'; teamShift = true; evidence.push('我方实时 4+ AP，混伤英雄补充 AD/特效')
+    } else if (team.allyAdCount >= 4 && routeItems('AP', hero, bundle).length && supportsApRoute(hero)) {
+      proposed = 'AP'; teamShift = true; evidence.push('我方实时 4+ AD，混伤英雄补充法伤')
+    }
+  }
+  const path = trackBuildPath(bundle, state, hero.id, state.buildPathId)
   const counts = inferItemCommitment(bundle, state.currentItemIds)
   const fromItems = committedStyle(counts)
   const manual = lockedStyle(hero, state.selectedArchetypeId)
-  const style = manual || fromItems || proposed
-  const source = manual ? 'manual' : fromItems ? 'items' : evidence.length ? 'augments' : 'hero-default'
+  const earlyTransform = evidence.length > 0 && completedItemIds(bundle, state.currentItemIds).length < 2
+  const style = manual || (earlyTransform ? proposed : fromItems || path?.style || proposed)
+  const source = manual ? 'manual' : earlyTransform ? teamShift ? 'team' : 'augments' : fromItems ? 'items' : path ? 'items' : evidence.length ? 'augments' : 'hero-default'
   const tempo = style === 'TANK' ? 'frontline' : style === 'SUPPORT' ? 'support'
     : ultimate || (hero.id === '22' && style === 'AP' && !ultimateSealed) ? 'ultimate'
       : style === 'AP' || style === 'AD_CASTER' ? 'abilities' : 'attacks'
-  let warning: string | null = fromItems && fromItems !== (manual || proposed)
+  let warning: string | null = completedItemIds(bundle, state.currentItemIds).length >= 2 && fromItems && fromItems !== (manual || proposed)
     ? '已有成装投入，转型需承担金币与装备栏成本；自动建议优先沿用现有装备' : null
   if (hero.id === '22' && style === 'AP') {
     warning = [warning, 'AP 收益集中于大招；E 为侦查，技能流不等于所有技能都受法强强化'].filter(Boolean).join('；')
@@ -98,8 +116,9 @@ export function inferBuildRoute(bundle: SeedBundle, state: GameLiveState, hero: 
     warning,
     playstyleTip: ultimateSealed ? 'R 已封禁，请围绕可用的基础技能与普攻安排打法，避免按大招路线投入'
       : routePlaystyleTip(hero.id, style),
-    itemIds: routeItems(style, hero).filter((id) => Boolean(bundle.items[id])),
-    bootId: style === 'AD_CASTER' || (style === 'AP' && skill) ? '3158'
+    itemIds: path && path.style === style ? [...path.coreItems, ...path.laterItems.map(row => row.itemId)]
+      : routeItems(style, hero, bundle).filter((id) => Boolean(bundle.items[id])),
+    bootId: path && path.style === style && path.boots[0] ? path.boots[0] : style === 'AD_CASTER' || (style === 'AP' && skill) ? '3158'
       : style === 'AP' ? '3020' : style.startsWith('AD_') ? '3006' : '3158'
   }
 }

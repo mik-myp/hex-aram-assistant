@@ -47,6 +47,9 @@ export function resolveCachedBundlePath(): string {
 }
 
 export interface RawDatasetPayload {
+  rawMeta?: unknown
+  rawHeroesAll?: Record<string, RawHeroRow>
+  rawHeroAugmentsAll?: Record<string, Record<string, { games: number; wins: number; low_sample?: boolean }>>
   rawHeroes: Record<string, RawHeroRow>
   rawAugments: Record<string, RawAugmentRow>
   rawHeroAugments: Record<string, Record<string, { games: number; wins: number; low_sample?: boolean }>>
@@ -74,6 +77,12 @@ export async function materializeDatasetTables(
     items: nextItems,
     referencedItemIds: collectRecommendedItemIds(raw.rawCoreBuilds, raw.rawHeroItems, raw.rawHeroAugmentItems)
   })
+  for (const [heroId, hero] of Object.entries(mapped.heroes)) {
+    hero.topShoes = Object.entries(raw.rawHeroItems[heroId] ?? {}).filter(([id, row]) =>
+      nextItems[id]?.types.includes('Boots') && row.games >= 80)
+      .sort((a, b) => b[1].games - a[1].games).slice(0, 2)
+      .map(([itemId, row]) => ({ itemId, pickRate: row.games / Math.max(1, hero.games), winRate: row.wins / row.games }))
+  }
   const recommendations = mapRawRecommendationTables(
     raw.rawHeroItems,
     raw.rawHeroAugmentItems,

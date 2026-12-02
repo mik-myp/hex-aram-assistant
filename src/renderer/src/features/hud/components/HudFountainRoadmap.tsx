@@ -35,6 +35,17 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
         <span className="font-semibold text-[#5CF2E5]">{advice.route.title}</span>
         <span className="text-[#94A3B8]">装备与阵容参考</span>
       </div>
+      <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-[9px] text-[#AEBCD0]" title={advice.threatRadar.damageEstimateBasis}>
+        <span>敌方 {Math.round(advice.threatRadar.enemyApRatio * 100)}% 法伤估计 · {advice.threatRadar.enemyTankCount}前排</span>
+        {(advice.threatRadar.enemyArmorStackers ?? 0) > 0 && <span>{advice.threatRadar.enemyArmorStackers}堆甲</span>}
+        {(advice.threatRadar.enemyMrStackers ?? 0) > 0 && <span>{advice.threatRadar.enemyMrStackers}堆魔抗</span>}
+        {(advice.threatRadar.enemyHealthStackers ?? 0) > 0 && <span>{advice.threatRadar.enemyHealthStackers}堆血</span>}
+        {advice.threatRadar.allyDamageWarning && <span>{advice.threatRadar.allyDamageWarning}</span>}
+        {advice.threatRadar.allyAntiHealNames?.[0] && <span>队友{advice.threatRadar.allyAntiHealNames[0]}已出重伤</span>}
+        {advice.threatRadar.allyHasNoEngage && <span>我方缺先手</span>}
+        {advice.threatRadar.allyFedCarryName && <span>保护我方大核{advice.threatRadar.allyFedCarryName}</span>}
+      </div>
+      {advice.threatRadar.killerWarning && <p className="text-[9px] text-amber-200">{advice.threatRadar.killerWarning}</p>}
       {advice.route.warning && <p className="text-[10.5px] text-amber-200">{advice.route.warning}</p>}
       {advice.dataScopeNotice && <p className="text-[10px] text-[#AEBCD0]">{advice.dataScopeNotice}</p>}
       <div className="flex items-center gap-2">
@@ -44,7 +55,7 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
             onClick={() => onCopyShopItemName(item.name)}
             className={`min-w-0 flex-1 p-1.5 rounded border text-left flex items-center gap-2 cursor-pointer hover:border-[#0AC8B9] ${index === 0 ? 'bg-[#10283B] border-[#0AC8B9]/60' : 'bg-[#121E32] border-white/15'}`}>
             <img src={item.iconUrl} alt="" className="w-7 h-7 rounded" />
-            <div className="min-w-0"><div className="text-[9px] text-[#94A3B8]">{index === 0 ? '优先参考' : '随后考虑'}</div>
+            <div className="min-w-0"><div className="text-[9px] text-[#94A3B8]">{step.sourceTag === '海克斯变阵' ? '海克斯联动' : index === 0 ? '优先参考' : '随后考虑'}</div>
               <div className="text-[11px] text-[#F8FAFC] truncate">{item.name}</div></div>
           </button>
         })}
@@ -70,6 +81,15 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
                 className="px-2 py-1 rounded border border-white/15 hover:border-[#0AC8B9] cursor-pointer"
                 onClick={() => onCopyShopItemName(items[step.itemId].name)}>{items[step.itemId].name}</button>)}
           </div>
+          {advice.counterItemIds.filter(counter => items[counter.itemId] && !pendingItems.some(step => step.itemId === counter.itemId)).length > 0 && (
+            <div className="flex flex-wrap items-center gap-1">
+              <span className="text-[9px] text-[#94A3B8]">后续克制参考</span>
+              {advice.counterItemIds.filter(counter => items[counter.itemId] && !pendingItems.some(step => step.itemId === counter.itemId))
+                .map(counter => <button key={counter.itemId} type="button" title={counter.reason}
+                  className="px-1.5 py-0.5 rounded border border-white/15 hover:border-[#C8AA6E] cursor-pointer"
+                  onClick={() => onCopyShopItemName(items[counter.itemId].name)}>{items[counter.itemId].name}</button>)}
+            </div>
+          )}
           {advice.anvilFocus && <p>铁砧优先 {advice.anvilFocus.primary} · 次选 {advice.anvilFocus.secondary}</p>}
           {advice.playstyleTips.map((tip) => <p key={tip}>{tip}</p>)}
         </div>

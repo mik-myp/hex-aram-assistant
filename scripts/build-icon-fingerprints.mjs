@@ -7,6 +7,8 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
 const SEED_PATH = resolve(__dirname, '../resources/seed-data/seed-bundle.json')
 const OUT_PATH = resolve(__dirname, '../resources/seed-data/augment-icon-fingerprints.json')
 const FP_SIZE = 16
+const DOWNLOAD_CONCURRENCY = 4
+const DOWNLOAD_ATTEMPTS = 3
 
 function paethPredictor(a, b, c) {
   const p = a + b - c
@@ -191,21 +193,32 @@ async function main() {
 
   const total = queue.length
   console.log(`Building 16x16 silhouette fingerprints for ${total} augments...`)
-  const workers = Array.from({ length: 16 }, async () => {
+  const workers = Array.from({ length: DOWNLOAD_CONCURRENCY }, async () => {
     while (queue.length > 0) {
       const aug = queue.shift()
       if (!aug) break
-      try {
-        const res = await fetch(aug.iconUrl, { signal: AbortSignal.timeout(12000) })
-        if (!res.ok) throw new Error(`HTTP ${res.status}`)
-        const buf = Buffer.from(await res.arrayBuffer())
-        const { width, height, rgba } = decodePngToRgba(buf)
-        const fp = extract16x16Silhouette(rgba, width, height)
-        entries[aug.id] = fp.toString('base64')
-        ok++
-      } catch (err) {
+      let failure
+      for (let attempt = 1; attempt <= DOWNLOAD_ATTEMPTS; attempt++) {
+        try {
+          const res = await fetch(aug.iconUrl, { signal: AbortSignal.timeout(12000) })
+          if (!res.ok) throw new Error(`HTTP ${res.status}`)
+          const buf = Buffer.from(await res.arrayBuffer())
+          const { width, height, rgba } = decodePngToRgba(buf)
+          const fp = extract16x16Silhouette(rgba, width, height)
+          entries[aug.id] = fp.toString('base64')
+          ok++
+          failure = undefined
+          break
+        } catch (err) {
+          failure = err
+          if (attempt < DOWNLOAD_ATTEMPTS) {
+            await new Promise((resolveDelay) => setTimeout(resolveDelay, attempt * 400))
+          }
+        }
+      }
+      if (failure) {
         failed++
-        console.warn(`  [SKIP] ${aug.id} (${aug.name}): ${err instanceof Error ? err.message : err}`)
+        console.warn(`  [SKIP] ${aug.id} (${aug.name}): ${failure instanceof Error ? failure.message : failure}`)
       }
     }
   })

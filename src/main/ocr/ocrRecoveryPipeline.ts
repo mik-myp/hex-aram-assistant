@@ -1,0 +1,88 @@
+import { nativeImage } from 'electron'
+import type { AugmentMeta } from '@shared/types'
+import { cropBgraSubRegion } from './win32ScreenCapture'
+import { createOcrSlotRecoveryPlan, preprocessRecoveryBgra } from './ocrSlotRecovery'
+import type { ParsedOcrPass } from './ocrColumnMatcher'
+
+export interface OcrRecoveryParams {
+  bandBgra: Buffer
+  bandRect: { x: number; y: number; width: number; height: number }
+  gameW: number
+  gameH: number
+  totalSlots: 3 | 4
+  current: ParsedOcrPass
+  augments: Record<string, AugmentMeta>
+  runOcr: (
+    png: Buffer,
+    stripWidth: number,
+    augments: Record<string, AugmentMeta>,
+    geom: { stripOriginX: number; stripScale: number; gameW: number; gameH: number }
+  ) => Promise<ParsedOcrPass>
+}
+
+function combinePasses(
+  base: ParsedOcrPass,
+  extra: ParsedOcrPass,
+  totalSlots: 3 | 4
+): ParsedOcrPass {
+  const slotMap = new Map(base.slotMap)
+  for (let slot = 0; slot < totalSlots; slot++) {
+    const index = slot as 0 | 1 | 2 | 3
+    const id = extra.slotMap.get(index)
+    if (id && !slotMap.has(index) && ![...slotMap.values()].includes(id)) slotMap.set(index, id)
+  }
+  const matchedIds: string[] = []
+  let confidenceSum = 0
+  for (let slot = 0; slot < totalSlots; slot++) {
+    const id = slotMap.get(slot as 0 | 1 | 2 | 3)
+    if (!id) continue
+    matchedIds.push(id)
+    confidenceSum += slotMap.get(slot as 0 | 1 | 2 | 3) === base.slotMap.get(slot as 0 | 1 | 2 | 3)
+      ? base.avgConf : extra.avgConf
+  }
+  return {
+    matchedIds,
+    slotMap,
+    totalSlots,
+    rawLines: [...base.rawLines, ...extra.rawLines].slice(0, 12),
+    avgConf: matchedIds.length ? Number((confidenceSum / matchedIds.length).toFixed(3)) : 0
+  }
+}
+
+/** OCR only the missing title boxes; this keeps the recovery pass bounded to one or two cards. */
+export async function recoverMissingOcrSlots(params: OcrRecoveryParams): Promise<ParsedOcrPass> {
+  const matchedSlots = [...params.current.slotMap.keys()]
+  const plan = createOcrSlotRecoveryPlan(
+    params.totalSlots, matchedSlots, params.gameW, params.gameH
+  )
+  let recovered = params.current
+  for (let i = 0; i < plan.missingSlots.length; i++) {
+    const rect = plan.titleRects[i]
+    const crop = cropBgraSubRegion(
+      params.bandBgra,
+      params.bandRect.width,
+      params.bandRect.height,
+      rect.x - params.bandRect.x,
+      rect.y - params.bandRect.y,
+      rect.width,
+      rect.height
+    )
+    if (!crop) continue
+    const enhanced = preprocessRecoveryBgra(crop.bgra, crop.width, crop.height)
+    const scale = enhanced.width / crop.width
+    const width = enhanced.width
+    const image = nativeImage.createFromBitmap(enhanced.bgra, {
+      width: enhanced.width,
+      height: enhanced.height
+    })
+    const pass = await params.runOcr(image.toPNG(), width, params.augments, {
+      stripOriginX: rect.x,
+      stripScale: scale,
+      gameW: params.gameW,
+      gameH: params.gameH
+    })
+    recovered = combinePasses(recovered, pass, params.totalSlots)
+    if (recovered.matchedIds.length >= params.totalSlots) break
+  }
+  return recovered
+}

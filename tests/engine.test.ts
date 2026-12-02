@@ -284,7 +284,7 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
       { ...baseState, currentItemIds: ['3084'] },
       '54'
     )
-    expect(midGameAdvice.dynamicBuildPlan.some((s) => s.itemId === '3143' && s.sourceTag === '专治大爹')).toBe(true)
+    expect(midGameAdvice.dynamicBuildPlan.some((s) => s.itemId === '3075' && s.reason.includes('12 杀') && s.reason.includes('物理爆发'))).toBe(true)
   })
 
   it('flags hard mechanic conflicts (e.g. Back to Basics sealing R vs Ultimate Awakening)', () => {
@@ -509,6 +509,7 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
       lastUpdatedAt: Date.now()
     }
 
+    bundle.heroItems['54'] = [['4645', 2000, 1100]] // Observed hero pool, never a universal AP template.
     const steadyAdvice = computeLocalTacticalAdvice(bundle, apMalphiteState, '54')
     expect(steadyAdvice.dynamicBuildPlan[0].itemId).toBe('4645')
     const winner = steadyAdvice.situationalCandidates.find((c) => c.isRecommendedPick)
@@ -884,7 +885,7 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
     const realBundle = JSON.parse(readFileSync(seedPath, 'utf-8')) as SeedBundle
     const guide = buildHeroDetailGuide(realBundle, '1')!
     const prismaticStats = guide.augments
-      .filter((a) => realBundle.augments[a.augmentId]?.rarity === 'prismatic')
+      .filter((a) => realBundle.augments[a.augmentId]?.rarity === 'prismatic' && a.games >= 1000)
       .sort((a, b) => a.smoothedWinRate - b.smoothedWinRate)
 
     // Weak offer: pick the 3 lowest win-rate prismatic cards for Annie -> should recommend rerolling!

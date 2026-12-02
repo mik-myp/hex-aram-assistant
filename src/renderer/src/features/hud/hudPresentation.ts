@@ -10,6 +10,25 @@ export function cardBadgeCssWidth(boxes: GameAugmentCardBox[], slotIndex: number
     Math.floor(available / Math.max(0.1, box.uiScale * userScale))))
 }
 
+export function unrecognizedCardBadgeTop(box: GameAugmentCardBox, badgeAtBottom: boolean): string {
+  return `${badgeAtBottom ? box.badgeBottomModeTopY : box.badgeTopModeBottomY}px`
+}
+
+export function shouldShowManualAugmentEntry(state: GameLiveState, editorOpen: boolean): boolean {
+  return state.connectionMode === 'live-in-game' && state.pickedAugmentIds.length === 0 &&
+    !state.pendingAugmentConfirmation && !state.modeSupport?.manualConfirmed && !editorOpen
+}
+
+export function shouldShowAugmentConfirmStrip(
+  state: GameLiveState,
+  editing: boolean,
+  editorOpen: boolean,
+  error: string
+): boolean {
+  return state.connectionMode === 'live-in-game' && (state.pickedAugmentIds.length > 0 ||
+    Boolean(state.pendingAugmentConfirmation) || editing || editorOpen || Boolean(error))
+}
+
 export type HudDrawerPreference = 'auto' | 'expanded' | 'collapsed'
 
 export interface HudSessionState {

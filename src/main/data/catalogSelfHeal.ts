@@ -98,7 +98,7 @@ export function mapRawDatasetTables(params: {
       rank: h.rank,
       tier: computeTierFromSorted(swr, h.pick_rate, sortedWr),
       skillOrder: prev?.skillOrder,
-      topShoes: prev?.topShoes,
+      skillOrderSource: prev?.skillOrder ? 'MLOL 通用模式兜底，非 Mayhem 专属统计' : undefined,
       pinyinFull: py.full,
       pinyinInitials: py.initials
     }

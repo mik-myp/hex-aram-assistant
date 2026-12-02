@@ -1,4 +1,5 @@
-import type { EffectiveBuildStyle, HeroMeta } from '@shared/types'
+import { itemFitsStyle } from '../data/boundItemSelection'
+import type { EffectiveBuildStyle, HeroMeta, SeedBundle } from '@shared/types'
 
 /** Mechanism profiles, not measured build win rates. See docs/research/playstyle-implementation-2026-11-30.md. */
 export const AP_ALTERNATIVE_HERO_IDS = new Set(['12', '54', '32', '31', '57', '111'])
@@ -18,18 +19,11 @@ export function defaultBuildStyle(hero: HeroMeta): EffectiveBuildStyle {
   return 'AP'
 }
 
-export function routeItems(style: EffectiveBuildStyle, hero: HeroMeta): string[] {
-  switch (style) {
-    case 'AD_CASTER': return ['3161', '6692', '3071', '6333', '3036']
-    case 'AD_CRIT': return ['3031', '3094', '3036', '3085', '3072']
-    case 'AD_ONHIT': return ['3153', '3124', '3302', '6672', '3091']
-    case 'TANK': return ['3084', '2502', '3065', '3075', '3143']
-    case 'SUPPORT': return ['6617', '3107', '3504', '3065']
-    case 'AP':
-      if (hero.id === '10') return ['3115', '3089', '3135', '3157']
-      if (hero.id === '22' || hero.id === '145') return ['6655', '4628', '3089', '3135']
-      return ['4645', '3089', '3135', '3157', '6653']
-  }
+/** Without an authorized path dataset, filter this hero's observed pool; never invent a universal build. */
+export function routeItems(style: EffectiveBuildStyle, hero: HeroMeta, bundle: SeedBundle): string[] {
+  const core = (bundle.coreBuilds[hero.id] ?? []).flatMap(row => row.items)
+  const pool = [...new Set([...core, ...[...(bundle.heroItems[hero.id] ?? [])].sort((a, b) => b[1] - a[1]).map(row => row[0])])]
+  return pool.filter(id => itemFitsStyle(bundle, id, style))
 }
 
 export const ROUTE_LABELS: Record<EffectiveBuildStyle, string> = {

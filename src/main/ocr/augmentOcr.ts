@@ -9,20 +9,25 @@ import type {
   AugmentMeta,
   AugmentOfferSlotIndex,
   CardSlotAnchor,
+  HudCaptureMaskRect,
   OcrEngineMode,
   OcrRecognizeResult,
   WindowBoundsRect
 } from '@shared/types'
 import { getIconFingerprintCount } from './iconFingerprintStore'
+import type { ParsedOcrPass } from './ocrColumnMatcher'
 import {
   mergeIconAndOcrPasses,
+  rerunIconMatchForCardCount,
   runIconMatchOnCardBand,
   type IconBandMatchPass
 } from './iconFusionPass'
+import { runBestAvailableOcrOnBuffer } from './ocrEngineRouter'
+import { recoverMissingOcrSlots } from './ocrRecoveryPipeline'
+import { maskHudPixelsFromCapture } from './ocrCaptureMask'
 import {
   computeBgraVisualSignature,
   hasVisualFrameChanged,
-  runTesseractPassOnBuffer,
   terminateTesseractWorker,
   touchTesseractIdleTimer
 } from './tesseractOcrAdapter'
@@ -32,30 +37,23 @@ import {
   cropBgraSubRegion,
   isWin32FastCaptureAvailable
 } from './win32ScreenCapture'
-import {
-  getWinNativeOcrSupportState,
-  terminateWinrtOcrWorker,
-  tryWindowsNativeOcrOnBuffer,
-  type ParsedOcrPass
-} from './winrtOcrAdapter'
+import { getWinNativeOcrSupportState, terminateWinrtOcrWorker } from './winrtOcrAdapter'
 
-let lastOcrStatsSummary = '尚未触发选卡识屏'
-let lastAutoStripSig: Uint8Array | null = null
+import { buildResultFromPass, recognizeFromCardBandBgra, getLastOcrStatsSummary, resetAutoOcrVisualCache } from './cardBandRecognition'
+export { resetAutoOcrVisualCache } from './cardBandRecognition'
 
 export interface CaptureOcrOptions {
   mode?: 'auto-poll' | 'manual'
   skipIfUnchanged?: boolean
   /** Raw physical pixels of the League game client area for zero-DPI-error Win32 BitBlt */
   trackedPhysicalBounds?: WindowBoundsRect
+  /** Renderer label rectangles expressed as ratios of the tracked game client area. */
+  hudCaptureMaskRects?: HudCaptureMaskRect[]
 }
 
 export interface ExtendedOcrResult extends OcrRecognizeResult {
   skippedUnchanged?: boolean
   visualChanged?: boolean
-}
-
-export function resetAutoOcrVisualCache(): void {
-  lastAutoStripSig = null
 }
 
 export function getOcrDiagnosticStatus(preferredMode: OcrEngineMode = 'auto'): string {
@@ -69,233 +67,13 @@ export function getOcrDiagnosticStatus(preferredMode: OcrEngineMode = 'auto'): s
           ? 'Tesseract兜底'
           : 'WinRT常驻管道'
         : 'Tesseract'
-  return `${captureTag} + 图标指纹(${fpCount}张) + ${ocrTag} | ${lastOcrStatsSummary}`
+  return `${captureTag} + 图标指纹(${fpCount}张) + ${ocrTag} | ${getLastOcrStatsSummary()}`
 }
 
 export async function terminateOcrWorker(): Promise<void> {
-  lastAutoStripSig = null
+  resetAutoOcrVisualCache()
   await terminateWinrtOcrWorker()
   await terminateTesseractWorker()
-}
-
-async function runBestAvailableOcrOnBuffer(
-  pngBuf: Buffer,
-  stripWidthHint: number,
-  augments: Record<string, AugmentMeta>,
-  engineMode: OcrEngineMode,
-  isAutoPoll: boolean,
-  geomHint?: { stripOriginX: number; stripScale: number; gameW: number; gameH: number }
-): Promise<ParsedOcrPass> {
-  if (engineMode === 'tesseract') {
-    return runTesseractPassOnBuffer(pngBuf, stripWidthHint, augments, geomHint)
-  }
-
-  const winOutcome = await tryWindowsNativeOcrOnBuffer(
-    pngBuf,
-    stripWidthHint,
-    augments,
-    () => touchTesseractIdleTimer(),
-    geomHint
-  )
-
-  if (winOutcome.status === 'ok' && winOutcome.pass) {
-    if (isAutoPoll || winOutcome.pass.matchedIds.length >= 2) {
-      return winOutcome.pass
-    }
-    const tessPass = await runTesseractPassOnBuffer(pngBuf, stripWidthHint, augments, geomHint)
-    return winOutcome.pass.matchedIds.length >= tessPass.matchedIds.length
-      ? winOutcome.pass
-      : tessPass
-  }
-
-  if (winOutcome.status === 'error' && isAutoPoll) {
-    return { matchedIds: [], slotMap: new Map(), rawLines: [], avgConf: 0 }
-  }
-
-  return runTesseractPassOnBuffer(pngBuf, stripWidthHint, augments, geomHint)
-}
-
-function buildResultFromPass(
-  finalPass: ParsedOcrPass,
-  gameW: number,
-  gameH: number,
-  startMs: number,
-  channelTag: string,
-  visualChanged: boolean,
-  isAutoPoll: boolean
-): ExtendedOcrResult {
-  const totalSlots: 2 | 3 | 4 =
-    finalPass.totalSlots ?? (finalPass.matchedIds.length >= 4 ? 4 : 3)
-  const boxes = computeGameAugmentCardBoxesForCount(gameW, gameH, totalSlots)
-  const cardSlots: CardSlotAnchor[] = []
-  if (finalPass.slotMap.size > 0) {
-    for (let i = 0; i < totalSlots; i++) {
-      const colIdx = i as AugmentOfferSlotIndex
-      const aid = finalPass.slotMap.get(colIdx)
-      if (!aid) continue
-      const box = boxes[colIdx]
-      if (!box) continue
-      cardSlots.push({
-        slotIndex: colIdx,
-        totalSlots,
-        augmentId: aid,
-        xRatio: Number(box.centerXRatio.toFixed(4)),
-        yRatio: 0.208,
-        cardWidthRatio: Number((box.cardFrame.width / gameW).toFixed(4))
-      })
-    }
-  } else {
-    cardSlots.push(...buildResolutionAwareCardSlots(finalPass.matchedIds, gameW, gameH, totalSlots))
-  }
-
-  const elapsedMs = Date.now() - startMs
-  if (finalPass.matchedIds.length > 0 || !isAutoPoll) {
-    lastOcrStatsSummary = `${channelTag}命中 ${finalPass.matchedIds.length} 张 (${elapsedMs}ms, ${gameW}x${gameH})`
-  }
-
-  return {
-    success: finalPass.matchedIds.length > 0,
-    visualChanged,
-    matchedAugmentIds: finalPass.matchedIds,
-    cardSlots,
-    rawTexts: finalPass.rawLines.slice(0, 8),
-    confidence: finalPass.avgConf,
-    elapsedMs,
-    error: finalPass.matchedIds.length === 0 ? '未检测到三选一海克斯卡片' : undefined
-  }
-}
-
-/**
- * Dual-channel recognition on a cropped BGRA card band (Icons + Titles):
- * 1) <0.2ms visual signature gate skips unchanged frames
- * 2) ~3ms Icon ZNCC Fingerprint pass (zero OS OCR dependency, handles missing language packs!)
- * 3) On-demand OCR title strip fallback & per-slot fusion only when icon pass has < 3 confident hits
- */
-async function recognizeFromCardBandBgra(params: {
-  bandBgra: Buffer
-  bandRect: WindowBoundsRect
-  gameW: number
-  gameH: number
-  augments: Record<string, AugmentMeta>
-  engineMode: OcrEngineMode
-  isAutoPoll: boolean
-  skipIfUnchanged: boolean
-  startMs: number
-  sourceTag: string
-}): Promise<ExtendedOcrResult> {
-  const {
-    bandBgra,
-    bandRect,
-    gameW,
-    gameH,
-    augments,
-    engineMode,
-    isAutoPoll,
-    skipIfUnchanged,
-    startMs,
-    sourceTag
-  } = params
-
-  let visualChanged = true
-  if (isAutoPoll) {
-    const { sig, contrastSpan } = computeBgraVisualSignature(bandBgra, bandRect.width, bandRect.height)
-    visualChanged = hasVisualFrameChanged(lastAutoStripSig, sig)
-    if (skipIfUnchanged && !visualChanged) {
-      return {
-        success: false,
-        skippedUnchanged: true,
-        visualChanged: false,
-        matchedAugmentIds: [],
-        cardSlots: [],
-        rawTexts: [],
-        confidence: 0,
-        elapsedMs: Date.now() - startMs
-      }
-    }
-    lastAutoStripSig = sig
-    if (contrastSpan < 22) {
-      return {
-        success: false,
-        visualChanged,
-        matchedAugmentIds: [],
-        cardSlots: [],
-        rawTexts: [],
-        confidence: 0,
-        elapsedMs: Date.now() - startMs
-      }
-    }
-  }
-
-  // Primary channel: ~3ms illumination-invariant icon silhouette + edge ZNCC matching
-  const iconPass: IconBandMatchPass = runIconMatchOnCardBand(
-    bandBgra,
-    bandRect.width,
-    bandRect.height,
-    bandRect.x,
-    bandRect.y,
-    gameW,
-    gameH,
-    augments,
-    true
-  )
-
-  // Fast exit ONLY when every offered slot matched with ultra-high icon confidence (prevents combat false positives & shimmer flips)
-  const expectedFull = iconPass.totalSlots
-  if (iconPass.confidentCount >= expectedFull && iconPass.avgScore >= 0.84) {
-    const fused = mergeIconAndOcrPasses(iconPass, null)
-    return buildResultFromPass(fused, gameW, gameH, startMs, `${sourceTag}图标秒识`, visualChanged, isAutoPoll)
-  }
-
-  // Secondary channel: run OCR on narrow title strip only if WinRT/Tesseract is needed
-  // Note: during auto-poll on machines without WinRT zh-CN, avoid heavy Tesseract if icons found 0 cards
-  const winrtUnavailable = process.platform === 'win32' && getWinNativeOcrSupportState() === false
-  if (isAutoPoll && engineMode === 'auto' && winrtUnavailable && iconPass.matchedIds.length === 0) {
-    const fused = mergeIconAndOcrPasses(iconPass, null)
-    return buildResultFromPass(fused, gameW, gameH, startMs, `${sourceTag}图标`, visualChanged, isAutoPoll)
-  }
-
-  const titleRect = computeOcrTitleStripCropRect(gameW, gameH)
-  const subTitle = cropBgraSubRegion(
-    bandBgra,
-    bandRect.width,
-    bandRect.height,
-    titleRect.x - bandRect.x,
-    titleRect.y - bandRect.y,
-    titleRect.width,
-    titleRect.height
-  )
-
-  let ocrPass: ParsedOcrPass | null = null
-  if (subTitle) {
-    let stripImg = nativeImage.createFromBitmap(subTitle.bgra, {
-      width: subTitle.width,
-      height: subTitle.height
-    })
-    let stripWidth = subTitle.width
-    let stripScale = 1
-    if (subTitle.height < 92) {
-      stripScale = 104 / Math.max(1, subTitle.height)
-      stripWidth = Math.round(subTitle.width * stripScale)
-      stripImg = stripImg.resize({ width: stripWidth, height: 104, quality: 'good' })
-    }
-    ocrPass = await runBestAvailableOcrOnBuffer(
-      stripImg.toPNG(),
-      stripWidth,
-      augments,
-      engineMode,
-      isAutoPoll,
-      { stripOriginX: titleRect.x, stripScale, gameW, gameH }
-    )
-  }
-
-  const fused = mergeIconAndOcrPasses(iconPass, ocrPass)
-  const tag =
-    iconPass.confidentCount > 0 && (ocrPass?.matchedIds.length ?? 0) > 0
-      ? `${sourceTag}图标+OCR融合`
-      : iconPass.matchedIds.length > 0
-        ? `${sourceTag}图标`
-        : `${sourceTag}OCR`
-  return buildResultFromPass(fused, gameW, gameH, startMs, tag, visualChanged, isAutoPoll)
 }
 
 async function recognizeAugmentsFromNativeImage(
@@ -335,9 +113,11 @@ async function recognizeAugmentsFromNativeImage(
       isAutoPoll,
       skipIfUnchanged: Boolean(options.skipIfUnchanged),
       startMs: start,
-      sourceTag: ''
+      sourceTag: '',
+      hudCaptureMaskRects: options.hudCaptureMaskRects
     })
-    if (bandResult.skippedUnchanged || isAutoPoll || bandResult.matchedAugmentIds.length >= 2) {
+    if (bandResult.skippedUnchanged || isAutoPoll || bandResult.matchedAugmentIds.length >= 2 ||
+        Boolean(options.hudCaptureMaskRects?.length)) {
       return bandResult
     }
   }
@@ -414,7 +194,8 @@ export async function captureScreenAndRecognizeAugments(
           isAutoPoll,
           skipIfUnchanged: Boolean(options.skipIfUnchanged),
           startMs: start,
-          sourceTag: 'GDI·'
+          sourceTag: 'GDI·',
+          hudCaptureMaskRects: options.hudCaptureMaskRects
         })
       }
     }

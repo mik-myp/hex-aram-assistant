@@ -35,6 +35,9 @@ export function confirmAugmentChoice(
   if (state.pickedAugmentIds.includes(augmentId)) throw new Error('该海克斯已在记录中')
   if (state.pickedAugmentIds.length >= 6) throw new Error('已选记录已满，请先校正记录')
   return { ...state, pickedAugmentIds: [...state.pickedAugmentIds, augmentId],
+    pickedAugments: [...(state.pickedAugments ?? []), { augmentId, milestone: selection.milestone,
+      source: state.connectionMode === 'simulator' ? 'simulator' : 'user-confirmed',
+      confidence: 1, evidence: '玩家点选确认', pickedAt: Date.now() }],
     candidateAugmentIds: [], cardSlots: [],
     augmentSelection: selection.milestone < augmentMilestone(state.currentLevel)
       ? unobservedSelection(state.currentLevel)

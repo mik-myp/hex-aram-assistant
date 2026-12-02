@@ -80,13 +80,24 @@ export function buildHeroDetailGuide(bundle: SeedBundle, heroId: string): HeroDe
   }
 
   const rawRows = bundle.heroAugments[heroId] || []
+  const allRows = bundle.heroAugmentsAll?.[heroId] ?? []
+  const excluded = new Set(bundle.excludedAugmentIds ?? [])
   const boundMap = bundle.heroAugmentItems[heroId] || {}
 
   const tempStats = rawRows
     .map(([augId, games, wins, lowSampleNum]) => {
       const augMeta = bundle.augments[augId]
-      if (!augMeta || !hasValidCounts(games, wins)) return null
-      const swr = smoothWinRate(wins, games, hero.smoothedWinRate, BAYES_K)
+      if (!augMeta || excluded.has(augId) || !hasValidCounts(games, wins)) return null
+      const all = allRows.find(row => row[0] === augId)
+      const allPrior = bundle.heroBaseRatesAll?.[heroId] ?? hero.smoothedWinRate
+      const globalDelta = all ? smoothWinRate(all[2], all[1], allPrior) - allPrior : 0
+      const bandRate = smoothWinRate(wins, games, hero.smoothedWinRate, BAYES_K)
+      const bandWeight = games / (games + 1000)
+      const provisional = bundle.provisionalAugments?.[augId]
+      const prior = provisional ? smoothWinRate(provisional.wins, provisional.games, hero.smoothedWinRate) : hero.smoothedWinRate
+      const swr = all && bundle.meta.activeBand === 'high'
+        ? hero.smoothedWinRate + (bandRate - hero.smoothedWinRate) * bandWeight + globalDelta * (1 - bandWeight)
+        : provisional ? smoothWinRate(wins, games, prior, BAYES_K) : bandRate
       const delta = swr - hero.smoothedWinRate
       const boundRaw = boundMap[augId] || []
       const boundItems = boundRaw.map(([itemId, name, bGames, bWins, evidence]) => ({

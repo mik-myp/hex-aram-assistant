@@ -1,3 +1,4 @@
+import { analyzeTeamComposition } from './teamCompAnalyzer'
 import { inferBuildRoute, inferItemCommitment } from './playstyleEngine'
 import type { BuildRouteDecision, EffectiveBuildStyle } from '@shared/types'
 import type {
@@ -28,8 +29,8 @@ export const MANALESS_HERO_IDS = new Set([
 ])
 
 export const TANK_ITEMS = new Set(['3084', '3075', '2502', '3068', '3065', '2504', '3143', '3110', '3076', '3742', '6665'])
-export const ARMOR_ITEMS = new Set(['3075', '3143', '3110', '3068', '3742', '2502', '6333', '3157', '3026', '3047'])
-export const MR_ITEMS = new Set(['3065', '2504', '3102', '3156', '4401', '3091', '3111', '8020'])
+export const ARMOR_ITEMS = new Set(['3075', '3143', '3110', '3068', '3742', '2502', '6333', '3157', '3026'])
+export const MR_ITEMS = new Set(['3065', '2504', '3102', '3156', '4401', '3091', '8020'])
 export const HEAL_ITEMS = new Set(['3065', '2502', '6617', '3153', '3072', '6610'])
 export const CRIT_ITEMS = new Set(['3031', '3094', '3085', '3046', '3036', '3033', '6676', '3032', '6675'])
 export const ONHIT_ITEMS = new Set(['3153', '3124', '3302', '6672', '3091', '3115'])
@@ -40,6 +41,7 @@ export type { EffectiveBuildStyle } from '@shared/types'
 export type GamePhase = 'early' | 'mid' | 'late'
 
 export interface GlobalMatchContext {
+  team: ReturnType<typeof analyzeTeamComposition>
   myHero: HeroMeta | undefined
   allies: HeroMeta[]
   otherAllies: HeroMeta[]
@@ -97,85 +99,34 @@ export function analyzeMatchContext(
     .map((id) => bundle.augments[id])
     .filter((x): x is AugmentMeta => Boolean(x))
 
-  const totalEnemies = Math.max(1, enemies.length)
-  const adCount = enemies.filter((h) => h.damageType === 'AD').length
-  const apCount = enemies.filter((h) => h.damageType === 'AP').length
-  const mixedCount = enemies.length - adCount - apCount
-  const enemyAdRatio =
-    enemies.length === 0 ? 0.5 : Number(((adCount + mixedCount * 0.5) / totalEnemies).toFixed(2))
-  const enemyApRatio =
-    enemies.length === 0 ? 0.5 : Number(((apCount + mixedCount * 0.5) / totalEnemies).toFixed(2))
-
-  const enemyItemTankCount = state.enemyPlayers.filter((ep) =>
-    ep.itemIds.some((iid) => TANK_ITEMS.has(iid))
-  ).length
-  const enemyTankCount = Math.max(
-    enemyItemTankCount,
-    enemies.filter((h) => h.roles.includes('tank') || h.damageType === 'TANK').length
-  )
-
-  const enemyItemHealCount = state.enemyPlayers.filter((ep) =>
-    ep.itemIds.some((iid) => HEAL_ITEMS.has(iid))
-  ).length
-  const enemyHealThreat = Math.max(
-    enemyItemHealCount >= 2 ? 2 : 0,
-    enemies.filter((h) => HEAVY_HEAL_HERO_IDS.has(h.id)).length
-  )
-
-  const enemyDiveThreat = enemies.filter(
-    (h) =>
-      h.roles.includes('assassin') || (h.roles.includes('fighter') && !h.roles.includes('marksman'))
-  ).length
-
-  const enemyPokeThreat = enemies.filter((h) => HEAVY_POKE_HERO_IDS.has(h.id)).length
-  const enemyShieldThreat = enemies.filter((h) => HEAVY_SHIELD_HERO_IDS.has(h.id)).length
-  const enemyArmorStackers = state.enemyPlayers.filter(
-    (ep) => ep.itemIds.filter((iid) => ARMOR_ITEMS.has(iid)).length >= 1
-  ).length
-  const enemyMrStackers = state.enemyPlayers.filter(
-    (ep) => ep.itemIds.filter((iid) => MR_ITEMS.has(iid)).length >= 1
-  ).length
-  const enemyCritThreats = Math.max(
-    enemies.filter((h) => h.roles.includes('marksman')).length,
-    state.enemyPlayers.filter((ep) => ep.itemIds.some((iid) => CRIT_ITEMS.has(iid))).length
-  )
-
-  const fedBoss = state.enemyPlayers.find((ep) => ep.isFedBoss) || null
-  const fedBossHero = fedBoss ? bundle.heroes[fedBoss.heroId] || null : null
-
   const route = inferBuildRoute(bundle, state, myHero || Object.values(bundle.heroes)[0])
-  const allyApCount = otherAllies.filter((h) => h.damageType === 'AP').length +
-    Number(removedSelf && (route.style === 'AP' || route.style === 'SUPPORT'))
-  const allyAdCount = otherAllies.filter((h) => h.damageType === 'AD').length +
-    Number(removedSelf && route.style.startsWith('AD_'))
-  const allyTankCount = otherAllies.filter((h) => h.roles.includes('tank')).length +
-    Number(removedSelf && route.style === 'TANK')
-  const otherAllyTankCount = otherAllies.filter((h) => h.roles.includes('tank')).length
-  const allyHasNoTank = allies.length >= 4 && otherAllyTankCount === 0
-
-  let allyDamageWarning: string | null = null
-  if (allies.length >= 4) {
-    if (allyApCount >= 4) allyDamageWarning = '我方 4+ AP 偏法伤'
-    else if (allyAdCount >= 4) allyDamageWarning = '我方纯物理菜刀队'
-    else if (allyTankCount === 0) allyDamageWarning = '我方无坦克前排'
-  }
-
+  const team = analyzeTeamComposition(bundle, state, heroId, route.style)
+  const { allyApCount, allyAdCount, allyTankCount, allyHasNoTank } = team
+  const enemyPokeThreat = team.enemies.filter(p => p.isPoke).length
+  const enemyShieldThreat = team.enemies.filter(p => p.isShielder).length
+  const enemyArmorStackers = team.enemies.filter(p => p.armorStacker).length
+  const enemyMrStackers = team.enemies.filter(p => p.mrStacker).length
+  const enemyCritThreats = team.enemies.filter(p => p.isCrit).length
+  const fedBoss = [...state.enemyPlayers].filter(ep => ep.kills >= 6 && ep.kills - ep.deaths >= 4)
+    .sort((a, b) => b.kills - a.kills)[0] ?? null
+  const fedBossHero = fedBoss ? bundle.heroes[fedBoss.heroId] || null : null
+  const allyDamageWarning = team.allies.length < 4 ? null : allyApCount >= 4 ? '我方 4+ AP 偏法伤'
+    : allyAdCount >= 4 ? '我方纯物理菜刀队' : allyTankCount === 0 ? '我方无坦克前排' : null
   const threatRadar: ThreatRadar = {
-    enemyAdRatio,
-    enemyApRatio,
-    enemyTankCount,
-    enemyHealThreat,
-    enemyDiveThreat,
-    enemyPokeThreat,
-    enemyShieldThreat,
-    enemyArmorStackers,
-    enemyMrStackers,
-    allyApCount,
-    allyAdCount,
-    allyTankCount,
-    fedBossHeroId: fedBoss?.heroId || null,
-    fedBossKills: fedBoss?.kills || 0,
-    allyDamageWarning
+    enemyAdRatio: 1 - team.magicShare, enemyApRatio: team.magicShare,
+    damageEstimateBasis: '英雄物法占比先验 + 实时装备金币估算，非实测伤害',
+    enemyTankCount: team.enemies.filter(p => p.style === 'TANK').length,
+    enemyHealThreat: team.enemies.filter(p => p.isHealer).length,
+    enemyDiveThreat: team.enemies.filter(p => p.isDive).length,
+    enemyPokeThreat, enemyShieldThreat, enemyArmorStackers, enemyMrStackers,
+    enemyHealthStackers: team.enemies.filter(p => p.healthStacker).length,
+    enemyCcThreat: team.enemies.filter(p => bundle.heroCombatProfiles?.[p.heroId]?.hasHardCc || p.hasEngage).length,
+    allyApCount, allyAdCount, allyTankCount, allyDamageWarning,
+    allyAntiHealNames: team.allyAntiHealNames, allyAntiShieldNames: team.allyAntiShieldNames,
+    allyHasStrongEnchanter: team.allyHasStrongEnchanter, allyHasNoEngage: team.allyHasNoEngage,
+    allyFedCarryName: team.allyFedCarry?.name ?? null, killerWarning: team.killerWarning,
+    armorFocus: team.resistanceFocus.armor, mrFocus: team.resistanceFocus.mr,
+    fedBossHeroId: fedBoss?.heroId ?? null, fedBossKills: fedBoss?.kills ?? 0
   }
 
   const styleInfo = { ...inferItemCommitment(bundle, state.currentItemIds),
@@ -184,7 +135,7 @@ export function analyzeMatchContext(
   const gamePhase: GamePhase = level <= 6 ? 'early' : level <= 10 ? 'mid' : 'late'
 
   return {
-    myHero,
+    team, myHero,
     allies,
     otherAllies,
     enemies,

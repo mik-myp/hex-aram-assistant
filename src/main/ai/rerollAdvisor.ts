@@ -33,7 +33,7 @@ export function evaluateRerollAdvice(
   const excluded = new Set([...pickedAugmentIds, ...candidates.map((c) => c.augmentId)])
   const references = [...new Map(referenceCandidates.map((c) => [c.augmentId, c])).values()]
     .filter((c) => !excluded.has(c.augmentId) && c.statistics &&
-      !c.hasConflict && c.userPreference !== 'blacklisted' && Number.isFinite(c.rankingScore))
+      !c.excluded && !c.hasConflict && c.userPreference !== 'blacklisted' && Number.isFinite(c.rankingScore))
   const cache = new Map<AugmentRarity, ReferenceScores>()
   const getReference = (rarity: AugmentRarity): ReferenceScores => {
     const cached = cache.get(rarity)
@@ -56,9 +56,11 @@ export function evaluateRerollAdvice(
     let rerollAction: RerollAction = 'consider'
     let rerollReason = '推荐分接近同阶参考，结合路线与剩余刷新次数决定'
 
-    if (ev.hasConflict || ev.userPreference === 'blacklisted') {
+    if (ev.excluded || ev.hasConflict || ev.userPreference === 'blacklisted') {
       rerollAction = 'reroll'
-      rerollReason = ev.hasConflict ? '机制冲突，建议优先刷掉' : '个人避坑名单，建议优先刷掉'
+      rerollReason = ev.excluded ? '结算口径失真，无可靠统计；请按实际机制自行判断' : ev.hasConflict ? '机制冲突，建议优先刷掉' : '个人避坑名单，建议优先刷掉'
+    } else if (ev.referenceOnly || ev.lowSampleRelative) {
+      rerollReason = '样本不足，仅供参考，不据此强推保留或刷新'
     } else if (ev.comboName || ev.userPreference === 'favorite') {
       rerollAction = 'keep'
       rerollReason = ev.comboName ? '机制组合匹配，优先保留；未验证组合胜率' : '符合心愿单偏好，优先保留'
@@ -74,7 +76,7 @@ export function evaluateRerollAdvice(
     return { ...ev, rerollAction, rerollReason }
   })
 
-  const usable = annotatedCandidates.filter((c) => !c.hasConflict && c.userPreference !== 'blacklisted')
+  const usable = annotatedCandidates.filter((c) => !c.excluded && !c.hasConflict && c.userPreference !== 'blacklisted')
   const ranked = [...(usable.length ? usable : annotatedCandidates)]
     .sort((a, b) => b.rankingScore - a.rankingScore)
   const best = ranked[0]

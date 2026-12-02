@@ -10,6 +10,7 @@ import type {
   DatasetMetadata,
   DiagnosticSummary,
   GameLiveState,
+  HudCaptureMaskRect,
   HeroDetailGuide,
   HeroMeta,
   ItemMeta,
@@ -70,6 +71,12 @@ export interface HexBuddyApi {
   setSimulator: (
     scene: 'off' | 'champ-select' | 'level-7-pick' | 'fountain-buy'
   ) => Promise<GameLiveState>
+  confirmLiveAugmentPick: (id: string, offerId: string) => Promise<GameLiveState>
+  addManualPickedAugment: (id: string) => Promise<GameLiveState>
+  replaceLiveAugmentPick: (oldId: string, newId: string) => Promise<GameLiveState>
+  removeLiveAugmentPick: (id: string) => Promise<GameLiveState>
+  skipLiveAugmentConfirmation: (offerId: string) => Promise<GameLiveState>
+  confirmCurrentMayhemMode: () => Promise<GameLiveState>
   setArchetype: (archetypeId: string | null) => Promise<GameLiveState>
   pickSimulatorAugment: (augmentId: string, offerId: string) => Promise<GameLiveState>
   rerollSimSlot: (slotIndex: AugmentOfferSlotIndex) => Promise<GameLiveState>
@@ -116,6 +123,7 @@ export interface HexBuddyApi {
   closeMain: () => Promise<void>
   setHudInteractive: (interactive: boolean) => Promise<void>
   setHudInteractiveRects: (rects: WindowBoundsRect[]) => void
+  setHudCaptureMaskRects: (rects: HudCaptureMaskRect[]) => void
   openExternal: (url: string) => Promise<void>
   copyText: (text: string) => Promise<void>
   copyShopItemText: (itemName: string) => Promise<{ restoredAfterSec: number }>
@@ -161,6 +169,12 @@ const api: HexBuddyApi = {
   switchDataset: (datasetPath, band) =>
     ipcRenderer.invoke('data:switch-dataset', datasetPath, band),
   setSimulator: (scene) => ipcRenderer.invoke('game:set-simulator', scene),
+  confirmLiveAugmentPick: (id, offerId) => ipcRenderer.invoke('game:confirm-live-augment', id, offerId),
+  addManualPickedAugment: id => ipcRenderer.invoke('game:add-live-augment', id),
+  replaceLiveAugmentPick: (oldId, newId) => ipcRenderer.invoke('game:replace-live-augment', oldId, newId),
+  removeLiveAugmentPick: id => ipcRenderer.invoke('game:remove-live-augment', id),
+  skipLiveAugmentConfirmation: offerId => ipcRenderer.invoke('game:skip-live-confirmation', offerId),
+  confirmCurrentMayhemMode: () => ipcRenderer.invoke('game:confirm-mayhem-mode'),
   setArchetype: (archetypeId) => ipcRenderer.invoke('game:set-archetype', archetypeId),
   pickSimulatorAugment: (augmentId, offerId) => ipcRenderer.invoke('game:pick-simulator-augment', augmentId, offerId),
   rerollSimSlot: (slotIndex) => ipcRenderer.invoke('game:reroll-sim-slot', slotIndex),
@@ -184,6 +198,7 @@ const api: HexBuddyApi = {
   closeMain: () => ipcRenderer.invoke('window:close-main'),
   setHudInteractive: (interactive) => ipcRenderer.invoke('window:set-hud-interactive', interactive),
   setHudInteractiveRects: (rects) => ipcRenderer.send('window:set-hud-interactive-rects', rects),
+  setHudCaptureMaskRects: (rects) => ipcRenderer.send('window:set-hud-capture-mask-rects', rects),
   openExternal: (url) => ipcRenderer.invoke('window:open-external', url),
   copyText: (text) => ipcRenderer.invoke('system:copy-text', text),
   copyShopItemText: (itemName) => ipcRenderer.invoke('system:copy-shop-item', itemName),

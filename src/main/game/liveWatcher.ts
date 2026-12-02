@@ -1,17 +1,21 @@
+import { resolveHeroIdFromPlayer, readLiveSignals, readLiveRoster, liveItemIds, type RawLiveAllGameData } from './liveApiData'
 import https from 'node:https'
 import { hasActiveGameWindow } from './windowTracker'
-import type { EnemyPlayerLiveInfo, GameModeSupport, HeroMeta, MatchOutcome } from '@shared/types'
+import type { AllyPlayerLiveInfo, EnemyPlayerLiveInfo, GameModeSupport, HeroMeta, MatchOutcome, LivePickSignals } from '@shared/types'
 import { assessLiveMode, type GameflowModeEvidence } from './gameflowMode'
 import { unknownGameMode } from '@shared/gameMode'
 import { findLocalPlayer } from './liveIdentity'
 
 export interface LiveMatchSnapshot {
   inGame: boolean
+  playerCount?: number
   modeSupport?: GameModeSupport
   myHeroId: string | null
   allyHeroIds: string[]
   enemyHeroIds: string[]
   enemyPlayers: EnemyPlayerLiveInfo[]
+  allyPlayers?: AllyPlayerLiveInfo[]
+  lastKillerHeroId?: string | null
   currentLevel: number
   currentGold: number
   isDead: boolean
@@ -21,48 +25,13 @@ export interface LiveMatchSnapshot {
   myDeaths: number
   myAssists: number
   gameTimeSec: number
+  liveStats?: LivePickSignals
   matchResult: MatchOutcome
 }
 
 const httpsAgent = new https.Agent({
   rejectUnauthorized: false
 })
-
-interface RawLiveAllGameData {
-  activePlayer?: {
-    summonerName?: string
-    riotId?: string
-    riotIdGameName?: string
-    level?: number
-    currentGold?: number
-  }
-  allPlayers?: Array<{
-    summonerName?: string
-    riotId?: string
-    riotIdGameName?: string
-    championName?: string
-    rawChampionName?: string
-    team?: 'ORDER' | 'CHAOS'
-    isDead?: boolean
-    scores?: {
-      kills?: number
-      deaths?: number
-      assists?: number
-    }
-    items?: Array<{ itemID: number }>
-  }>
-  events?: {
-    Events?: Array<{
-      EventName?: string
-      Result?: string
-    }>
-  }
-  gameData?: {
-    gameTime?: number
-    gameMode?: string
-    mapNumber?: number
-  }
-}
 
 function readOnlyGetLive2999(): Promise<RawLiveAllGameData | null> {
   return new Promise((resolve) => {
@@ -104,20 +73,6 @@ function readOnlyGetLive2999(): Promise<RawLiveAllGameData | null> {
   })
 }
 
-function resolveHeroIdFromPlayer(
-  p: { championName?: string; rawChampionName?: string },
-  heroes: Record<string, HeroMeta>
-): string | null {
-  const rawAlias = p.rawChampionName?.replace(/^game_character_displayname_/i, '').toLowerCase()
-  const cname = p.championName?.trim()
-
-  for (const h of Object.values(heroes)) {
-    if (rawAlias && h.alias.toLowerCase() === rawAlias) return h.id
-    if (cname && (h.name === cname || h.title === cname || h.alias === cname)) return h.id
-  }
-  return null
-}
-
 const AUGMENT_LEVELS = new Set([3, 7, 11, 15])
 const GAME_WINDOW_EXIT_GRACE_MS = 4500
 
@@ -131,16 +86,19 @@ export class ReadOnlyLiveWatcher {
   private getHeroes: () => Record<string, HeroMeta>
   private onUpdate: (snapshot: LiveMatchSnapshot | null) => void
   private readMode: () => Promise<GameflowModeEvidence | null>
+  private shouldTrackPrecise: () => boolean
   private lastSnapshot: LiveMatchSnapshot | null = null
 
   constructor(
     getHeroes: () => Record<string, HeroMeta>,
     onUpdate: (snapshot: LiveMatchSnapshot | null) => void,
-    readMode: () => Promise<GameflowModeEvidence | null> = async () => null
+    readMode: () => Promise<GameflowModeEvidence | null> = async () => null,
+    shouldTrackPrecise: () => boolean = () => false
   ) {
     this.getHeroes = getHeroes
     this.onUpdate = onUpdate
     this.readMode = readMode
+    this.shouldTrackPrecise = shouldTrackPrecise
   }
 
   start(): void {
@@ -160,16 +118,22 @@ export class ReadOnlyLiveWatcher {
 
   private emitIfChanged(snap: LiveMatchSnapshot | null, force = false): void {
     this.lastSnapshot = snap
+    const preciseWindow = this.shouldTrackPrecise()
     const key = snap
       ? [
           snap.myHeroId || '',
           JSON.stringify(snap.modeSupport),
+          snap.liveStats?.summonerSpells.join(','),
+          snap.liveStats?.lastCombatEventAt,
+          Math.round((snap.liveStats?.stats.attackRange ?? 0) / 25),
+          preciseWindow ? `${snap.gameTimeSec}:${JSON.stringify(snap.liveStats?.stats)}` : '',
           snap.currentLevel,
           Math.floor(snap.currentGold / 50),
           snap.isDead ? 1 : 0,
           snap.isAugmentMilestone ? 1 : 0,
           snap.currentItemIds.join(','),
           snap.allyHeroIds.join(','),
+          JSON.stringify(snap.allyPlayers), snap.lastKillerHeroId,
           `${snap.myKills}/${snap.myDeaths}/${snap.myAssists}:${snap.matchResult}`,
           snap.enemyPlayers
             .map((e) => `${e.heroId}:${e.kills}/${e.deaths}:${e.itemIds.join('.')}`)
@@ -220,47 +184,15 @@ export class ReadOnlyLiveWatcher {
       const active = data.activePlayer
       const mePlayer = findLocalPlayer(active, data.allPlayers)
 
-      const myTeam = mePlayer?.team || 'ORDER'
       const myHeroId = mePlayer ? resolveHeroIdFromPlayer(mePlayer, heroes) : null
-      const allyHeroIds: string[] = []
-      const enemyHeroIds: string[] = []
-      const rawEnemies: Array<{
-        heroId: string
-        kills: number
-        deaths: number
-        assists: number
-        itemIds: string[]
-      }> = []
-
-      for (const p of data.allPlayers) {
-        const hid = resolveHeroIdFromPlayer(p, heroes)
-        if (!hid) continue
-        if (p.team === myTeam) {
-          allyHeroIds.push(hid)
-        } else {
-          enemyHeroIds.push(hid)
-          rawEnemies.push({
-            heroId: hid,
-            kills: p.scores?.kills ?? 0,
-            deaths: p.scores?.deaths ?? 0,
-            assists: p.scores?.assists ?? 0,
-            itemIds: (p.items || []).map((it) => String(it.itemID)).filter((id) => id !== '0')
-          })
-        }
-      }
-
-      const maxKills = Math.max(0, ...rawEnemies.map((e) => e.kills))
-      const enemyPlayers: EnemyPlayerLiveInfo[] = rawEnemies.map((e) => ({
-        ...e,
-        isFedBoss: e.kills >= 5 && e.kills === maxKills && e.kills > e.deaths
-      }))
+      const { allyPlayers, enemyPlayers, lastKillerHeroId } = readLiveRoster(data, mePlayer, heroes)
+      const allyHeroIds = allyPlayers.map(player => player.heroId)
+      const enemyHeroIds = enemyPlayers.map(player => player.heroId)
 
       const level = active?.level ?? 3
       const currentGold = Math.round(active?.currentGold ?? 1400)
       const isDead = Boolean(mePlayer?.isDead)
-      const currentItemIds = (mePlayer?.items || [])
-        .map((it) => String(it.itemID))
-        .filter((id) => id !== '0')
+      const currentItemIds = liveItemIds(mePlayer)
       const myKills = mePlayer?.scores?.kills ?? 0
       const myDeaths = mePlayer?.scores?.deaths ?? 0
       const myAssists = mePlayer?.scores?.assists ?? 0
@@ -292,11 +224,12 @@ export class ReadOnlyLiveWatcher {
       this.hadActiveGame = true
       this.emitIfChanged({
         inGame: true,
+        playerCount: data.allPlayers.length,
         modeSupport,
         myHeroId,
         allyHeroIds,
         enemyHeroIds,
-        enemyPlayers,
+        enemyPlayers, allyPlayers, lastKillerHeroId,
         currentLevel: level,
         currentGold,
         isDead,
@@ -306,6 +239,7 @@ export class ReadOnlyLiveWatcher {
         myDeaths,
         myAssists,
         gameTimeSec,
+        liveStats: readLiveSignals(data, mePlayer),
         matchResult
       }, gameEnded) // Always retain final duration, even if only the clock changed.
       if (gameEnded) {

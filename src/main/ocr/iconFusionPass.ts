@@ -3,7 +3,7 @@ import {
   type CompiledIconTemplate,
   type IconSlotMatchResult
 } from '@shared/iconMatcher'
-import { computeGameAugmentCardBoxesForCount } from '@shared/layoutGeometry'
+import { computeGameAugmentCardBoxesForCount, GAME_CARD_STEP_BY_H } from '@shared/layoutGeometry'
 import type { AugmentMeta, AugmentOfferSlotIndex, AugmentRarity } from '@shared/types'
 import { getCompiledIconTemplates } from './iconFingerprintStore'
 import type { ParsedOcrPass } from './winrtOcrAdapter'
@@ -17,7 +17,7 @@ export interface IconBandMatchPass {
   elapsedMs: number
 }
 
-function matchIconsForCardCount(
+export function matchIconsForCardCount(
   bgra: Uint8Array,
   bandW: number,
   bandH: number,
@@ -28,7 +28,8 @@ function matchIconsForCardCount(
   cardCount: 3 | 4,
   templates: CompiledIconTemplate[],
   augments: Record<string, AugmentMeta>,
-  isBgra: boolean
+  isBgra: boolean,
+  recoverySlots: readonly number[] = []
 ): Omit<IconBandMatchPass, 'elapsedMs'> {
   const slotMatches = new Map<AugmentOfferSlotIndex, IconSlotMatchResult>()
   const boxes = computeGameAugmentCardBoxesForCount(gameW, gameH, cardCount)
@@ -47,7 +48,10 @@ function matchIconsForCardCount(
     if (rect.x < -10 || rect.y < -10 || rect.x + rect.width > bandW + 10 || rect.y + rect.height > bandH + 10) {
       continue
     }
-    const hit = matchIconSlotFromBuffer(bgra, bandW, bandH, rect, templates, isBgra)
+    const hit = matchIconSlotFromBuffer(
+      bgra, bandW, bandH, rect, templates, isBgra, undefined,
+      recoverySlots.includes(slotIndex) ? { offsetRatio: 0.08, scales: [0.78, 0.9, 1.04] } : undefined
+    )
     if (hit) slotMatches.set(slotIndex, hit)
   }
 
@@ -76,7 +80,10 @@ function matchIconsForCardCount(
         rect,
         templates,
         isBgra,
-        majorityRarity
+        majorityRarity,
+        recoverySlots.includes(slotIndex)
+          ? { offsetRatio: 0.08, scales: [0.78, 0.9, 1.04] }
+          : undefined
       )
       if (refined && (!existing || refined.score > existing.score)) {
         slotMatches.set(slotIndex, refined)
@@ -169,6 +176,29 @@ export function runIconMatchOnCardBand(
   return { ...(prefer4 ? pass4 : pass3), elapsedMs: Date.now() - start }
 }
 
+/** Re-run only the layout selected by spatial OCR so a 3/4-card disagreement never drops icons. */
+export function rerunIconMatchForCardCount(
+  bgra: Uint8Array,
+  bandW: number,
+  bandH: number,
+  bandOffsetX: number,
+  bandOffsetY: number,
+  gameW: number,
+  gameH: number,
+  cardCount: 3 | 4,
+  augments: Record<string, AugmentMeta>,
+  isBgra = true,
+  recoverySlots: readonly number[] = []
+): IconBandMatchPass {
+  const start = Date.now()
+  const templates = getCompiledIconTemplates(augments)
+  const pass = matchIconsForCardCount(
+    bgra, bandW, bandH, bandOffsetX, bandOffsetY, gameW, gameH,
+    cardCount, templates, augments, isBgra, recoverySlots
+  )
+  return { ...pass, elapsedMs: Date.now() - start }
+}
+
 /**
  * Fuses OCR title channel + Icon Fingerprint channel per slot (0..totalSlots-1) across 2/3/4-card offers.
  * Priority rule: Exact/strong OCR Chinese title text ALWAYS wins over icon guessing so hover-glow or
@@ -190,13 +220,34 @@ export function mergeIconAndOcrPasses(
   let confSum = 0
 
   const iconMatchesLayout = iconPass && iconPass.totalSlots === totalSlots ? iconPass : null
-  const ocrMatchesLayout =
-    ocrPass && (!ocrPass.totalSlots || ocrPass.totalSlots === totalSlots) ? ocrPass : null
+  const ocrMatchesLayout = ocrPass && (ocrPass.totalSlots === totalSlots || ocrPass.matchedIds.length === 1)
+    ? ocrPass : null
+  const ocrSlots = new Map<AugmentOfferSlotIndex, string>()
+  if (ocrMatchesLayout) {
+    const targetCenters = Array.from(
+      { length: totalSlots },
+      (_, index) => index - (totalSlots - 1) / 2
+    )
+    for (const [slot, id] of ocrMatchesLayout.slotMap) {
+      if (ocrMatchesLayout.totalSlots === totalSlots || ocrMatchesLayout.matchedIds.length !== 1) {
+        ocrSlots.set(slot, id)
+        continue
+      }
+      const offset = ocrMatchesLayout.slotOffsetsByStep?.[slot]
+      const nearest: AugmentOfferSlotIndex = offset === undefined ? slot : targetCenters.reduce<AugmentOfferSlotIndex>(
+        (best, center, index) =>
+          Math.abs(center - offset) < Math.abs(targetCenters[best] - offset)
+            ? index as AugmentOfferSlotIndex : best,
+        0 as AugmentOfferSlotIndex
+      )
+      ocrSlots.set(nearest, id)
+    }
+  }
 
   // Pass 1: exact/strong OCR title hits claim their slots first so an earlier icon misread cannot steal an OCR ID.
   for (let i = 0; i < totalSlots; i++) {
     const col = i as AugmentOfferSlotIndex
-    const ocrId = ocrMatchesLayout?.slotMap.get(col)
+    const ocrId = ocrSlots.get(col)
     if (!ocrId || usedIds.has(ocrId)) continue
     const iconHit = iconMatchesLayout?.slotMatches.get(col)
     slotMap.set(col, ocrId)

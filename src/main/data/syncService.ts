@@ -4,8 +4,7 @@ import { dirname } from 'node:path'
 import { parseSeedBundle } from '@shared/seedBundleSchema'
 import type { DatasetMetadata, DatasetOption, SeedBundle } from '@shared/types'
 import { restoreBoundItemEvidence } from './boundItemMigration'
-import type { RawAugmentRow, RawCoreBuildRow, RawHeroRow } from './catalogSelfHeal'
-import type { RawHeroAugmentItems, RawHeroItems, RawHeroSpells } from './recommendationTables'
+import { fetchDatasetPayload, remoteExtensions, type RemoteLatestManifest, type RemoteIndexManifest } from './remoteDataset'
 import {
   isSafeDatasetPath,
   materializeDatasetTables,
@@ -16,32 +15,6 @@ import {
 } from './syncHelpers'
 
 export { isSafeDatasetPath }
-
-interface RemoteLatestManifest {
-  patch: string
-  mode: string
-  mode_label?: string
-  bands?: boolean
-  seq: number
-  matches: number
-  snapshot_at: string
-  path: string
-  files?: Record<string, { sha256: string; size: number }>
-}
-
-interface RemoteIndexManifest {
-  datasets?: Array<{
-    patch: string
-    mode: string
-    mode_label?: string
-    path: string
-    bands?: boolean
-    matches?: number
-    matches_detail?: { valid?: number }
-    snapshot_at?: string
-    files?: Record<string, { sha256: string; size: number }>
-  }>
-}
 
 export class DataSyncService {
   private bundle: SeedBundle | null = null
@@ -201,28 +174,13 @@ export class DataSyncService {
         return (await res.json()) as T
       }
 
-      const [rawHeroes, rawAugments, rawHeroAugments, rawCoreBuilds,
-        rawHeroItems, rawHeroAugmentItems, rawHeroSpells] = await Promise.all([
-        fetchJson<Record<string, RawHeroRow>>(`${subPrefix}/heroes.json`),
-        fetchJson<Record<string, RawAugmentRow>>(`${datasetPath}/augments.json`),
-        fetchJson<Record<string, Record<string, { games: number; wins: number; low_sample?: boolean }>>>(
-          `${subPrefix}/hero_augments.json`
-        ),
-        // A missing cohort table must never silently fall back to a different cohort.
-        fetchJson<Record<string, RawCoreBuildRow[]>>(`${subPrefix}/core_builds.json`, true),
-        fetchJson<RawHeroItems>(`${subPrefix}/hero_items.json`, true),
-        fetchJson<RawHeroAugmentItems>(`${subPrefix}/hero_augment_items.json`, true),
-        fetchJson<RawHeroSpells>(`${subPrefix}/hero_spells.json`, true)
-      ])
-
+      const raw = await fetchDatasetPayload(fetchJson, datasetPath, subPrefix)
       const refBundle = diskBundled || current
-      const tables = await materializeDatasetTables(refBundle, {
-        rawHeroes, rawAugments, rawHeroAugments, rawCoreBuilds,
-        rawHeroItems, rawHeroAugmentItems, rawHeroSpells
-      })
+      const tables = await materializeDatasetTables(refBundle, raw)
+      const extensions = await remoteExtensions(refBundle, targetOption?.patch ?? refBundle.meta.patch,
+        targetOption?.mode ?? 'normal', effectiveBand, raw)
 
       const validated = parseSeedBundle({
-        ...refBundle,
         meta: {
           ...refBundle.meta,
           availableDatasets: current.meta.availableDatasets,
@@ -236,7 +194,7 @@ export class DataSyncService {
           syncedAt: new Date().toISOString(),
           fromSource: mirror.source
         },
-        ...tables
+        ...tables, ...extensions
       })
       if (!validated) throw new Error('目标数据集结构校验失败')
       this.bundle = validated
@@ -313,10 +271,12 @@ export class DataSyncService {
         }
       }
 
-      const fetchVerifiedJson = async <T>(fileName: string): Promise<T> => {
+      const fetchVerifiedJson = async <T>(relPath: string, optional = false): Promise<T> => {
+        const fileName = relPath.slice(latestJson.path.length + 1)
         const res = await fetch(`${chosenMirror.baseUrl}/${latestJson.path}/${fileName}`, {
           signal: AbortSignal.timeout(25000)
         })
+        if (optional && res.status === 404) return {} as T
         if (!res.ok) throw new Error(`拉取 ${fileName} 失败: HTTP ${res.status}`)
         const buf = Buffer.from(await res.arrayBuffer())
         const expectedSha = latestJson.files?.[fileName]?.sha256
@@ -326,24 +286,10 @@ export class DataSyncService {
         return JSON.parse(buf.toString('utf-8')) as T
       }
 
-      const [rawHeroes, rawAugments, rawHeroAugments, rawCoreBuilds,
-        rawHeroItems, rawHeroAugmentItems, rawHeroSpells] = await Promise.all([
-        fetchVerifiedJson<Record<string, RawHeroRow>>('heroes.json'),
-        fetchVerifiedJson<Record<string, RawAugmentRow>>('augments.json'),
-        fetchVerifiedJson<Record<string, Record<string, { games: number; wins: number; low_sample?: boolean }>>>(
-          'hero_augments.json'
-        ),
-        fetchVerifiedJson<Record<string, RawCoreBuildRow[]>>('core_builds.json'),
-        fetchVerifiedJson<RawHeroItems>('hero_items.json'),
-        fetchVerifiedJson<RawHeroAugmentItems>('hero_augment_items.json'),
-        fetchVerifiedJson<RawHeroSpells>('hero_spells.json')
-      ])
-
+      const raw = await fetchDatasetPayload(fetchVerifiedJson, latestJson.path, latestJson.path)
       const refBundle = (await this.readBundledFromDisk()) || current
-      const tables = await materializeDatasetTables(refBundle, {
-        rawHeroes, rawAugments, rawHeroAugments, rawCoreBuilds,
-        rawHeroItems, rawHeroAugmentItems, rawHeroSpells
-      })
+      const tables = await materializeDatasetTables(refBundle, raw)
+      const extensions = await remoteExtensions(refBundle, latestJson.patch, latestJson.mode, 'all', raw)
 
       const updatedBundle = parseSeedBundle({
         meta: {
@@ -362,7 +308,7 @@ export class DataSyncService {
           availableDatasets:
             availableDatasets.length > 0 ? availableDatasets : current.meta.availableDatasets
         },
-        ...tables
+        ...tables, ...extensions
       })
       if (!updatedBundle) throw new Error('远程数据集结构校验失败')
 

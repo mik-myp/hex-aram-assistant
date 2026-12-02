@@ -17,7 +17,7 @@ import type {
 import { TIER_STYLE } from '@/components/TierRadar'
 import { resolveBenchBadgeSurface } from '../hudConstants'
 import { SpatialCardBadge } from './SpatialCardBadge'
-import { cardBadgeCssWidth } from '../hudPresentation'
+import { cardBadgeCssWidth, unrecognizedCardBadgeTop } from '../hudPresentation'
 
 interface HudSpatialBadgesLayerProps {
   isChampSelect: boolean
@@ -40,6 +40,9 @@ interface HudSpatialBadgesLayerProps {
   densityMode: HudDensityMode
   clientEffective: WindowBoundsRect
   cardBoxes: GameAugmentCardBox[]
+  onRescan: () => void
+  enterInteractive: () => void
+  leaveInteractive: () => void
 }
 
 export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
@@ -62,7 +65,10 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
   opacityMode,
   densityMode,
   clientEffective,
-  cardBoxes
+  cardBoxes,
+  onRescan,
+  enterInteractive,
+  leaveInteractive
 }) => {
   const evalByAugId = new Map(
     (advice?.situationalCandidates || []).map((ev) => [ev.augmentId, ev])
@@ -238,6 +244,7 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
               <div
                 key={`aug-badge-${slot.slotIndex}-${slot.augmentId}`}
                 data-hud-card-slot={slot.slotIndex}
+                data-hud-capture-mask="1"
                 style={{
                   left: `${box.centerX}px`,
                   top: `${anchorY}px`,
@@ -258,6 +265,32 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
                   densityMode={densityMode}
                 />
               </div>
+            )
+          })}
+
+          {(gameState.unrecognizedCardSlots || []).map((slotIndex) => {
+            const box = cardBoxes[slotIndex]
+            if (!box) return null
+            return (
+              <button
+                key={`unrecognized-slot-${slotIndex}`}
+                type="button"
+                data-hud-interactive="1"
+                data-hud-capture-mask="1"
+                aria-label={`第 ${slotIndex + 1} 张海克斯未识别，点击重扫`}
+                title="未识别此卡；点击重新识别当前卡片"
+                onClick={onRescan}
+                onMouseEnter={enterInteractive}
+                onMouseLeave={leaveInteractive}
+                style={{
+                  left: `${box.centerX}px`,
+                  top: unrecognizedCardBadgeTop(box, badgeAtBottom),
+                  transform: badgeAtBottom ? 'translate(-50%, 0)' : 'translate(-50%, -100%)'
+                }}
+                className="pointer-events-auto absolute z-40 rounded-md border border-amber-300/70 bg-[#17130D]/95 px-2 py-1 text-[10px] font-semibold text-amber-100 shadow-lg cursor-pointer hover:border-amber-200"
+              >
+                未识别 · 点击重扫
+              </button>
             )
           })}
         </div>

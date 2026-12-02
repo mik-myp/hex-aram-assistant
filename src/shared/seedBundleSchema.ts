@@ -1,4 +1,5 @@
 import type { SeedBundle } from './types'
+import { validSeedExtensions } from './seedExtensionSchema'
 
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -71,5 +72,6 @@ export function parseSeedBundle(value: unknown): SeedBundle | null {
     rowTable(table, (r) => Array.isArray(r) && typeof r[0] === 'string' && typeof r[1] === 'string' &&
       typeof r[2] === 'number' && Number.isFinite(r[2]) && typeof r[3] === 'number' && Number.isFinite(r[3]) &&
       validBoundEvidence(r[4])))) return null
+  if (!validSeedExtensions(value)) return null
   return value as unknown as SeedBundle
 }

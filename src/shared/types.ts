@@ -1,3 +1,8 @@
+import type { AllyPlayerLiveInfo, EnemyPlayerLiveInfo, ResistanceFocus } from './teamTypes'
+export type { AllyPlayerLiveInfo, EnemyPlayerLiveInfo, ResistanceFocus } from './teamTypes'
+import type { SeedBundleV2Extensions } from './seedExtensions'
+import type { PickedAugmentRecord, PendingAugmentConfirmation, LivePickSignals } from './liveAugmentTypes'
+export type { PickedAugmentRecord, PendingAugmentConfirmation, PickedAugmentSource, LivePickSignals, LiveChampionStats } from './liveAugmentTypes'
 import type { AugmentSelectionState, BoundItemRecommendation, BoundItemRow } from './buildTypes'
 import type { GameModeSupport } from './gameMode'
 export type { GameModeSupport } from './gameMode'
@@ -45,6 +50,7 @@ export interface HeroMeta {
   rank: number
   tier: TierGrade
   skillOrder?: string
+  skillOrderSource?: string
   topShoes?: Array<{ itemId: string; pickRate: number; winRate: number }>
   pinyinFull: string
   pinyinInitials: string
@@ -166,7 +172,7 @@ export interface DatasetMetadata {
   availableDatasets?: DatasetOption[]
 }
 
-export interface SeedBundle {
+export interface SeedBundle extends SeedBundleV2Extensions {
   meta: DatasetMetadata
   heroes: Record<string, HeroMeta>
   augments: Record<string, AugmentMeta>
@@ -220,15 +226,6 @@ export interface BenchSuggestion {
   reason: string
 }
 
-export interface EnemyPlayerLiveInfo {
-  heroId: string
-  kills: number
-  deaths: number
-  assists: number
-  itemIds: string[]
-  isFedBoss: boolean
-}
-
 export type AugmentOfferSlotIndex = 0 | 1 | 2 | 3
 
 export interface CardSlotAnchor {
@@ -238,6 +235,13 @@ export interface CardSlotAnchor {
   xRatio: number
   yRatio: number
   cardWidthRatio?: number
+}
+
+export interface HudCaptureMaskRect {
+  xRatio: number
+  yRatio: number
+  widthRatio: number
+  heightRatio: number
 }
 
 export interface WindowBoundsRect {
@@ -251,6 +255,7 @@ export interface GameLiveState {
   connectionMode: 'disconnected' | 'lcu-champ-select' | 'live-in-game' | 'simulator'
   modeSupport?: GameModeSupport
   simulatorScene?: 'champ-select' | 'level-7-pick' | 'fountain-buy'
+  buildPathId?: string
   selectedArchetypeId?: string | null
   augmentSelection?: AugmentSelectionState
   myHeroId: string | null
@@ -258,14 +263,23 @@ export interface GameLiveState {
   benchHeroIds: string[]
   enemyHeroIds: string[]
   enemyPlayers: EnemyPlayerLiveInfo[]
+  allyPlayers?: AllyPlayerLiveInfo[]
+  lastKillerHeroId?: string | null
+  resistanceFocus?: ResistanceFocus
   currentLevel: number
   currentGold: number
   isDead: boolean
   isAugmentMilestone: boolean
   currentItemIds: string[]
+  suppressedInferredAugmentIds?: string[]
+  pickedAugments?: PickedAugmentRecord[]
+  pendingAugmentConfirmation?: PendingAugmentConfirmation
+  liveStats?: LivePickSignals
   pickedAugmentIds: string[]
   candidateAugmentIds: string[]
   cardSlots: CardSlotAnchor[]
+  unrecognizedCardSlots?: AugmentOfferSlotIndex[]
+  offerTotalSlots?: 2 | 3 | 4
   targetBounds?: WindowBoundsRect
   targetWindowKind?: 'client' | 'game'
   lastUpdatedAt: number
@@ -275,6 +289,7 @@ export interface OcrRecognizeResult {
   success: boolean
   matchedAugmentIds: string[]
   cardSlots: CardSlotAnchor[]
+  totalSlots?: 2 | 3 | 4
   rawTexts: string[]
   confidence: number
   elapsedMs: number
@@ -295,55 +310,4 @@ export type {
   ThreatRadar
 } from './tacticalTypes'
 
-export interface AppSettings {
-  shortcutCommand: string
-  shortcutOverlay: string
-  shortcutOcr: string
-}
-
-export interface ShortcutSlotStatus {
-  accelerator: string
-  registered: boolean
-  error?: string
-}
-
-export interface ShortcutStatusMap {
-  command: ShortcutSlotStatus
-  overlay: ShortcutSlotStatus
-  ocr: ShortcutSlotStatus
-}
-
-export interface CacheStatsInfo {
-  bundleBytes: number
-  logBytes: number
-  chromiumCacheBytes: number
-  totalBytes: number
-}
-
-export type UpdatePhase =
-  | 'idle'
-  | 'checking'
-  | 'available'
-  | 'up-to-date'
-  | 'downloading'
-  | 'downloaded'
-  | 'error'
-
-export interface AppUpdateState {
-  phase: UpdatePhase
-  currentVersion: string
-  isPortable: boolean
-  latestVersion: string | null
-  hasUpdate: boolean
-  releaseNotes: string
-  publishedAt: string | null
-  releasePageUrl: string
-  assetName: string | null
-  assetSize: number
-  hasVerifiedDigest?: boolean
-  downloadPercent: number
-  transferredBytes: number
-  downloadedFilePath: string | null
-  errorMessage?: string
-  checkedAt: number | null
-}
+export type { AppSettings, ShortcutSlotStatus, ShortcutStatusMap, CacheStatsInfo, UpdatePhase, AppUpdateState } from './appTypes'

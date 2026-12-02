@@ -5,7 +5,10 @@ import {
   hasActiveAugmentOffer,
   hudSessionReducer,
   INITIAL_HUD_SESSION,
-  shouldShowShoppingDrawer
+  shouldShowAugmentConfirmStrip,
+  shouldShowManualAugmentEntry,
+  shouldShowShoppingDrawer,
+  unrecognizedCardBadgeTop
 } from '../src/renderer/src/features/hud/hudPresentation'
 import { computeGameAugmentCardBoxesForCount } from '../src/shared/layoutGeometry'
 import type { AugmentSelectionState } from '../src/shared/types'
@@ -130,6 +133,29 @@ describe('HUD shopping and selection precedence', () => {
     expect(adviceContextKey(base, '22')).not.toBe(
       adviceContextKey({ ...base, modeSupport: { status: 'unknown', queueId: null, gameId: null, ruleset: 'unverified', reason: '' } }, '22')
     )
+  })
+
+  it('renders unrecognized-slot rescan controls at a pixel-aligned card anchor', () => {
+    const cardBoxes = computeGameAugmentCardBoxesForCount(1920, 1080, 3)
+    const top = unrecognizedCardBadgeTop(cardBoxes[1], false)
+    expect(top).toMatch(/px$/)
+    expect(Number.parseFloat(top ?? '')).toBe(cardBoxes[1].badgeTopModeBottomY)
+    expect(Number.parseFloat(top ?? '')).toBeGreaterThan(0)
+    expect(Number.parseFloat(top ?? '')).toBeLessThan(1080)
+  })
+
+  it('shows the compact empty-state entry only inside a live match and opens no idle strip', () => {
+    const state = makeGameState({ connectionMode: 'live-in-game', myHeroId: '22' })
+    expect(shouldShowManualAugmentEntry(state, false)).toBe(true)
+    expect(shouldShowAugmentConfirmStrip(state, false, false, '')).toBe(false)
+    expect(shouldShowAugmentConfirmStrip(state, false, true, '')).toBe(true)
+    expect(shouldShowManualAugmentEntry({ ...state, pickedAugmentIds: ['2087'] }, false)).toBe(false)
+    expect(shouldShowManualAugmentEntry({ ...state, pendingAugmentConfirmation: {
+      offerId: 'offer', milestone: 3, candidateIds: ['2087'], createdAt: 1, expiresAt: 10
+    } }, false)).toBe(false)
+    expect(shouldShowManualAugmentEntry({ ...state, modeSupport: {
+      ...state.modeSupport!, manualConfirmed: true
+    } }, false)).toBe(false)
   })
 
 })

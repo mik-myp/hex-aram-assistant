@@ -24,8 +24,10 @@
     "src/main/**/*",
     "src/preload/**/*",
     "src/shared/**/*",
+    "resources/seed-data/augment-ocr-aliases.json",
     "src/renderer/src/features/hud/components/SpatialCardBadge.tsx",
     "src/renderer/src/features/hud/hudPresentation.ts",
     "tests/**/*"
-  ]
+  ],
+  "exclude": ["tests/hudSpatialPosition.render.regression.test.tsx"]
 }

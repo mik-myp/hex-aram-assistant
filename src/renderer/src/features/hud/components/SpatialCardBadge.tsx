@@ -39,6 +39,7 @@ export const SpatialCardBadge: React.FC<SpatialCardBadgeProps> = ({
   opacityMode,
   densityMode
 }) => {
+  isBest = isBest && ev.isRecommendedPick && !ev.excluded && !ev.referenceOnly
   const surfaceClass =
     opacityMode === 'clear'
       ? isBest
@@ -75,7 +76,7 @@ export const SpatialCardBadge: React.FC<SpatialCardBadgeProps> = ({
             </span>
           ) : (
             <span className="px-1.5 py-0.5 rounded bg-white/18 text-[#F8FAFC] text-[11px] font-semibold shrink-0">
-              备选
+              {ev.excluded ? '已排除' : ev.referenceOnly ? '小样本参考' : '备选'}
             </span>
           )}
           {ev.rerollAction === 'reroll' && (
@@ -91,7 +92,7 @@ export const SpatialCardBadge: React.FC<SpatialCardBadgeProps> = ({
           title={`推荐分由统计基准与规则共同排序，本轮规则修正${ev.ruleAdjustment >= 0 ? '+' : ''}${ev.ruleAdjustment.toFixed(1)}分；不是获胜概率，也不是百分制`}>
           <span className="text-[9px] text-[#94A3B8] mr-1">推荐分</span>
           <span className="font-extrabold text-[15px] text-[#F8FAFC]">
-            {ev.rankingScore.toFixed(1)}分
+            {ev.excluded ? '—' : `${ev.rankingScore.toFixed(1)}分`}
           </span>
         </div>
       </div>
@@ -113,9 +114,10 @@ export const SpatialCardBadge: React.FC<SpatialCardBadgeProps> = ({
         </span>
 
         <div className="flex items-center gap-1 shrink-0">
+          {ev.rarityRank && <span className="text-[10px] text-[#94A3B8]">{ev.rarityRank.label} #{ev.rarityRank.rank}/{ev.rarityRank.total}</span>}
           {sampleBadge && (
             <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium tabular-nums ${sampleBadge.tone}`}>
-              {sampleBadge.text}
+              {!ev.statistics ? sampleBadge.text : ev.lowSampleRelative ? '样本过少·谨防虚高' : sampleBadge.text}
             </span>
           )}
 

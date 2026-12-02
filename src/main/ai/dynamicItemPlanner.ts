@@ -1,0 +1,159 @@
+import { counterSuggestions } from './counterItemPlanner'
+import type { GameLiveState, SeedBundle, TacticalAdvice, DynamicBuildStep, HeroDetailGuide } from '@shared/types'
+import type { GlobalMatchContext } from './matchContext'
+import { shoppingAvailability } from '@shared/augmentSelection'
+import { itemFitsStyle, selectBoundFirstItem } from '../data/boundItemSelection'
+import { canRecommendItem, ownsItemOrEvolution, completedItemIds } from './itemConstraints'
+import { pickedItemRequirements } from './augmentItemRules'
+const BOOT_IDS = new Set(['3020', '3111', '3047', '3158', '3006', '3009', '3008'])
+export function planDynamicItems(bundle: SeedBundle, state: GameLiveState, guide: HeroDetailGuide | null, ctx: GlobalMatchContext) {
+  const { myHero, threatRadar, route } = ctx
+  const shopping = shoppingAvailability(state)
+  const activeArchetype = guide?.archetypes.find(a => a.id === state.selectedArchetypeId) ?? null
+  const ownedSet = new Set(state.currentItemIds)
+  const gold = state.currentGold ?? 1400
+
+  const isEffectiveAp = ctx.effectiveStyle === 'AP' || ctx.effectiveStyle === 'SUPPORT'
+  const customRoute = route.source !== 'hero-default' || route.style === 'AD_CASTER'
+
+  // 1. Dynamic Boots recommendation
+  const ownedBootId = state.currentItemIds.find((id) => BOOT_IDS.has(id))
+  let recommendedShoe: TacticalAdvice['recommendedShoe'] = null
+  if (ctx.enemies.length >= 3 && (threatRadar.mrFocus || (threatRadar.enemyCcThreat ?? 0) >= 3) && bundle.items['3111']) {
+    recommendedShoe = {
+      itemId: '3111',
+      owned: ownedSet.has('3111'),
+      reason: `防敌方 ${Math.round(threatRadar.enemyApRatio * 100)}% 高法伤与控制`
+    }
+  } else if (ctx.enemies.length >= 3 && threatRadar.armorFocus && bundle.items['3047']) {
+    recommendedShoe = {
+      itemId: '3047',
+      owned: ownedSet.has('3047'),
+      reason: '克制敌方物理菜刀队普攻'
+    }
+  } else if (customRoute && bundle.items[route.bootId]) {
+    recommendedShoe = { itemId: route.bootId, owned: ownedSet.has(route.bootId), reason: `配合${route.title}` }
+  } else if (myHero?.topShoes?.[0] && bundle.items[myHero.topShoes[0].itemId]) {
+    recommendedShoe = {
+      itemId: myHero.topShoes[0].itemId,
+      owned: ownedSet.has(myHero.topShoes[0].itemId),
+      reason: '同版本 Mayhem 装备池·常见鞋参考'
+    }
+  } else if (bundle.items[route.bootId]) {
+    recommendedShoe = {
+      itemId: route.bootId,
+      owned: ownedSet.has(route.bootId),
+      reason: `配合${route.title} · 常规鞋参考`
+    }
+  }
+  if (ownedBootId && recommendedShoe && recommendedShoe.itemId !== ownedBootId) {
+    recommendedShoe.reason += '；已有其他鞋子，不要重复买，替换前评估成本'
+  }
+
+  // 2. Dynamic 5-item build plan driven by chosen archetype OR live inferred style + augments + enemy items
+  const matchingCore = (guide?.coreBuilds[0]?.items || []).filter((id) => itemFitsStyle(bundle, id, route.style))
+  const baseCore = matchingCore.length ? matchingCore : route.itemIds
+  const planMap = new Map<string, DynamicBuildStep>()
+
+  const pushStep = (
+    itemId: string | null,
+    sourceTag: DynamicBuildStep['sourceTag'],
+    reason: string
+  ): void => {
+    if (!itemId) return
+    const existing = planMap.get(itemId)
+    if (existing) {
+      if (reason && !existing.reason.includes(reason)) existing.reason = `${existing.reason}；${reason}`
+      if (sourceTag === '专治大爹' || sourceTag === '防秒抗性') existing.sourceTag = sourceTag
+      return
+    }
+    if (!canRecommendItem(bundle, state, itemId, [...planMap.keys()])) return
+    const totalCost = bundle.items[itemId].totalGold || 3000
+    const owned = ownsItemOrEvolution(bundle, state.currentItemIds, itemId)
+    const rem = owned ? 0 : Math.max(0, totalCost - gold)
+    planMap.set(itemId, {
+      itemId,
+      owned,
+      affordableNow: shopping.status === 'ready' && !owned && gold >= totalCost && totalCost > 0,
+      goldRemaining: rem,
+      sourceTag,
+      reason
+    })
+  }
+
+  const requirements = pickedItemRequirements(bundle, state.pickedAugmentIds, ownedSet, threatRadar.enemyApRatio)
+  for (const row of requirements.required) pushStep(row.itemId, '海克斯变阵', row.reason)
+
+  const pickedAugStats = state.pickedAugmentIds
+    .map((aid) => guide?.augments.find((a) => a.augmentId === aid))
+    .filter((x): x is NonNullable<typeof x> => Boolean(x))
+  const pickedTags = new Set(ctx.pickedMetas.flatMap((m) => m.tags))
+  const counters = counterSuggestions(bundle, state, ctx)
+  const counterItemIds: Array<{ itemId: string; reason: string }> = counters.map(({ itemId, reason }) => ({ itemId, reason }))
+
+  // When the player explicitly picks a build archetype, lead directly with its 4 distinct core items!
+  if (activeArchetype) {
+    for (const itemId of activeArchetype.recommendedItems.slice(0, 4)) {
+      if (itemFitsStyle(bundle, itemId, route.style)) pushStep(itemId, '流派定制', `流派【${activeArchetype.title}】机制参考`)
+    }
+    if (planMap.size === 0) for (const id of route.itemIds.slice(0, 4)) {
+      pushStep(id, '流派定制', `${route.title} · 机制规则参考`)
+    }
+  } else {
+    // Auto global推演: augment-bound pivot items + inferred build trajectory + standard core
+    for (const pst of pickedAugStats) {
+      const bound = selectBoundFirstItem(pst.boundItems?.filter(row => canRecommendItem(bundle, state, row.itemId)), route.style, bundle)
+      if (bound) {
+        const amName = bundle.augments[pst.augmentId]?.name || '已拿海克斯'
+        pushStep(bound.itemId, '海克斯变阵', `【${amName}】${bound.style || '未分流派'}首件参考，非套装顺序${bound.lowSample ? '（低样本）' : ''}`)
+      }
+    }
+    if ((pickedTags.has('crit') || pickedTags.has('spellcrit')) && isEffectiveAp && route.itemIds.includes('4645')) {
+      pushStep('4645', '海克斯变阵', '配合暴击海克斯放大斩杀')
+    }
+    if (customRoute) {
+      for (const itemId of route.itemIds.slice(0, 2)) {
+        pushStep(itemId, route.source === 'manual' ? '流派定制' : '海克斯变阵', `${route.title} · 机制规则参考`)
+      }
+    } else if (baseCore[0]) {
+      pushStep(baseCore[0], '常规核心', bundle.items[baseCore[0]]?.brief || '起手第一核心大件')
+    }
+  }
+
+  if (!activeArchetype && !customRoute && baseCore[0]) {
+    pushStep(baseCore[0], '常规核心', bundle.items[baseCore[0]]?.brief || '第一件英雄核心')
+  }
+
+  // Counter items enter slots 2–4 only after a completed core. Ally coverage stays as an optional hint.
+  for (const counter of [...counters].sort((a, b) => Number(!a.reason.includes('刚被')) - Number(!b.reason.includes('刚被')))) {
+    if (!counter.defer) pushStep(counter.itemId, counter.sourceTag, counter.reason)
+  }
+
+  // Fill remaining slots up to 5
+  if (!activeArchetype) {
+    const fillTag: DynamicBuildStep['sourceTag'] =
+      route.source === 'manual' ? '流派定制' : customRoute ? '海克斯变阵' : '常规核心'
+    for (const cid of customRoute ? route.itemIds : baseCore) {
+      pushStep(cid, fillTag, customRoute
+        ? `${route.title} · 机制规则参考，非此组合的实测套装` : bundle.items[cid]?.brief || '英雄维度常规核心')
+    }
+  }
+  for (const sit of (guide?.situationalItems || []).slice(0, 4)) {
+    if (planMap.size >= 5) break
+    if (itemFitsStyle(bundle, sit.itemId, route.style)) pushStep(sit.itemId, '常规核心', bundle.items[sit.itemId]?.brief || '后期补强神装')
+  }
+
+  if (recommendedShoe && !canRecommendItem(bundle, state, recommendedShoe.itemId)) recommendedShoe = null
+  const dynamicBuildPlan = [...planMap.values()].slice(0, 5)
+  const immediateNextItem = shopping.status === 'ready'
+    ? dynamicBuildPlan.find((s) => !s.owned) || null : null
+
+  if (counterItemIds.length === 0 && immediateNextItem) {
+    counterItemIds.push({
+      itemId: immediateNextItem.itemId,
+      reason: immediateNextItem.reason
+    })
+  }
+
+  return { recommendedShoe, dynamicBuildPlan, immediateNextItem, counterItemIds }
+}

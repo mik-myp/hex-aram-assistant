@@ -3,6 +3,7 @@ import { computeLocalTacticalAdvice } from '../src/main/ai/tacticalEngine'
 import { analyzeMatchContext } from '../src/main/ai/matchContext'
 import { mapRawRecommendationTables } from '../src/main/data/recommendationTables'
 import { buildHeroDetailGuide } from '../src/main/data/synergyEngine'
+import { selectBoundFirstItem } from '../src/main/data/boundItemSelection'
 import { makeGameState, readSeedBundle } from './helpers/regressionFixtures'
 
 describe('augment-first playstyle recommendations', () => {
@@ -121,8 +122,10 @@ describe('augment-first playstyle recommendations', () => {
     ] } } }, {}, bundle.items))
     const rows = buildHeroDetailGuide(bundle, '22')?.augmentPivotBuilds.find((p) => p.augmentId === '3081')?.items
     expect(rows?.[0]).toMatchObject({ style: 'AP', styleHolders: 800, lowSample: true })
+    expect(selectBoundFirstItem(rows, 'AP', bundle)?.itemId).not.toBe('4628')
     const advice = computeLocalTacticalAdvice(bundle,
       makeGameState({ myHeroId: '22', pickedAugmentIds: ['3081'] }), '22')
-    expect(advice.dynamicBuildPlan.some((s) => s.itemId === '4628')).toBe(false)
+    expect(advice.dynamicBuildPlan.filter(step => step.itemId === '4628')
+      .every(step => !step.reason.includes('首件参考'))).toBe(true)
   })
 })

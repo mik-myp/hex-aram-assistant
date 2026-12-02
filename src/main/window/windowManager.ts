@@ -1,8 +1,8 @@
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { app, BrowserWindow, Menu, nativeImage, screen, shell, Tray } from 'electron'
+import { app, BrowserWindow, nativeImage, screen, shell } from 'electron'
 import { terminateOcrWorker } from '../ocr/augmentOcr'
-import { broadcastGameState, runtime, updateService } from '../state/runtimeStore'
+import { broadcastGameState, runtime } from '../state/runtimeStore'
 import {
   ensureHudTopmost,
   isLeagueCurrentlyForeground,
@@ -14,6 +14,7 @@ import {
   startHudCursorHitTestLoop,
   stopHudCursorHitTestLoop
 } from './hudInteraction'
+import { createSystemTray as createSystemTrayImpl, updateSystemElevationWarning } from './systemTray'
 
 export {
   ensureHudTopmost,
@@ -149,49 +150,16 @@ export function showMainWindow(): void {
   runtime.mainWindow.focus()
 }
 
+export function updateElevationMismatchWarning(active: boolean): void {
+  updateSystemElevationWarning(active, showMainWindow)
+}
+
 export function createSystemTray(onManualOcr: () => void): void {
-  try {
-    const iconImg = nativeImage
-      .createFromPath(resolveIconPath())
-      .resize({ width: 18, height: 18 })
-    runtime.tray = new Tray(iconImg)
-    runtime.tray.setToolTip('HexBuddy · 海克斯大乱斗原位 HUD 助手')
-
-    const contextMenu = Menu.buildFromTemplate([
-      {
-        label: '打开海斗攻略图鉴与设置中心',
-        click: () => showMainWindow()
-      },
-      {
-        label: '显示/隐藏局内原位 HUD',
-        click: () => toggleSpatialHud()
-      },
-      {
-        label: '手动识别当前三选一',
-        click: () => onManualOcr()
-      },
-      {
-        label: '检查软件版本更新...',
-        click: () => {
-          showMainWindow()
-          updateService.checkForUpdates().catch(() => {})
-        }
-      },
-      { type: 'separator' },
-      {
-        label: '彻底退出 HexBuddy',
-        click: () => {
-          runtime.isQuitting = true
-          app.quit()
-        }
-      }
-    ])
-
-    runtime.tray.setContextMenu(contextMenu)
-    runtime.tray.on('double-click', () => showMainWindow())
-  } catch (err) {
-    console.warn('[Tray] Failed to create tray:', err)
-  }
+  createSystemTrayImpl(resolveIconPath(), {
+    showMainWindow,
+    toggleHud: () => { toggleSpatialHud() },
+    manualOcr: onManualOcr
+  })
 }
 
 let hudDesiredVisible = false

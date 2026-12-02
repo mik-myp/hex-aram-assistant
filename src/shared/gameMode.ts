@@ -6,6 +6,7 @@ export interface GameModeSupport {
   gameId: string | null
   /** A queue identifies Mayhem, not its rotating augment rules or a matching dataset. */
   ruleset: 'unverified'
+  manualConfirmed?: boolean
   reason: string
 }
 

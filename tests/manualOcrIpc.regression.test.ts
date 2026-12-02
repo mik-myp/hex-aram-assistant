@@ -1,3 +1,4 @@
+import { createPickTracker } from '../src/main/game/augmentPickTracker'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeGameState, readSeedBundle, verifiedMayhemMode } from './helpers/regressionFixtures'
 
@@ -24,7 +25,7 @@ const result = { success: true, matchedAugmentIds: ['1205', '1030'], cardSlots: 
 
 beforeEach(() => {
   vi.clearAllMocks()
-  Object.assign(mocks.runtime, { gameState: makeGameState({ connectionMode: 'live-in-game', myHeroId: '22', modeSupport: verifiedMayhemMode() }),
+  Object.assign(mocks.runtime, { pickTracker: createPickTracker(), gameState: makeGameState({ connectionMode: 'live-in-game', myHeroId: '22', modeSupport: verifiedMayhemMode() }),
     simulatorActive: false, emptyOfferScans: 1, currentPrefs: {}, mainWindow: null, hudWindow: null })
   mocks.bundle.mockReturnValue(readSeedBundle())
   mocks.capture.mockResolvedValue(result)

@@ -1,0 +1,69 @@
+import { nativeImage } from 'electron'
+import type { AugmentMeta, OcrEngineMode } from '@shared/types'
+import { runTesseractPassOnBuffer, touchTesseractIdleTimer } from './tesseractOcrAdapter'
+import { getWinNativeOcrSupportState, isWinrtWorkerAlive, tryWindowsNativeOcrOnBuffer, type ParsedOcrPass } from './winrtOcrAdapter'
+
+let lastPrewarmAt = 0
+
+/** Start the resident Windows OCR worker after mode admission, away from the first card offer. */
+export function prewarmWindowsNativeOcr(): void {
+  const now = Date.now()
+  if (process.platform !== 'win32' || isWinrtWorkerAlive() || now - lastPrewarmAt < 25_000) return
+  lastPrewarmAt = now
+  const blank = Buffer.alloc(8 * 8 * 4, 255)
+  const png = nativeImage.createFromBitmap(blank, { width: 8, height: 8 }).toPNG()
+  void tryWindowsNativeOcrOnBuffer(png, 8, {}, () => touchTesseractIdleTimer()).catch(() => {})
+}
+
+export async function runBestAvailableOcrOnBuffer(
+  pngBuf: Buffer,
+  stripWidthHint: number,
+  augments: Record<string, AugmentMeta>,
+  engineMode: OcrEngineMode,
+  isAutoPoll: boolean,
+  geomHint?: { stripOriginX: number; stripScale: number; gameW: number; gameH: number }
+): Promise<ParsedOcrPass> {
+  if (engineMode === 'tesseract') {
+    return runTesseractPassOnBuffer(pngBuf, stripWidthHint, augments, geomHint)
+  }
+
+  let imageBuffer = pngBuf
+  let width = stripWidthHint
+  let adjustedGeometry = geomHint
+  try {
+    const image = nativeImage.createFromBuffer(pngBuf)
+    const size = image.getSize()
+    const largest = Math.max(size.width, size.height)
+    if (largest > 2500) {
+      const factor = 2400 / largest
+      width = Math.max(1, Math.round(size.width * factor))
+      imageBuffer = image.resize({ width, height: Math.max(1, Math.round(size.height * factor)), quality: 'good' }).toPNG()
+      adjustedGeometry = geomHint ? { ...geomHint, stripScale: geomHint.stripScale * factor } : undefined
+    }
+  } catch {
+    // Keep the original encoded strip when its dimensions cannot be decoded here.
+  }
+
+  const winOutcome = await tryWindowsNativeOcrOnBuffer(
+    imageBuffer, width, augments, () => touchTesseractIdleTimer(), adjustedGeometry
+  )
+  if (winOutcome.status === 'ok' && winOutcome.pass) {
+    if (isAutoPoll || winOutcome.pass.matchedIds.length >= 2) return winOutcome.pass
+    const tessPass = await runTesseractPassOnBuffer(imageBuffer, width, augments, adjustedGeometry)
+    return winOutcome.pass.matchedIds.length >= tessPass.matchedIds.length
+      ? winOutcome.pass : tessPass
+  }
+
+  // WinRT may disappear between capability probes, time out on cold start, or
+  // fail for a single frame. Auto recognition always has the local OCR fallback.
+  if (process.platform === 'win32' && getWinNativeOcrSupportState() !== false &&
+      winOutcome.errorCode === 'cold-timeout') {
+    const retry = await tryWindowsNativeOcrOnBuffer(
+      imageBuffer, width, augments, () => touchTesseractIdleTimer(), adjustedGeometry
+    )
+    if (retry.status === 'ok' && retry.pass && (retry.pass.matchedIds.length > 0 || !isAutoPoll)) {
+      return retry.pass
+    }
+  }
+  return runTesseractPassOnBuffer(imageBuffer, width, augments, adjustedGeometry)
+}

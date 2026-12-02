@@ -1,11 +1,14 @@
-import { fitAugmentColumnsToLayout } from '@shared/layoutGeometry'
+import { fitAugmentColumnsToLayout, GAME_CARD_STEP_BY_H } from '@shared/layoutGeometry'
 import { matchAugmentsFromOcrText } from '@shared/pinyin'
 import type { AugmentMeta, AugmentOfferSlotIndex } from '@shared/types'
+import { DEFAULT_OCR_ALIASES, normalizeOcrAlias } from './ocrSlotRecovery'
 
 export interface ParsedOcrPass {
   matchedIds: string[]
   slotMap: Map<AugmentOfferSlotIndex, string>
   totalSlots?: 2 | 3 | 4
+  slotCentersRatio?: Partial<Record<AugmentOfferSlotIndex, number>>
+  slotOffsetsByStep?: Partial<Record<AugmentOfferSlotIndex, number>>
   rawLines: string[]
   avgConf: number
 }
@@ -49,7 +52,9 @@ export function matchWordsAdaptiveColumns(
 
   const hits: Array<{ id: string; conf: number; gameCx: number }> = []
   for (const cl of clusters) {
-    const m = matchAugmentsFromOcrText([cl.text], augments, 1)
+    const m = matchAugmentsFromOcrText(
+      [normalizeOcrAlias(cl.text, DEFAULT_OCR_ALIASES)], augments, 1
+    )
     const id = m.matchedIds[0]
     if (!id || hits.some((h) => h.id === id)) continue
     const cx = (cl.x0 + cl.x1) / 2
@@ -59,7 +64,7 @@ export function matchWordsAdaptiveColumns(
     hits.push({ id, conf: m.confidence, gameCx })
   }
 
-  if (hits.length >= 2) {
+  if (hits.length >= 1) {
     const gameW = geomHint?.gameW ?? maxX
     const gameH = geomHint?.gameH ?? Math.round((maxX / 1.35) * 1.0)
     const fitted = fitAugmentColumnsToLayout(
@@ -80,11 +85,20 @@ export function matchWordsAdaptiveColumns(
           confSum += h.conf
         }
       })
-      if (matchedIds.length >= 2) {
+      if (matchedIds.length >= 1) {
         return {
           matchedIds,
           slotMap,
           totalSlots: fitted.totalSlots,
+          slotCentersRatio: Object.fromEntries(hits.flatMap((hit, hitIndex) => {
+            const slot = fitted.slotIndices[hitIndex]
+            return slot === undefined ? [] : [[slot, hit.gameCx / Math.max(1, gameW)]]
+          })) as Partial<Record<AugmentOfferSlotIndex, number>>,
+          slotOffsetsByStep: Object.fromEntries(hits.flatMap((hit, hitIndex) => {
+            const slot = fitted.slotIndices[hitIndex]
+            const stepPx = Math.max(1, gameH * GAME_CARD_STEP_BY_H)
+            return slot === undefined ? [] : [[slot, (hit.gameCx - gameW / 2) / stepPx]]
+          })) as Partial<Record<AugmentOfferSlotIndex, number>>,
           rawLines,
           avgConf: Number((confSum / matchedIds.length).toFixed(3))
         }
@@ -93,6 +107,6 @@ export function matchWordsAdaptiveColumns(
   }
 
   // Text match ranking is not screen order. Keep raw text for diagnostics, but never invent slots.
-  // The independent icon channel can still supply reliable card positions when OCR has none.
+  // A single spatially located hit is still useful: the icon channel can fill the other slots.
   return { matchedIds: [], slotMap: new Map(), rawLines, avgConf: 0 }
 }
