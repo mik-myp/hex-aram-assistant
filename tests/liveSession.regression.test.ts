@@ -12,6 +12,8 @@ const mocks = vi.hoisted(() => ({
   appendRecord: vi.fn().mockResolvedValue(undefined),
   request: vi.fn(),
   hasWindow: vi.fn(() => true),
+  elevationParity: vi.fn(() => ({ isSelfElevated: false, leagueElevatedMismatch: false })),
+  updateElevationWarning: vi.fn(),
   getBundle: vi.fn(),
   toggleHud: vi.fn()
 }))
@@ -33,11 +35,14 @@ vi.mock('../src/main/window/windowManager', () => ({
   isLeagueCurrentlyForeground: () => true,
   scheduleIdleHudHibernation: vi.fn(),
   syncHudBoundsToLeagueWindow: vi.fn(),
-  updateElevationMismatchWarning: vi.fn(),
+  updateElevationMismatchWarning: mocks.updateElevationWarning,
   toggleSpatialHud: mocks.toggleHud
 }))
 vi.mock('../src/main/ocr/ocrEngineRouter', () => ({ prewarmWindowsNativeOcr: vi.fn() }))
-vi.mock('../src/main/game/windowTracker', () => ({ hasActiveGameWindow: mocks.hasWindow }))
+vi.mock('../src/main/game/windowTracker', () => ({
+  hasActiveGameWindow: mocks.hasWindow,
+  checkWindowsElevationParity: mocks.elevationParity
+}))
 vi.mock('node:https', () => ({ default: { Agent: class {}, request: mocks.request } }))
 
 import { recomputeRealGameState, tickSpatialVisionAndCursor, triggerManualHudOcr } from '../src/main/game/visionLoop'
@@ -127,6 +132,7 @@ beforeEach(() => {
   recomputeRealGameState() // Reset the production loop's module-local pending confirmations.
   mocks.getBundle.mockReturnValue(readSeedBundle())
   mocks.hasWindow.mockReturnValue(true)
+  mocks.elevationParity.mockReturnValue({ isSelfElevated: false, leagueElevatedMismatch: false })
 })
 
 afterEach(() => vi.useRealTimers())
@@ -577,5 +583,19 @@ describe('OCR confirmation and live session regressions', () => {
     }
     recomputeRealGameState()
     expect(mocks.toggleHud).toHaveBeenCalledWith(false, false)
+  })
+
+  it('checks Windows elevation parity when entering a live match on win32', () => {
+    const platformSpy = vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
+    try {
+      mocks.elevationParity.mockReturnValueOnce({ isSelfElevated: false, leagueElevatedMismatch: true })
+      mocks.runtime.latestLive = liveSnapshot('22')
+      recomputeRealGameState()
+      expect(mocks.elevationParity).toHaveBeenCalledOnce()
+      expect(mocks.updateElevationWarning).toHaveBeenCalledWith(true)
+      expect(mocks.runtime.gameState.myHeroId).toBe('22')
+    } finally {
+      platformSpy.mockRestore()
+    }
   })
 })
