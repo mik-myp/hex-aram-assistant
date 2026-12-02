@@ -11,7 +11,9 @@ const mocks = vi.hoisted(() => ({
   runtime: {} as typeof import('../src/main/state/runtimeStore').runtime,
   frame: 'empty' as 'empty' | 'cards', capture: vi.fn(), getBundle: vi.fn(), readFrame: vi.fn()
 }))
-vi.mock('electron', () => ({ nativeImage: { createFromBitmap: vi.fn() } }))
+vi.mock('electron', () => ({
+  nativeImage: { createFromBitmap: vi.fn(() => ({ toPNG: () => Buffer.alloc(0) })) }
+}))
 vi.mock('../src/main/state/runtimeStore', () => ({
   runtime: mocks.runtime, syncService: { getBundle: mocks.getBundle }, broadcastGameState: vi.fn()
 }))
@@ -28,7 +30,10 @@ vi.mock('../src/main/ocr/win32ScreenCapture', () => ({
 }))
 vi.mock('../src/main/ocr/iconFingerprintStore', () => ({ getIconFingerprintCount: () => 0 }))
 vi.mock('../src/main/ocr/winrtOcrAdapter', () => ({
-  getWinNativeOcrSupportState: () => false, terminateWinrtOcrWorker: vi.fn(), tryWindowsNativeOcrOnBuffer: vi.fn()
+  getWinNativeOcrSupportState: () => false,
+  isWinrtWorkerAlive: () => false,
+  terminateWinrtOcrWorker: vi.fn(),
+  tryWindowsNativeOcrOnBuffer: vi.fn().mockResolvedValue({ status: 'error', errorCode: 'unavailable' })
 }))
 vi.mock('../src/main/ocr/iconFusionPass', async importOriginal => ({
   ...await importOriginal<typeof import('../src/main/ocr/iconFusionPass')>(),
@@ -186,5 +191,16 @@ describe('BUG-024/025 closure through the real OCR signature cache', () => {
     expect(mocks.runtime.gameState.candidateAugmentIds).toEqual(['1205', '1030', '2087'])
     expect(mocks.runtime.gameState.offerTotalSlots).toBe(3)
     expect(mocks.runtime.pickTracker.click).toEqual(click)
+  })
+
+  it('runs match entry prewarm cleanly when process.platform is win32', () => {
+    const platformSpy = vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
+    try {
+      vi.advanceTimersByTime(30_000)
+      mocks.runtime.wasLiveInGame = false
+      expect(() => recomputeRealGameState()).not.toThrow()
+    } finally {
+      platformSpy.mockRestore()
+    }
   })
 })
