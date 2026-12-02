@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import type { ItemMeta, OverlayOpacityMode, TacticalAdvice } from '@shared/types'
 import { resolveFountainSurface } from '../hudConstants'
+import { HudFountainBuyNowRow } from './HudFountainBuyNowRow'
 
 interface HudFountainRoadmapProps {
   advice: TacticalAdvice
@@ -35,6 +36,15 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
         <span className="font-semibold text-[#5CF2E5]">{advice.route.title}</span>
         <span className="text-[#94A3B8]">装备与阵容参考</span>
       </div>
+      <HudFountainBuyNowRow advice={advice} items={items} onCopyShopItemName={onCopyShopItemName} />
+      {advice.availableArchetypes && advice.availableArchetypes.length > 1 && <div className="flex flex-wrap items-center gap-1" aria-label="快速切换流派">
+        <button type="button" disabled={changingRoute} onClick={() => void setRoute(null)}
+          className={`rounded-full border px-2 py-0.5 text-[9px] cursor-pointer ${!advice.activeArchetypeId ? 'border-[#0AC8B9]/60 text-[#5CF2E5]' : 'border-white/15 text-[#CBD5E1]'}`}>自动</button>
+        {advice.availableArchetypes.slice(0, 3).map(route => <button key={route.id} type="button" disabled={changingRoute}
+          title={route.itemPivotTip} onClick={() => void setRoute(route.id)}
+          className={`max-w-[112px] truncate rounded-full border px-2 py-0.5 text-[9px] cursor-pointer ${route.id === advice.activeArchetypeId ? 'border-[#C8AA6E] text-[#E2C992]' : 'border-white/15 text-[#CBD5E1]'}`}>{route.title}</button>)}
+        {routeError && <span role="alert" className="text-[9px] text-rose-200">{routeError}</span>}
+      </div>}
       <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-[9px] text-[#AEBCD0]" title={advice.threatRadar.damageEstimateBasis}>
         <span>敌方 {Math.round(advice.threatRadar.enemyApRatio * 100)}% 法伤估计 · {advice.threatRadar.enemyTankCount}前排</span>
         {(advice.threatRadar.enemyArmorStackers ?? 0) > 0 && <span>{advice.threatRadar.enemyArmorStackers}堆甲</span>}

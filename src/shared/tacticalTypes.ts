@@ -56,6 +56,71 @@ export interface ArchetypeOption {
   itemPivotTip: string
 }
 
+export interface ChaseAugmentPick {
+  augmentId: string
+  name: string
+  rarity: import('./types').AugmentRarity
+  iconUrl: string
+  deltaWinRate: number
+  games: number
+}
+
+export interface ChampSelectBrief {
+  heroId: string
+  heroName: string
+  heroTier: import('./types').HeroMeta['tier']
+  primaryStyleLabel: string
+  secondaryStyleLabel?: string
+  skillOrder?: string
+  skillOrderNotice?: string
+  recommendedSpells?: string
+  chaseAugments: {
+    prismatic: ChaseAugmentPick[]
+    gold: ChaseAugmentPick[]
+    silver: ChaseAugmentPick[]
+  }
+  compSummary: {
+    adCount: number
+    apCount: number
+    tankCount: number
+    warning?: string
+  }
+  modeModifierNotice?: string
+}
+
+export interface RecipeNode {
+  itemId: string
+  children?: RecipeNode[]
+  combineGold?: number
+  matchedOwnedIds?: string[]
+}
+
+export interface EffectiveItemCost {
+  itemId: string
+  fullGold: number
+  effectiveCost: number
+  matchedOwnedIds: string[]
+  missingTree: RecipeNode[]
+}
+
+export interface SubItemBuyOption {
+  itemId: string
+  name: string
+  cost: number
+  combinesOwned: boolean
+  reason: string
+}
+
+export interface FountainShoppingPlan {
+  targetItemId: string
+  targetFullGold: number
+  targetEffectiveCost: number
+  targetGoldRemaining: number
+  canCompleteNow: boolean
+  freeSlots: number
+  recommendedComponents: SubItemBuyOption[]
+}
+
 export interface SituationalAugmentEval {
   augmentId: string
   slotIndex?: AugmentOfferSlotIndex
@@ -82,11 +147,13 @@ export interface SituationalAugmentEval {
   verdictLabel: string
   primaryTag: string
   comboName?: string
+  comboPartnerName?: string
   userPreference?: 'favorite' | 'blacklisted'
   rerollAction?: RerollAction
   rerollReason?: string
   situationReasons: string[]
-  routePreview?: { title: string; itemIds: string[]; reason: string; warning: string | null }
+  routePreview?: { title: string; itemIds: string[]; reason: string; warning: string | null; style?: import('./buildTypes').EffectiveBuildStyle }
+  actionDirective?: string
   pivotItem?: {
     itemId: string
     name: string
@@ -122,6 +189,8 @@ export interface TacticalAdvice {
   activeArchetypeId?: string | null
   recommendedShoe: { itemId: string; owned: boolean; reason: string } | null
   immediateNextItem: DynamicBuildStep | null
+  fountainShopping?: FountainShoppingPlan
+  champSelectBrief?: ChampSelectBrief
   dynamicBuildPlan: DynamicBuildStep[]
   situationalCandidates: SituationalAugmentEval[]
   rerollAdvice?: RerollOfferAdvice | null

@@ -5,6 +5,7 @@ import { shoppingAvailability } from '@shared/augmentSelection'
 import { itemFitsStyle, selectBoundFirstItem } from '../data/boundItemSelection'
 import { canRecommendItem, ownsItemOrEvolution, completedItemIds } from './itemConstraints'
 import { pickedItemRequirements } from './augmentItemRules'
+import { computeEffectiveItemCost, planFountainSubItems } from './subItemPlanner'
 const BOOT_IDS = new Set(['3020', '3111', '3047', '3158', '3006', '3009', '3008'])
 export function planDynamicItems(bundle: SeedBundle, state: GameLiveState, guide: HeroDetailGuide | null, ctx: GlobalMatchContext) {
   const { myHero, threatRadar, route } = ctx
@@ -70,11 +71,13 @@ export function planDynamicItems(bundle: SeedBundle, state: GameLiveState, guide
     if (!canRecommendItem(bundle, state, itemId, [...planMap.keys()])) return
     const totalCost = bundle.items[itemId].totalGold || 3000
     const owned = ownsItemOrEvolution(bundle, state.currentItemIds, itemId)
-    const rem = owned ? 0 : Math.max(0, totalCost - gold)
+    const cost = computeEffectiveItemCost(bundle, itemId, state.currentItemIds)
+    const effectiveCost = cost.fullGold > 0 ? cost.effectiveCost : totalCost
+    const rem = owned ? 0 : Math.max(0, effectiveCost - gold)
     planMap.set(itemId, {
       itemId,
       owned,
-      affordableNow: shopping.status === 'ready' && !owned && gold >= totalCost && totalCost > 0,
+      affordableNow: shopping.status === 'ready' && !owned && gold >= effectiveCost && effectiveCost > 0,
       goldRemaining: rem,
       sourceTag,
       reason
@@ -147,6 +150,11 @@ export function planDynamicItems(bundle: SeedBundle, state: GameLiveState, guide
   const dynamicBuildPlan = [...planMap.values()].slice(0, 5)
   const immediateNextItem = shopping.status === 'ready'
     ? dynamicBuildPlan.find((s) => !s.owned) || null : null
+  const shoppingTarget = shopping.status === 'blocked' ? null :
+    immediateNextItem ?? dynamicBuildPlan.find((step) => !step.owned) ?? null
+  const fountainShopping = shoppingTarget
+    ? planFountainSubItems(bundle, shoppingTarget.itemId, state.currentItemIds, gold)
+    : undefined
 
   if (counterItemIds.length === 0 && immediateNextItem) {
     counterItemIds.push({
@@ -155,5 +163,5 @@ export function planDynamicItems(bundle: SeedBundle, state: GameLiveState, guide
     })
   }
 
-  return { recommendedShoe, dynamicBuildPlan, immediateNextItem, counterItemIds }
+  return { recommendedShoe, dynamicBuildPlan, immediateNextItem, fountainShopping, counterItemIds }
 }

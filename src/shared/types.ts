@@ -224,6 +224,7 @@ export interface BenchSuggestion {
   score: number
   shortTag: string
   reason: string
+  primaryStyleLabel?: string
 }
 
 export type AugmentOfferSlotIndex = 0 | 1 | 2 | 3
@@ -298,14 +299,20 @@ export interface OcrRecognizeResult {
 
 export type {
   ArchetypeOption,
+  ChampSelectBrief,
+  ChaseAugmentPick,
   DiagnosticSummary,
   DynamicBuildStep,
+  EffectiveItemCost,
+  FountainShoppingPlan,
   LocalMatchHistoryRecord,
   LocalMatchHistorySummary,
   MatchOutcome,
+  RecipeNode,
   RerollAction,
   RerollOfferAdvice,
   SituationalAugmentEval,
+  SubItemBuyOption,
   TacticalAdvice,
   ThreatRadar
 } from './tacticalTypes'

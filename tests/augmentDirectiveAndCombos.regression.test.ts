@@ -1,0 +1,126 @@
+import { describe, expect, it } from 'vitest'
+import { buildAugmentActionDirective } from '../src/main/ai/augmentActionDirective'
+import { evaluateSpecialConflicts, findGoldenAugmentCombo } from '../src/main/ai/augmentCombos'
+import { analyzeMatchContext } from '../src/main/ai/matchContext'
+import { buildHeroDetailGuide } from '../src/main/data/synergyEngine'
+import { inferredPick, createPickTracker } from '../src/main/game/augmentPickTracker'
+import { evaluateRerollAdvice } from '../src/main/ai/rerollAdvisor'
+import { buildSeedMechanics } from '../src/shared/seedMechanics'
+import type { SituationalAugmentEval } from '../src/shared/types'
+import { makeGameState, readSeedBundle } from './helpers/regressionFixtures'
+
+function augment(name: string) {
+  const result = Object.values(readSeedBundle().augments).find(row => row.name === name)
+  if (!result) throw new Error(`Missing seed augment ${name}`)
+  return result
+}
+
+describe('Patch 16.23 augment combos and action directives', () => {
+  it.each([
+    ['溢流', '蓝色屏障', '无限法力引擎'],
+    ['坚不可破', '保持坚定', '双抗肉山反伤'],
+    ['高压锅', '坦克引擎', '贴脸无限火炉'],
+    ['一起抱抱', '死亡之环', '永动机奶盾折磨'],
+    ['双发快射', '关键暴击', '暴击特效双修桥'],
+    ['升级：耀光', '仁慈打击', '耀光技能穿插流'],
+    ['小蜜蜂！！！', '魔法飞弹', '蜜蜂召唤灼烧流'],
+    ['远射天资', '神射法师', '超视距狙击特效']
+  ])('matches %s + %s as %s', (first, second, expected) => {
+    expect(findGoldenAugmentCombo([augment(first)], augment(second))?.comboName).toBe(expected)
+  })
+
+  it('keeps reroll summary aligned with a golden-combo keep when all picks are below average', () => {
+    const bundle = readSeedBundle()
+    const ids = Object.values(bundle.augments).filter(meta => meta.rarity === 'gold').slice(0, 8).map(meta => meta.id)
+    const scored = (augmentId: string, rankingScore: number, comboName?: string): SituationalAugmentEval => ({
+      augmentId, isRecommendedPick: false, hasConflict: false,
+      statistics: { games: 2000, wins: 1000, observedWinRate: 0.5, smoothedWinRate: 0.5,
+        deltaFromHero: 0, lowSample: false },
+      rankingScore, ruleAdjustment: 0, verdict: 'A', verdictLabel: 'A', primaryTag: '',
+      situationReasons: [], comboName
+    })
+    const result = evaluateRerollAdvice(bundle, [], [
+      scored(ids[0], 9.8, '机制连招'), scored(ids[1], 9.7), scored(ids[2], 9.6)
+    ], ids.slice(3).map(id => scored(id, 10)))
+
+    expect(result.rerollAdvice?.shouldReroll).toBe(false)
+    expect(result.annotatedCandidates[0].rerollAction).toBe('keep')
+    expect(result.rerollAdvice?.summary).toContain('直接锁')
+    expect(result.rerollAdvice?.summary).not.toContain('建议刷新')
+  })
+
+  it('does not suggest rerolling when the same-rarity reference pool has fewer than four cards', () => {
+    const bundle = readSeedBundle()
+    const ids = Object.values(bundle.augments).filter(meta => meta.rarity === 'gold').slice(0, 6).map(meta => meta.id)
+    const scored = (augmentId: string, rankingScore: number): SituationalAugmentEval => ({
+      augmentId, isRecommendedPick: false, hasConflict: false,
+      statistics: { games: 2000, wins: 1000, observedWinRate: 0.5, smoothedWinRate: 0.5,
+        deltaFromHero: 0, lowSample: false },
+      rankingScore, ruleAdjustment: 0, verdict: 'A', verdictLabel: 'A', primaryTag: '', situationReasons: []
+    })
+    const result = evaluateRerollAdvice(bundle, [],
+      [scored(ids[0], 9.8), scored(ids[1], 9.7), scored(ids[2], 9.6)],
+      ids.slice(3).map(id => scored(id, 10)))
+
+    expect(result.rerollAdvice?.shouldReroll).toBe(false)
+    expect(result.rerollAdvice?.summary).toContain('参考不足')
+    expect(result.rerollAdvice?.summary).not.toContain('建议刷新')
+  })
+
+  it('keeps attack-speed conversion and melee-range hard conflicts at -20', () => {
+    const hero = readSeedBundle().heroes['22']
+    const conversion = evaluateSpecialConflicts([augment('纯粹主义者 - 术师')], augment('双刀流'), hero, false)
+    expect(conversion).toMatchObject({ hardConflict: true, penaltyPoints: -20, tag: '⚠️ 攻速转化冲突' })
+    const range = evaluateSpecialConflicts([augment('亮出你的剑')], augment('远射天资'), hero, false)
+    expect(range).toMatchObject({ hardConflict: true, penaltyPoints: -20 })
+  })
+
+  it('confirms the Dance with Death spell replacement from the read-only live API signal', () => {
+    const bundle = readSeedBundle()
+    const mechanics = buildSeedMechanics(bundle, { data: {} }, { data: {} })
+    bundle.augmentEffects = { ...bundle.augmentEffects, ...mechanics.augmentEffects }
+    expect(bundle.augmentEffects?.['3079']?.grantsSummonerSpells).toContain('与死亡共舞一曲')
+    const before = makeGameState({ connectionMode: 'live-in-game', myHeroId: '22', liveStats: {
+      observedAt: 1000, stats: {}, summonerSpells: ['闪现', '雪球'], lastCombatEventAt: null, gameTime: 300
+    } })
+    const after = { ...before, liveStats: { ...before.liveStats!, observedAt: 2000,
+      summonerSpells: ['闪现', '与死亡共舞一曲'] } }
+    const tracker = { ...createPickTracker(), candidateIds: ['3079'], dismissedAt: 1500,
+      baseline: before, preDismissBaseline: before }
+    expect(inferredPick(bundle, after, tracker, 2000)).toMatchObject({
+      augmentId: '3079', source: 'api-verified', confidence: 0.98
+    })
+  })
+
+  it('applies directive priority from conflict through combo, item, route, bound item, situation and fallback', () => {
+    const bundle = readSeedBundle()
+    const state = makeGameState({ myHeroId: '22', currentLevel: 7 })
+    const ctx = analyzeMatchContext(bundle, state, '22')
+    const guide = buildHeroDetailGuide(bundle, '22')!
+    const makeEval = (overrides: Partial<SituationalAugmentEval> = {}): SituationalAugmentEval => ({
+      augmentId: '1048', isRecommendedPick: false, hasConflict: false, statistics: null,
+      rankingScore: 0, ruleAdjustment: 0, verdict: 'A', verdictLabel: 'A', primaryTag: '',
+      situationReasons: [], ...overrides
+    })
+    const call = (ev: SituationalAugmentEval): string => buildAugmentActionDirective(bundle, ev, ctx, guide)
+    bundle.augmentEffects = { ...bundle.augmentEffects, '1048': { requiredItems: ['3031'], shiftsStyleTo: 'AP' } }
+    expect(call(makeEval({ excluded: true, hasConflict: true, comboName: '连招' }))).toBe('结算失真暂不评分，按实际机制自定')
+    expect(call(makeEval({ hasConflict: true, comboName: '连招' }))).toContain('冲突别选')
+    expect(call(makeEval({ comboName: '连招', comboPartnerName: '搭档' }))).toContain('连招【连招】')
+    expect(call(makeEval())).toContain('无尽之刃')
+    bundle.augmentEffects['1048'] = { shiftsStyleTo: ctx.effectiveStyle === 'AP' ? 'TANK' : 'AP' }
+    expect(call(makeEval())).toContain('拿后转')
+    bundle.augmentEffects['1048'] = {}
+    guide.augments.find(row => row.augmentId === '1048')!.boundItems = [{ itemId: '3031', name: '高样本首件',
+      winRate: 0.6, games: 500, style: ctx.effectiveStyle }]
+    expect(call(makeEval())).toContain('高样本首件')
+    guide.augments.find(row => row.augmentId === '1048')!.boundItems = []
+    expect(call(makeEval({ situationReasons: ['敌方 3 名前排'] }))).toBe('针对敌方前排')
+    expect(call(makeEval({ referenceOnly: true, isRecommendedPick: true }))).toBe('样本偏少，按英雄机制酌情决定')
+    expect(call(makeEval({ isRecommendedPick: true }))).toBe('本英雄高胜率单卡，顺现有出装拿')
+    expect(call(makeEval())).toBe('平稳过渡卡，优先看首选或留刷新')
+    for (const ev of [makeEval({ comboName: '连招' }), makeEval({ situationReasons: ['敌方 3 名前排'] }), makeEval()]) {
+      expect(Array.from(call(ev)).length).toBeLessThanOrEqual(22)
+    }
+  })
+})

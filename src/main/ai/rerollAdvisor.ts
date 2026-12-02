@@ -87,20 +87,23 @@ export function evaluateRerollAdvice(
   const suggestedRerollIds = annotatedCandidates.filter((c) => c.rerollAction === 'reroll')
     .sort((a, b) => a.rankingScore - b.rankingScore).map((c) => c.augmentId)
   const shouldReroll = annotatedCandidates.every((c) => c.rerollAction === 'reroll')
+  const weakest = [...annotatedCandidates].sort((a, b) => a.rankingScore - b.rankingScore)[0]
+  const weakestName = bundle.augments[weakest.augmentId]?.name || '较弱候选'
   let summary: string
   if (!usable.length) {
-    summary = '建议重随：本轮候选均存在机制冲突或位于个人避坑名单，请结合剩余刷新次数处理'
+    summary = '个人避坑名单或机制冲突，结合剩余刷新次数处理'
   } else if (shouldReroll && reference.average !== null) {
-    summary = `建议重随：当前首选【${bestName}】${best.rankingScore.toFixed(1)}分，低于同阶${rarityLabel}参考均分${reference.average.toFixed(1)}分；优先刷掉较低分候选`
+    summary = `建议刷新：本轮均低于同阶均分，优先刷【${weakestName}】`
   } else if (best.rerollAction === 'keep') {
-    summary = `优先保留【${bestName}】（推荐分${best.rankingScore.toFixed(1)}分）；${best.rerollReason}`
+    const shortKeepReason = best.comboName ? '连招已成型' : best.userPreference === 'favorite' ? '符合个人偏好' : '同阶推荐分靠前'
+    summary = `直接锁【${bestName}】 · ${shortKeepReason}`
   } else if (reference.scores.length < 4) {
-    summary = `同阶参考不足，暂按机制与偏好考虑【${bestName}】，不判断刷新收益`
+    summary = `参考不足，按机制考虑【${bestName}】`
   } else if (suggestedRerollIds.length) {
     const name = bundle.augments[suggestedRerollIds[0]]?.name || '较低分候选'
-    summary = `可保留【${bestName}】，如有刷新次数，优先处理【${name}】；仅为规则建议`
+    summary = `可拿【${bestName}】，有刷新可先刷掉【${name}】`
   } else {
-    summary = `本轮推荐分接近同阶参考，可按路线考虑【${bestName}】；仅为规则建议`
+    summary = `可拿【${bestName}】，本轮同阶参考接近`
   }
 
   return {

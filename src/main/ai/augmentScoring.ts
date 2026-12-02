@@ -5,6 +5,7 @@ import { inferBuildRoute } from './playstyleEngine'
 import { selectBoundFirstItem } from '../data/boundItemSelection'
 import { scoringBaseline } from './scoringBaseline'
 import { scoreFactors } from './augmentScoreFactors'
+import { buildAugmentActionDirective } from './augmentActionDirective'
 
 export interface AugmentScoringOptions {
   activeArchetype?: ArchetypeCard | null
@@ -42,6 +43,7 @@ export function evaluateSituationalAugments(bundle: SeedBundle, state: GameLiveS
     return [{ augmentId: id, slotIndex: slotMap.get(id), excluded, lowSampleRelative, rarityRank,
       isRecommendedPick: false, referenceOnly: (stat?.games ?? 0) < 1000,
       hasConflict: result.hasConflict, comboName: result.comboName, userPreference: preference,
+      comboPartnerName: result.comboPartnerName,
       statistics: stat ? { games: stat.games, wins: stat.wins, observedWinRate: stat.rawWinRate,
         smoothedWinRate: stat.smoothedWinRate, deltaFromHero: stat.deltaWinRate, lowSample: stat.lowSample } : null,
       baselineScore: excluded ? 0 : baseline, rankingScore: excluded ? 0 : Number((baseline + result.adjustment).toFixed(2)),
@@ -51,10 +53,14 @@ export function evaluateSituationalAugments(bundle: SeedBundle, state: GameLiveS
       primaryTag: excluded ? '任务替换卡·无可靠结算统计' : result.factors.find(f => f.tag)?.tag ?? stat?.verdictLabel ?? '暂无统计·机制参考',
       situationReasons: reasons.length ? [...new Set(reasons)].slice(0, 2) : ['基于同英雄单卡平滑统计排序，非选择收益'],
       routePreview: preview ? { title: `若选【${meta.name}】：${result.hasConflict ? '与已有机制冲突' : preview.title}`,
-        itemIds: result.hasConflict ? [] : preview.itemIds.slice(0, 3), reason: preview.evidence.join('；'), warning: preview.warning } : undefined,
+        itemIds: result.hasConflict ? [] : preview.itemIds.slice(0, 3), reason: preview.evidence.join('；'), warning: preview.warning,
+        style: preview.style } : undefined,
       pivotItem: topBound ? { itemId: topBound.itemId, name: topBound.name, winRate: topBound.winRate } : undefined }]
   })
   const reliable = raw.filter(ev => !ev.excluded && !ev.hasConflict && ev.userPreference !== 'blacklisted' && (ev.statistics?.games ?? 0) >= 1000)
     .sort((a, b) => b.rankingScore - a.rankingScore)
-  return raw.map(ev => ({ ...ev, isRecommendedPick: raw.length >= 2 && ev.augmentId === reliable[0]?.augmentId }))
+  return raw.map(ev => {
+    const evaluated = { ...ev, isRecommendedPick: raw.length >= 2 && ev.augmentId === reliable[0]?.augmentId }
+    return { ...evaluated, actionDirective: buildAugmentActionDirective(bundle, evaluated, ctx, guide) }
+  })
 }

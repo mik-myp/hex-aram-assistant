@@ -15,6 +15,7 @@ import { computeStatAnvilFocus } from './augmentCombos'
 import { evaluateSituationalAugments } from './augmentScoring'
 import { analyzeMatchContext } from './matchContext'
 import { evaluateRerollAdvice } from './rerollAdvisor'
+import { buildChampSelectBrief } from './champSelectBrief'
 
 export { evaluateSituationalAugments }
 
@@ -49,7 +50,7 @@ export function computeLocalTacticalAdvice(
   const activeArchetype =
     guide?.archetypes.find((a) => a.id === state.selectedArchetypeId) || null
 
-  const { recommendedShoe, dynamicBuildPlan, immediateNextItem, counterItemIds } = planDynamicItems(bundle, state, guide, ctx)
+  const { recommendedShoe, dynamicBuildPlan, immediateNextItem, fountainShopping, counterItemIds } = planDynamicItems(bundle, state, guide, ctx)
 
   const scoringOptions = { activeArchetype,
     favoriteAugmentIds: prefs?.favoriteAugmentIds,
@@ -111,6 +112,8 @@ export function computeLocalTacticalAdvice(
     activeArchetypeId: route.source === 'manual' ? state.selectedArchetypeId : null,
     recommendedShoe,
     immediateNextItem,
+    fountainShopping,
+    champSelectBrief: buildChampSelectBrief(bundle, guide, ctx),
     dynamicBuildPlan,
     situationalCandidates,
     rerollAdvice,

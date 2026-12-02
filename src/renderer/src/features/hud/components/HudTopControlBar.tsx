@@ -43,6 +43,10 @@ export const HudTopControlBar: React.FC<HudTopControlBarProps> = ({
   const blocked = hasActiveAugmentOffer(gameState)
   const nextStep = advice?.immediateNextItem || advice?.dynamicBuildPlan.find((step) => !step.owned)
   const nextItem = nextStep ? items[nextStep.itemId] : null
+  const fountainPlan = advice?.fountainShopping
+  const fountainTarget = fountainPlan ? items[fountainPlan.targetItemId] : undefined
+  const fountainComponent = fountainPlan?.recommendedComponents[0]
+  const fountainComponentItem = fountainComponent ? items[fountainComponent.itemId] : undefined
   const showShoppingControls = canShowShoppingDrawer && !isChampSelect && Boolean(advice) && !blocked
   const containerStyle = blocked
     ? { right: Math.round(12 * hudUiScale), top: topBarTopPx,
@@ -56,7 +60,23 @@ export const HudTopControlBar: React.FC<HudTopControlBarProps> = ({
         className={`pointer-events-auto px-2.5 py-1 rounded-full border flex items-center gap-2 shadow-xl ${
           resolveTopPillSurface(opacityMode, hoveredBar || gameState.isDead || isSimulator || showShoppingDrawer)}`}>
         {currentHero && !blocked && <span className="font-semibold text-[#F0E6D2]">{currentHero.name}</span>}
-        {nextItem && nextStep && showShoppingControls && (
+        {gameState.isDead && fountainPlan?.canCompleteNow && fountainTarget && showShoppingControls ? (
+          <button type="button" onClick={() => onCopyShopItemName(fountainTarget.name)} title="点击复制装备名，在商店 Ctrl+V 搜索"
+            className="flex items-center gap-1.5 border-l border-white/15 pl-2 text-[10px] text-[#5CF2E5] cursor-pointer hover:text-white">
+            <span>下一件</span><img src={fountainTarget.iconUrl} alt="" className="h-5 w-5 rounded" />
+            <span>{fountainTarget.name} · 金币够</span>
+          </button>
+        ) : gameState.isDead && fountainPlan && fountainTarget && fountainComponent && fountainComponentItem && showShoppingControls ? (
+          <button type="button" onClick={() => onCopyShopItemName(fountainComponentItem.name)}
+            title={`${fountainComponent.reason}；点击复制，在商店 Ctrl+V 搜索`}
+            className="flex items-center gap-1.5 border-l border-white/15 pl-2 text-[10px] cursor-pointer hover:text-white">
+            <span className="text-[#94A3B8]">下一件</span><img src={fountainTarget.iconUrl} alt="" className="h-5 w-5 rounded" />
+            <span className="text-[#F0E6D2]">{fountainTarget.name}</span>
+            <span className="text-[#94A3B8]">差{fountainPlan.targetGoldRemaining}金 → 先买</span>
+            <img src={fountainComponentItem.iconUrl} alt="" className="h-5 w-5 rounded" />
+            <span className="text-[#5CF2E5]">{fountainComponentItem.name}</span>
+          </button>
+        ) : nextItem && nextStep && showShoppingControls && (
           <span className="flex items-center gap-1.5 border-l border-white/15 pl-2">
             <span className="text-[10px] text-[#94A3B8]">{gameState.isDead ? '下一件' : '预备'}</span>
             <img src={nextItem.iconUrl} alt="" className="w-5 h-5 rounded" />

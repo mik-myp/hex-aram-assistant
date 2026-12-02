@@ -16,6 +16,7 @@ export function scoreFactors(bundle: SeedBundle, state: GameLiveState, ctx: Glob
   const conflict = ctx.myHero && evaluateSpecialConflicts(ctx.pickedMetas, meta, ctx.myHero, ctx.isManalessHero)
   if (conflict) add(conflict.hardConflict ? 'conflict' : 'conflict', conflict.penaltyPoints, conflict.reason, conflict.tag, 100)
   let comboName: string | undefined
+  let comboPartnerName: string | undefined
   const observed = (bundle.heroAugmentCombos?.[ctx.myHero?.id ?? ''] ?? []).filter(row => row.games >= 500 &&
     row.augmentIds.includes(meta.id) && row.augmentIds.every(id => id === meta.id || state.pickedAugmentIds.includes(id)))
     .sort((a, b) => b.games - a.games)[0]
@@ -23,10 +24,12 @@ export function scoreFactors(bundle: SeedBundle, state: GameLiveState, ctx: Glob
     add('combo', (observed.wins + baseline / 100 * 300) / (observed.games + 300) * 100 - baseline,
       `同英雄组合观测样本 ${observed.games} 场；相关关系不代表选择收益`, '组合观测参考', 88)
     comboName = '已观测组合'
+    comboPartnerName = bundle.augments[observed.augmentIds.find(id => id !== meta.id && state.pickedAugmentIds.includes(id)) ?? '']?.name
   } else {
     const golden = findGoldenAugmentCombo(ctx.pickedMetas, meta)
     if (golden) {
       comboName = golden.comboName
+      comboPartnerName = golden.partnerName
       add('combo', golden.bonusPoints, `${golden.reason}；机制推断，非联合胜率`, `⚡ ${comboName}`, 80)
     } else if (ctx.pickedMetas.some(p => p.tags.some(tag => tag !== 'general' && tags.includes(tag)))) {
       add('combo', 1, '与已选海克斯同机制标签，尚无联合观测', '同系机制联动', 45)
@@ -87,6 +90,6 @@ export function scoreFactors(bundle: SeedBundle, state: GameLiveState, ctx: Glob
   buckets.team = clamp(buckets.team, -2, 2)
   buckets.timing = clamp(buckets.timing, -1.5, 1.2)
   buckets.conflict = clamp(buckets.conflict, -6, 0)
-  return { hasConflict: Boolean(conflict?.hardConflict), comboName, factors: factors.sort((a, b) => b.priority - a.priority), buckets,
+  return { hasConflict: Boolean(conflict?.hardConflict), comboName, comboPartnerName, factors: factors.sort((a, b) => b.priority - a.priority), buckets,
     adjustment: conflict?.hardConflict ? -20 : clamp(Object.values(buckets).reduce((a, b) => a + b, 0), -6, 4.5) }
 }

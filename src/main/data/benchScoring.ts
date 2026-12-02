@@ -4,6 +4,7 @@ import type {
   SeedBundle,
   UserPreferences
 } from '@shared/types'
+import { defaultBuildStyle, ROUTE_LABELS } from '../ai/buildProfiles'
 
 const MAYHEM_DIVIDEND_HERO_IDS = new Set([
   '10', // Kayle
@@ -111,6 +112,7 @@ export function computeBenchSuggestions(
         (isFavorite ? 0.045 : 0) +
         (matchesPreferredRole ? 0.02 : 0) +
         compBonus
+      const primaryStyle = bundle.heroBuildPaths?.[id]?.slice().sort((a, b) => b.games - a.games)[0]?.style ?? defaultBuildStyle(h)
 
       return {
         heroId: id,
@@ -123,8 +125,9 @@ export function computeBenchSuggestions(
         isMayhemBonusHero,
         score: Number(score.toFixed(4)),
         shortTag,
-        reason: reasons.join(' · ')
+        reason: reasons.join(' · '),
+        primaryStyleLabel: ROUTE_LABELS[primaryStyle]
       }
     })
-    .filter((x): x is BenchSuggestion => x !== null)
+    .filter((x): x is Exclude<typeof x, null> => x !== null)
 }

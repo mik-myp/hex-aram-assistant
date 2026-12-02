@@ -1,5 +1,5 @@
 import type { SeedBundle } from './types'
-import type { AugmentEffect, HeroCombatProfile, ItemConstraint, SeedBundleV2Extensions } from './seedExtensions'
+import type { AugmentEffect, HeroCombatProfile, ItemConstraint, ItemRecipe, SeedBundleV2Extensions } from './seedExtensions'
 import type { EffectiveBuildStyle } from './buildTypes'
 const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v)
 const str = (v: unknown): string => typeof v === 'string' ? v : ''
@@ -31,6 +31,7 @@ function mechanicText(value: unknown): string {
 
 export function buildSeedMechanics(bundle: Pick<SeedBundle, 'items' | 'heroes' | 'augments' | 'coreBuilds' | 'heroItems' | 'heroAugmentItems'>, rawItems: unknown, rawChampions: unknown, rawChampionDetails: unknown = {}, rawArena: unknown = {}): SeedBundleV2Extensions {
   const itemData = isRecord(rawItems) && isRecord(rawItems.data) ? rawItems.data : {}
+  const itemRecipes = buildItemRecipes(bundle, itemData)
   const championData = isRecord(rawChampions) && isRecord(rawChampions.data) ? Object.values(rawChampions.data) : []
   const championDetails = isRecord(rawChampionDetails) ? rawChampionDetails : {}
   const arenaData = isRecord(rawArena) && Array.isArray(rawArena.augments) ? rawArena.augments : []
@@ -104,6 +105,7 @@ export function buildSeedMechanics(bundle: Pick<SeedBundle, 'items' | 'heroes' |
       '升级：中娅': { requiredItems: ['3157'] },
       '升级：献祭': { anyOfItems: ['3068', '6664'] },
       '升级：耀光': { anyOfItems: ['3078', '3100', '6662'] },
+      '死之舞': { grantsSummonerSpells: ['与死亡共舞一曲', 'DanceWithDeath'] },
       '升级：收集者': { requiredItems: ['6676'] }, '升级：无尽之刃': { requiredItems: ['3031'] },
       '物理转魔法': { shiftsStyleTo: 'AP' }, '魔法转物理': { shiftsStyleTo: 'AD_CRIT' },
       '小丑学院': { grantsSummonerSpells: ['欺诈魔术', 'Deceive', 'ClownCollege'] }
@@ -115,7 +117,48 @@ export function buildSeedMechanics(bundle: Pick<SeedBundle, 'items' | 'heroes' |
     augmentEffects[id] = effect
   }
   const heroBuildPaths = buildHeroPaths(bundle, itemConstraints)
-  return { itemConstraints, heroCombatProfiles, augmentEffects, heroBuildPaths }
+  return { itemConstraints, itemRecipes, heroCombatProfiles, augmentEffects, heroBuildPaths }
+}
+
+function buildItemRecipes(
+  bundle: Pick<SeedBundle, 'items'>,
+  itemData: Record<string, unknown>
+): Record<string, ItemRecipe> {
+  const recipes: Record<string, ItemRecipe> = {}
+  const visited = new Set<string>()
+  const visit = (id: string): void => {
+    if (visited.has(id)) return
+    visited.add(id)
+    const raw = itemData[id]
+    if (!isRecord(raw)) return
+    const gold = isRecord(raw.gold) ? raw.gold : {}
+    const totalGold = Math.max(0, Math.trunc(num(gold.total)))
+    const from = ids(raw.from)
+    if (!from.length || !totalGold) return
+    for (const childId of from) {
+      if (!bundle.items[childId]) {
+        const child = itemData[childId]
+        if (isRecord(child)) {
+          const childGold = isRecord(child.gold) ? child.gold : {}
+          bundle.items[childId] = {
+            id: childId,
+            name: str(child.name) || childId,
+            iconUrl: `https://game.gtimg.cn/images/lol/act/img/item/${childId}.png`,
+            category: 'other',
+            types: ids(child.tags),
+            totalGold: Math.max(0, Math.trunc(num(childGold.total))),
+            brief: str(child.plaintext),
+            fullDesc: ''
+          }
+        }
+      }
+      visit(childId)
+    }
+    const componentGold = from.reduce((sum, childId) => sum + (bundle.items[childId]?.totalGold ?? 0), 0)
+    recipes[id] = { from, totalGold, baseGold: Math.max(0, totalGold - componentGold) }
+  }
+  for (const id of Object.keys(bundle.items)) visit(id)
+  return recipes
 }
 
 function buildHeroPaths(

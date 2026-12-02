@@ -15,6 +15,7 @@ const EXACT_EFFECTS: Record<string, AugmentEffect> = {
   '升级：死亡之舞': { requiredItems: ['6333'] },
   '升级：风暴狂涌': { requiredItems: ['4646'] },
   '升级：献祭': { anyOfItems: ['3068', '6664'] },
+  '死之舞': { grantsSummonerSpells: ['与死亡共舞一曲', 'DanceWithDeath'] },
   '沃格勒特的巫师帽': { requiredItems: ['3089', '3157'], givesItems: ['1058'], combinesInto: '228002', shiftsStyleTo: 'AP' },
   '终极九头蛇': { requiredItems: ['3074', '3748', '6698'], givesItems: ['3077'], combinesInto: '226668', allowsExclusiveGroups: ['hydra'] },
   '超级九头蛇': { requiredItems: ['3074', '3748', '6698'], allowsExclusiveGroups: ['hydra'] },

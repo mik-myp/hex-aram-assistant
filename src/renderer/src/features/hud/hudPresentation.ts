@@ -34,23 +34,30 @@ export type HudDrawerPreference = 'auto' | 'expanded' | 'collapsed'
 export interface HudSessionState {
   gameState: GameLiveState | null
   drawerPreference: HudDrawerPreference
+  collapsedAtDeath: boolean
 }
 
 type HudSessionAction =
   | { type: 'game-state'; state: GameLiveState }
   | { type: 'set-drawer'; expanded: boolean }
 
-export const INITIAL_HUD_SESSION: HudSessionState = { gameState: null, drawerPreference: 'auto' }
+export const INITIAL_HUD_SESSION: HudSessionState = { gameState: null, drawerPreference: 'auto', collapsedAtDeath: false }
 
 export function hudSessionReducer(state: HudSessionState, action: HudSessionAction): HudSessionState {
   if (action.type === 'set-drawer') {
-    return { ...state, drawerPreference: action.expanded ? 'expanded' : 'collapsed' }
+    return { ...state, drawerPreference: action.expanded ? 'expanded' : 'collapsed',
+      collapsedAtDeath: !action.expanded && Boolean(state.gameState?.isDead) }
   }
   const respawned = state.gameState?.isDead && !action.state.isDead
+  const enteredNextDeath = Boolean(state.gameState && !state.gameState.isDead && action.state.isDead)
+  if (enteredNextDeath && state.drawerPreference === 'collapsed' && state.collapsedAtDeath) {
+    return { gameState: action.state, drawerPreference: 'auto', collapsedAtDeath: false }
+  }
   return {
     gameState: action.state,
-    // A manual expansion ends on respawn; a manual collapse lasts until the user opens it.
-    drawerPreference: respawned && state.drawerPreference === 'expanded' ? 'auto' : state.drawerPreference
+    // A manual expansion ends on respawn; a death collapse resets at the next death cycle.
+    drawerPreference: respawned && state.drawerPreference === 'expanded' ? 'auto' : state.drawerPreference,
+    collapsedAtDeath: state.collapsedAtDeath
   }
 }
 

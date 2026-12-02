@@ -26,6 +26,11 @@ export interface HeroCombatProfile {
   isHeavyPoke: boolean
   isDiveThreat: boolean
 }
+export interface ItemRecipe {
+  from: string[]
+  totalGold: number
+  baseGold: number
+}
 export interface AugmentEffect {
   rangeChange?: 'melee' | 'ranged'
   rangeBonus?: number
@@ -61,6 +66,15 @@ export interface SeedBundleV2Extensions {
   heroAugmentCombos?: Record<string, Array<{ augmentIds: string[]; games: number; wins: number }>>
   heroBuildPaths?: Record<string, HeroBuildPath[]>
   itemConstraints?: Record<string, ItemConstraint>
+  itemRecipes?: Record<string, ItemRecipe>
+  heroModeModifiers?: Record<string, {
+    damageDealt?: number
+    damageTaken?: number
+    healing?: number
+    shielding?: number
+    tenacity?: number
+    abilityHaste?: number
+  }>
   heroCombatProfiles?: Record<string, HeroCombatProfile>
   augmentEffects?: Record<string, AugmentEffect>
   /** Separate counts retained for empirical-Bayes high-band shrinkage. */

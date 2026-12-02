@@ -1,5 +1,5 @@
 import React from 'react'
-import { AlertTriangle, Dices, ShieldCheck } from 'lucide-react'
+import { Dices, ShieldCheck } from 'lucide-react'
 import {
   computeClientBenchSlotLayout,
   type GameAugmentCardBox
@@ -14,9 +14,9 @@ import type {
   TacticalAdvice,
   WindowBoundsRect
 } from '@shared/types'
-import { TIER_STYLE } from '@/components/TierRadar'
 import { resolveBenchBadgeSurface } from '../hudConstants'
 import { SpatialCardBadge } from './SpatialCardBadge'
+import { HudChampSelectBriefCard } from './HudChampSelectBriefCard'
 import { cardBadgeCssWidth, unrecognizedCardBadgeTop } from '../hudPresentation'
 
 interface HudSpatialBadgesLayerProps {
@@ -136,64 +136,18 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
             )
           })}
 
-          <div
-            style={{
-              left: `${Math.round(clientEffective.x + (192 / 1920) * clientEffective.width)}px`,
-              top: `${Math.round(clientEffective.y + (260 / 1080) * clientEffective.height)}px`,
-              transform: `scale(${hudUiScale})`,
-              transformOrigin: 'top left'
-            }}
-            className="absolute bg-[#09101D]/92 border border-[#C8AA6E]/45 rounded-lg p-3 space-y-2 shadow-xl w-56"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div className="text-[11px] font-bold text-[#E2C992]">我方阵容体检</div>
-              {advice?.threatRadar && (
-                <div className="flex items-center gap-1 text-[10px] tabular-nums">
-                  <span className="px-1 py-0.5 rounded bg-orange-500/20 text-orange-300">
-                    AD {advice.threatRadar.allyAdCount ?? 0}
-                  </span>
-                  <span className="px-1 py-0.5 rounded bg-sky-500/20 text-sky-300">
-                    AP {advice.threatRadar.allyApCount ?? 0}
-                  </span>
-                  <span className="px-1 py-0.5 rounded bg-emerald-500/20 text-emerald-300">
-                    坦 {advice.threatRadar.allyTankCount ?? 0}
-                  </span>
-                </div>
-              )}
-            </div>
-            {densityMode === 'detailed' && <div className="flex items-center gap-1.5 flex-wrap">
-              {gameState.allyHeroIds.map((hid, i) => {
-                const ah = heroes[hid]
-                if (!ah) return null
-                return (
-                  <div
-                    key={`${hid}-${i}`}
-                    className="flex items-center gap-1 bg-black/45 px-1.5 py-0.5 rounded"
-                  >
-                    <img src={ah.avatarUrl} alt="" className="w-5 h-5 rounded" />
-                    <span className="text-[10px] text-[#F0E6D2]">{ah.name}</span>
-                    <span className={`text-[9px] px-1 rounded border ${TIER_STYLE[ah.tier]}`}>
-                      {ah.tier}
-                    </span>
-                  </div>
-                )
-              })}
-            </div>
-            }
-            {advice?.recommendedSpells && (
-              <div className="text-[10.5px] text-[#5CF2E5] flex items-center gap-1 pt-0.5 border-t border-white/10">
-                <span className="text-[#94A3B8]">推荐技能:</span>
-                <span className="font-semibold">{advice.recommendedSpells}</span>
-              </div>
-            )}
-            {advice?.threatRadar.allyDamageWarning && (
-              <div className="text-[11px] text-amber-300 flex items-center gap-1">
-                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                <span>{advice.threatRadar.allyDamageWarning}</span>
-              </div>
-            )}
-          </div>
         </div>
+      )}
+
+      {isChampSelect && Boolean(gameState.myHeroId) && (
+        <HudChampSelectBriefCard
+          brief={advice?.champSelectBrief}
+          hero={gameState.myHeroId ? heroes[gameState.myHeroId] : undefined}
+          benchList={benchList}
+          heroes={heroes}
+          clientEffective={clientEffective}
+          hudUiScale={hudUiScale}
+        />
       )}
 
       {hasThreePick && enableThreePickBadges && (

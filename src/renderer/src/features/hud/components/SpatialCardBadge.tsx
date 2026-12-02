@@ -124,12 +124,15 @@ export const SpatialCardBadge: React.FC<SpatialCardBadgeProps> = ({
         </div>
       </div>
 
+      {ev.actionDirective && <div className={`truncate text-[11px] font-semibold ${isTrap ? 'text-rose-200' : 'text-[#5CF2E5]'}`}>
+        {ev.actionDirective}
+      </div>}
       {densityMode === 'detailed' && ev.situationReasons.length > 0 && (
         <div className="truncate text-[11.5px] text-[#E2E8F0]">
           {`规则${ev.ruleAdjustment >= 0 ? '+' : ''}${ev.ruleAdjustment.toFixed(1)}分 · ${ev.situationReasons[0]}`}
         </div>
       )}
-      {ev.routePreview && <div title={[ev.routePreview.reason, ev.routePreview.warning].filter(Boolean).join('；')}
+      {densityMode === 'detailed' && ev.routePreview && <div title={[ev.routePreview.reason, ev.routePreview.warning].filter(Boolean).join('；')}
         className="text-[10.5px] text-[#5CF2E5] whitespace-normal leading-snug">
         {ev.routePreview.title}<span className="text-[#94A3B8]"> · 机制预览</span>
       </div>}

@@ -186,13 +186,26 @@ function extract16x16Silhouette(rgba, width, height) {
 async function main() {
   const bundle = JSON.parse(await readFile(SEED_PATH, 'utf-8'))
   const augments = Object.values(bundle.augments || {})
-  const queue = augments.filter((a) => a.iconUrl)
+  let previous = { entries: {}, iconUrls: {} }
+  try {
+    previous = JSON.parse(await readFile(OUT_PATH, 'utf-8'))
+  } catch {
+    // First build has no local fingerprint cache.
+  }
+  const reusable = augments.filter((a) => a.iconUrl && typeof previous.entries?.[a.id] === 'string' &&
+    (!previous.iconUrls || previous.iconUrls[a.id] === undefined || previous.iconUrls[a.id] === a.iconUrl))
+  const queue = augments.filter((a) => a.iconUrl && !reusable.some((cached) => cached.id === a.id))
   const entries = {}
-  let ok = 0
+  const iconUrls = {}
+  for (const aug of reusable) {
+    entries[aug.id] = previous.entries[aug.id]
+    iconUrls[aug.id] = aug.iconUrl
+  }
+  let ok = reusable.length
   let failed = 0
 
-  const total = queue.length
-  console.log(`Building 16x16 silhouette fingerprints for ${total} augments...`)
+  const total = augments.filter((a) => a.iconUrl).length
+  console.log(`Building 16x16 silhouette fingerprints for ${total} augments (${reusable.length} cached)...`)
   const workers = Array.from({ length: DOWNLOAD_CONCURRENCY }, async () => {
     while (queue.length > 0) {
       const aug = queue.shift()
@@ -206,6 +219,7 @@ async function main() {
           const { width, height, rgba } = decodePngToRgba(buf)
           const fp = extract16x16Silhouette(rgba, width, height)
           entries[aug.id] = fp.toString('base64')
+          iconUrls[aug.id] = aug.iconUrl
           ok++
           failure = undefined
           break
@@ -235,13 +249,13 @@ async function main() {
     sortedEntries[id] = entries[id]
   }
 
-  const payload = { version: 1, size: FP_SIZE, entries: sortedEntries }
+  const payload = { version: 1, size: FP_SIZE, entries: sortedEntries, iconUrls }
   const json = JSON.stringify(payload)
   const tmpPath = `${OUT_PATH}.tmp`
   await writeFile(tmpPath, json, 'utf-8')
   await rename(tmpPath, OUT_PATH)
   console.log(
-    `✓ Built ${OUT_PATH} (${(Buffer.byteLength(json) / 1024).toFixed(1)} KB) — ${ok} ok, ${failed} failed.`
+    `✓ Built ${OUT_PATH} (${(Buffer.byteLength(json) / 1024).toFixed(1)} KB) — ${ok} ok (${reusable.length} cached), ${failed} failed.`
   )
 }
 

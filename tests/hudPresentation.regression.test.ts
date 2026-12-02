@@ -35,16 +35,19 @@ describe('HUD shopping and selection precedence', () => {
       }
     }
   })
-  it('keeps a manual collapse across state updates, respawns and repeated deaths', () => {
+  it('keeps a death collapse within that death and restores auto-open on the next death', () => {
     let session = hudSessionReducer(INITIAL_HUD_SESSION, { type: 'game-state', state: confirmedState() })
     expect(shouldShowShoppingDrawer(session.gameState!, session.drawerPreference, true)).toBe(true)
     session = hudSessionReducer(session, { type: 'set-drawer', expanded: false })
-    for (const isDead of [true, false, false, true, true, false, true]) {
+    for (const isDead of [true, true]) {
       session = hudSessionReducer(session, { type: 'game-state', state: confirmedState(isDead) })
       expect(session.drawerPreference).toBe('collapsed')
       expect(shouldShowShoppingDrawer(session.gameState!, session.drawerPreference, true)).toBe(false)
     }
-    session = hudSessionReducer(session, { type: 'set-drawer', expanded: true })
+    session = hudSessionReducer(session, { type: 'game-state', state: confirmedState(false) })
+    expect(session.drawerPreference).toBe('collapsed')
+    session = hudSessionReducer(session, { type: 'game-state', state: confirmedState() })
+    expect(session.drawerPreference).toBe('auto')
     expect(shouldShowShoppingDrawer(session.gameState!, session.drawerPreference, true)).toBe(true)
   })
 

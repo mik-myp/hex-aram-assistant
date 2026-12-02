@@ -89,6 +89,8 @@ describe('versioned extension contracts', () => {
     expect(parseSeedBundle({ ...valid, heroAugmentStages: { '22': { '4': [['1048', 500, 501]] } } })).toBeNull()
     expect(parseSeedBundle({ ...valid, heroBuildPaths: { '22': [{ id: 'broken', style: 'UNKNOWN' }] } })).toBeNull()
     expect(parseSeedBundle({ ...valid, itemConstraints: { '3157': { purchasable: true, armor: -5 } } })).toBeNull()
+    expect(parseSeedBundle({ ...valid, itemRecipes: { '3089': { from: [], totalGold: 3500, baseGold: 1100 } } })).toBeNull()
+    expect(parseSeedBundle({ ...valid, itemRecipes: { '3089': { from: ['1058'], totalGold: 3500, baseGold: Number.NaN } } })).toBeNull()
     expect(parseSeedBundle({ ...valid, extensionSources: [{ source: '', version: '', scope: '', license: '' }] })).toBeNull()
   })
   it('consumes exclusions and component provenance without inheriting missing optional statistics', () => {
@@ -129,14 +131,35 @@ describe('versioned extension contracts', () => {
     expect(tracked).not.toBeNull()
     expect(tracked?.label).toContain('AramHex')
   })
+  it('ships complete same-patch item recipe coverage with named, priced referenced components', () => {
+    const bundle = readSeedBundle()
+    const recipes = bundle.itemRecipes ?? {}
+    expect(Object.keys(recipes).length).toBeGreaterThan(0)
+    for (const id of ['3031', '3089', '3078', '3157', '3036']) {
+      expect(recipes[id]?.from.length).toBeGreaterThan(0)
+    }
+    for (const recipe of Object.values(recipes)) {
+      expect(recipe.totalGold).toBeGreaterThanOrEqual(0)
+      expect(recipe.baseGold).toBeGreaterThanOrEqual(0)
+      for (const childId of recipe.from) {
+        expect(bundle.items[childId]?.name).toBeTruthy()
+        expect(Number.isFinite(bundle.items[childId]?.totalGold)).toBe(true)
+      }
+    }
+  })
   it('uses actual shop metadata and treats ordinary recipe edges separately from evolution', () => {
     const bundle = readSeedBundle()
-    const data = { data: { '3157': { gold: { purchasable: true }, into: ['9999'], stats: { FlatArmorMod: 50 }, maps: { '12': true } },
-      '228002': { gold: { purchasable: true }, stats: { FlatArmorMod: 50 }, maps: { '12': true } } } }
+    delete bundle.items['2420']
+    const data = { data: { '3157': { from: ['2420', '1058'], gold: { total: 3250, base: 450, purchasable: true },
+      into: ['9999'], stats: { FlatArmorMod: 50 }, maps: { '12': true } },
+      '228002': { gold: { purchasable: true }, stats: { FlatArmorMod: 50 }, maps: { '12': true } },
+      '2420': { name: '探索者的护臂', plaintext: '升级护甲', tags: ['Armor'], gold: { total: 1600 } } } }
     bundle.items['228002'] = { ...bundle.items['3157'], id: '228002', fullDesc: '需要强化符文：专属任务' }
     const ext = buildSeedMechanics(bundle, data, {})
     expect(ext.itemConstraints?.['3157']).toMatchObject({ purchasable: true, armor: 50 })
     expect(ext.itemConstraints?.['3157'].evolvesInto).toBeUndefined()
+    expect(ext.itemRecipes?.['3157']).toMatchObject({ from: ['2420', '1058'], totalGold: 3250, baseGold: 450 })
+    expect(bundle.items['2420']).toMatchObject({ name: '探索者的护臂', category: 'other', totalGold: 1600, types: ['Armor'] })
     expect(ext.itemConstraints?.['228002']).toMatchObject({ purchasable: false, acquisition: 'quest' })
     expect(ext.itemConstraints?.['1001'].evolvesInto).toContain('3158')
   })

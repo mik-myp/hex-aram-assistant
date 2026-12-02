@@ -13,6 +13,15 @@ const nonnegative = (v: unknown): v is number => typeof v === 'number' && Number
 const string = (v: unknown): boolean => typeof v === 'string'
 const boolean = (v: unknown): boolean => typeof v === 'boolean'
 const enumOf = (values: string[]) => (v: unknown): boolean => typeof v === 'string' && values.includes(v)
+const itemRecipe = (v: unknown): boolean => {
+  if (!isRecord(v)) return false
+  const from = v.from
+  return Array.isArray(from) && from.length > 0 && from.every(item => typeof item === 'string') &&
+    count(v.totalGold) && count(v.baseGold)
+}
+const modeModifier = (v: unknown): boolean => isRecord(v) && Object.entries(v).every(([key, value]) =>
+  ['damageDealt', 'damageTaken', 'healing', 'shielding', 'tenacity', 'abilityHaste'].includes(key) &&
+  typeof value === 'number' && Number.isFinite(value))
 
 export function validSeedExtensions(v: Record<string, unknown>): boolean {
   return optional(v, 'excludedAugmentIds', strings) &&
@@ -32,6 +41,8 @@ export function validSeedExtensions(v: Record<string, unknown>): boolean {
       ['evolvesInto', 'exclusiveGroups'].every(k => optional(r, k, strings)) &&
       ['armor', 'mr', 'hp', 'ap', 'ad'].every(k => optional(r, k, nonnegative)) &&
       ['hasHeal', 'hasAntiHeal', 'hasCrit', 'hasOnHit'].every(k => optional(r, k, boolean)))) &&
+    optional(v, 'itemRecipes', x => map(x, itemRecipe)) &&
+    optional(v, 'heroModeModifiers', x => map(x, modeModifier)) &&
     optional(v, 'heroCombatProfiles', x => map(x, r => isRecord(r) && nonnegative(r.attackRange) &&
       nonnegative(r.magicDamageShare) && r.magicDamageShare <= 1 && optional(r, 'damageShareSource', enumOf(['observed', 'role-prior'])) &&
       ['hasHardCc', 'isHeavyHealer', 'isHeavyShielder', 'isHeavyPoke', 'isDiveThreat'].every(k => boolean(r[k])))) &&

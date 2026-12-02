@@ -67,7 +67,7 @@ export async function enrichSeedBundle(bundle, fetchPatchFile) {
       [key, typeof value === 'string' ? value : JSON.stringify(value)])),
     extensionSources: [
       { source: bundle.meta.sourceRepo, version: `${bundle.meta.patch}#${bundle.meta.seq}`, scope: `${bundle.meta.mode}/all; final-slot holdings`, license: bundle.meta.license },
-      { source: 'https://developer.riotgames.com/docs/lol#data-dragon', version, scope: 'item stats/base range; damage share is a labeled role prior, not observed damage', license: 'Riot Games Legal Jibber Jabber' },
+      { source: 'https://developer.riotgames.com/docs/lol#data-dragon', version, scope: 'item stats, same-patch from recipe trees and referenced component metadata; damage share is a labeled role prior, not observed damage', license: 'Riot Games Legal Jibber Jabber' },
       { source: 'https://raw.communitydragon.org', version: bundle.meta.patch, scope: 'localized champion passive/spell descriptions and augment mechanics', license: 'CommunityDragon data; game assets remain publisher property' },
       ...(licensed.extensionSources ?? [])
     ]

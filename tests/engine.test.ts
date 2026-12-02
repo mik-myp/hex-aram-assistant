@@ -915,7 +915,7 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
     )
     expect(weakAdvice.rerollAdvice?.shouldReroll).toBe(true)
     expect(weakAdvice.rerollAdvice?.higherScoreReferenceCount).toBeGreaterThanOrEqual(4)
-    expect(weakAdvice.rerollAdvice?.summary).toContain('建议重随')
+    expect(weakAdvice.rerollAdvice?.summary).toContain('建议刷新')
     expect(weakAdvice.recommendedSpells).toBeTruthy()
     expect(weakAdvice.threatRadar.enemyPokeThreat).toBeGreaterThanOrEqual(2)
     expect(weakAdvice.threatRadar.enemyShieldThreat).toBeGreaterThanOrEqual(2)

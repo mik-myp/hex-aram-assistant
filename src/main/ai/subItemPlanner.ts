@@ -1,0 +1,128 @@
+import type { FountainShoppingPlan, RecipeNode, EffectiveItemCost } from '@shared/types'
+import type { SeedBundle } from '@shared/types'
+
+interface CostWalk {
+  cost: number
+  matched: string[]
+  missing: RecipeNode[]
+}
+
+function consume(inventory: Map<string, number>, id: string): boolean {
+  const count = inventory.get(id) ?? 0
+  if (!count) return false
+  if (count === 1) inventory.delete(id)
+  else inventory.set(id, count - 1)
+  return true
+}
+
+function walkCost(bundle: SeedBundle, id: string, inventory: Map<string, number>): CostWalk {
+  if (consume(inventory, id)) return { cost: 0, matched: [id], missing: [] }
+  const recipe = bundle.itemRecipes?.[id]
+  if (!recipe?.from.length) {
+    return { cost: bundle.items[id]?.totalGold ?? 0, matched: [], missing: [{ itemId: id }] }
+  }
+  const children = [...recipe.from].sort((a, b) =>
+    (bundle.items[b]?.totalGold ?? bundle.itemRecipes?.[b]?.totalGold ?? 0) -
+    (bundle.items[a]?.totalGold ?? bundle.itemRecipes?.[a]?.totalGold ?? 0))
+  let cost = recipe.baseGold
+  const matched: string[] = []
+  const missing: RecipeNode[] = []
+  for (const childId of children) {
+    const child = walkCost(bundle, childId, inventory)
+    cost += child.cost
+    matched.push(...child.matched)
+    missing.push(...child.missing)
+  }
+  return { cost, matched, missing: [{ itemId: id, children: missing, combineGold: recipe.baseGold, matchedOwnedIds: matched }] }
+}
+
+function inventoryAfter(ids: readonly string[], consumed: readonly string[]): string[] {
+  const counts = new Map<string, number>()
+  for (const id of consumed) counts.set(id, (counts.get(id) ?? 0) + 1)
+  return ids.filter(id => {
+    const count = counts.get(id) ?? 0
+    if (!count) return true
+    counts.set(id, count - 1)
+    return false
+  })
+}
+
+export function computeEffectiveItemCost(
+  bundle: SeedBundle,
+  targetItemId: string,
+  currentItemIds: string[]
+): EffectiveItemCost {
+  const fullGold = bundle.itemRecipes?.[targetItemId]?.totalGold ?? bundle.items[targetItemId]?.totalGold ?? 0
+  const inventory = new Map<string, number>()
+  for (const id of currentItemIds) inventory.set(id, (inventory.get(id) ?? 0) + 1)
+  const walk = walkCost(bundle, targetItemId, inventory)
+  const hasRecipe = Boolean(bundle.itemRecipes?.[targetItemId]?.from.length)
+  return {
+    itemId: targetItemId,
+    fullGold,
+    effectiveCost: hasRecipe || walk.matched.length ? Math.min(fullGold, Math.max(0, walk.cost)) : fullGold,
+    matchedOwnedIds: walk.matched,
+    missingTree: hasRecipe ? walk.missing : walk.matched.length ? [] : [{ itemId: targetItemId }]
+  }
+}
+
+function treeCandidateIds(nodes: RecipeNode[], rootId: string): string[] {
+  const candidates = new Set<string>()
+  const visit = (node: RecipeNode, root: boolean): void => {
+    if (!root && node.itemId !== rootId) candidates.add(node.itemId)
+    for (const child of node.children ?? []) visit(child, false)
+  }
+  nodes.forEach(node => visit(node, node.itemId === rootId))
+  return [...candidates]
+}
+
+export function planFountainSubItems(
+  bundle: SeedBundle,
+  targetItemId: string,
+  currentItemIds: string[],
+  currentGold: number
+): FountainShoppingPlan {
+  const initial = computeEffectiveItemCost(bundle, targetItemId, currentItemIds)
+  const freeSlots = Math.max(0, 6 - currentItemIds.length)
+  const shortfall = Math.max(0, initial.effectiveCost - currentGold)
+  const plan: FountainShoppingPlan = {
+    targetItemId, targetFullGold: initial.fullGold, targetEffectiveCost: initial.effectiveCost,
+    targetGoldRemaining: shortfall, canCompleteNow: currentGold >= initial.effectiveCost,
+    freeSlots, recommendedComponents: []
+  }
+  if (plan.canCompleteNow || currentGold <= 0) return plan
+
+  let inventory = [...currentItemIds]
+  let gold = currentGold
+  for (let pick = 0; pick < 2; pick++) {
+    const targetCost = computeEffectiveItemCost(bundle, targetItemId, inventory)
+    if (gold >= targetCost.effectiveCost) break
+    const candidates = treeCandidateIds(targetCost.missingTree, targetItemId).map(itemId => {
+      const ownedIndex = inventory.indexOf(itemId)
+      const acquisitionInventory = ownedIndex < 0 ? inventory : inventory.filter((_, index) => index !== ownedIndex)
+      const cost = computeEffectiveItemCost(bundle, itemId, acquisitionInventory)
+      const nextInventory = [...inventoryAfter(inventory, cost.matchedOwnedIds), itemId]
+      const nextTargetCost = computeEffectiveItemCost(bundle, targetItemId, nextInventory)
+      return { itemId, cost, nextInventory, nextTargetCost }
+    }).filter(({ itemId, cost, nextInventory, nextTargetCost }) => bundle.items[itemId] &&
+      cost.effectiveCost > 0 && cost.effectiveCost <= gold && nextInventory.length <= 6 &&
+      nextTargetCost.effectiveCost < targetCost.effectiveCost)
+      .sort((a, b) => b.cost.effectiveCost - a.cost.effectiveCost || b.cost.fullGold - a.cost.fullGold ||
+        Number(b.cost.matchedOwnedIds.length > 0) - Number(a.cost.matchedOwnedIds.length > 0))
+    const candidate = candidates[0]
+    if (!candidate) break
+    const item = bundle.items[candidate.itemId]
+    if (!item) break
+    const combinesOwned = candidate.cost.matchedOwnedIds.length > 0
+    plan.recommendedComponents.push({
+      itemId: candidate.itemId,
+      name: item.name,
+      cost: candidate.cost.effectiveCost,
+      combinesOwned,
+      reason: combinesOwned ? '升级背包已有小件，省装备格' : `为【${bundle.items[targetItemId]?.name ?? targetItemId}】先买合成件`
+    })
+    inventory = candidate.nextInventory
+    gold -= candidate.cost.effectiveCost
+  }
+  return plan
+}
