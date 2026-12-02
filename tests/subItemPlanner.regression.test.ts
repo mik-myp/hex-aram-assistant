@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { analyzeMatchContext } from '../src/main/ai/matchContext'
 import { planDynamicItems } from '../src/main/ai/dynamicItemPlanner'
 import { computeEffectiveItemCost, planFountainSubItems } from '../src/main/ai/subItemPlanner'
+import { shoppingAvailability } from '../src/shared/augmentSelection'
 import type { SeedBundle } from '../src/shared/types'
 import { makeGameState, readSeedBundle } from './helpers/regressionFixtures'
 
@@ -39,6 +40,34 @@ describe('pure multiset item recipe planning', () => {
     const bundle = readSeedBundle()
     expect(planFountainSubItems(bundle, '3089', [], 2500).recommendedComponents.map(row => [row.itemId, row.cost]))
       .toEqual([['1058', 1200], ['1058', 1200]])
+  })
+
+  it.each([
+    { inventory: ['1036', '1036'], gold: 350, components: [['1036', 350]] },
+    { inventory: ['1036', '1036'], gold: 349, components: [] },
+    { inventory: ['1036', '1036', '1001', '1004', '1006', '1058'], gold: 350, components: [] }
+  ])('plans a third Long Sword with $gold gold and inventory $inventory', ({ inventory, gold, components }) => {
+    const bundle = recipeBundle()
+    addItem(bundle, 'triple-sword-target', '三长剑测试成装', 1550)
+    bundle.itemRecipes!['triple-sword-target'] = { from: ['1036', '1036', '1036'], totalGold: 1550, baseGold: 500 }
+    const originalInventory = [...inventory]
+
+    const plan = planFountainSubItems(bundle, 'triple-sword-target', inventory, gold)
+    expect(plan.targetEffectiveCost).toBe(850)
+    expect(plan.recommendedComponents.map(row => [row.itemId, row.cost])).toEqual(components)
+    expect(inventory).toEqual(originalInventory)
+  })
+
+  it('discounts lower-tier components when buying a third copy of an owned intermediate item', () => {
+    const bundle = recipeBundle()
+    addItem(bundle, 'triple-phage-target', '三净蚀测试成装', 4300)
+    bundle.itemRecipes!['triple-phage-target'] = { from: ['3044', '3044', '3044'], totalGold: 4300, baseGold: 1000 }
+
+    const plan = planFountainSubItems(bundle, 'triple-phage-target', ['3044', '3044', '1036'], 750)
+    expect(plan.targetEffectiveCost).toBe(1750)
+    expect(plan.recommendedComponents).toEqual([
+      expect.objectContaining({ itemId: '3044', cost: 750, combinesOwned: true })
+    ])
   })
 
   it('consumes an owned higher-tier component before loose inventory pieces', () => {
@@ -96,10 +125,13 @@ describe('pure multiset item recipe planning', () => {
     expect(plan.dynamicBuildPlan.find(row => row.itemId === '3089')).toMatchObject({ affordableNow: true, goldRemaining: 0 })
   })
 
-  it('keeps component shopping preview available while alive without marking a purchase-ready target', () => {
+  it.each([
+    { gold: 1450, remaining: 1075, canComplete: false, components: [['1038', 1300]] },
+    { gold: 2700, remaining: 0, canComplete: true, components: [] }
+  ])('keeps alive shopping preview correct at $gold gold without a purchase-ready target', ({ gold, remaining, canComplete, components }) => {
     const bundle = recipeBundle()
     const state = makeGameState({ connectionMode: 'live-in-game', myHeroId: '22', isDead: false,
-      currentItemIds: ['1037'], currentGold: 1450 })
+      currentItemIds: ['1037'], currentGold: gold })
     const guide = {
       hero: bundle.heroes['22'], bestSpells: [], augments: [], trapAugments: [],
       coreBuilds: [{ items: ['3031'], ordered: true, games: 100, winRate: 0.5, pickRate: 0.2 }],
@@ -110,8 +142,31 @@ describe('pure multiset item recipe planning', () => {
     context.effectiveStyle = 'AD_CRIT'
 
     const plan = planDynamicItems(bundle, state, guide, context)
+    expect(shoppingAvailability(state).status).toBe('planning')
     expect(plan.immediateNextItem).toBeNull()
-    expect(plan.fountainShopping?.recommendedComponents[0]).toMatchObject({ itemId: '1038', cost: 1300 })
+    expect(plan.dynamicBuildPlan[0]).toMatchObject({ itemId: '3031', affordableNow: false, goldRemaining: remaining })
+    expect(plan.fountainShopping).toMatchObject({
+      targetItemId: '3031', targetFullGold: 3400, targetEffectiveCost: 2525,
+      targetGoldRemaining: remaining, canCompleteNow: canComplete, freeSlots: 5
+    })
+    expect(plan.fountainShopping?.recommendedComponents.map(row => [row.itemId, row.cost])).toEqual(components)
+  })
+
+  it.each([false, true])('suppresses shopping previews during augment selection when isDead=%s', (isDead) => {
+    const bundle = recipeBundle()
+    const state = makeGameState({ connectionMode: 'live-in-game', myHeroId: '22', isDead,
+      currentItemIds: ['1037'], currentGold: 1450,
+      augmentSelection: { phase: 'offered', milestone: 3, offerId: 'review-selection', candidateIds: ['1048'] }
+    })
+    const context = analyzeMatchContext(bundle, state, '22')
+    context.route = { ...context.route, source: 'manual', style: 'AD_CRIT', title: 'AD', itemIds: ['3031'] }
+    context.effectiveStyle = 'AD_CRIT'
+
+    const plan = planDynamicItems(bundle, state, null, context)
+    expect(shoppingAvailability(state).status).toBe('blocked')
+    expect(plan.dynamicBuildPlan[0]).toMatchObject({ itemId: '3031', affordableNow: false })
+    expect(plan.immediateNextItem).toBeNull()
+    expect(plan.fountainShopping).toBeUndefined()
   })
 
   it('falls back to full price when the target has no recipe record', () => {

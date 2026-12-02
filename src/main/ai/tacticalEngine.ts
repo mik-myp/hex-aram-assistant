@@ -38,7 +38,7 @@ export function computeLocalTacticalAdvice(
     immediateNextItem: null, dynamicBuildPlan: [], situationalCandidates: [], rerollAdvice: null,
     counterItemIds: [], nextAugmentFocus: restriction, playstyleTips: [restriction]
   }
-  const availableArchetypes = [...(myHero ? availableBuildStyles(myHero).map((style) => ({
+  const availableArchetypes = [...(myHero ? availableBuildStyles(myHero, bundle).map((style) => ({
     id: routeId(myHero.id, style), title: ROUTE_LABELS[style], badge: '机制路线',
     itemPivotTip: '手动锁定后统一装备、鞋子、铁砧与海克斯适配；未验证组合胜率'
   })) : []), ...(guide?.archetypes || []).map((a) => ({

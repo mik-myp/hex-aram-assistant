@@ -1,4 +1,4 @@
-import { itemFitsStyle } from '../data/boundItemSelection'
+import { rankHeroStyleItems } from './heroItemPool'
 import type { EffectiveBuildStyle, HeroMeta, SeedBundle } from '@shared/types'
 
 /** Mechanism profiles, not measured build win rates. See docs/research/playstyle-implementation-2026-11-30.md. */
@@ -6,7 +6,9 @@ export const AP_ALTERNATIVE_HERO_IDS = new Set(['12', '54', '32', '31', '57', '1
 const HYBRID_CARRY_IDS = new Set(['22', '110', '81', '145', '10'])
 export const AD_CASTER_HERO_IDS = new Set(['22', '110', '81', '126'])
 
-export function supportsApRoute(hero: HeroMeta): boolean {
+export function supportsApRoute(hero: HeroMeta, bundle?: SeedBundle): boolean {
+  if (bundle) return defaultBuildStyle(hero) === 'AP' ||
+    Boolean(bundle.heroBuildPaths?.[hero.id]?.some(path => path.style === 'AP'))
   return hero.damageType === 'AP' || hero.damageType === 'MIXED' ||
     hero.roles.includes('mage') || AP_ALTERNATIVE_HERO_IDS.has(hero.id) || HYBRID_CARRY_IDS.has(hero.id)
 }
@@ -21,9 +23,7 @@ export function defaultBuildStyle(hero: HeroMeta): EffectiveBuildStyle {
 
 /** Without an authorized path dataset, filter this hero's observed pool; never invent a universal build. */
 export function routeItems(style: EffectiveBuildStyle, hero: HeroMeta, bundle: SeedBundle): string[] {
-  const core = (bundle.coreBuilds[hero.id] ?? []).flatMap(row => row.items)
-  const pool = [...new Set([...core, ...[...(bundle.heroItems[hero.id] ?? [])].sort((a, b) => b[1] - a[1]).map(row => row[0])])]
-  return pool.filter(id => itemFitsStyle(bundle, id, style))
+  return rankHeroStyleItems(bundle, hero.id, style)
 }
 
 export const ROUTE_LABELS: Record<EffectiveBuildStyle, string> = {
@@ -43,13 +43,25 @@ export function routePlaystyleTip(heroId: string, style: EffectiveBuildStyle): s
   return '保持安全普攻距离，优先处理能持续攻击的目标，避免为追后排丢失输出位置'
 }
 
-export function availableBuildStyles(hero: HeroMeta): EffectiveBuildStyle[] {
+export function availableBuildStyles(hero: HeroMeta, bundle?: SeedBundle): EffectiveBuildStyle[] {
   const styles: EffectiveBuildStyle[] = [defaultBuildStyle(hero)]
+  if (bundle) return [...new Set([...styles, ...(bundle.heroBuildPaths?.[hero.id] ?? []).map(path => path.style)])]
   if (hero.roles.includes('support')) styles.push('SUPPORT')
   if (supportsApRoute(hero)) styles.push('AP')
   if (hero.roles.includes('marksman') || hero.damageType === 'AD') styles.push('AD_CRIT', 'AD_ONHIT')
   if (AD_CASTER_HERO_IDS.has(hero.id)) styles.push('AD_CASTER')
   return [...new Set(styles)]
+}
+
+/** Card generation and manual selection must resolve a legacy card ID to the same route. */
+export function archetypeBuildStyle(hero: HeroMeta, bundle: SeedBundle, tag: string): EffectiveBuildStyle {
+  const styles = availableBuildStyles(hero, bundle)
+  if (tag === 'tank') return 'TANK'
+  if (tag === 'onhit') return 'AD_ONHIT'
+  if (tag === 'heal') return styles.includes('SUPPORT') ? 'SUPPORT' : 'TANK'
+  if (tag === 'haste' && styles.includes('AD_CASTER')) return 'AD_CASTER'
+  if (styles.includes('AP') && (hero.damageType === 'AP' || hero.roles.includes('mage'))) return 'AP'
+  return defaultBuildStyle(hero)
 }
 
 export function routeId(heroId: string, style: EffectiveBuildStyle): string {

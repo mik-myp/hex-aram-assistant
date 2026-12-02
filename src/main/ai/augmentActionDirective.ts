@@ -1,4 +1,5 @@
 import type { HeroDetailGuide, SeedBundle, SituationalAugmentEval } from '@shared/types'
+import { selectBoundFirstItem } from '../data/boundItemSelection'
 import { ROUTE_LABELS } from './buildProfiles'
 import type { GlobalMatchContext } from './matchContext'
 import { augmentEffect } from './augmentItemRules'
@@ -67,9 +68,10 @@ export function buildAugmentActionDirective(
   const targetStyle = effect.shiftsStyleTo ??
     (ev.routePreview?.style !== ctx.effectiveStyle ? ev.routePreview?.style : undefined)
   if (targetStyle && targetStyle !== ctx.effectiveStyle) return compact(`拿后转【${ROUTE_LABELS[targetStyle]}】路线`)
-  const bound = guide?.augments.find(row => row.augmentId === ev.augmentId)?.boundItems
-    ?.filter(row => row.games >= 500 && row.style === ctx.effectiveStyle)
-    .sort((a, b) => b.games - a.games)[0]
+  const boundRows = [...(guide?.augments.find(row => row.augmentId === ev.augmentId)?.boundItems ?? [])]
+    .filter(row => row.games >= 500)
+    .sort((a, b) => b.games - a.games)
+  const bound = selectBoundFirstItem(boundRows, ctx.effectiveStyle, bundle)
   if (bound) return compact(`拿后首件优先【${bound.name}】`)
 
   const situation = situationalText(ev)

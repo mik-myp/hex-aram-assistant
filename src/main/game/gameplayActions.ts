@@ -24,7 +24,7 @@ export function selectBuildArchetype(id: string | null): GameLiveState {
   const hero = heroId ? bundle.heroes[heroId] : null
   const guide = heroId ? buildHeroDetailGuide(bundle, heroId) : null
   const validIds = new Set([
-    ...(hero ? availableBuildStyles(hero).map((s) => routeId(hero.id, s)) : []),
+    ...(hero ? availableBuildStyles(hero, bundle).map((s) => routeId(hero.id, s)) : []),
     ...(guide?.archetypes.map((a) => a.id) || [])
   ])
   if (id !== null && !validIds.has(id)) throw new Error('该路线不适用于当前英雄')

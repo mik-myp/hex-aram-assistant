@@ -7,7 +7,8 @@ const num = (v: unknown): number => typeof v === 'number' && Number.isFinite(v) 
 const ids = (v: unknown): string[] => Array.isArray(v) ? v.map(String) : []
 const EVOLUTIONS: Record<string, string[]> = { '1001': ['3005', '3047', '3008', '3006', '3009', '3010', '3020', '3111', '3117', '3158'], '3004': ['3042'], '3003': ['3040'], '3119': ['3121'], '3006': ['3172'] }
 const GROUPS: Record<string, string[]> = {
-  lastwhisper: ['3035', '3036', '3033', '6694', '3302'], voidpen: ['3135', '3137'],
+  lastwhisper: ['3035', '3036', '3033', '6694', '3302', '3071', '447118'],
+  voidpen: ['3135', '3137', '8010'], lifeline: ['3156', '3053', '6673', '3040', '3003'],
   sheen: ['3078', '3100', '6662'], hydra: ['3074', '3748', '6698']
 }
 const FALLBACK_BOOTS: Record<EffectiveBuildStyle, string[]> = {
@@ -102,6 +103,7 @@ export function buildSeedMechanics(bundle: Pick<SeedBundle, 'items' | 'heroes' |
     const named: Record<string, AugmentEffect> = {
       '沃格勒特的巫师帽': { requiredItems: ['3089', '3157'], givesItems: ['1058'], combinesInto: '228002', shiftsStyleTo: 'AP' },
       '终极九头蛇': { requiredItems: ['3074', '3748', '6698'], givesItems: ['3077'], combinesInto: '226668', allowsExclusiveGroups: ['hydra'] },
+      '超级九头蛇': { requiredItems: ['3074', '3748', '6698'], allowsExclusiveGroups: ['hydra'] },
       '升级：中娅': { requiredItems: ['3157'] },
       '升级：献祭': { anyOfItems: ['3068', '6664'] },
       '升级：耀光': { anyOfItems: ['3078', '3100', '6662'] },

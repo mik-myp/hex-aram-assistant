@@ -1,0 +1,37 @@
+import type { EffectiveBuildStyle, SeedBundle } from '@shared/types'
+import { smoothWinRate } from '@shared/statistics'
+import { itemFitsStyle } from '../data/boundItemSelection'
+import { canRecommendItem } from './itemConstraints'
+
+/** Shared ranking for independent hero-item observations, not a joint build win rate. */
+export function heroItemScore(bundle: SeedBundle, heroId: string, itemId: string): number {
+  const prior = bundle.heroes[heroId]?.smoothedWinRate ?? 0.5
+  const sample = bundle.heroItems[heroId]?.find(row => row[0] === itemId)
+  const core = !sample ? [...(bundle.coreBuilds[heroId] ?? [])]
+    .filter(row => row.items.includes(itemId)).sort((a, b) => b.games - a.games)[0] : undefined
+  const games = sample?.[1] ?? core?.games ?? 0
+  const wins = sample?.[2] ?? (core ? core.games * core.winRate : 0)
+  return smoothWinRate(wins, games, prior, 200) + Math.min(0.015, Math.log10(Math.max(10, games)) * 0.004)
+}
+
+export function rankHeroStyleItems(bundle: SeedBundle, heroId: string, style: EffectiveBuildStyle): string[] {
+  const paths = [...(bundle.heroBuildPaths?.[heroId] ?? [])]
+    .filter(path => path.style === style).sort((a, b) => b.games - a.games)
+  const core = paths.flatMap(path => path.coreItems)
+  const observed = (bundle.heroItems[heroId] ?? []).map(row => row[0])
+    .sort((a, b) => heroItemScore(bundle, heroId, b) - heroItemScore(bundle, heroId, a))
+  const candidates = [...new Set([...core, ...observed])]
+  const state = { myHeroId: heroId, currentItemIds: [], pickedAugmentIds: [] }
+  const eligible = (allowGeneralAd: boolean) => candidates.filter(id => bundle.items[id]?.totalGold >= 2000 &&
+    itemFitsStyle(bundle, id, style, allowGeneralAd) && canRecommendItem(bundle, state, id))
+  const result: string[] = []
+  const append = (ids: string[]): void => {
+    for (const id of ids) {
+      if (result.length >= 5) break
+      if (!result.includes(id) && canRecommendItem(bundle, state, id, result)) result.push(id)
+    }
+  }
+  append(eligible(false))
+  if (style === 'AD_CRIT' && result.length < 3) append(eligible(true))
+  return result
+}

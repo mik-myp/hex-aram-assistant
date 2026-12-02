@@ -98,8 +98,7 @@ export function planFountainSubItems(
     const targetCost = computeEffectiveItemCost(bundle, targetItemId, inventory)
     if (gold >= targetCost.effectiveCost) break
     const candidates = treeCandidateIds(targetCost.missingTree, targetItemId).map(itemId => {
-      const ownedIndex = inventory.indexOf(itemId)
-      const acquisitionInventory = ownedIndex < 0 ? inventory : inventory.filter((_, index) => index !== ownedIndex)
+      const acquisitionInventory = inventory.filter(id => id !== itemId)
       const cost = computeEffectiveItemCost(bundle, itemId, acquisitionInventory)
       const nextInventory = [...inventoryAfter(inventory, cost.matchedOwnedIds), itemId]
       const nextTargetCost = computeEffectiveItemCost(bundle, targetItemId, nextInventory)

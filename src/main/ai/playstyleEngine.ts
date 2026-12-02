@@ -1,9 +1,9 @@
 import { analyzeTeamComposition } from './teamCompAnalyzer'
 import { augmentEffect } from './augmentItemRules'
 import { trackBuildPath } from './buildPathTracker'
-import { completedItemIds } from './itemConstraints'
+import { canRecommendItem, completedItemIds, itemConstraint } from './itemConstraints'
 import type { BuildRouteDecision, EffectiveBuildStyle, GameLiveState, HeroMeta, SeedBundle } from '@shared/types'
-import { AD_CASTER_HERO_IDS, availableBuildStyles, defaultBuildStyle, routeId, routeItems,
+import { archetypeBuildStyle, availableBuildStyles, defaultBuildStyle, routeId, routeItems,
   ROUTE_LABELS, supportsApRoute, routePlaystyleTip } from './buildProfiles'
 import { itemFitsStyle } from '../data/boundItemSelection'
 
@@ -14,13 +14,17 @@ export function inferItemCommitment(bundle: SeedBundle, itemIds: string[]) {
     const item = bundle.items[id]
     // Components and consumables alone must not lock the player into a full build.
     if (!item || item.totalGold < 2000 || item.types.includes('Boots')) continue
-    if (itemFitsStyle(bundle, id, 'TANK')) counts.builtTankCount++
+    const rule = itemConstraint(bundle, id)
+    const crit = rule.hasCrit || item.types.includes('CriticalStrike')
+    const onHit = rule.hasOnHit && item.types.includes('AttackSpeed') || id === '3124' || id === '3091'
     if (itemFitsStyle(bundle, id, 'SUPPORT')) counts.builtSupportCount++
-    if (itemFitsStyle(bundle, id, 'AP')) counts.builtApCount++
-    if (['3031', '3094', '3085', '3046', '3036', '3033', '6676', '3032', '6675'].includes(id)) counts.builtAdCritCount++
-    if (['3153', '3124', '3302', '6672', '3091', '3115'].includes(id)) counts.builtOnHitCount++
-    if (['6653', '2503', '3118'].includes(id)) counts.builtBurnCount++
-    if (['3161', '6692', '3071', '3142', '3004', '3042'].includes(id)) counts.builtAdCasterCount++
+    else if (itemFitsStyle(bundle, id, 'AP')) counts.builtApCount++
+    else if (itemFitsStyle(bundle, id, 'TANK')) counts.builtTankCount++
+    else if (crit) counts.builtAdCritCount++
+    else if (onHit) counts.builtOnHitCount++
+    else if (itemFitsStyle(bundle, id, 'AD_CASTER') && item.types.some(type =>
+      ['AbilityHaste', 'CooldownReduction', 'ArmorPenetration'].includes(type))) counts.builtAdCasterCount++
+    if (item.types.includes('Burn') || /灼烧|burn/i.test(item.fullDesc)) counts.builtBurnCount++
   }
   return counts
 }
@@ -36,21 +40,16 @@ function committedStyle(counts: ReturnType<typeof inferItemCommitment>): Effecti
   return ranked[0][1] > 0 ? ranked[0][0] : null
 }
 
-function lockedStyle(hero: HeroMeta, selected: string | null | undefined): EffectiveBuildStyle | null {
-  const explicit = availableBuildStyles(hero).find((s) => routeId(hero.id, s) === selected)
+function lockedStyle(hero: HeroMeta, bundle: SeedBundle, selected: string | null | undefined): EffectiveBuildStyle | null {
+  const styles = availableBuildStyles(hero, bundle)
+  const explicit = styles.find((s) => routeId(hero.id, s) === selected)
   if (explicit) return explicit
   if (!selected?.startsWith(`${hero.id}-`)) return null
   const legacy = selected.slice(hero.id.length + 1)
-  const isTankHero = hero.damageType === 'TANK' || (hero.roles.includes('tank') && !hero.roles.includes('marksman'))
-  const apPreferred = supportsApRoute(hero) && (hero.damageType !== 'AD' || hero.roles.includes('mage'))
   if (legacy === 'staple') return defaultBuildStyle(hero)
-  if (legacy === 'tank') return 'TANK'
-  if (legacy === 'onhit') return 'AD_ONHIT'
-  if (legacy === 'haste') return AD_CASTER_HERO_IDS.has(hero.id) ? 'AD_CASTER' : defaultBuildStyle(hero)
-  if (legacy === 'heal') return hero.roles.includes('support') ? 'SUPPORT' : 'TANK'
-  if (legacy === 'mobility') return isTankHero && !hero.roles.includes('mage') ? 'TANK' : apPreferred ? 'AP' : 'AD_CRIT'
-  if (legacy === 'burn') return apPreferred ? 'AP' : isTankHero ? 'TANK' : 'AD_CRIT'
-  if (legacy === 'crit') return apPreferred ? 'AP' : 'AD_CRIT'
+  if (['crit', 'tank', 'burn', 'haste', 'onhit', 'heal', 'mobility'].includes(legacy)) {
+    return archetypeBuildStyle(hero, bundle, legacy)
+  }
   return null
 }
 
@@ -65,15 +64,17 @@ export function inferBuildRoute(bundle: SeedBundle, state: GameLiveState, hero: 
   const apSignal = ids.has('1205') || ids.has('1030') || /巫师式思考|超凡邪恶|沃格勒特的巫师帽/.test(text)
   const adConversion = /魔法转物理/.test(text)
   const defaultStyle = defaultBuildStyle(hero)
+  const styles = availableBuildStyles(hero, bundle)
   let proposed = defaultStyle
   const evidence: string[] = []
-  if (apSignal && supportsApRoute(hero) && !adConversion && !(hero.id === '22' && ultimateSealed)) {
+  if (apSignal && supportsApRoute(hero, bundle) && !adConversion && !(hero.id === '22' && ultimateSealed)) {
     proposed = 'AP'
     evidence.push('法强／属性转换机制与英雄法术路线相容')
-  } else if (skill && AD_CASTER_HERO_IDS.has(hero.id)) {
+  } else if (skill && (styles.includes('AD_CASTER') ||
+      defaultStyle.startsWith('AD_') && routeItems('AD_CASTER', hero, bundle).length >= 2)) {
     proposed = 'AD_CASTER'
     evidence.push('技能急速或技能刷新支持技能／控制循环，不等同于法强增益')
-  } else if (picked.some((a) => a.tags.includes('onhit')) && hero.roles.includes('marksman')) {
+  } else if (picked.some((a) => a.tags.includes('onhit')) && styles.includes('AD_ONHIT')) {
     proposed = 'AD_ONHIT'
     evidence.push('已选普攻特效机制，优先持续普攻路线')
   }
@@ -82,29 +83,43 @@ export function inferBuildRoute(bundle: SeedBundle, state: GameLiveState, hero: 
   if (transformation) { proposed = transformation; evidence.push('已选属性转换海克斯重心') }
   const team = analyzeTeamComposition(bundle, state, hero.id)
   let teamShift = false
-  if (!transformation && ['22', '110', '81', '145', '10', '96', '24', '17'].includes(hero.id)) {
-    if (team.allyApCount >= 4 && routeItems('AD_ONHIT', hero, bundle).length) {
-      proposed = 'AD_ONHIT'; teamShift = true; evidence.push('我方实时 4+ AP，混伤英雄补充 AD/特效')
-    } else if (team.allyAdCount >= 4 && routeItems('AP', hero, bundle).length && supportsApRoute(hero)) {
-      proposed = 'AP'; teamShift = true; evidence.push('我方实时 4+ AD，混伤英雄补充法伤')
+  const paths = (bundle.heroBuildPaths?.[hero.id] ?? []).filter(path => path.games >= 500)
+  const apPath = paths.find(path => path.style === 'AP')
+  const adPath = paths.filter(path => path.style.startsWith('AD_')).sort((a, b) => b.games - a.games)[0]
+  if (!transformation && apPath) {
+    if (team.allyApCount >= 4 && adPath) {
+      proposed = adPath.style; teamShift = true; evidence.push('我方实时 4+ AP，采用英雄高样本 AD 路径补位')
+    } else if (team.allyAdCount >= 4 && paths.some(path => path.style !== 'AP')) {
+      // Tank/AP hybrids are also eligible: a tank path must not hide a measured AP alternative.
+      proposed = 'AP'; teamShift = true; evidence.push('我方实时 4+ AD，采用英雄高样本 AP 路径补充法伤')
     }
   }
   const path = trackBuildPath(bundle, state, hero.id, state.buildPathId)
+  const completed = completedItemIds(bundle, state.currentItemIds)
+  // Independent derived-item samples are not evidence that an unequipped player chose that route.
+  const investedPath = completed.length > 0 ? path : null
   const counts = inferItemCommitment(bundle, state.currentItemIds)
   const fromItems = committedStyle(counts)
-  const manual = lockedStyle(hero, state.selectedArchetypeId)
-  const earlyTransform = evidence.length > 0 && completedItemIds(bundle, state.currentItemIds).length < 2
-  const style = manual || (earlyTransform ? proposed : fromItems || path?.style || proposed)
-  const source = manual ? 'manual' : earlyTransform ? teamShift ? 'team' : 'augments' : fromItems ? 'items' : path ? 'items' : evidence.length ? 'augments' : 'hero-default'
+  const manual = lockedStyle(hero, bundle, state.selectedArchetypeId)
+  const earlyTransform = evidence.length > 0 && completed.length < 2
+  const style = manual || (earlyTransform ? proposed : fromItems || investedPath?.style || proposed)
+  const source = manual ? 'manual' : earlyTransform ? teamShift ? 'team' : 'augments' : fromItems || investedPath ? 'items' : evidence.length ? 'augments' : 'hero-default'
   const tempo = style === 'TANK' ? 'frontline' : style === 'SUPPORT' ? 'support'
     : ultimate || (hero.id === '22' && style === 'AP' && !ultimateSealed) ? 'ultimate'
       : style === 'AP' || style === 'AD_CASTER' ? 'abilities' : 'attacks'
-  let warning: string | null = completedItemIds(bundle, state.currentItemIds).length >= 2 && fromItems && fromItems !== (manual || proposed)
+  let warning: string | null = completed.length >= 2 && fromItems && fromItems !== (manual || proposed)
     ? '已有成装投入，转型需承担金币与装备栏成本；自动建议优先沿用现有装备' : null
   if (hero.id === '22' && style === 'AP') {
     warning = [warning, 'AP 收益集中于大招；E 为侦查，技能流不等于所有技能都受法强强化'].filter(Boolean).join('；')
   }
   if (ultimateSealed) warning = [warning, '回归基本功已封禁 R，不能采用大招控制循环'].filter(Boolean).join('；')
+  const itemIds: string[] = []
+  const candidates = path?.style === style ? [...path.coreItems, ...path.laterItems.map(row => row.itemId),
+    ...routeItems(style, hero, bundle)] : routeItems(style, hero, bundle)
+  for (const id of candidates) {
+    if (!itemIds.includes(id) && canRecommendItem(bundle, { ...state, myHeroId: hero.id }, id, itemIds)) itemIds.push(id)
+    if (itemIds.length >= 5) break
+  }
   return {
     id: routeId(hero.id, style), style, tempo,
     title: `${ROUTE_LABELS[style]}${tempo === 'ultimate' ? ' · 大招控制' : ''}`,
@@ -116,8 +131,7 @@ export function inferBuildRoute(bundle: SeedBundle, state: GameLiveState, hero: 
     warning,
     playstyleTip: ultimateSealed ? 'R 已封禁，请围绕可用的基础技能与普攻安排打法，避免按大招路线投入'
       : routePlaystyleTip(hero.id, style),
-    itemIds: path && path.style === style ? [...path.coreItems, ...path.laterItems.map(row => row.itemId)]
-      : routeItems(style, hero, bundle).filter((id) => Boolean(bundle.items[id])),
+    itemIds,
     bootId: path && path.style === style && path.boots[0] ? path.boots[0] : style === 'AD_CASTER' || (style === 'AP' && skill) ? '3158'
       : style === 'AP' ? '3020' : style.startsWith('AD_') ? '3006' : '3158'
   }

@@ -6,7 +6,7 @@ import { buildHeroDetailGuide } from '../src/main/data/synergyEngine'
 import { inferredPick, createPickTracker } from '../src/main/game/augmentPickTracker'
 import { evaluateRerollAdvice } from '../src/main/ai/rerollAdvisor'
 import { buildSeedMechanics } from '../src/shared/seedMechanics'
-import type { SituationalAugmentEval } from '../src/shared/types'
+import type { EffectiveBuildStyle, SituationalAugmentEval } from '../src/shared/types'
 import { makeGameState, readSeedBundle } from './helpers/regressionFixtures'
 
 function augment(name: string) {
@@ -92,10 +92,65 @@ describe('Patch 16.23 augment combos and action directives', () => {
     })
   })
 
+  it.each<[EffectiveBuildStyle, string | undefined, string]>([
+    ['AP', 'AP', '3089'],
+    ['AD_CRIT', 'AD', '3031'],
+    ['AD_ONHIT', 'AD', '3124'],
+    ['AD_CASTER', 'AD', '3071'],
+    ['TANK', '坦克', '3084'],
+    ['SUPPORT', '不拆', '6617'],
+    ['AD_CRIT', '不拆', '3031'],
+    ['TANK', undefined, '3084']
+  ])('recommends a bound first item for %s from published style %s', (style, publishedStyle, itemId) => {
+    const bundle = readSeedBundle()
+    bundle.augmentEffects = { ...bundle.augmentEffects, '1048': {} }
+    const ctx = analyzeMatchContext(bundle, makeGameState({ myHeroId: '22' }), '22')
+    ctx.effectiveStyle = style
+    const guide = buildHeroDetailGuide(bundle, '22')!
+    guide.augments.find(row => row.augmentId === '1048')!.boundItems = [
+      { itemId, name: bundle.items[itemId].name, winRate: 0.6, games: 500, style: publishedStyle }
+    ]
+    const ev: SituationalAugmentEval = {
+      augmentId: '1048', isRecommendedPick: true, hasConflict: false, statistics: null,
+      rankingScore: 0, ruleAdjustment: 0, verdict: 'A', verdictLabel: 'A', primaryTag: '', situationReasons: []
+    }
+
+    expect(buildAugmentActionDirective(bundle, ev, ctx, guide))
+      .toBe(`拿后首件优先【${bundle.items[itemId].name}】`)
+  })
+
+  it('selects the highest-sample eligible bound first item without reordering published rows', () => {
+    const bundle = readSeedBundle()
+    bundle.augmentEffects = { ...bundle.augmentEffects, '1048': {} }
+    const ctx = analyzeMatchContext(bundle, makeGameState({ myHeroId: '22' }), '22')
+    ctx.effectiveStyle = 'AD_CRIT'
+    const guide = buildHeroDetailGuide(bundle, '22')!
+    const boundItems = [
+      { itemId: '3031', name: '低场次首件', winRate: 0.6, games: 499, style: 'AD' },
+      { itemId: '3031', name: '次选首件', winRate: 0.6, games: 800, style: 'AD' },
+      { itemId: '3089', name: '异流派首件', winRate: 0.6, games: 9000, style: 'AP' },
+      { itemId: '3124', name: '不适合暴击装', winRate: 0.6, games: 8000, style: 'AD' },
+      { itemId: '3031', name: '上游低样本告警', winRate: 0.6, games: 7000, style: 'AD', lowSample: true },
+      { itemId: '3036', name: '高样本首件', winRate: 0.6, games: 1200, style: 'AD' }
+    ]
+    guide.augments.find(row => row.augmentId === '1048')!.boundItems = boundItems
+    const originalRows = structuredClone(boundItems)
+    const ev: SituationalAugmentEval = {
+      augmentId: '1048', isRecommendedPick: true, hasConflict: false, statistics: null,
+      rankingScore: 0, ruleAdjustment: 0, verdict: 'A', verdictLabel: 'A', primaryTag: '', situationReasons: []
+    }
+
+    expect(buildAugmentActionDirective(bundle, ev, ctx, guide)).toBe('拿后首件优先【高样本首件】')
+    expect(boundItems).toEqual(originalRows)
+    guide.augments.find(row => row.augmentId === '1048')!.boundItems = [boundItems[0]]
+    expect(buildAugmentActionDirective(bundle, ev, ctx, guide)).toBe('本英雄高胜率单卡，顺现有出装拿')
+  })
+
   it('applies directive priority from conflict through combo, item, route, bound item, situation and fallback', () => {
     const bundle = readSeedBundle()
     const state = makeGameState({ myHeroId: '22', currentLevel: 7 })
     const ctx = analyzeMatchContext(bundle, state, '22')
+    ctx.effectiveStyle = 'AD_CRIT'
     const guide = buildHeroDetailGuide(bundle, '22')!
     const makeEval = (overrides: Partial<SituationalAugmentEval> = {}): SituationalAugmentEval => ({
       augmentId: '1048', isRecommendedPick: false, hasConflict: false, statistics: null,
@@ -108,11 +163,11 @@ describe('Patch 16.23 augment combos and action directives', () => {
     expect(call(makeEval({ hasConflict: true, comboName: '连招' }))).toContain('冲突别选')
     expect(call(makeEval({ comboName: '连招', comboPartnerName: '搭档' }))).toContain('连招【连招】')
     expect(call(makeEval())).toContain('无尽之刃')
-    bundle.augmentEffects['1048'] = { shiftsStyleTo: ctx.effectiveStyle === 'AP' ? 'TANK' : 'AP' }
+    bundle.augmentEffects['1048'] = { shiftsStyleTo: 'AP' }
     expect(call(makeEval())).toContain('拿后转')
     bundle.augmentEffects['1048'] = {}
     guide.augments.find(row => row.augmentId === '1048')!.boundItems = [{ itemId: '3031', name: '高样本首件',
-      winRate: 0.6, games: 500, style: ctx.effectiveStyle }]
+      winRate: 0.6, games: 500, style: 'AD' }]
     expect(call(makeEval())).toContain('高样本首件')
     guide.augments.find(row => row.augmentId === '1048')!.boundItems = []
     expect(call(makeEval({ situationReasons: ['敌方 3 名前排'] }))).toBe('针对敌方前排')

@@ -3,14 +3,18 @@ import type { BoundItemRecommendation, EffectiveBuildStyle, SeedBundle } from '@
 export const SUPPORT_ITEM_IDS = new Set([
   '6617', '3107', '3504', '6620', '4005', '6616', '3222', '3190', '2065'
 ])
-const ONHIT_AD_ITEM_IDS = new Set(['3124', '3091'])
-
-export function itemFitsStyle(bundle: SeedBundle, itemId: string, style: EffectiveBuildStyle): boolean {
+export function itemFitsStyle(
+  bundle: SeedBundle, itemId: string, style: EffectiveBuildStyle, allowGeneralAd = false
+): boolean {
   const item = bundle.items[itemId]
   if (!item || item.types.includes('Boots')) return false
+  const constraint = bundle.itemConstraints?.[itemId]
   const support = item.category === 'support' || SUPPORT_ITEM_IDS.has(itemId)
-  const onHitCarry = ONHIT_AD_ITEM_IDS.has(itemId) || (
-    item.types.includes('OnHit') && item.types.includes('AttackSpeed') && !item.types.includes('SpellDamage')
+  const onHit = item.types.includes('OnHit') || constraint?.hasOnHit === true
+  const crit = item.types.includes('CriticalStrike') || constraint?.hasCrit === true
+  const attackSpeed = item.types.includes('AttackSpeed')
+  const onHitCarry = onHit && attackSpeed && (
+    !item.types.includes('SpellDamage') || item.types.includes('Damage')
   )
   const ap = !support && !onHitCarry && (item.types.includes('SpellDamage') || item.category === 'mage')
   const ad = onHitCarry || item.types.includes('Damage') || item.types.includes('CriticalStrike') ||
@@ -20,9 +24,12 @@ export function itemFitsStyle(bundle: SeedBundle, itemId: string, style: Effecti
   if (style === 'SUPPORT') return support
   if (style === 'AP') return ap
   if (style === 'TANK') return tank
-  if (style === 'AD_CASTER') return ad && !item.types.includes('CriticalStrike') && !item.types.includes('AttackSpeed') &&
-    (item.types.includes('AbilityHaste') || item.types.includes('CooldownReduction') || item.types.includes('ArmorPenetration'))
-  return ad
+  if (style === 'AD_ONHIT') return ad && (onHit || attackSpeed) &&
+    !(item.types.includes('ArmorPenetration') && !attackSpeed && !item.types.includes('OnHit'))
+  if (style === 'AD_CASTER') return ad && !crit && item.types.some(type =>
+    ['AbilityHaste', 'CooldownReduction', 'ArmorPenetration', 'Health'].includes(type))
+  return ad && (allowGeneralAd || (crit || item.types.includes('ArmorPenetration') || item.types.includes('LifeSteal')) &&
+    !['3124', '3091', '3115'].includes(itemId))
 }
 
 /** Published rows are alternative first items. Select at most one that fits the current route. */

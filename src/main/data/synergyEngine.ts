@@ -8,8 +8,10 @@ import type {
   SeedBundle
 } from '@shared/types'
 import { deriveHeroArchetypes } from './archetypeBuilder'
+import { smoothWinRate } from '@shared/statistics'
 
 export { computeBenchSuggestions } from './benchScoring'
+export { smoothWinRate } from '@shared/statistics'
 
 const BAYES_K = 300
 const MIN_AUGMENT_SAMPLE = 3000
@@ -29,11 +31,6 @@ const SPELL_NAMES: Record<string, string> = {
   '14': '引燃',
   '21': '屏障',
   '32': '雪球'
-}
-
-export function smoothWinRate(wins: number, games: number, prior = 0.5, k = BAYES_K): number {
-  if (games <= 0) return prior
-  return (wins + prior * k) / (games + k)
 }
 
 export function classifyAugmentVerdict(

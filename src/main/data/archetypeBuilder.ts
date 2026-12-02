@@ -1,230 +1,94 @@
-import type {
-  ArchetypeCard,
-  AugmentMeta,
-  HeroAugmentStat,
-  HeroMeta,
-  SeedBundle
-} from '@shared/types'
-import { selectBoundFirstItem } from './boundItemSelection'
+import type { ArchetypeCard, HeroAugmentStat, HeroMeta, SeedBundle } from '@shared/types'
+import { archetypeBuildStyle } from '../ai/buildProfiles'
+import { rankHeroStyleItems } from '../ai/heroItemPool'
+import { canRecommendItem, type ItemRecommendationState } from '../ai/itemConstraints'
+import { itemFitsStyle, selectBoundFirstItem } from './boundItemSelection'
 
 interface ArchetypeTemplate {
   tag: string
   title: string
   badge: string
-  summaryFn: (hero: HeroMeta, augNames: string[]) => string
-  pivotFn: (hero: HeroMeta, itemNames: string[]) => string
-  itemsFn: (hero: HeroMeta) => string[]
+  summary: string
 }
 
-function isHeroApLike(hero: HeroMeta): boolean {
-  return hero.damageType === 'AP' || hero.roles.includes('mage') || hero.roles.includes('support')
-}
-
-function isHeroTankLike(hero: HeroMeta): boolean {
-  return hero.damageType === 'TANK' || hero.roles.includes('tank')
-}
-
+/** Presentation and mechanics only: every equipment ID comes from this hero's observations. */
 const ARCHETYPE_TEMPLATES: ArchetypeTemplate[] = [
-  {
-    tag: 'crit',
-    title: '暴击核弹爆发流',
-    badge: '质变爽局',
-    summaryFn: (hero, names) =>
-      `拿到【${names.slice(0, 2).join(' / ')}】后，${hero.name}伤害机制产生质变，暴击加成可瞬间融化后排。`,
-    pivotFn: (_, items) => `流派出装：优先补【${items.slice(0, 3).join('、')}】放大暴击斩杀倍率。`,
-    itemsFn: (hero) =>
-      isHeroApLike(hero)
-        ? ['4645', '3089', '3118', '4646', '3135']
-        : ['3031', '6676', '3094', '3036', '3085']
-  },
-  {
-    tag: 'tank',
-    title: '巨神叠肉战神流',
-    badge: '极高容错',
-    summaryFn: (_, names) =>
-      `围绕【${names.slice(0, 2).join(' / ')}】叠加体型、最大生命与双抗，越拖后期越肉且兼具范围压制力。`,
-    pivotFn: (_, items) => `流派出装：优先合成【${items.slice(0, 3).join('、')}】把生命值转化为承伤与回复。`,
-    itemsFn: () => ['3084', '2502', '3065', '3075', '3143']
-  },
-  {
-    tag: 'burn',
-    title: '炼狱灼烧折磨流',
-    badge: '融化前排',
-    summaryFn: (_, names) =>
-      `依靠【${names.slice(0, 2).join(' / ')}】高频挂百分比持续灼烧或减抗，狭窄地形让敌方全队血线崩溃。`,
-    pivotFn: (_, items) => `流派出装：改走【${items.slice(0, 3).join('、')}】打双重持续灼烧与减速拉扯。`,
-    itemsFn: (hero) =>
-      isHeroApLike(hero) || isHeroTankLike(hero)
-        ? ['2503', '6653', '3116', '3118', '3135']
-        : ['6694', '3153', '3033', '6333', '3071']
-  },
-  {
-    tag: 'haste',
-    title: '无限火力急速流',
-    badge: '丝滑连招',
-    summaryFn: (_, names) =>
-      `通过【${names.slice(0, 2).join(' / ')}】大幅压缩技能真空期，团战可连续打出多套控制与消耗。`,
-    pivotFn: (_, items) => `流派出装：优先【${items.slice(0, 3).join('、')}】兼顾蓝量续航与极限冷却缩减。`,
-    itemsFn: (hero) =>
-      isHeroApLike(hero)
-        ? ['3118', '2503', '4629', '3157', '3089']
-        : ['3161', '6692', '3071', '6333', '3110']
-  },
-  {
-    tag: 'onhit',
-    title: '攻速特效机关枪',
-    badge: '打坦神器',
-    summaryFn: (_, names) =>
-      `借助【${names.slice(0, 2).join(' / ')}】强化射程、攻速或普攻特效，安全距离快速处理重装前排。`,
-    pivotFn: (_, items) => `流派出装：转为【${items.slice(0, 3).join('、')}】高频特效流。`,
-    itemsFn: () => ['3153', '3124', '3302', '6672', '3085']
-  },
-  {
-    tag: 'heal',
-    title: '永动机续航护盾流',
-    badge: '残血反杀',
-    summaryFn: (_, names) =>
-      `利用【${names.slice(0, 2).join(' / ')}】在禁回城的大乱斗建立夸张的换血与持续作战优势。`,
-    pivotFn: (_, items) => `流派出装：围绕【${items.slice(0, 3).join('、')}】放大每次回复与护盾量。`,
-    itemsFn: (hero) =>
-      hero.roles.includes('support')
-        ? ['6617', '3107', '3504', '3065', '3118']
-        : ['3065', '2502', '3084', '6610', '6333']
-  },
-  {
-    tag: 'mobility',
-    title: '雪球切入爆发流',
-    badge: '进场质变',
-    summaryFn: (hero, names) =>
-      `凭借【${names.slice(0, 2).join(' / ')}】补齐${hero.name}机动性与进场手段，轻松威胁敌方后排核心。`,
-    pivotFn: (_, items) => `流派出装：优先【${items.slice(0, 3).join('、')}】兼顾进场秒杀与团战保命。`,
-    itemsFn: (hero) =>
-      isHeroApLike(hero)
-        ? ['3152', '4645', '3157', '3089', '3135']
-        : ['3142', '6692', '6333', '3026', '3071']
-  }
+  { tag: 'crit', title: '暴击核弹爆发流', badge: '质变爽局', summary: '围绕暴击海克斯强化爆发' },
+  { tag: 'tank', title: '巨神叠肉战神流', badge: '极高容错', summary: '围绕生命与双抗提升承伤' },
+  { tag: 'burn', title: '炼狱灼烧折磨流', badge: '融化前排', summary: '围绕持续伤害与减抗处理前排' },
+  { tag: 'haste', title: '无限火力急速流', badge: '丝滑连招', summary: '围绕技能急速缩短技能真空期' },
+  { tag: 'onhit', title: '攻速特效机关枪', badge: '打坦神器', summary: '围绕普攻特效维持持续输出' },
+  { tag: 'heal', title: '永动机续航护盾流', badge: '残血反杀', summary: '围绕回复与护盾提升续航' },
+  { tag: 'mobility', title: '雪球切入爆发流', badge: '进场质变', summary: '围绕机动与进场寻找团战机会' }
 ]
 
-function buildDistinctItems(
-  boundIds: string[],
-  templateIds: string[],
-  fallbackCore: string[],
-  bundle: SeedBundle
-): string[] {
-  const result: string[] = []
-  const pushValid = (id: string): void => {
-    if (result.length >= 4) return
-    if (bundle.items[id] && !result.includes(id)) {
-      result.push(id)
-    }
+function appendLegalItems(bundle: SeedBundle, state: ItemRecommendationState, result: string[], ids: string[]): void {
+  for (const id of ids) {
+    if (result.length >= 4) break
+    if (!result.includes(id) && canRecommendItem(bundle, state, id, result)) result.push(id)
   }
-  for (const id of boundIds) pushValid(id)
-  for (const id of templateIds) pushValid(id)
-  for (const id of fallbackCore) pushValid(id)
-  return result
 }
 
 export function deriveHeroArchetypes(
-  hero: HeroMeta,
-  augments: HeroAugmentStat[],
-  bundle: SeedBundle
+  hero: HeroMeta, augments: HeroAugmentStat[], bundle: SeedBundle
 ): ArchetypeCard[] {
-  const strongAugs = augments.filter((a) => a.deltaWinRate >= 0.01 && a.games >= 80)
   const byTag = new Map<string, HeroAugmentStat[]>()
-
-  for (const stat of strongAugs) {
-    const meta: AugmentMeta | undefined = bundle.augments[stat.augmentId]
-    if (!meta) continue
-    for (const tag of meta.tags) {
-      if (tag === 'general') continue
-      const list = byTag.get(tag) || []
+  for (const stat of augments.filter(row => row.deltaWinRate >= 0.01 && row.games >= 80)) {
+    for (const tag of bundle.augments[stat.augmentId]?.tags ?? []) {
+      const list = byTag.get(tag) ?? []
       list.push(stat)
       byTag.set(tag, list)
     }
   }
-
-  const defaultCoreItems = bundle.coreBuilds[hero.id]?.[0]?.items || []
+  const defaultCore = bundle.coreBuilds[hero.id]?.[0]?.items ?? []
   const cards: ArchetypeCard[] = []
-  const seenBuildSignatures = new Set<string>()
-
-  for (const tpl of ARCHETYPE_TEMPLATES) {
-    if (
-      tpl.tag === 'tank' &&
-      !hero.roles.includes('tank') &&
-      !hero.roles.includes('fighter')
-    ) {
-      continue
-    }
-    if (
-      tpl.tag === 'onhit' &&
-      !hero.roles.includes('marksman') &&
-      !hero.roles.includes('fighter') &&
-      hero.damageType !== 'AD'
-    ) {
-      continue
-    }
-    const matched = byTag.get(tpl.tag) || []
-    if (matched.length < 2 && !(matched.length === 1 && matched[0].deltaWinRate >= 0.035)) {
-      continue
-    }
-    const topAugs = matched.slice(0, 4)
-    const avgDelta =
-      topAugs.reduce((sum, x) => sum + x.deltaWinRate, 0) / Math.max(1, topAugs.length)
-
-    const style = tpl.tag === 'tank' ? 'TANK'
-      : tpl.tag === 'onhit' ? 'AD_ONHIT'
-        : tpl.tag === 'heal' && hero.roles.includes('support') ? 'SUPPORT'
-          : tpl.tag === 'mobility' && isHeroTankLike(hero) && !isHeroApLike(hero) ? 'TANK'
-            : isHeroApLike(hero) ? 'AP' : 'AD_CRIT'
-    const boundItem = selectBoundFirstItem(topAugs.flatMap((x) => x.boundItems || []), style, bundle)
-    const uniqueBoundIds = boundItem ? [boundItem.itemId] : []
-    const recItems = buildDistinctItems(uniqueBoundIds, tpl.itemsFn(hero), defaultCoreItems, bundle)
-    if (recItems.length === 0) continue
-
-    const sig = recItems.slice(0, 3).join(',')
-    if (seenBuildSignatures.has(sig)) continue
-    seenBuildSignatures.add(sig)
-
-    const recNames = recItems
-      .map((id) => bundle.items[id]?.name)
-      .filter((n): n is string => Boolean(n))
-    const augNames = topAugs.map((a) => bundle.augments[a.augmentId]?.name || a.augmentId)
-
+  const signatures = new Set<string>()
+  const state: ItemRecommendationState = { myHeroId: hero.id, currentItemIds: [], pickedAugmentIds: [] }
+  for (const template of ARCHETYPE_TEMPLATES) {
+    const matched = byTag.get(template.tag) ?? []
+    if (matched.length < 2 && !(matched.length === 1 && matched[0].deltaWinRate >= 0.035)) continue
+    const style = archetypeBuildStyle(hero, bundle, template.tag)
+    const topAugments = matched.slice(0, 4)
+    const cardState = { ...state, pickedAugmentIds: topAugments.map(row => row.augmentId) }
+    const bound = selectBoundFirstItem(topAugments.flatMap(row => row.boundItems ?? [])
+      .filter(row => row.games >= 80 && canRecommendItem(bundle, cardState, row.itemId))
+      .sort((a, b) => b.games - a.games), style, bundle)
+    const paths = [...(bundle.heroBuildPaths?.[hero.id] ?? [])]
+      .filter(path => path.style === style).sort((a, b) => b.games - a.games)
+    const recommendedItems: string[] = []
+    appendLegalItems(bundle, cardState, recommendedItems, bound ? [bound.itemId] : [])
+    appendLegalItems(bundle, cardState, recommendedItems, paths.flatMap(path =>
+      [...path.coreItems, ...path.laterItems.map(row => row.itemId)]))
+    appendLegalItems(bundle, cardState, recommendedItems, rankHeroStyleItems(bundle, hero.id, style))
+    if (recommendedItems.length < 3) appendLegalItems(bundle, cardState, recommendedItems,
+      defaultCore.filter(id => itemFitsStyle(bundle, id, style)))
+    if (recommendedItems.length < 3) continue
+    const signature = recommendedItems.slice(0, 3).join(',')
+    if (signatures.has(signature)) continue
+    signatures.add(signature)
+    const augmentNames = topAugments.map(row => bundle.augments[row.augmentId]?.name ?? row.augmentId)
+    const itemNames = recommendedItems.map(id => bundle.items[id].name)
     cards.push({
-      id: `${hero.id}-${tpl.tag}`,
-      title: tpl.title,
-      badge: tpl.badge,
-      summary: tpl.summaryFn(hero, augNames),
-      coreAugmentIds: topAugs.map((a) => a.augmentId),
-      recommendedItems: recItems,
-      itemPivotTip: tpl.pivotFn(hero, recNames),
-      meanSingleAugmentDelta: Number(avgDelta.toFixed(4))
+      id: `${hero.id}-${template.tag}`, title: template.title, badge: template.badge,
+      summary: `${hero.name}可参考【${augmentNames.slice(0, 2).join(' / ')}】${template.summary}；机制参考，未验证组合胜率。`,
+      coreAugmentIds: topAugments.map(row => row.augmentId), recommendedItems,
+      itemPivotTip: `英雄实战装备池参考：【${itemNames.slice(0, 3).join('、')}】；独立样本不代表组合胜率。`,
+      meanSingleAugmentDelta: Number((topAugments.reduce((sum, row) => sum + row.deltaWinRate, 0) / topAugments.length).toFixed(4))
     })
   }
-
   cards.sort((a, b) => b.meanSingleAugmentDelta - a.meanSingleAugmentDelta)
-
   if (cards.length < 2) {
-    const topOverall = augments.slice(0, 4)
-    const defaultSig = defaultCoreItems.slice(0, 3).join(',')
-    if (topOverall.length > 0 && !seenBuildSignatures.has(defaultSig)) {
-      const names = topOverall.map((a) => bundle.augments[a.augmentId]?.name || '')
-      cards.push({
-        id: `${hero.id}-staple`,
-        title: '常规高胜率稳健流',
-        badge: '稳健上分',
-        summary: `参考【${names.slice(0, 3).join(' / ')}】等单卡观测表现较高的海克斯，结合常规核心出装；未验证组合胜率。`,
-        coreAugmentIds: topOverall.map((a) => a.augmentId),
-        recommendedItems: defaultCoreItems.slice(0, 4),
-        itemPivotTip: '按大数据常规核心顺序做装；遇多前排或高回血自动插入重伤/穿透克制装。',
-        meanSingleAugmentDelta: Number(
-          (
-            topOverall.reduce((s, x) => s + x.deltaWinRate, 0) / Math.max(1, topOverall.length)
-          ).toFixed(4)
-        )
-      })
-    }
+    const top = augments.slice(0, 4)
+    const recommendedItems: string[] = []
+    appendLegalItems(bundle, { ...state, pickedAugmentIds: top.map(row => row.augmentId) }, recommendedItems, defaultCore)
+    const signature = recommendedItems.slice(0, 3).join(',')
+    if (top.length && recommendedItems.length >= 3 && !signatures.has(signature)) cards.push({
+      id: `${hero.id}-staple`, title: '常规高胜率稳健流', badge: '稳健上分',
+      summary: '参考英雄自身常规核心与单卡观测表现，未验证海克斯组合胜率。',
+      coreAugmentIds: top.map(row => row.augmentId), recommendedItems,
+      itemPivotTip: '参考英雄常规核心；结合实时阵容与装备合法性调整，不代表组合胜率。',
+      meanSingleAugmentDelta: Number((top.reduce((sum, row) => sum + row.deltaWinRate, 0) / top.length).toFixed(4))
+    })
   }
-
   return cards.slice(0, 3)
 }

@@ -11,6 +11,7 @@ import { readLiveSignals } from '../src/main/game/liveApiData'
 const mocks = vi.hoisted(() => ({ runtime: {} as typeof import('../src/main/state/runtimeStore').runtime, getBundle: vi.fn(), broadcast: vi.fn() }))
 vi.mock('../src/main/state/runtimeStore', () => ({ runtime: mocks.runtime, syncService: { getBundle: mocks.getBundle }, broadcastGameState: mocks.broadcast }))
 import { addManualPickedAugment, confirmLiveAugmentPick, removeLiveAugmentPick, replaceLiveAugmentPick, skipLiveAugmentConfirmation } from '../src/main/game/liveAugmentActions'
+import { selectBuildArchetype } from '../src/main/game/gameplayActions'
 
 const now = 10_000
 function setup(ids: string[]) {
@@ -105,6 +106,16 @@ describe('six read-only pick signal channels', () => {
 })
 
 describe('live correction and dynamic build integration', () => {
+  it('accepts a real non-whitelist secondary route through the actual manual-selection action', () => {
+    const bundle = readSeedBundle()
+    mocks.getBundle.mockReturnValue(bundle)
+    mocks.runtime.gameState = makeGameState({ myHeroId: '64' })
+    expect(bundle.heroBuildPaths!['64'].some(path => path.style === 'TANK')).toBe(true)
+    const state = selectBuildArchetype('64-route-tank')
+    expect(computeLocalTacticalAdvice(bundle, state, '64').route).toMatchObject({ style: 'TANK', source: 'manual' })
+    expect(mocks.broadcast).toHaveBeenCalledOnce()
+  })
+
   it('records, replaces, removes and confirms picks, invalidating stale offer tokens', () => {
     const { bundle, state, tracker } = setup(['1318', '1048'])
     Object.assign(mocks.runtime, { gameState: closeTrackedOffer(bundle, state, tracker, now), pickTracker: tracker })
