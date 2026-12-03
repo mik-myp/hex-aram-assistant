@@ -29,7 +29,6 @@ import { logDiag } from '../logger/diagLogger'
 import { captureScreenAndRecognizeAugments } from '../ocr/augmentOcr'
 import { broadcastGameState, runtime, syncService } from '../state/runtimeStore'
 import {
-  ensureHudTopmost,
   isLeagueCurrentlyForeground,
   syncHudBoundsToLeagueWindow,
   toggleSpatialHud
@@ -47,7 +46,6 @@ function showHudForCardsImmediately(): void {
   if (runtime.manuallyHiddenHud) return
   toggleSpatialHud(true, false)
   syncHudBoundsToLeagueWindow(true)
-  ensureHudTopmost(runtime.hudWindow)
 }
 
 function offerKey(slots: readonly { slotIndex: number; augmentId: string }[]): string {

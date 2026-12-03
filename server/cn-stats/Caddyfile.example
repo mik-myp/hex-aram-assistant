@@ -1,0 +1,11 @@
+{
+  log default {
+    output discard
+  }
+}
+stats.example.com {
+  encode zstd gzip
+  reverse_proxy cn-stats:8787 {
+    header_up X-Real-IP {remote_host}
+  }
+}

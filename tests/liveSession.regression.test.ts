@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
   elevationParity: vi.fn(() => ({ isSelfElevated: false, leagueElevatedMismatch: false })),
   updateElevationWarning: vi.fn(),
   getBundle: vi.fn(),
-  toggleHud: vi.fn()
+  toggleHud: vi.fn(), syncBounds: vi.fn(), diag: vi.fn()
 }))
 vi.mock('electron', () => ({ screen: { getCursorScreenPoint: () => ({ x: 0, y: 0 }) } }))
 vi.mock('../src/main/state/runtimeStore', () => ({
@@ -28,13 +28,13 @@ vi.mock('../src/main/ocr/augmentOcr', () => ({
   resetAutoOcrVisualCache: vi.fn()
 }))
 vi.mock('../src/main/data/matchHistoryStore', () => ({ appendLocalMatchRecord: mocks.appendRecord }))
-vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: vi.fn() }))
+vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: mocks.diag }))
 vi.mock('../src/main/window/windowManager', () => ({
   clearHudIdleDestroyTimer: vi.fn(),
   ensureHudTopmost: vi.fn(),
   isLeagueCurrentlyForeground: () => true,
   scheduleIdleHudHibernation: vi.fn(),
-  syncHudBoundsToLeagueWindow: vi.fn(),
+  syncHudBoundsToLeagueWindow: mocks.syncBounds,
   updateElevationMismatchWarning: mocks.updateElevationWarning,
   toggleSpatialHud: mocks.toggleHud
 }))
@@ -597,5 +597,47 @@ describe('OCR confirmation and live session regressions', () => {
     } finally {
       platformSpy.mockRestore()
     }
+  })
+  it('WIN-P0-1 caches Windows elevation checks for 15s and refreshes on a new match or newly supported mode', () => {
+    const platformSpy = vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
+    try {
+      mocks.runtime.latestLive = liveSnapshot('22')
+      recomputeRealGameState()
+      expect(mocks.elevationParity).toHaveBeenCalledTimes(1)
+      for (let tick = 0; tick < 14; tick++) {
+        vi.advanceTimersByTime(1000)
+        mocks.runtime.latestLive.currentGold += 10
+        recomputeRealGameState()
+      }
+      expect(mocks.elevationParity).toHaveBeenCalledTimes(1)
+      mocks.elevationParity.mockReturnValue({ isSelfElevated: false, leagueElevatedMismatch: true })
+      vi.advanceTimersByTime(1000)
+      recomputeRealGameState()
+      expect(mocks.elevationParity).toHaveBeenCalledTimes(2)
+      expect(mocks.updateElevationWarning).toHaveBeenLastCalledWith(true)
+      mocks.runtime.latestLive.modeSupport!.gameId = '124'
+      recomputeRealGameState()
+      expect(mocks.elevationParity).toHaveBeenCalledTimes(3)
+      mocks.runtime.gameState.modeSupport = undefined
+      recomputeRealGameState()
+      expect(mocks.elevationParity).toHaveBeenCalledTimes(4)
+    } finally { platformSpy.mockRestore() }
+  })
+  it('WIN-P0-3 immediately aligns supported champ-select HUD and logs the mode decision', () => {
+    mocks.runtime.latestLcu = {
+      inChampSelect: true, myHeroId: '22', allyHeroIds: ['22'], benchHeroIds: [],
+      modeSupport: { status: 'supported', queueId: 2400, gameId: '123', ruleset: 'unverified', reason: 'Mayhem' }
+    }
+    recomputeRealGameState()
+    expect(mocks.toggleHud).toHaveBeenLastCalledWith(true, false)
+    expect(mocks.syncBounds).toHaveBeenLastCalledWith(true)
+    expect(mocks.toggleHud.mock.invocationCallOrder.at(-1)!).toBeLessThan(mocks.syncBounds.mock.invocationCallOrder.at(-1)!)
+    expect(mocks.diag).toHaveBeenCalledWith('LCU', expect.stringMatching(/ChampSelect.*supported.*2400/))
+    mocks.toggleHud.mockClear()
+    mocks.syncBounds.mockClear()
+    mocks.runtime.hudWindow = { isDestroyed: () => false } as typeof mocks.runtime.hudWindow
+    recomputeRealGameState()
+    expect(mocks.toggleHud).not.toHaveBeenCalled()
+    expect(mocks.syncBounds).not.toHaveBeenCalled()
   })
 })

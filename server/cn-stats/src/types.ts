@@ -1,0 +1,36 @@
+// Standalone wire contract. Do not import the Electron application, including its shared directory.
+export interface Participant {
+  teamId: 100 | 200
+  championId: string
+  win: boolean
+  spells: [string, string]
+  items: string[]
+  augments: string[]
+}
+export interface Match {
+  schemaVersion: 1
+  matchHash: string
+  patch: string
+  queueId: 2400
+  gameMode: 'KIWI'
+  mapId: 12
+  gameDurationSec: number
+  gameCreationBucket: number
+  participants: Participant[]
+}
+export type Row = [string, number, number]
+export interface Overlay {
+  schemaVersion: 1
+  patch: string
+  generatedAt: string
+  matchesCount: number
+  playerSamples: number
+  heroes: Record<string, [number, number]>
+  heroAugments: Record<string, Row[]>
+  heroAugmentStages: Record<string, Partial<Record<'1' | '2' | '3' | '4', Row[]>>>
+  heroAugmentCombos: Record<string, Array<{ augmentIds: [string, string]; games: number; wins: number }>>
+  heroBoots: Record<string, Row[]>
+  heroItems: Record<string, Row[]>
+  heroSpells: Record<string, Row[]>
+  coreBuilds: Record<string, Array<{ items: string[]; games: number; wins: number }>>
+}

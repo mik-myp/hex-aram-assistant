@@ -49,8 +49,8 @@ export function copyShopItemWithOptionalRestore(itemName: string): Promise<{ res
       // A restoration already writing must finish before a newer copy writes.
       const restoration = clipboardQueue.then(restorePreviousText)
       clipboardQueue = restoration.then(() => {}, () => {})
-    }, 10_000)
-    return { restoredAfterSec: 10 }
+    }, 20_000)
+    return { restoredAfterSec: 20 }
   })
   clipboardQueue = result.then(() => {}, () => {})
   return result

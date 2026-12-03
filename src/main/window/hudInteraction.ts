@@ -2,12 +2,12 @@ import { type BrowserWindow, screen } from 'electron'
 import type { WindowBoundsRect } from '@shared/types'
 import { runtime } from '../state/runtimeStore'
 
-const HIT_TEST_INTERVAL_MS = 40
+const HIT_TEST_INTERVAL_MS = 65
 const HIT_PADDING_PX = 4
 
 let interactiveRects: WindowBoundsRect[] = []
-let rendererHoverHint = false
 let lastAppliedInteractive: boolean | null = null
+let lastAppliedWindow: BrowserWindow | null = null
 let hitTestTimer: NodeJS.Timeout | null = null
 
 export function isPointInsideInteractiveRects(
@@ -32,27 +32,26 @@ export function isPointInsideInteractiveRects(
 
 function applyHudMouseInteractive(
   win: BrowserWindow,
-  interactive: boolean,
-  force = false
+  interactive: boolean
 ): void {
-  if (!force && lastAppliedInteractive === interactive) return
-  lastAppliedInteractive = interactive
+  if (lastAppliedWindow === win && lastAppliedInteractive === interactive) return
   try {
-    if (interactive) {
-      // Pass NO `{ forward: true }` when disabling click-through so Windows routes clicks cleanly to the HUD
-      win.setIgnoreMouseEvents(false)
-    } else {
-      win.setIgnoreMouseEvents(true, { forward: true })
-    }
+    // Cursor polling owns hit testing; forwarding would install a global Windows mouse hook.
+    win.setIgnoreMouseEvents(!interactive)
+    lastAppliedWindow = win
+    lastAppliedInteractive = interactive
   } catch {
     // ignore transient window teardown race
   }
 }
 
-export function syncHudInteractiveFromCursor(force = false): void {
+export function syncHudInteractiveFromCursor(): void {
   const win = runtime.hudWindow
   if (!win || win.isDestroyed() || !win.isVisible()) {
-    lastAppliedInteractive = null
+    return
+  }
+  if (interactiveRects.length === 0) {
+    applyHudMouseInteractive(win, false)
     return
   }
 
@@ -62,9 +61,7 @@ export function syncHudInteractiveFromCursor(force = false): void {
     const localX = pt.x - b.x
     const localY = pt.y - b.y
     const hitRect = isPointInsideInteractiveRects(localX, localY, interactiveRects, HIT_PADDING_PX)
-    const shouldInteract =
-      interactiveRects.length > 0 ? hitRect : rendererHoverHint
-    applyHudMouseInteractive(win, shouldInteract, force)
+    applyHudMouseInteractive(win, hitRect)
   } catch {
     // ignore transient screen cursor query errors
   }
@@ -85,17 +82,15 @@ export function setHudInteractiveRects(rects: WindowBoundsRect[]): void {
         )
         .slice(0, 24)
     : []
-  if (runtime.hudWindow && !runtime.hudWindow.isDestroyed() && runtime.hudWindow.isVisible()) {
-    startHudCursorHitTestLoop()
-  }
+  if (interactiveRects.length > 0) startHudCursorHitTestLoop()
+  else stopHudCursorHitTestLoop()
   syncHudInteractiveFromCursor()
 }
 
 export function setHudRendererHover(interactive: boolean): void {
-  rendererHoverHint = Boolean(interactive)
   const win = runtime.hudWindow
   if (!win || win.isDestroyed() || !win.isVisible()) return
-  if (rendererHoverHint) {
+  if (interactive && interactiveRects.length > 0) {
     applyHudMouseInteractive(win, true)
   } else {
     syncHudInteractiveFromCursor()
@@ -104,10 +99,12 @@ export function setHudRendererHover(interactive: boolean): void {
 
 export function startHudCursorHitTestLoop(): void {
   if (hitTestTimer) return
-  syncHudInteractiveFromCursor(true)
+  const win = runtime.hudWindow
+  if (interactiveRects.length === 0 || !win || win.isDestroyed() || !win.isVisible()) return
+  syncHudInteractiveFromCursor()
   hitTestTimer = setInterval(() => {
     const win = runtime.hudWindow
-    if (!win || win.isDestroyed() || !win.isVisible()) {
+    if (interactiveRects.length === 0 || !win || win.isDestroyed() || !win.isVisible()) {
       stopHudCursorHitTestLoop()
       return
     }
@@ -120,11 +117,11 @@ export function stopHudCursorHitTestLoop(): void {
     clearInterval(hitTestTimer)
     hitTestTimer = null
   }
-  lastAppliedInteractive = null
-  rendererHoverHint = false
 }
 
 export function resetHudInteractiveState(): void {
   stopHudCursorHitTestLoop()
   interactiveRects = []
+  lastAppliedInteractive = null
+  lastAppliedWindow = null
 }

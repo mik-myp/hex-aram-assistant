@@ -1,0 +1,11 @@
+{
+  "name": "hexbuddy-cn-stats",
+  "private": true,
+  "type": "module",
+  "engines": { "node": "^24.15.0 || ^26.0.0" },
+  "scripts": {
+    "start": "node --max-old-space-size=64 --max-semi-space-size=1 dist/server.js",
+    "build": "node scripts/build.mjs",
+    "test": "node --test tests/*.test.ts"
+  }
+}

@@ -21,10 +21,9 @@ import {
 } from '../ocr/augmentOcr'
 import { broadcastGameState, runtime, syncService } from '../state/runtimeStore'
 import { prewarmWindowsNativeOcr } from '../ocr/ocrEngineRouter'
-import { checkWindowsElevationParity } from './windowTracker'
+import { cachedWindowsElevationMismatch } from './elevationParityCache'
 import {
   clearHudIdleDestroyTimer,
-  ensureHudTopmost,
   scheduleIdleHudHibernation,
   syncHudBoundsToLeagueWindow,
   toggleSpatialHud,
@@ -39,7 +38,6 @@ function showHudForCardsImmediately(): void {
   if (runtime.manuallyHiddenHud) return
   toggleSpatialHud(true, false)
   syncHudBoundsToLeagueWindow(true)
-  ensureHudTopmost(runtime.hudWindow)
 }
 
 function flushCompletedMatchHistory(): void {
@@ -168,8 +166,7 @@ export function recomputeRealGameState(): void {
       gold: runtime.latestLive.currentGold,
       enteredNewMatch: enteredNewMatch || becameSupported
     })
-    const elevationMismatch = process.platform === 'win32' &&
-      checkWindowsElevationParity().leagueElevatedMismatch
+    const elevationMismatch = cachedWindowsElevationMismatch(enteredNewMatch || becameSupported, now)
     updateElevationMismatchWarning(elevationMismatch)
     if (support.status === 'supported' &&
       (enteredNewMatch || becameSupported || [6, 10, 14].includes(runtime.latestLive.currentLevel))) {
@@ -284,8 +281,12 @@ export function recomputeRealGameState(): void {
     runtime.userPinnedHudWhileDisconnected = false
     const champSupport = runtime.latestLcu.modeSupport || unknownGameMode()
     const champBecameSupported = champSupport.status === 'supported' && runtime.gameState.modeSupport?.status !== 'supported'
+    if (enteredChampSelect || champSupport.status !== runtime.gameState.modeSupport?.status) {
+      logDiag('LCU', `ChampSelect mode=${champSupport.status}, queue=${champSupport.queueId ?? 'unknown'}, gameId=${champSupport.gameId ? 'present' : 'missing'}`)
+    }
     if (champSupport.status === 'supported' && (enteredChampSelect || champBecameSupported || !runtime.hudWindow || runtime.hudWindow.isDestroyed())) {
       toggleSpatialHud(true, false)
+      syncHudBoundsToLeagueWindow(true)
     } else if (champSupport.status === 'unsupported' && (enteredChampSelect || runtime.gameState.modeSupport?.status !== 'unsupported')) {
       toggleSpatialHud(false, false)
     }

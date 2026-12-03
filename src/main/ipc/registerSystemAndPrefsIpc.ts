@@ -21,6 +21,7 @@ import {
 } from '../shortcuts/shortcutManager'
 import {
   broadcastCatalogUpdated,
+  cnStatsCollector,
   computeCacheStats,
   copyShopItemWithOptionalRestore,
   runtime,
@@ -127,6 +128,7 @@ export function registerSystemAndPrefsIpc(): void {
   ipcMain.handle('system:get-cache-stats', () => computeCacheStats())
 
   ipcMain.handle('system:clear-cache', async () => {
+    if (runtime.currentPrefs.enableCnStatsContribution !== true) await cnStatsCollector.clear()
     await session.defaultSession.clearCache().catch(() => {})
     const meta = await syncService.clearCachedBundle()
     const logDir = getLogDirPath()

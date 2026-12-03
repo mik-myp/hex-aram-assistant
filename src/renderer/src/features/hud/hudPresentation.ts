@@ -14,50 +14,28 @@ export function unrecognizedCardBadgeTop(box: GameAugmentCardBox, badgeAtBottom:
   return `${badgeAtBottom ? box.badgeBottomModeTopY : box.badgeTopModeBottomY}px`
 }
 
-export function shouldShowManualAugmentEntry(state: GameLiveState, editorOpen: boolean): boolean {
-  return state.connectionMode === 'live-in-game' && state.pickedAugmentIds.length === 0 &&
-    !state.pendingAugmentConfirmation && !state.modeSupport?.manualConfirmed && !editorOpen
-}
-
-export function shouldShowAugmentConfirmStrip(
-  state: GameLiveState,
-  editing: boolean,
-  editorOpen: boolean,
-  error: string
-): boolean {
-  return state.connectionMode === 'live-in-game' && (state.pickedAugmentIds.length > 0 ||
-    Boolean(state.pendingAugmentConfirmation) || editing || editorOpen || Boolean(error))
-}
-
 export type HudDrawerPreference = 'auto' | 'expanded' | 'collapsed'
 
 export interface HudSessionState {
   gameState: GameLiveState | null
   drawerPreference: HudDrawerPreference
-  collapsedAtDeath: boolean
 }
 
 type HudSessionAction =
   | { type: 'game-state'; state: GameLiveState }
   | { type: 'set-drawer'; expanded: boolean }
 
-export const INITIAL_HUD_SESSION: HudSessionState = { gameState: null, drawerPreference: 'auto', collapsedAtDeath: false }
+export const INITIAL_HUD_SESSION: HudSessionState = { gameState: null, drawerPreference: 'auto' }
 
 export function hudSessionReducer(state: HudSessionState, action: HudSessionAction): HudSessionState {
   if (action.type === 'set-drawer') {
-    return { ...state, drawerPreference: action.expanded ? 'expanded' : 'collapsed',
-      collapsedAtDeath: !action.expanded && Boolean(state.gameState?.isDead) }
+    return { ...state, drawerPreference: action.expanded ? 'expanded' : 'collapsed' }
   }
   const respawned = state.gameState?.isDead && !action.state.isDead
-  const enteredNextDeath = Boolean(state.gameState && !state.gameState.isDead && action.state.isDead)
-  if (enteredNextDeath && state.drawerPreference === 'collapsed' && state.collapsedAtDeath) {
-    return { gameState: action.state, drawerPreference: 'auto', collapsedAtDeath: false }
-  }
   return {
     gameState: action.state,
-    // A manual expansion ends on respawn; a death collapse resets at the next death cycle.
-    drawerPreference: respawned && state.drawerPreference === 'expanded' ? 'auto' : state.drawerPreference,
-    collapsedAtDeath: state.collapsedAtDeath
+    drawerPreference: (respawned || hasActiveAugmentOffer(action.state)) && state.drawerPreference === 'expanded'
+      ? 'auto' : state.drawerPreference
   }
 }
 
@@ -86,5 +64,5 @@ export function shouldShowShoppingDrawer(
     (state.connectionMode === 'simulator' && state.simulatorScene !== 'champ-select')
   return enabled && inGame && !hasActiveAugmentOffer(state) &&
     shoppingAvailability(state).status !== 'blocked' &&
-    (preference === 'expanded' || (state.isDead && preference === 'auto'))
+    preference === 'expanded'
 }

@@ -17,6 +17,8 @@ import {
 } from './ocr/iconFingerprintStore'
 import { registerGlobalShortcuts } from './shortcuts/shortcutManager'
 import {
+  cnStatsCollector,
+  initCnStats,
   isInActiveMatchOrChampSelect,
   loadSettingsAndPrefs,
   runtime,
@@ -84,6 +86,7 @@ if (!gotSingleInstanceLock) {
     }
 
     await loadSettingsAndPrefs()
+    await initCnStats()
     await syncService.init()
     await initIconFingerprintStore()
     registerIpcHandlers()
@@ -109,10 +112,15 @@ if (!gotSingleInstanceLock) {
     runtime.lcuWatcher = new ReadOnlyLcuWatcher((snap) => {
       runtime.latestLcu = snap
       recomputeRealGameState()
+    }, (phase, credentials) => {
+      cnStatsCollector.onPhase(phase, credentials)
+      if (cnStatsCollector.canSync()) void syncService.refreshCnStats()
+      else syncService.suspendCnStats()
     })
     runtime.liveWatcher = new ReadOnlyLiveWatcher(
       () => syncService.getBundle().heroes,
       (snap) => {
+        if (snap?.inGame) { cnStatsCollector.suspend(); syncService.suspendCnStats() }
         runtime.latestLive = snap
         recomputeRealGameState()
       },
@@ -180,6 +188,8 @@ app.on('will-quit', (event) => {
   if (runtime.hudLoopTimer) clearInterval(runtime.hudLoopTimer)
   stopLeagueWindowTracker()
   runtime.lcuWatcher?.stop()
+  cnStatsCollector.stop()
+  syncService.suspendCnStats()
   runtime.liveWatcher?.stop()
   runtime.tray?.destroy()
   void Promise.race([

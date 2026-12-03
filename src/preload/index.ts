@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, webFrame } from 'electron'
+import type { CnStatsStatus } from '@shared/cnStatsTypes'
 import type {
   AppSettings,
   AppUpdateState,
@@ -23,6 +24,8 @@ import type {
 } from '@shared/types'
 
 export interface HexBuddyApi {
+  getCnStatsStatus: () => Promise<CnStatsStatus>
+  clearCnStatsContribution: () => Promise<CnStatsStatus>
   getBootstrap: () => Promise<{
     meta: DatasetMetadata
     heroes: Record<string, HeroMeta>
@@ -152,6 +155,8 @@ export interface HexBuddyApi {
 }
 
 const api: HexBuddyApi = {
+  getCnStatsStatus: () => ipcRenderer.invoke('cn-stats:get-status'),
+  clearCnStatsContribution: () => ipcRenderer.invoke('cn-stats:clear'),
   getBootstrap: () => ipcRenderer.invoke('data:get-bootstrap'),
   getHudBootstrap: () => ipcRenderer.invoke('data:get-hud-bootstrap'),
   releaseRendererCache: () => {

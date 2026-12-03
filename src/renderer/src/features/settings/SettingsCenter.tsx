@@ -25,6 +25,7 @@ import { GeneralSection } from './sections/GeneralSection'
 import { HotkeysOcrSection } from './sections/HotkeysOcrSection'
 import { HudAppearanceSection } from './sections/HudAppearanceSection'
 import { StrategyDataSection } from './sections/StrategyDataSection'
+import { CnStatsPrivacySection } from './sections/CnStatsPrivacySection'
 
 export interface SettingsCenterProps {
   settings: AppSettings
@@ -218,6 +219,7 @@ export const SettingsCenter: React.FC<SettingsCenterProps> = ({
           )}
 
           {activeSection === 'data' && (
+            <>
             <StrategyDataSection
               prefs={prefs}
               meta={meta}
@@ -232,6 +234,8 @@ export const SettingsCenter: React.FC<SettingsCenterProps> = ({
               }}
               onNotify={onNotify}
             />
+            <CnStatsPrivacySection prefs={prefs} onPatchPref={patchPref} onNotify={onNotify} />
+            </>
           )}
 
           {activeSection === 'about' && (

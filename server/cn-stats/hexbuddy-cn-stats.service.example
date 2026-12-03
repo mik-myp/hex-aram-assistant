@@ -1,0 +1,21 @@
+[Unit]
+Description=HexBuddy anonymous CN statistics
+After=network.target
+
+[Service]
+Type=simple
+User=hexbuddy-stats
+Group=hexbuddy-stats
+WorkingDirectory=/opt/hexbuddy-cn-stats
+Environment=HOST=127.0.0.1 PORT=8787 TRUST_PROXY=1 DB_PATH=/var/lib/hexbuddy-cn-stats/matches.db OUT_DIR=/var/lib/hexbuddy-cn-stats/public/stats
+ExecStart=/usr/bin/node --max-old-space-size=64 --max-semi-space-size=1 /opt/hexbuddy-cn-stats/dist/server.js
+Restart=on-failure
+UMask=0077
+StateDirectory=hexbuddy-cn-stats
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

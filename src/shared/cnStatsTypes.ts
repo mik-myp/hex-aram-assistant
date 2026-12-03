@@ -1,0 +1,45 @@
+export interface SanitizedParticipant {
+  teamId: 100 | 200
+  championId: string
+  win: boolean
+  spells: [string, string]
+  items: string[]
+  augments: string[]
+}
+
+export interface SanitizedMayhemMatch {
+  schemaVersion: 1
+  matchHash: string
+  patch: string
+  queueId: 2400
+  gameMode: 'KIWI'
+  mapId: 12
+  gameDurationSec: number
+  /** Coarse five-minute bucket required to recompute the fingerprint; never a game/account ID. */
+  gameCreationBucket: number
+  participants: SanitizedParticipant[]
+}
+
+export type CnCountRow = [string, number, number]
+export interface CnStatsOverlay {
+  schemaVersion: 1
+  patch: string
+  generatedAt: string
+  matchesCount: number
+  playerSamples: number
+  heroes: Record<string, [number, number]>
+  heroAugments: Record<string, CnCountRow[]>
+  heroAugmentStages: Record<string, Partial<Record<'1' | '2' | '3' | '4', CnCountRow[]>>>
+  heroAugmentCombos: Record<string, Array<{ augmentIds: [string, string]; games: number; wins: number }>>
+  heroBoots: Record<string, CnCountRow[]>
+  heroItems: Record<string, CnCountRow[]>
+  heroSpells: Record<string, CnCountRow[]>
+  coreBuilds: Record<string, Array<{ items: string[]; games: number; wins: number }>>
+}
+
+export interface CnStatsStatus {
+  totalContributedMatches: number
+  overlayPatch: string | null
+  overlayMatchesCount: number
+  lastPreviewMatch: SanitizedMayhemMatch | null
+}

@@ -118,7 +118,7 @@ export const MiniOverlay: React.FC = () => {
 
   const topBarTopPx = isChampSelect
     ? Math.round(clientEffective.y + clientEffective.height * 0.158)
-    : Math.round(8 * hudUiScale)
+    : 8
   const topBarCenterX = isChampSelect
     ? Math.round(clientEffective.x + clientEffective.width / 2)
     : Math.round(viewportW / 2)
@@ -176,7 +176,6 @@ export const MiniOverlay: React.FC = () => {
         )}
 
         <HudTopControlBar
-          augments={augments}
           currentHero={session.heroId ? heroes[session.heroId] : undefined}
           gameState={gameState}
           items={items}

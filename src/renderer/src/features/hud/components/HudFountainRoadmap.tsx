@@ -8,14 +8,13 @@ interface HudFountainRoadmapProps {
   items: Record<string, ItemMeta>
   opacityMode: OverlayOpacityMode
   maxHeight: number
-  copiedItemTip: string | null
   enterInteractive: () => void
   leaveInteractive: () => void
   onCopyShopItemName: (name: string) => void
 }
 
 export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
-  advice, items, opacityMode, maxHeight, copiedItemTip, enterInteractive, leaveInteractive, onCopyShopItemName
+  advice, items, opacityMode, maxHeight, enterInteractive, leaveInteractive, onCopyShopItemName
 }) => {
   const [routeError, setRouteError] = useState('')
   const [changingRoute, setChangingRoute] = useState(false)
@@ -29,7 +28,7 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
     finally { setChangingRoute(false) }
   }
   return (
-    <div data-hud-role="shopping-panel" data-hud-interactive="1" onMouseEnter={enterInteractive} onMouseLeave={leaveInteractive}
+    <div data-hud-role="shopping-panel" data-hud-capture-mask="1" data-hud-interactive="1" onMouseEnter={enterInteractive} onMouseLeave={leaveInteractive}
       style={{ maxHeight }}
       className={`pointer-events-auto mt-1.5 p-2.5 rounded-lg border shadow-xl space-y-2 w-[440px] max-w-[90vw] overflow-y-auto whitespace-normal ${resolveFountainSurface(opacityMode)}`}>
       <div className="flex items-center justify-between gap-2 text-[11px]">
@@ -71,7 +70,6 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
         })}
         {pendingItems.length === 0 && <span className="text-[11px] text-[#94A3B8]">当前路线装备已齐</span>}
       </div>
-      {copiedItemTip && <p role="status" className="text-[10px] text-[#5CF2E5]">{copiedItemTip}</p>}
       <details className="border-t border-white/10 pt-1 text-[10.5px] text-[#AEBCD0]">
         <summary className="cursor-pointer text-[#94A3B8]">路线与更多参考</summary>
         <div className="pt-2 space-y-2">

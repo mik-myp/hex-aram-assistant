@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { computeGameAugmentCardBoxesForCount } from '../src/shared/layoutGeometry'
 import { HudSpatialBadgesLayer } from '../src/renderer/src/features/hud/components/HudSpatialBadgesLayer'
 import { HudFountainBuyNowRow } from '../src/renderer/src/features/hud/components/HudFountainBuyNowRow'
+import { HudTopControlBar } from '../src/renderer/src/features/hud/components/HudTopControlBar'
+import { shopItemCopyTip } from '../src/shared/shopSearch'
 import type { GameLiveState } from '../src/shared/types'
 import type { FountainShoppingPlan, HeroMeta, ItemMeta, TacticalAdvice } from '../src/shared/types'
 
@@ -73,9 +75,71 @@ describe('HUD spatial badge positioning', () => {
       expect(markup).toContain('回城可买')
       expect((markup.match(/无用大棒/g) ?? []).length).toBeGreaterThanOrEqual(2)
       expect((markup.match(/<button/g) ?? [])).toHaveLength(2)
+      expect(markup).toContain('无用大棒 · wydb')
       expect(error).not.toHaveBeenCalled()
     } finally {
       error.mockRestore()
+    }
+  })
+
+  const state = (): GameLiveState => ({ connectionMode: 'live-in-game', myHeroId: '22', isDead: true,
+    allyHeroIds: [], enemyHeroIds: [], enemyPlayers: [], benchHeroIds: [], currentItemIds: [],
+    currentGold: 1400, currentLevel: 7, isAugmentMilestone: false, lastUpdatedAt: 1,
+    candidateAugmentIds: [], cardSlots: [], pickedAugmentIds: ['1048'],
+    augmentSelection: { phase: 'confirmed', milestone: 3, offerId: 'offer', candidateIds: [] } })
+  function renderTop(overrides: Partial<React.ComponentProps<typeof HudTopControlBar>> = {}) {
+    const step = { itemId: '3031', owned: false, affordableNow: false, goldRemaining: 2000,
+      sourceTag: '常规核心' as const, reason: '路线合成件' }
+    const advice: TacticalAdvice = { shopping: { status: 'ready', reason: '阵亡可买' },
+      route: { id: 'crit', style: 'AD_CRIT', tempo: 'attacks', title: '暴击路线', source: 'hero-default',
+        evidence: [], warning: null, itemIds: ['3031'], bootId: '', playstyleTip: '持续输出' },
+      threatRadar: { enemyApRatio: 0.5, enemyAdRatio: 0.5, enemyTankCount: 0, enemyHealThreat: 0,
+        enemyDiveThreat: 0, fedBossHeroId: null, fedBossKills: 0, allyDamageWarning: null },
+      headline: '', recommendedShoe: null, immediateNextItem: step, dynamicBuildPlan: [step],
+      situationalCandidates: [], counterItemIds: [], nextAugmentFocus: '', playstyleTips: [],
+      fountainShopping: { targetItemId: '3031', targetFullGold: 3400, targetEffectiveCost: 3400,
+        targetGoldRemaining: 2000, canCompleteNow: false, freeSlots: 6,
+        recommendedComponents: [{ itemId: '1038', name: '暴风之剑', cost: 1300, combinesOwned: false, reason: '路线合成件' }] } }
+    const item = (id: string, name: string): ItemMeta => ({ id, name, iconUrl: '', category: 'other', types: [], totalGold: 0, brief: '', fullDesc: '' })
+    return renderToStaticMarkup(<HudTopControlBar gameState={state()}
+      items={{ '3031': item('3031', '无尽之刃'), '1038': item('1038', '暴风之剑') }} advice={advice} isChampSelect={false} isSimulator={false}
+      canShowShoppingDrawer={true} showShoppingDrawer={false} onToggleShoppingDrawer={() => {}}
+      hoveredBar={false} topBarCenterX={640} topBarTopPx={8} hudUiScale={1.3} maxPanelHeight={500}
+      opacityMode="glass" ocrBusy={false} onManualOcr={() => {}} actionError={null} copiedItemTip={null}
+      enterInteractive={() => {}} leaveInteractive={() => {}} onCopyShopItemName={() => {}} {...overrides} />)
+  }
+  it('WIN-P1-1 shows no manual augment entry, typing field or confirmation strip even with pending picks', () => {
+    for (const gameState of [state(), { ...state(), pickedAugmentIds: [] }, {
+      ...state(), pendingAugmentConfirmation: { offerId: 'offer', milestone: 3,
+        candidateIds: ['1048'], createdAt: 1, expiresAt: 10 }
+    }]) {
+      const markup = renderTop({ gameState })
+      expect(markup).not.toMatch(/录海克斯|录入已选海克斯|<input|确认已选|补录/)
+      expect(markup).toContain('data-hud-role="top-capsule" data-hud-capture-mask="1"')
+    }
+  })
+  it('WIN-P1-2 renders copy feedback under the capsule with a closed drawer and displays search initials', () => {
+    const tip = shopItemCopyTip('暴风之剑')
+    expect(tip).toBe('✓ 已复制「暴风之剑」· 商店若不能粘贴可直接输入 bfzj')
+    const markup = renderTop({ copiedItemTip: tip })
+    expect(markup).toContain(`role="status"`)
+    expect(markup).toContain(tip)
+    expect(markup).not.toContain('data-hud-role="shopping-panel"')
+    expect(markup).toMatch(/· [a-z]{2,}/)
+    expect(markup.indexOf('role="status"')).toBeGreaterThan(markup.indexOf('data-hud-role="top-capsule"'))
+    const expanded = renderTop({ showShoppingDrawer: true, copiedItemTip: tip })
+    expect(expanded).toContain('data-hud-role="shopping-panel" data-hud-capture-mask="1"')
+    expect((expanded.match(/role="status"/g) ?? [])).toHaveLength(1)
+  })
+  it('WIN-P0-2 moves the capsule to right:12px and suppresses drawer and toast on any active offer', () => {
+    const base = state()
+    for (const offer of [{ ...base, candidateAugmentIds: ['1048'] }, {
+      ...base, cardSlots: [{ augmentId: '1048', slotIndex: 0 as const, xRatio: 0.3, yRatio: 0.4 }]
+    }, { ...base, augmentSelection: { ...base.augmentSelection!, phase: 'offered' as const } }]) {
+      const markup = renderTop({ gameState: offer, showShoppingDrawer: true, copiedItemTip: 'copied' })
+      expect(markup).toContain('right:12px;top:8px')
+      expect(markup).not.toContain('data-hud-role="shopping-panel"')
+      expect(markup).not.toContain('role="status"')
     }
   })
 

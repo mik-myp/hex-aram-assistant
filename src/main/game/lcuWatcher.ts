@@ -118,7 +118,8 @@ export class ReadOnlyLcuWatcher {
   private running = false
   private onUpdate: (snapshot: LcuChampSelectSnapshot | null) => void
 
-  constructor(onUpdate: (snapshot: LcuChampSelectSnapshot | null) => void) {
+  constructor(onUpdate: (snapshot: LcuChampSelectSnapshot | null) => void,
+    private onPhase?: (phase: string | null, credentials: LcuCredentials | null) => void) {
     this.onUpdate = onUpdate
   }
 
@@ -181,6 +182,7 @@ export class ReadOnlyLcuWatcher {
       const creds = await detectLcuCredentials()
       if (!this.running) return
       if (!creds) {
+        this.onPhase?.(null, null)
         this.closeWs()
         if (this.hadActiveSession) {
           this.hadActiveSession = false
@@ -195,6 +197,10 @@ export class ReadOnlyLcuWatcher {
       if (this.currentPort !== creds.port || !wsAlive) {
         this.connectWs(creds)
       }
+
+      const phase = await lcuReadOnlyGet<unknown>(creds, '/lol-gameflow/v1/gameflow-phase')
+      if (!this.running) return
+      this.onPhase?.(typeof phase === 'string' ? phase : null, creds)
 
       const session = await lcuReadOnlyGet<RawChampSelectSession>(
         creds,
@@ -246,6 +252,7 @@ export class ReadOnlyLcuWatcher {
         if (ws.readyState === WebSocket.OPEN) {
           // WAMP code 5 = SUBSCRIBE (strictly read-only event subscription)
           ws.send(JSON.stringify([5, 'OnJsonApiEvent_lol-champ-select_v1_session']))
+          ws.send(JSON.stringify([5, 'OnJsonApiEvent_lol-gameflow_v1_gameflow-phase']))
         }
       } catch {
         // ignore
@@ -255,6 +262,10 @@ export class ReadOnlyLcuWatcher {
     ws.on('message', (data) => {
       try {
         const parsed = JSON.parse(data.toString())
+        if (Array.isArray(parsed) && parsed[2]?.uri === '/lol-gameflow/v1/gameflow-phase') {
+          this.onPhase?.(typeof parsed[2].data === 'string' ? parsed[2].data : null, creds)
+          return
+        }
         if (Array.isArray(parsed) && parsed[2]?.data) {
           const evType = parsed[2].eventType
           if (evType === 'Delete') {

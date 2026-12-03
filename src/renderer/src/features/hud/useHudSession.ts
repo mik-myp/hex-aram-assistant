@@ -11,6 +11,7 @@ import type {
 } from '@shared/types'
 import { TEN_BENCH_TEST_IDS } from './hudConstants'
 import { adviceContextKey, hudSessionReducer, INITIAL_HUD_SESSION } from './hudPresentation'
+import { shopItemCopyTip } from '@shared/shopSearch'
 
 export interface CustomScreenshotState {
   url: string
@@ -232,17 +233,14 @@ export function useHudSession() {
   const handleCopyShopItemName = async (name: string): Promise<void> => {
     showActionError(null)
     try {
-      const res = await window.hexbuddy.copyShopItemText(name)
-      const msg =
-        res.restoredAfterSec > 0
-          ? `✓ 已复制「${name}」（${res.restoredAfterSec}秒后还原原剪贴板）`
-          : `✓ 已复制「${name}」，游戏商店 Ctrl+V 秒搜`
+      await window.hexbuddy.copyShopItemText(name)
+      const msg = shopItemCopyTip(name)
       setCopiedItemTip(msg)
       if (copiedTipTimer.current) clearTimeout(copiedTipTimer.current)
       copiedTipTimer.current = setTimeout(() => {
         copiedTipTimer.current = null
         setCopiedItemTip((prev) => (prev === msg ? null : prev))
-      }, 2400)
+      }, 4000)
     } catch { showActionError('复制失败，请重试') }
   }
 

@@ -185,8 +185,8 @@ export function toggleSpatialHud(forceShow?: boolean, userInitiated = false): bo
       }
       if (!runtime.hudWindow.isVisible()) {
         runtime.hudWindow.showInactive()
+        ensureHudTopmost(runtime.hudWindow)
       }
-      ensureHudTopmost(runtime.hudWindow)
       return true
     }
     if (forceShow === false) {
@@ -270,7 +270,7 @@ export function toggleSpatialHud(forceShow?: boolean, userInitiated = false): bo
 
   runtime.hudWindow = hud
   hud.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-  hud.setIgnoreMouseEvents(true, { forward: true })
+  hud.setIgnoreMouseEvents(true)
   // Windows 10 2004+ WDA_EXCLUDEFROMCAPTURE: prevents our own HUD from ever being captured by OCR/GDI!
   if (process.platform === 'win32') {
     try {

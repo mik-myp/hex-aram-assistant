@@ -2,6 +2,7 @@ import type { ArchetypeCard, AugmentMeta, GameLiveState, SeedBundle } from '@sha
 import { evaluateSpecialConflicts, findGoldenAugmentCombo } from './augmentCombos'
 import type { GlobalMatchContext } from './matchContext'
 import { completedItemIds } from './itemConstraints'
+import { smoothWinRate } from '../data/synergyEngine'
 import { classifyCardTraits, type ScoreBucket, type ScoreFactor } from './augmentTraits'
 const clamp = (n: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, n))
 
@@ -17,12 +18,16 @@ export function scoreFactors(bundle: SeedBundle, state: GameLiveState, ctx: Glob
   if (conflict) add(conflict.hardConflict ? 'conflict' : 'conflict', conflict.penaltyPoints, conflict.reason, conflict.tag, 100)
   let comboName: string | undefined
   let comboPartnerName: string | undefined
-  const observed = (bundle.heroAugmentCombos?.[ctx.myHero?.id ?? ''] ?? []).filter(row => row.games >= 500 &&
+  const observed = (bundle.heroAugmentCombos?.[ctx.myHero?.id ?? ''] ?? []).filter(row => row.games >= 100 && row.augmentIds.length === 2 &&
     row.augmentIds.includes(meta.id) && row.augmentIds.every(id => id === meta.id || state.pickedAugmentIds.includes(id)))
     .sort((a, b) => b.games - a.games)[0]
   if (observed) {
-    add('combo', (observed.wins + baseline / 100 * 300) / (observed.games + 300) * 100 - baseline,
-      `同英雄组合观测样本 ${observed.games} 场；相关关系不代表选择收益`, '组合观测参考', 88)
+    const prior = ctx.myHero?.smoothedWinRate ?? baseline / 100
+    const wr = smoothWinRate(observed.wins, observed.games, prior, 200)
+    const label = bundle.componentSources?.[`cn-pair:${ctx.myHero?.id}:${[...observed.augmentIds].sort().join('_')}`]
+      ? '国服实测组合' : '同英雄观测组合'
+    add('combo', clamp((wr - prior) * 45, -2, 2.8),
+      `${label}（${observed.games}场 · ${(wr * 100).toFixed(1)}%胜率）；相关关系不代表选择收益`, '组合观测参考', 88)
     comboName = '已观测组合'
     comboPartnerName = bundle.augments[observed.augmentIds.find(id => id !== meta.id && state.pickedAugmentIds.includes(id)) ?? '']?.name
   } else {
@@ -85,7 +90,7 @@ export function scoreFactors(bundle: SeedBundle, state: GameLiveState, ctx: Glob
   }
   const buckets = { combo: 0, route: 0, team: 0, timing: 0, conflict: 0 }
   for (const factor of factors) buckets[factor.bucket] += factor.deltaPoints
-  buckets.combo = clamp(buckets.combo, -0.5, 2.8)
+  buckets.combo = clamp(buckets.combo, -2, 2.8)
   buckets.route = clamp(buckets.route, -2.5, 1.8)
   buckets.team = clamp(buckets.team, -2, 2)
   buckets.timing = clamp(buckets.timing, -1.5, 1.2)

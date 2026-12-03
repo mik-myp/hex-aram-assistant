@@ -198,6 +198,9 @@ export interface UserPreferences {
   enableThreePickBadges: boolean
   enableFountainStrip: boolean
   autoSyncDataOnBoot: boolean
+  enableCnStatsContribution?: boolean
+  enableCnStatsOverlay?: boolean
+  cnStatsEndpoint?: string
   restoreClipboardAfterCopy: boolean
   ocrEngineMode: OcrEngineMode
   onboardingDismissed: boolean

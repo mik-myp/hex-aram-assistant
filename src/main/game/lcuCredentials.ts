@@ -129,6 +129,9 @@ function getLockfileCandidates(exePath: string): string[] {
     candidates.push(join(localAppData, 'Riot Games', 'League of Legends', 'lockfile'))
     candidates.push(join(localAppData, 'Riot Games', 'Riot Client', 'lockfile'))
   }
+  for (const drive of ['C', 'D', 'E']) {
+    candidates.push(`${drive}:\\WeGameApps\\英雄联盟\\LeagueClient\\lockfile`)
+  }
   return [...new Set(candidates)]
 }
 

@@ -5,12 +5,12 @@ import { logDiag } from '../logger/diagLogger'
 import { runtime } from '../state/runtimeStore'
 import {
   startHudCursorHitTestLoop,
-  stopHudCursorHitTestLoop,
-  syncHudInteractiveFromCursor
+  stopHudCursorHitTestLoop
 } from './hudInteraction'
 
 let lastLeagueForeground = false
 let lastTopmostRaiseAt = 0
+const TOPMOST_KEEPALIVE_MS = 6000
 
 /**
  * Electron 36 strictly requires finite integer bounds for `setBounds` and `getDisplayMatching`.
@@ -54,7 +54,6 @@ export function ensureHudTopmost(win: BrowserWindow | null = runtime.hudWindow):
     if (process.platform === 'win32') {
       raiseWindowTopmostNoActivate(win.getNativeWindowHandle())
     }
-    syncHudInteractiveFromCursor(true)
     lastTopmostRaiseAt = Date.now()
   } catch (err) {
     logDiag('HUD', `ensureHudTopmost guarded error: ${String(err).slice(0, 120)}`)
@@ -88,7 +87,7 @@ export function syncHudBoundsToLeagueWindow(forceRaiseTopmost = false): void {
   lastLeagueForeground = tracked.isForeground
 
   const inActiveSession = Boolean(runtime.latestLive?.inGame || runtime.latestLcu?.inChampSelect)
-  const hasUrgentCards = runtime.gameState.cardSlots.length > 0
+  let shown = false
 
   if (runtime.currentPrefs.autoHideWhenUnfocused && !runtime.manuallyHiddenHud) {
     if (!tracked.isForeground) {
@@ -100,7 +99,7 @@ export function syncHudBoundsToLeagueWindow(forceRaiseTopmost = false): void {
     }
     if (tracked.isForeground && !runtime.hudWindow.isVisible() && inActiveSession) {
       runtime.hudWindow.showInactive()
-      ensureHudTopmost(runtime.hudWindow)
+      shown = true
       startHudCursorHitTestLoop()
     }
   } else if (
@@ -110,7 +109,7 @@ export function syncHudBoundsToLeagueWindow(forceRaiseTopmost = false): void {
     !runtime.hudWindow.isVisible()
   ) {
     runtime.hudWindow.showInactive()
-    ensureHudTopmost(runtime.hudWindow)
+    shown = true
     startHudCursorHitTestLoop()
   }
 
@@ -163,16 +162,15 @@ export function syncHudBoundsToLeagueWindow(forceRaiseTopmost = false): void {
       runtime.hudWindow.setBounds(safeBounds, false)
     }
 
-    const raiseIntervalMs = hasUrgentCards ? 1200 : 2800
-    if (
-      tracked.isForeground &&
-      runtime.hudWindow.isVisible() &&
-      (forceRaiseTopmost ||
-        becameForeground ||
-        changed ||
-        Date.now() - lastTopmostRaiseAt >= raiseIntervalMs)
-    ) {
-      ensureHudTopmost(runtime.hudWindow)
+    if (tracked.isForeground && runtime.hudWindow.isVisible()) {
+      if (shown || forceRaiseTopmost || becameForeground || changed) {
+        ensureHudTopmost(runtime.hudWindow)
+      } else if (Date.now() - lastTopmostRaiseAt >= TOPMOST_KEEPALIVE_MS) {
+        if (process.platform === 'win32') {
+          raiseWindowTopmostNoActivate(runtime.hudWindow.getNativeWindowHandle())
+        }
+        lastTopmostRaiseAt = Date.now()
+      }
     }
   } catch (err) {
     logDiag('HUD', `setBounds guarded error: ${String(err).slice(0, 120)}`)

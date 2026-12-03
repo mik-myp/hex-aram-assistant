@@ -23,9 +23,11 @@ afterEach(() => {
 
 describe('asynchronous native clipboard', () => {
   it('awaits the previous text and restores a string after the timeout', async () => {
-    await copyShopItemWithOptionalRestore('心之钢')
+    expect(await copyShopItemWithOptionalRestore('心之钢')).toEqual({ restoredAfterSec: 20 })
     clipboard.readText.mockResolvedValue('心之钢')
-    await vi.advanceTimersByTimeAsync(10_000)
+    await vi.advanceTimersByTimeAsync(19_999)
+    expect(clipboard.writeText.mock.calls).toEqual([['心之钢']])
+    await vi.advanceTimersByTimeAsync(1)
     expect(clipboard.writeText.mock.calls).toEqual([['心之钢'], ['previous text']])
   })
 
@@ -46,7 +48,7 @@ describe('asynchronous native clipboard', () => {
     await Promise.all([first, second])
     expect(clipboard.writeText.mock.calls).toEqual([['心之钢'], ['无终恨意']])
     clipboard.readText.mockResolvedValue('user copied something else')
-    await vi.advanceTimersByTimeAsync(10_000)
+    await vi.advanceTimersByTimeAsync(20_000)
     expect(clipboard.writeText).toHaveBeenCalledTimes(2)
   })
 
@@ -59,7 +61,7 @@ describe('asynchronous native clipboard', () => {
       text = next
     })
     await copyShopItemWithOptionalRestore('心之钢')
-    await vi.advanceTimersByTimeAsync(10_000)
+    await vi.advanceTimersByTimeAsync(20_000)
     expect(finishRestore).toBeTypeOf('function')
     const nextCopy = copyShopItemWithOptionalRestore('无终恨意')
     await vi.advanceTimersByTimeAsync(0)
@@ -69,7 +71,7 @@ describe('asynchronous native clipboard', () => {
     expect(text).toBe('无终恨意')
   })
 
-  it('preserves the original user clipboard across back-to-back shop item copies within 10s', async () => {
+  it('preserves the original user clipboard across back-to-back shop item copies within 20s', async () => {
     let text = 'original user text'
     clipboard.readText.mockImplementation(async () => text)
     clipboard.writeText.mockImplementation(async (next: string) => { text = next })
@@ -80,7 +82,7 @@ describe('asynchronous native clipboard', () => {
 
     await copyShopItemWithOptionalRestore('灭世者的死亡之帽')
     expect(text).toBe('灭世者的死亡之帽')
-    await vi.advanceTimersByTimeAsync(10_000)
+    await vi.advanceTimersByTimeAsync(20_000)
 
     expect(text).toBe('original user text')
   })

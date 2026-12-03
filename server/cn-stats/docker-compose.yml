@@ -1,0 +1,33 @@
+services:
+  cn-stats:
+    build: .
+    restart: unless-stopped
+    environment:
+      TRUST_PROXY: "1"
+    volumes:
+      - stats-data:/var/lib/cn-stats
+      - stats-public:/app/public/stats
+    # No host port: only Caddy on the private Compose network can reach 8787.
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+  caddy:
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      cn-stats:
+        condition: service_healthy
+volumes:
+  stats-data:
+  stats-public:
+  caddy-data:
+  caddy-config:

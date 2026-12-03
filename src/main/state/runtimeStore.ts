@@ -20,6 +20,9 @@ import type {
   WindowBoundsRect
 } from '@shared/types'
 import { DataSyncService } from '../data/syncService'
+import { CnStatsCollector } from '../data/cnStatsCollector'
+import { lcuReadOnlyGet } from '../game/lcuWatcher'
+import { hasActiveGameWindow } from '../game/windowTracker'
 import type { LcuChampSelectSnapshot, ReadOnlyLcuWatcher } from '../game/lcuWatcher'
 import type { LiveMatchSnapshot, ReadOnlyLiveWatcher } from '../game/liveWatcher'
 import { createMidGameRecoveryState, type MidGameRecoveryState } from '../game/midGameRecovery'
@@ -107,6 +110,21 @@ export const runtime = {
   currentPrefs: { ...DEFAULT_USER_PREFERENCES } as UserPreferences
 }
 
+export const cnStatsCollector = new CnStatsCollector({
+  statePath: () => join(app.getPath('userData'), 'cn-stats-state.json'),
+  preferences: () => runtime.currentPrefs, read: lcuReadOnlyGet, development: () => !app.isPackaged,
+  networkBlocked: () => runtime.isQuitting || runtime.latestLive?.inGame === true || runtime.gameState.connectionMode === 'live-in-game' ||
+    process.platform === 'win32' && hasActiveGameWindow(),
+  log: message => logDiag('CN-STATS', message)
+})
+
+export async function initCnStats(): Promise<void> {
+  await cnStatsCollector.init()
+  syncService.configureCnStats({ directory: app.getPath('userData'), preferences: () => runtime.currentPrefs,
+    canSync: () => cnStatsCollector.canSync(), development: !app.isPackaged, onUpdated: broadcastCatalogUpdated,
+    log: () => logDiag('CN-STATS', '国服统计暂不可用，继续使用本地数据') })
+}
+
 function getSettingsPath(): string {
   return join(app.getPath('userData'), 'hexbuddy-settings.json')
 }
@@ -180,10 +198,15 @@ async function persistSettings(
 }
 
 async function persistPrefs(next: Partial<UserPreferences>): Promise<UserPreferences> {
+  const previousPrefs = runtime.currentPrefs
   const prevLaunch = Boolean(runtime.currentPrefs.launchAtLogin)
   const prefs = sanitizeUserPreferences({ ...runtime.currentPrefs, ...next })
   await writeConfigAtomically(getPrefsPath(), prefs)
   runtime.currentPrefs = prefs
+  cnStatsCollector.preferencesChanged(previousPrefs)
+  if (prefs.enableCnStatsOverlay !== previousPrefs.enableCnStatsOverlay || prefs.cnStatsEndpoint !== previousPrefs.cnStatsEndpoint) {
+    await syncService.cnPreferencesChanged()
+  }
 
   if (app.isPackaged && Boolean(runtime.currentPrefs.launchAtLogin) !== prevLaunch) {
     try {

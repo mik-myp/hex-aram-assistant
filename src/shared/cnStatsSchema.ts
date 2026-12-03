@@ -1,0 +1,61 @@
+import type { CnStatsOverlay, SanitizedMayhemMatch, SanitizedParticipant } from './cnStatsTypes'
+
+export const cnRecord = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v)
+export const cnId = (v: unknown): v is string => typeof v === 'string' && /^[1-9]\d{0,6}$/.test(v)
+const uint = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
+const patch = (v: unknown): v is string => typeof v === 'string' && /^\d{2}\.\d{1,2}$/.test(v)
+const exact = (v: Record<string, unknown>, keys: string[]) => Object.keys(v).length === keys.length && keys.every(k => Object.hasOwn(v, k))
+const ids = (v: unknown, max: number): v is string[] => Array.isArray(v) && v.length <= max && v.every(cnId)
+const counts = (games: unknown, wins: unknown, max = Number.MAX_SAFE_INTEGER) => uint(games) && uint(wins) && wins <= games && games <= max
+
+export function validCnParticipant(v: unknown): v is SanitizedParticipant {
+  return cnRecord(v) && exact(v, ['teamId', 'championId', 'win', 'spells', 'items', 'augments']) &&
+    (v.teamId === 100 || v.teamId === 200) && cnId(v.championId) && typeof v.win === 'boolean' &&
+    ids(v.spells, 2) && v.spells.length === 2 && ids(v.items, 6) && ids(v.augments, 6) &&
+    new Set(v.augments).size === v.augments.length
+}
+
+/** Reject unknown fields at the boundary, including accidentally persisted PII. */
+export function parseSanitizedMatch(v: unknown): SanitizedMayhemMatch | null {
+  if (!cnRecord(v) || !exact(v, ['schemaVersion', 'matchHash', 'patch', 'queueId', 'gameMode', 'mapId',
+    'gameDurationSec', 'gameCreationBucket', 'participants']) || v.schemaVersion !== 1 || !patch(v.patch) ||
+    v.queueId !== 2400 || v.gameMode !== 'KIWI' || v.mapId !== 12 || typeof v.matchHash !== 'string' ||
+    !/^[a-f0-9]{64}$/.test(v.matchHash) || !uint(v.gameCreationBucket) || v.gameCreationBucket === 0 ||
+    v.gameCreationBucket > 100_000_000 || !uint(v.gameDurationSec) || v.gameDurationSec < 300 || v.gameDurationSec > 7200 ||
+    !Array.isArray(v.participants) || v.participants.length !== 10 || !v.participants.every(validCnParticipant)) return null
+  const players = v.participants
+  const a = players.filter(p => p.teamId === 100), b = players.filter(p => p.teamId === 200)
+  if (a.length !== 5 || b.length !== 5 || a[0].win === b[0].win ||
+    [a, b].some(team => team.some(p => p.win !== team[0].win) || new Set(team.map(p => p.championId)).size !== 5) ||
+    players.filter(p => p.augments.length > 0).length < 8) return null
+  return v as unknown as SanitizedMayhemMatch
+}
+
+/** Identical canonical wire encoding is independently implemented by the isolated server. */
+export function cnMatchFingerprintInput(match: Omit<SanitizedMayhemMatch, 'matchHash'>): string {
+  const rows = match.participants.map(p => [p.teamId, p.championId, Number(p.win),
+    [...p.spells].sort().join('+'), [...p.items].sort().join(','), p.augments.join(',')].join('|')).sort()
+  return [`v1|${match.patch}|${match.gameDurationSec}|${match.gameCreationBucket}`, ...rows].join('\n')
+}
+
+export function parseCnStatsOverlay(v: unknown): CnStatsOverlay | null {
+  if (!cnRecord(v) || v.schemaVersion !== 1 || !patch(v.patch) || typeof v.generatedAt !== 'string' ||
+    !/^\d{4}-\d\d-\d\dT/.test(v.generatedAt) || !Number.isFinite(Date.parse(v.generatedAt)) ||
+    !uint(v.matchesCount) || v.matchesCount > 100_000_000 || v.playerSamples !== v.matchesCount * 10) return null
+  const max = v.matchesCount * 2 // The same champion may appear on both teams.
+  const map = (value: unknown, check: (row: unknown) => boolean) => cnRecord(value) && Object.keys(value).length <= 1000 &&
+    Object.entries(value).every(([id, row]) => cnId(id) && check(row))
+  const list = (value: unknown, check: (row: unknown) => boolean) => Array.isArray(value) && value.length <= 20_000 && value.every(check)
+  const triples = (value: unknown, spell = false) => list(value, row => Array.isArray(row) && row.length === 3 &&
+    (spell ? typeof row[0] === 'string' && /^[1-9]\d{0,6}_[1-9]\d{0,6}$/.test(row[0]) : cnId(row[0])) && counts(row[1], row[2], max)) &&
+    new Set((value as unknown[][]).map(row => row[0])).size === (value as unknown[]).length
+  if (!map(v.heroes, row => Array.isArray(row) && row.length === 2 && counts(row[0], row[1], max)) ||
+    !map(v.heroAugments, row => triples(row)) || !map(v.heroBoots, row => triples(row)) ||
+    !map(v.heroItems, row => triples(row)) || !map(v.heroSpells, row => triples(row, true)) ||
+    !map(v.heroAugmentStages, row => cnRecord(row) && Object.entries(row).every(([stage, rows]) => /^[1-4]$/.test(stage) && triples(rows))) ||
+    !map(v.heroAugmentCombos, row => list(row, r => cnRecord(r) && ids(r.augmentIds, 2) && r.augmentIds.length === 2 &&
+      new Set(r.augmentIds).size === 2 && counts(r.games, r.wins, max))) ||
+    !map(v.coreBuilds, row => list(row, r => cnRecord(r) && ids(r.items, 3) && r.items.length === 3 &&
+      new Set(r.items).size === 3 && counts(r.games, r.wins, max)))) return null
+  return v as unknown as CnStatsOverlay
+}

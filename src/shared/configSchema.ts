@@ -7,6 +7,7 @@ import type {
   UiFontScale,
   UserPreferences
 } from './types'
+import { DEFAULT_CN_STATS_ENDPOINT, parseCnStatsEndpoint } from './cnStatsEndpoint'
 
 export const CURRENT_CONFIG_SCHEMA_VERSION = 3
 
@@ -30,6 +31,9 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   enableThreePickBadges: true,
   enableFountainStrip: true,
   autoSyncDataOnBoot: true,
+  enableCnStatsContribution: false,
+  enableCnStatsOverlay: true,
+  cnStatsEndpoint: DEFAULT_CN_STATS_ENDPOINT,
   restoreClipboardAfterCopy: false,
   ocrEngineMode: 'auto',
   onboardingDismissed: false,
@@ -172,6 +176,9 @@ export function sanitizeUserPreferences(raw: unknown): UserPreferences {
       DEFAULT_USER_PREFERENCES.enableFountainStrip
     ),
     autoSyncDataOnBoot: asBool(src.autoSyncDataOnBoot, DEFAULT_USER_PREFERENCES.autoSyncDataOnBoot),
+    enableCnStatsContribution: asBool(src.enableCnStatsContribution, false),
+    enableCnStatsOverlay: asBool(src.enableCnStatsOverlay, true),
+    cnStatsEndpoint: parseCnStatsEndpoint(src.cnStatsEndpoint, true) ?? DEFAULT_CN_STATS_ENDPOINT,
     restoreClipboardAfterCopy: asBool(
       src.restoreClipboardAfterCopy,
       DEFAULT_USER_PREFERENCES.restoreClipboardAfterCopy
@@ -262,6 +269,8 @@ export function parseConfigBackupJson(jsonText: string): { prefs: UserPreference
   const rawSettings = isPlainObject(parsed.settings) ? parsed.settings : {}
 
   const prefs = sanitizeUserPreferences(rawPrefs)
+  // Importing a backup never constitutes fresh consent to contribute from this installation.
+  prefs.enableCnStatsContribution = false
   const settings = sanitizeAppSettings(rawSettings)
   return { prefs, settings }
 }

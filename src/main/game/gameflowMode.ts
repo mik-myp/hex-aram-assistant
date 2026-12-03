@@ -53,8 +53,9 @@ function fresh(evidence: GameflowModeEvidence | null, now: number): evidence is 
 export function assessChampSelectMode(
   evidence: GameflowModeEvidence | null, gameId: unknown, now = Date.now()
 ): GameModeSupport {
-  if (!fresh(evidence, now) || evidence.phase !== 'ChampSelect' || evidence.customGame !== false ||
-      !evidence.gameId || evidence.gameId !== positiveId(gameId)) return unknownGameMode()
+  if (!fresh(evidence, now) || evidence.phase !== 'ChampSelect' || evidence.customGame !== false) return unknownGameMode()
+  const sessionGameId = positiveId(gameId)
+  if (sessionGameId !== null && evidence.gameId !== null && sessionGameId !== evidence.gameId) return unknownGameMode()
   return classify(evidence)
 }
 

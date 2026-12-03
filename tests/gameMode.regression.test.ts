@@ -91,6 +91,23 @@ describe('current-match mode admission', () => {
     expect(assessChampSelectMode(current, 124, now).status).toBe('unknown')
     expect(assessChampSelectMode(evidence(), 123, now).status).toBe('unknown')
   })
+  it.each([undefined, 0, null, '0'])('WIN-P0-3 admits CN champion select with session gameId=%s', gameId => {
+    const current = { ...evidence(), phase: 'ChampSelect' }
+    expect(assessChampSelectMode(current, gameId, now)).toMatchObject({
+      status: 'supported', queueId: 2400, gameId: '123'
+    })
+    expect(assessChampSelectMode({ ...current, gameId: null }, gameId, now).status).toBe('supported')
+  })
+  it('keeps fresh phase, custom-game and queue checks when champ-select IDs are missing', () => {
+    const current = { ...evidence(), phase: 'ChampSelect' }
+    for (const invalid of [null, evidence(), { ...current, observedAt: now - 6001 },
+      { ...current, observedAt: now + 1 }, { ...current, customGame: true }, { ...current, customGame: null }]) {
+      expect(assessChampSelectMode(invalid, undefined, now).status).toBe('unknown')
+    }
+    expect(assessChampSelectMode({ ...current, queueId: 450 }, 0, now).status).toBe('unsupported')
+    expect(assessChampSelectMode(current, 124, now).status).toBe('unknown')
+    expect(assessChampSelectMode({ ...current, gameId: null }, 123, now).status).toBe('supported')
+  })
   it.each([null, [], {}, { phase: 'InProgress', gameData: { queue: { id: '2400' } } },
     { phase: 'InProgress', gameData: { queue: { id: NaN } } }])('rejects malformed external mode data', input => {
     expect(parseGameflowMode(input, now)).toBeNull()

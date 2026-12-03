@@ -33,12 +33,13 @@ export function planDynamicItems(bundle: SeedBundle, state: GameLiveState, guide
       reason: '克制敌方物理菜刀队普攻'
     }
   } else if (customRoute && bundle.items[route.bootId]) {
-    recommendedShoe = { itemId: route.bootId, owned: ownedSet.has(route.bootId), reason: `配合${route.title}` }
+    const cnBoot = myHero && bundle.componentSources?.[`cn-boots:${myHero.id}`] && myHero.topShoes?.some(row => row.itemId === route.bootId)
+    recommendedShoe = { itemId: route.bootId, owned: ownedSet.has(route.bootId), reason: `配合${route.title}${cnBoot ? ' · 国服海斗实测常见鞋' : ''}` }
   } else if (myHero?.topShoes?.[0] && bundle.items[myHero.topShoes[0].itemId]) {
     recommendedShoe = {
       itemId: myHero.topShoes[0].itemId,
       owned: ownedSet.has(myHero.topShoes[0].itemId),
-      reason: '同版本 Mayhem 装备池·常见鞋参考'
+      reason: bundle.componentSources?.[`cn-boots:${myHero.id}`] ? '国服海斗实测常见鞋' : '同版本 Mayhem 装备池·常见鞋参考'
     }
   } else if (bundle.items[route.bootId]) {
     recommendedShoe = {

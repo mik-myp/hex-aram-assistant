@@ -1,0 +1,6 @@
+data/*.db*
+public/
+dist/
+node_modules/
+Caddyfile
+backups/

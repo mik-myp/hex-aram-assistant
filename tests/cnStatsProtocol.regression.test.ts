@@ -1,0 +1,63 @@
+import { execFile } from 'node:child_process'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { promisify } from 'node:util'
+import { describe, expect, it } from 'vitest'
+import { sanitizeLcuMatchDetail } from '../src/main/data/cnStatsSanitizer'
+import { parseCnStatsOverlay } from '../src/shared/cnStatsSchema'
+import { mergeCnOverlayIntoBundle } from '../src/main/data/cnOverlayFusion'
+import { parseSeedBundle } from '../src/shared/seedBundleSchema'
+import { rawCnMatch } from './helpers/cnStatsFixtures'
+import { readSeedBundle } from './helpers/regressionFixtures'
+
+describe('independent client/server wire contract', () => {
+  it('round-trips real sanitized payloads through the isolated service, SQLite and aggregator back into client fusion', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'cn-protocol-'))
+    const raw = rawCnMatch(), matches = []
+    for (let index = 0; index < 120; index++) {
+      raw.gameDuration = 1300 + index
+      matches.push(sanitizeLcuMatchDetail(raw))
+    }
+    const serviceUrl = pathToFileURL(resolve('server/cn-stats/src/server.ts')).href
+    const aggregatorUrl = pathToFileURL(resolve('server/cn-stats/src/aggregator.ts')).href
+    const script = `
+      import { createCnStatsServer } from ${JSON.stringify(serviceUrl)};
+      import { aggregate } from ${JSON.stringify(aggregatorUrl)};
+      import { readFile } from 'node:fs/promises';
+      const directory = process.argv[1];
+      const matches = JSON.parse(await readFile(directory + '/input.json', 'utf8'));
+      const service = createCnStatsServer({ host: '127.0.0.1', port: 0, dbPath: directory + '/matches.db',
+        outDir: directory + '/stats', trustProxy: true, aggregateIntervalMs: 1800000 });
+      await new Promise(resolve => service.server.listen(0, '127.0.0.1', resolve));
+      try {
+        const base = 'http://127.0.0.1:' + service.server.address().port;
+        for (let i = 0; i < matches.length; i++) {
+          const client = '12345678-1234-4234-8234-' + String(Math.floor(i / 40)).padStart(12, '0');
+          const r = await fetch(base + '/api/v1/matches/ingest', { method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-HexBuddy-Client': client, 'X-Real-IP': '192.0.2.' + (i + 1) },
+            body: JSON.stringify(matches[i]) });
+          if (r.status !== 200) throw new Error('Ingest failed: ' + r.status);
+        }
+        await aggregate(service.db, directory + '/stats');
+        const response = await fetch(base + '/api/v1/stats/latest.json');
+        console.log(await response.text());
+      } finally { await service.close(); }
+    `
+    try {
+      await writeFile(join(directory, 'input.json'), JSON.stringify(matches))
+      const output = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', script, directory],
+        { timeout: 15_000, maxBuffer: 4_000_000 })
+      const overlay = parseCnStatsOverlay(JSON.parse(output.stdout))
+      expect(overlay).not.toBeNull()
+      expect(overlay?.matchesCount).toBe(120)
+      const base = readSeedBundle(), merged = mergeCnOverlayIntoBundle(base, overlay)
+      expect(merged).not.toBe(base)
+      expect(merged.heroAugmentStages?.['22']?.['1']).toEqual([['1048', 120, 120]])
+      expect(merged.heroAugmentCombos?.['22']?.some(pair => pair.games === 120)).toBe(true)
+      expect(merged.heroes['22'].topShoes?.[0].itemId).toBe('3006')
+      expect(parseSeedBundle(merged)).not.toBeNull()
+    } finally { await rm(directory, { recursive: true, force: true }) }
+  })
+})

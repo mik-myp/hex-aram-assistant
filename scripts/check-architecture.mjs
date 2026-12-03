@@ -1,5 +1,5 @@
 import { readdir, readFile } from 'node:fs/promises'
-import { join, relative, resolve } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 import ts from 'typescript'
 
 const ROOT_DIR = process.cwd()
@@ -91,6 +91,14 @@ for (const absPath of files) {
 
   const { hasExplicitAny, accessesHexbuddyGlobal, specifiers } = inspectAst(relPath, raw)
 
+  if (specifiers.some(s => s.includes('server/cn-stats') ||
+    (s.startsWith('.') && relative(ROOT_DIR, resolve(dirname(absPath), s)).replace(/\\/g, '/').startsWith('server/')))) {
+    errors.push(`[服务隔离违规] ${relPath} 禁止导入独立服务端`)
+  }
+  if (relPath.endsWith('/CnStatsPrivacySection.tsx') && lineCount > 150) {
+    errors.push(`[行数超限] 隐私组件 ${relPath} 必须 ≤ 150 行`)
+  }
+
   // 2. Zero Explicit `any` Enforcement (AST-backed)
   if (hasExplicitAny) {
     errors.push(`[类型违规] ${relPath} 检测到显式 any，请改用具体类型或 unknown + 类型守卫`)
@@ -119,6 +127,20 @@ for (const absPath of files) {
   }
 }
 
+const serverRoot = resolve(ROOT_DIR, 'server/cn-stats/src')
+const serverFiles = await collectSourceFiles(serverRoot)
+for (const absPath of serverFiles) {
+  const relPath = relative(ROOT_DIR, absPath).replace(/\\/g, '/')
+  const raw = await readFile(absPath, 'utf-8')
+  const { hasExplicitAny, specifiers } = inspectAst(relPath, raw)
+  if (hasExplicitAny) errors.push(`[类型违规] ${relPath} 检测到显式 any`)
+  if (raw.split(/\r?\n/).length > MODULE_MAX_LINES) errors.push(`[行数超限] ${relPath} 必须 ≤ ${MODULE_MAX_LINES} 行`)
+  if (specifiers.some(s => /^(electron|@shared|@renderer|@\/)/.test(s) ||
+    (s.startsWith('.') && !resolve(dirname(absPath), s).startsWith(`${serverRoot}/`)))) {
+    errors.push(`[服务隔离违规] ${relPath} 只能引用独立服务端内部模块`)
+  }
+}
+
 for (const w of warnings) {
   console.warn(`⚠️  ${w}`)
 }
@@ -132,5 +154,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  `✓ 架构与代码规范门禁通过（已扫描 ${files.length} 个源码文件 · 单文件全部 ≤ ${MODULE_MAX_LINES} 行 · 0 分层违规 · 0 any）`
+  `✓ 架构与代码规范门禁通过（已扫描 ${files.length + serverFiles.length} 个源码文件 · 单文件全部 ≤ ${MODULE_MAX_LINES} 行 · 0 分层违规 · 0 any）`
 )

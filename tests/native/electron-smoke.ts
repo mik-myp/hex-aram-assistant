@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { app, BrowserWindow, clipboard, globalShortcut, nativeImage, screen, session } from 'electron'
+import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, nativeImage, screen, session } from 'electron'
 import { registerIpcHandlers } from '../../src/main/ipc/registerIpcHandlers'
 import { broadcastGameState, runtime, syncService } from '../../src/main/state/runtimeStore'
 import { unknownGameMode } from '../../src/shared/gameMode'
@@ -11,6 +11,9 @@ import { getWin32, loadKoffiSafe } from '../../src/main/game/win32Native'
 import { registerGlobalShortcuts } from '../../src/main/shortcuts/shortcutManager'
 import { terminateOcrWorker } from '../../src/main/ocr/augmentOcr'
 import { tryWindowsNativeOcrOnBuffer } from '../../src/main/ocr/winrtOcrAdapter'
+import { copyShopItemWithOptionalRestore } from '../../src/main/state/shopClipboard'
+import { stopHudCursorHitTestLoop } from '../../src/main/window/hudInteraction'
+import { shopItemCopyTip } from '../../src/shared/shopSearch'
 
 const reportDir = process.env.HEXBUDDY_QA_DIR || resolve('.qa/native-smoke')
 const checks: Array<{ name: string; status: 'passed' | 'failed' | 'skipped'; detail?: string }> = []
@@ -26,7 +29,7 @@ const shortcutHandlers = { onToggleHud: () => {}, onManualOcr: () => {} }
 
 async function check(name: string, run: () => Promise<void> | void): Promise<void> {
   try { await run(); checks.push({ name, status: 'passed' }) }
-  catch (error) { checks.push({ name, status: 'failed', detail: String(error) }); throw error }
+  catch (error) { checks.push({ name, status: 'failed', detail: error instanceof Error ? error.stack : String(error) }); throw error }
 }
 async function evaluate<T>(window: BrowserWindow, code: string): Promise<T> {
   return await window.webContents.executeJavaScript(code) as T
@@ -38,10 +41,20 @@ async function waitFor(window: BrowserWindow, expression: string): Promise<void>
     await new Promise((done) => setTimeout(done, 40))
   }
 }
+async function clickHudButton(hud: BrowserWindow, selector: string): Promise<void> {
+  stopHudCursorHitTestLoop()
+  await evaluate(hud, 'window.hexbuddy.setHudInteractive(true)')
+  const point = await evaluate<{ x: number; y: number }>(hud,
+    `(()=>{const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()`)
+  hud.webContents.sendInputEvent({ type: 'mouseMove', ...point })
+  hud.webContents.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...point })
+  hud.webContents.sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, ...point })
+}
 function createWindow(hud: boolean): BrowserWindow {
   const window = new BrowserWindow({
     title: hud ? 'HexBuddy Native QA HUD' : 'HexBuddy Native QA',
     width: 1280, height: 720, show: false, frame: !hud, transparent: hud,
+    focusable: !hud,
     backgroundColor: hud ? '#00000000' : '#070B12',
     webPreferences: { preload: resolve('out/preload/index.js'), sandbox: false, contextIsolation: true }
   })
@@ -76,6 +89,32 @@ async function run(): Promise<void> {
     assert.ok(info.heroes > 0)
     assert.equal(info.requireType, 'undefined')
   })
+  await check('CN stats privacy UI defaults, opt-in, preview and local-record clearing through real IPC', async () => {
+    await evaluate(main, "Array.from(document.querySelectorAll('[role=tab]')).find(el=>el.textContent.includes('助手设置')).click()")
+    await waitFor(main, "document.body.innerText.includes('助手设置中心')")
+    await evaluate(main, "Array.from(document.querySelectorAll('button')).find(el=>el.textContent.includes('攻略偏好与数据口径')).click()")
+    const selector = "[role=switch][aria-label='匿名贡献我的海斗对局统计']"
+    await waitFor(main, `document.querySelector(${JSON.stringify(selector)})`)
+    assert.equal(await evaluate(main, `document.querySelector(${JSON.stringify(selector)}).getAttribute('aria-checked')`), 'false')
+    assert.equal(await evaluate(main, "document.querySelector('[role=switch][aria-label=使用国服海斗众包统计增强]').getAttribute('aria-checked')"), 'true')
+    await evaluate(main, `document.querySelector(${JSON.stringify(selector)}).click()`)
+    await waitFor(main, `document.querySelector(${JSON.stringify(selector)}).getAttribute('aria-checked') === 'true'`)
+    assert.equal(runtime.currentPrefs.enableCnStatsContribution, true)
+    await waitFor(main, `!document.querySelector(${JSON.stringify(selector)}).disabled`)
+    await evaluate(main, "Array.from(document.querySelectorAll('button')).find(el=>el.textContent.includes('预览最近一条脱敏 JSON')).click()")
+    await waitFor(main, "document.querySelector('[aria-label=\"脱敏上传 JSON\"]')")
+    await waitFor(main, `!document.querySelector(${JSON.stringify(selector)}).disabled`)
+    await evaluate(main, "Array.from(document.querySelectorAll('button')).find(el=>el.textContent.includes('关闭贡献并清理本地记录')).click()")
+    await waitFor(main, `document.querySelector(${JSON.stringify(selector)}).getAttribute('aria-checked') === 'false'`)
+    assert.equal(runtime.currentPrefs.enableCnStatsContribution, false)
+    const status = await evaluate<{ totalContributedMatches: number; lastPreviewMatch: unknown }>(main, 'window.hexbuddy.getCnStatsStatus()')
+    assert.equal(status.totalContributedMatches, 0)
+    assert.equal(status.lastPreviewMatch, null)
+    main.showInactive()
+    await evaluate(main, `document.querySelector(${JSON.stringify(selector)}).scrollIntoView({block:'center'})`)
+    await evaluate(main, 'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+    await writeFile(join(reportDir, 'cn-stats-privacy.png'), (await main.webContents.capturePage()).toPNG())
+  })
   await check('Koffi native module and platform bindings', () => {
     assert.ok(loadKoffiSafe(), 'Koffi could not load in this Electron runtime')
     if (process.platform === 'win32') assert.ok(getWin32(), 'Win32 function binding failed')
@@ -96,7 +135,7 @@ async function run(): Promise<void> {
   runtime.gameState = createSimulatorScene('level-7-pick', syncService.getBundle())
   await check('transparent HUD + three card production components', async () => {
     hud.setAlwaysOnTop(true, 'screen-saver')
-    hud.setIgnoreMouseEvents(true, { forward: true })
+    hud.setIgnoreMouseEvents(true)
     hud.setIgnoreMouseEvents(false)
     if (process.platform === 'win32') hud.setContentProtection(true)
     await hud.loadFile(resolve('out/renderer/index.html'), { hash: 'mini' })
@@ -115,6 +154,57 @@ async function run(): Promise<void> {
     assert.equal(image.isEmpty(), false, 'HUD capture must contain actual pixels')
     assert.deepEqual(image.getSize(), { width, height })
     await writeFile(join(reportDir, 'hud.png'), image.toPNG())
+  })
+  await check('nonfocusable HUD copy click, pinyin toast, manual drawer and capture masks (clipboard IPC stubbed)', async () => {
+    const copied: string[] = []
+    ipcMain.removeHandler('system:copy-shop-item')
+    ipcMain.handle('system:copy-shop-item', (_event, name: string) => { copied.push(name); return { restoredAfterSec: 20 } })
+    try {
+      runtime.gameState = { ...createSimulatorScene('fountain-buy', syncService.getBundle()),
+        myHeroId: '22', currentGold: 1400, currentItemIds: [], pickedAugmentIds: [] }
+      broadcastGameState()
+      const capsule = '[data-hud-role=top-capsule]'
+      const itemButton = `${capsule} button[title*="点击复制"]`
+      await waitFor(hud, `document.querySelector(${JSON.stringify(itemButton)})`)
+      assert.equal(hud.isFocusable(), false)
+      assert.equal(await evaluate(hud, "document.querySelectorAll('[data-hud-role=shopping-panel]').length"), 0)
+      assert.equal(await evaluate(hud, `document.querySelector('${capsule}').parentElement.querySelectorAll('input').length`), 0)
+      assert.equal(await evaluate(hud, `document.querySelector('${capsule}').getAttribute('data-hud-capture-mask')`), '1')
+      assert.match(await evaluate<string>(hud, `document.querySelector('${capsule}').innerText`), /· [a-z]{2,}/)
+      // Exercise the real hover IPC synchronously, then Chromium's mouse click without giving the HUD focus.
+      await clickHudButton(hud, itemButton)
+      await waitFor(hud, "document.querySelector('[role=status]')?.innerText.includes('商店若不能粘贴可直接输入')")
+      assert.equal(copied.length, 1)
+      assert.equal(await evaluate(hud, "document.querySelector('[role=status]').innerText"), shopItemCopyTip(copied[0]))
+      assert.equal(await evaluate(hud, "document.querySelectorAll('[data-hud-role=shopping-panel]').length"), 0)
+      await writeFile(join(reportDir, 'hud-copy-toast.png'), (await hud.webContents.capturePage()).toPNG())
+      await evaluate(hud, "document.querySelector('[aria-label=展开出装]').click()")
+      await waitFor(hud, "document.querySelector('[data-hud-role=shopping-panel]')")
+      assert.equal(await evaluate(hud, "document.querySelector('[data-hud-role=shopping-panel]').getAttribute('data-hud-capture-mask')"), '1')
+      await waitFor(hud, "document.querySelector('[data-hud-role=buy-now-component]')")
+      await clickHudButton(hud, '[data-hud-role=buy-now-component]')
+      await waitFor(hud, "document.querySelector('[role=status]')?.innerText.includes('商店若不能粘贴可直接输入')")
+      assert.equal(copied.length, 2)
+      assert.equal(await evaluate(hud, "document.querySelector('[role=status]').innerText"), shopItemCopyTip(copied[1]))
+      await writeFile(join(reportDir, 'hud-shopping-drawer.png'), (await hud.webContents.capturePage()).toPNG())
+      await evaluate(hud, "document.querySelector('[aria-label=收起出装]').click()")
+      for (const isDead of [false, true, false, true]) {
+        runtime.gameState = { ...runtime.gameState, isDead }
+        broadcastGameState()
+        await waitFor(hud, "document.querySelector('[aria-label=展开出装]')")
+        assert.equal(await evaluate(hud, "document.querySelectorAll('[data-hud-role=shopping-panel]').length"), 0)
+      }
+      await evaluate(hud, "document.querySelector('[aria-label=展开出装]').click()")
+      await waitFor(hud, "document.querySelector('[data-hud-role=shopping-panel]')")
+      runtime.gameState = createSimulatorScene('level-7-pick', syncService.getBundle())
+      broadcastGameState()
+      await waitFor(hud, "document.querySelectorAll('[data-hud-card-slot]').length === 3")
+      assert.equal(await evaluate(hud, "document.querySelectorAll('[data-hud-role=shopping-panel]').length"), 0)
+      assert.equal(await evaluate(hud, `document.querySelector('${capsule}').parentElement.style.right`), '12px')
+    } finally {
+      ipcMain.removeHandler('system:copy-shop-item')
+      ipcMain.handle('system:copy-shop-item', (_event, name: string) => copyShopItemWithOptionalRestore(name))
+    }
   })
   await check('real desktop display metadata', () => {
     assert.ok(screen.getAllDisplays().every((display) => display.scaleFactor > 0 && display.bounds.width > 0))

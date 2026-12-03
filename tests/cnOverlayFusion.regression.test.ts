@@ -1,0 +1,94 @@
+import { describe, expect, it } from 'vitest'
+import { fuseCnCounts, mergeCnOverlayIntoBundle } from '../src/main/data/cnOverlayFusion'
+import { parseCnStatsOverlay } from '../src/shared/cnStatsSchema'
+import { parseSeedBundle } from '../src/shared/seedBundleSchema'
+import { buildHeroDetailGuide } from '../src/main/data/synergyEngine'
+import { scoringBaseline } from '../src/main/ai/scoringBaseline'
+import { scoreFactors } from '../src/main/ai/augmentScoreFactors'
+import { analyzeMatchContext } from '../src/main/ai/matchContext'
+import { planDynamicItems } from '../src/main/ai/dynamicItemPlanner'
+import { makeGameState, readSeedBundle } from './helpers/regressionFixtures'
+import { cnOverlay } from './helpers/cnStatsFixtures'
+
+describe('CN empirical Bayes fusion and recommendation consumers', () => {
+  it('returns the identical base on patch mismatch, null, fewer than ten matches, or a different cohort', () => {
+    const base = readSeedBundle()
+    expect(mergeCnOverlayIntoBundle(base, null)).toBe(base)
+    expect(mergeCnOverlayIntoBundle(base, cnOverlay('16.22'))).toBe(base)
+    expect(mergeCnOverlayIntoBundle(base, { ...cnOverlay(), matchesCount: 9, playerSamples: 90 })).toBe(base)
+    const high = { ...base, meta: { ...base.meta, activeBand: 'high' as const } }
+    expect(mergeCnOverlayIntoBundle(high, cnOverlay())).toBe(high)
+    const chaos = { ...base, meta: { ...base.meta, mode: 'chaos' } }
+    expect(mergeCnOverlayIntoBundle(chaos, cnOverlay())).toBe(chaos)
+  })
+  it('activates real stage evidence at 30 and disables handwritten early/late timing rules', () => {
+    const base = readSeedBundle(), overlay = cnOverlay()
+    base.augments['1205'] = { ...base.augments['1205'], desc: '任务：永久叠加法术强度' }
+    overlay.heroAugmentStages = { '22': { '4': [['1205', 30, 27], ['1048', 29, 29]] } }
+    const bundle = mergeCnOverlayIntoBundle(base, overlay), state = makeGameState({ myHeroId: '22', currentLevel: 15 })
+    const guide = buildHeroDetailGuide(bundle, '22')!, ctx = analyzeMatchContext(bundle, state, '22')
+    const without = scoringBaseline(base, state, '22', '1205', guide)
+    const withStage = scoringBaseline(bundle, state, '22', '1205', guide)
+    expect(withStage.hasStage).toBe(true)
+    expect(withStage.baseline).toBeGreaterThan(without.baseline)
+    expect(scoreFactors(bundle, state, ctx, bundle.augments['1205'], withStage.baseline, withStage.hasStage).buckets.timing).toBe(0)
+    expect(bundle.heroAugmentStages?.['22']?.['4']?.some(row => row[0] === '1048')).toBe(false)
+    expect(base.heroAugmentStages).toBeUndefined()
+  })
+  it.each([[1000, 1000, 2.8], [1000, 0, -2]] as const)('uses CN pairs at 100+ samples and clamps the combo bucket (%i/%i)', (games, wins, expected) => {
+    const base = readSeedBundle(), overlay = cnOverlay()
+    base.heroes['22'] = { ...base.heroes['22'], smoothedWinRate: 0.5 }
+    overlay.heroAugmentCombos = { '22': [{ augmentIds: ['1048', '1205'], games, wins }] }
+    const bundle = mergeCnOverlayIntoBundle(base, overlay)
+    const state = makeGameState({ myHeroId: '22', pickedAugmentIds: ['1048'] }), ctx = analyzeMatchContext(bundle, state, '22')
+    const result = scoreFactors(bundle, state, ctx, bundle.augments['1205'], 50, false)
+    expect(result.buckets.combo).toBe(expected)
+    expect(result.factors.some(f => f.reason.includes(`国服实测组合（${games}场`))).toBe(true)
+    overlay.heroAugmentCombos['22'][0].games = 99
+    overlay.heroAugmentCombos['22'][0].wins = 50
+    const cold = mergeCnOverlayIntoBundle(base, overlay)
+    expect(scoreFactors(cold, state, ctx, cold.augments['1205'], 50, false).factors.some(f => f.reason.includes('国服实测组合'))).toBe(false)
+  })
+  it('fills top-two real boots and every existing build path and labels the planner', () => {
+    const base = readSeedBundle(), overlay = cnOverlay()
+    overlay.heroes = { '22': [100, 50] }
+    overlay.heroBoots = { '22': [['3006', 60, 32], ['3158', 40, 22], ['3047', 29, 18], ['3031', 50, 30]] }
+    const bundle = mergeCnOverlayIntoBundle(base, overlay)
+    expect(bundle.heroes['22'].topShoes?.map(row => row.itemId)).toEqual(['3006', '3158'])
+    expect(bundle.heroBuildPaths?.['22']?.every(path => path.boots.join(',') === '3006,3158')).toBe(true)
+    const state = makeGameState({ myHeroId: '22' }), ctx = analyzeMatchContext(bundle, state, '22')
+    expect(planDynamicItems(bundle, state, buildHeroDetailGuide(bundle, '22'), ctx).recommendedShoe?.reason).toContain('国服海斗实测常见鞋')
+    expect(parseSeedBundle(bundle)).not.toBeNull()
+  })
+  it('updates augments, items, spells and unordered core builds with safe counts without mutating the prior', () => {
+    const base = readSeedBundle(), overlay = cnOverlay()
+    base.heroAugments['22'] = [['1048', 100, 50, 1]]
+    base.heroItems['22'] = [['3031', 100, 50]]
+    base.heroSpells['22'] = [['4_32', 100, 50]]
+    overlay.heroAugments = { '22': [['1048', 1000, 900]] }
+    overlay.heroItems = { '22': [['3031', 1000, 900]] }
+    overlay.heroSpells = { '22': [['4_32', 1000, 900]] }
+    overlay.coreBuilds = { '22': [{ items: ['3031', '3085', '3072'], games: 40, wins: 30 }] }
+    const next = mergeCnOverlayIntoBundle(base, overlay)
+    expect(next.heroAugments['22'][0].slice(1, 3)).toEqual([400, 320])
+    expect(next.heroItems['22'][0]).toEqual(['3031', 400, 320])
+    expect(next.heroSpells['22'][0]).toEqual(['4_32', 400, 320])
+    expect(next.coreBuilds['22'].find(row => row.items.join() === '3031,3085,3072')?.ordered).toBe(false)
+    expect(next.extensionSources?.at(-1)?.source).toContain('1000 局去重样本')
+    expect(base.heroAugments['22'][0]).toEqual(['1048', 100, 50, 1])
+    expect(mergeCnOverlayIntoBundle(base, overlay).heroAugments).toEqual(next.heroAugments)
+    for (const row of next.heroItems['22']) expect(Number.isSafeInteger(row[1]) && Number.isSafeInteger(row[2]) && row[2] <= row[1]).toBe(true)
+    for (const games of [0, 1, 20, 100, 1000, 2_000_000]) {
+      const [g, w] = fuseCnCounts(100, 50, games, games)
+      expect(w / g).toBeGreaterThanOrEqual(0.5)
+      expect(g).toBeLessThanOrEqual(400)
+    }
+    const [g, w] = fuseCnCounts(Number.MAX_SAFE_INTEGER - 2, Number.MAX_SAFE_INTEGER - 2, 100, 100)
+    expect(Number.isSafeInteger(g) && Number.isSafeInteger(w) && w <= g).toBe(true)
+  })
+  it('rejects malformed remote overlay counters, ratio overflow and duplicate rows', () => {
+    expect(parseCnStatsOverlay({ ...cnOverlay(), playerSamples: 1 })).toBeNull()
+    expect(parseCnStatsOverlay({ ...cnOverlay(), heroAugments: { '22': [['1048', 30, 31]] } })).toBeNull()
+    expect(parseCnStatsOverlay({ ...cnOverlay(), heroItems: { '22': [['3031', 30, 15], ['3031', 30, 15]] } })).toBeNull()
+  })
+})

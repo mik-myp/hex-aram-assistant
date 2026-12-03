@@ -5,8 +5,6 @@ import {
   hasActiveAugmentOffer,
   hudSessionReducer,
   INITIAL_HUD_SESSION,
-  shouldShowAugmentConfirmStrip,
-  shouldShowManualAugmentEntry,
   shouldShowShoppingDrawer,
   unrecognizedCardBadgeTop
 } from '../src/renderer/src/features/hud/hudPresentation'
@@ -35,20 +33,17 @@ describe('HUD shopping and selection precedence', () => {
       }
     }
   })
-  it('keeps a death collapse within that death and restores auto-open on the next death', () => {
+  it('WIN-P0-2 never opens on death and keeps a manual collapse across later deaths', () => {
     let session = hudSessionReducer(INITIAL_HUD_SESSION, { type: 'game-state', state: confirmedState() })
+    expect(shouldShowShoppingDrawer(session.gameState!, session.drawerPreference, true)).toBe(false)
+    session = hudSessionReducer(session, { type: 'set-drawer', expanded: true })
     expect(shouldShowShoppingDrawer(session.gameState!, session.drawerPreference, true)).toBe(true)
     session = hudSessionReducer(session, { type: 'set-drawer', expanded: false })
-    for (const isDead of [true, true]) {
+    for (const isDead of [true, false, true, false, true]) {
       session = hudSessionReducer(session, { type: 'game-state', state: confirmedState(isDead) })
       expect(session.drawerPreference).toBe('collapsed')
       expect(shouldShowShoppingDrawer(session.gameState!, session.drawerPreference, true)).toBe(false)
     }
-    session = hudSessionReducer(session, { type: 'game-state', state: confirmedState(false) })
-    expect(session.drawerPreference).toBe('collapsed')
-    session = hudSessionReducer(session, { type: 'game-state', state: confirmedState() })
-    expect(session.drawerPreference).toBe('auto')
-    expect(shouldShowShoppingDrawer(session.gameState!, session.drawerPreference, true)).toBe(true)
   })
 
   it('also remembers a collapse made while alive', () => {
@@ -59,14 +54,14 @@ describe('HUD shopping and selection precedence', () => {
     expect(shouldShowShoppingDrawer(session.gameState!, session.drawerPreference, true)).toBe(false)
   })
 
-  it('ends a manual death-panel expansion on respawn, while keeping automatic mode available', () => {
+  it('ends a manual expansion on respawn and stays closed on the next death', () => {
     let session = hudSessionReducer(INITIAL_HUD_SESSION, { type: 'game-state', state: confirmedState() })
     session = hudSessionReducer(session, { type: 'set-drawer', expanded: true })
     session = hudSessionReducer(session, { type: 'game-state', state: confirmedState(false) })
     expect(session.drawerPreference).toBe('auto')
     expect(shouldShowShoppingDrawer(session.gameState!, session.drawerPreference, true)).toBe(false)
     session = hudSessionReducer(session, { type: 'game-state', state: confirmedState() })
-    expect(shouldShowShoppingDrawer(session.gameState!, session.drawerPreference, true)).toBe(true)
+    expect(shouldShowShoppingDrawer(session.gameState!, session.drawerPreference, true)).toBe(false)
   })
 
   it.each(['offered'] as const)(
@@ -88,15 +83,16 @@ describe('HUD shopping and selection precedence', () => {
     expect(shouldShowShoppingDrawer(state, 'expanded', true)).toBe(false)
   })
 
-  it.each(['unobserved', 'dismissed'] as const)('never requires a player action after %s', (phase) => {
+  it.each(['unobserved', 'dismissed'] as const)('keeps the compact summary after %s until explicitly expanded', (phase) => {
     const state = confirmedState()
     state.pickedAugmentIds = []
     state.augmentSelection = { ...state.augmentSelection!, phase }
-    expect(shouldShowShoppingDrawer(state, 'auto', true)).toBe(true)
+    expect(shouldShowShoppingDrawer(state, 'auto', true)).toBe(false)
+    expect(shouldShowShoppingDrawer(state, 'expanded', true)).toBe(true)
     expect(shouldShowShoppingDrawer(state, 'collapsed', true)).toBe(false)
   })
 
-  it('restores the previous manual choice automatically after cards close', () => {
+  it('resets an expansion when cards arrive and never reopens after cards close', () => {
     for (const expanded of [true, false]) {
       let session = hudSessionReducer(INITIAL_HUD_SESSION, { type: 'game-state', state: confirmedState() })
       session = hudSessionReducer(session, { type: 'set-drawer', expanded })
@@ -104,9 +100,10 @@ describe('HUD shopping and selection precedence', () => {
       offer.augmentSelection = { ...offer.augmentSelection!, phase: 'offered' }
       session = hudSessionReducer(session, { type: 'game-state', state: offer })
       expect(shouldShowShoppingDrawer(session.gameState!, session.drawerPreference, true)).toBe(false)
-      offer.augmentSelection = { ...offer.augmentSelection!, phase: 'dismissed' }
-      session = hudSessionReducer(session, { type: 'game-state', state: offer })
-      expect(shouldShowShoppingDrawer(session.gameState!, session.drawerPreference, true)).toBe(expanded)
+      expect(session.drawerPreference).toBe(expanded ? 'auto' : 'collapsed')
+      const closed = { ...offer, augmentSelection: { ...offer.augmentSelection!, phase: 'dismissed' as const } }
+      session = hudSessionReducer(session, { type: 'game-state', state: closed })
+      expect(shouldShowShoppingDrawer(session.gameState!, session.drawerPreference, true)).toBe(false)
     }
   })
 
@@ -122,7 +119,8 @@ describe('HUD shopping and selection precedence', () => {
   it('does not confuse a broad death milestone with a visible augment offer', () => {
     const state = { ...confirmedState(), isAugmentMilestone: true }
     expect(hasActiveAugmentOffer(state)).toBe(false)
-    expect(shouldShowShoppingDrawer(state, 'auto', true)).toBe(true)
+    expect(shouldShowShoppingDrawer(state, 'auto', true)).toBe(false)
+    expect(shouldShowShoppingDrawer(state, 'expanded', true)).toBe(true)
     state.augmentSelection = { ...state.augmentSelection!, phase: 'offered' } as AugmentSelectionState
     expect(hasActiveAugmentOffer(state)).toBe(true)
   })
@@ -145,20 +143,6 @@ describe('HUD shopping and selection precedence', () => {
     expect(Number.parseFloat(top ?? '')).toBe(cardBoxes[1].badgeTopModeBottomY)
     expect(Number.parseFloat(top ?? '')).toBeGreaterThan(0)
     expect(Number.parseFloat(top ?? '')).toBeLessThan(1080)
-  })
-
-  it('shows the compact empty-state entry only inside a live match and opens no idle strip', () => {
-    const state = makeGameState({ connectionMode: 'live-in-game', myHeroId: '22' })
-    expect(shouldShowManualAugmentEntry(state, false)).toBe(true)
-    expect(shouldShowAugmentConfirmStrip(state, false, false, '')).toBe(false)
-    expect(shouldShowAugmentConfirmStrip(state, false, true, '')).toBe(true)
-    expect(shouldShowManualAugmentEntry({ ...state, pickedAugmentIds: ['2087'] }, false)).toBe(false)
-    expect(shouldShowManualAugmentEntry({ ...state, pendingAugmentConfirmation: {
-      offerId: 'offer', milestone: 3, candidateIds: ['2087'], createdAt: 1, expiresAt: 10
-    } }, false)).toBe(false)
-    expect(shouldShowManualAugmentEntry({ ...state, modeSupport: {
-      ...state.modeSupport!, manualConfirmed: true
-    } }, false)).toBe(false)
   })
 
 })
