@@ -26,10 +26,11 @@ describe('independent client/server wire contract', () => {
       import { createCnStatsServer } from ${JSON.stringify(serviceUrl)};
       import { aggregate } from ${JSON.stringify(aggregatorUrl)};
       import { readFile } from 'node:fs/promises';
+      import { join } from 'node:path';
       const directory = process.argv[1];
-      const matches = JSON.parse(await readFile(directory + '/input.json', 'utf8'));
-      const service = createCnStatsServer({ host: '127.0.0.1', port: 0, dbPath: directory + '/matches.db',
-        outDir: directory + '/stats', trustProxy: true, aggregateIntervalMs: 1800000 });
+      const matches = JSON.parse(await readFile(join(directory, 'input.json'), 'utf8'));
+      const service = createCnStatsServer({ host: '127.0.0.1', port: 0, dbPath: join(directory, 'matches.db'),
+        outDir: join(directory, 'stats'), trustProxy: true, aggregateIntervalMs: 1800000 });
       await new Promise(resolve => service.server.listen(0, '127.0.0.1', resolve));
       try {
         const base = 'http://127.0.0.1:' + service.server.address().port;
@@ -40,7 +41,7 @@ describe('independent client/server wire contract', () => {
             body: JSON.stringify(matches[i]) });
           if (r.status !== 200) throw new Error('Ingest failed: ' + r.status);
         }
-        await aggregate(service.db, directory + '/stats');
+        await aggregate(service.db, join(directory, 'stats'));
         const response = await fetch(base + '/api/v1/stats/latest.json');
         console.log(await response.text());
       } finally { await service.close(); }

@@ -11,6 +11,10 @@ export default defineConfig({
   },
   test: {
     dir: 'tests',
-    environment: 'node'
+    environment: 'node',
+    setupFiles:
+      process.env.HEXBUDDY_TARGET_PLATFORM === 'win32'
+        ? ['./tests/helpers/simulateWin32Setup.ts']
+        : []
   }
 })

@@ -1,0 +1,5 @@
+#!/usr/bin/env sh
+set -eu
+
+echo "[pre-commit] Running mandatory Windows-only pre-commit verification (pnpm check:win)..."
+pnpm check:win

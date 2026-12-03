@@ -89,18 +89,21 @@ Renderer Features (features/*)
 - `type`：`feat` | `fix` | `perf` | `refactor` | `ui` | `data` | `docs` | `build` | `ci` | `test`
 - `scope`：`hud` | `ocr` | `engine` | `guide` | `settings` | `updater` | `win32` | `sync` | `arch`
 
-### 6.2 本地与 CI 四重强制门禁
-每次合并代码或打版本标签前，必须完整通过 `pnpm check && pnpm build`：
-1. **`pnpm check:arch`**：校验全仓文件行数上限、分层依赖合规性、HUD Portal 禁令与零 `any` 规范。
-2. **`pnpm typecheck`**：Node 主进程与 Web 渲染进程双 `tsconfig` 严格类型检查。
-3. **`pnpm test`**：核心几何计算、评分引擎、配置迁移与日志提取 `vitest` 单元测试。
-4. **`pnpm build`**：`electron-vite` 主进程、Preload 与渲染层生产打包验证。
+### 6.2 提交前 Windows 强制验证与 CI 门禁（只验证 Windows）
+HexBuddy 仅交付 Windows（`win32`）安装包与便携版，因此**本地提交前验证与 GitHub Actions 均只面向 Windows 平台**：
 
-运行时／打包器升级还需执行 `pnpm audit:deps`、构建后的 `pnpm test:native`，并在各目标平台打包后执行 `pnpm test:package`。`verify-desktop.yml` 提供非发布验证；托管 runner 的冒烟不替代 Windows 真实游戏、多屏 DPI、输入穿透、安装器执行与在线更新验收。开发 Node 建议使用 24 LTS，完整兼容范围以 `package.json` engines 为准。
-
-Windows CI 在实际打包后继续执行 `pnpm test:install`：校验固定旧版安装器摘要并实际安装、升级候选，检查偏好文件保留、安装后资源和 Portable 包装器／原生库运行。该命令仅允许隔离的 Windows GitHub runner，不能在日常用户环境直接执行；这仍不替代真实在线更新交互、便携替换脚本或游戏验收。
-
-正式 Windows 发布工作流也必须依次执行以上门禁，再对其实际打包产物进行验收后发布；不得用独立 CI 的存在代替同一提交的发布检查。发版使用已提交种子，不在构建中刷新可变数据；PowerShell 中通过 `pnpm check` 短路链执行检查，禁止由最后一条成功命令掩盖前面的失败。
+1. **提交前本地强制门禁（`pnpm check:win` + `.githooks/pre-commit`）**：
+   - 仓库自带 `.githooks/pre-commit`（`pnpm install` 或 `pnpm prepare:hooks` 会自动配置 `core.hooksPath=.githooks`），每次 `git commit` 前强制执行 `pnpm check:win`，**禁止 `--no-verify` 跳过**：
+     1. **`pnpm check:arch`**：校验全仓与独立服务端文件行数上限、分层与隔离合规性（禁止硬编码 `/` 路径边界，须通过 `path.win32` 回归测试）、HUD Portal 禁令与零 `any` 规范。
+     2. **`pnpm typecheck`**：Node 主进程与 Web 渲染进程双 `tsconfig` 严格类型检查。
+     3. **`pnpm test:win`**（`HEXBUDDY_TARGET_PLATFORM=win32`）：在 `process.platform === 'win32'` 模拟环境下运行全量 `vitest` 单元测试，确保在 macOS/Linux 上提交前即可拦截 Windows 专属分支与 Mock 遗漏。
+     4. **`pnpm build`**：`electron-vite` 主进程、Preload 与渲染层生产打包验证。
+2. **Windows-only CI 验证（`verify-desktop.yml`）**：
+   - 推送到 `main` 或发起 PR 时，仅在 `windows-latest` 上完整运行 `pnpm check`、`pnpm audit:deps`、`pnpm build`、`pnpm test:native`、`electron-builder --win --x64 --publish never`、`pnpm test:package` 与 `pnpm test:install`（不再运行 `macos-latest` 矩阵）。
+   - `pnpm test:install` 仅允许在隔离的 Windows GitHub runner 中执行，不可在日常用户环境直接运行；自动化通过仍不替代 Windows 真实游戏、多屏 DPI、输入穿透、安装器与在线更新实机验收。
+3. **两步发版铁律（先验 `main` 再打 `v*` 标签）**：
+   - 严禁把未经 Windows CI 验证的新改动与 `v*` 标签同时推送；必须先推送 `main` 并确认 `Verify Windows desktop (no release)` 在 `windows-latest` 全绿后，再推送匹配 `package.json` 的 `vX.Y.Z` 标签触发正式 Windows 打包发布。
+   - 正式 Windows 发布工作流（`build-windows.yml`）在发布前同样完整执行上述全部门禁；发版使用已提交种子，不在构建中刷新可变数据；PowerShell 中通过 `pnpm check` 短路链执行检查，禁止由最后一条成功命令掩盖前面的失败。开发 Node 建议使用 24 LTS，完整兼容范围以 `package.json` engines 为准。
 
 ### 6.3 面向玩家的 `CHANGELOG.md` 与发版闭环
 - 在 [`CHANGELOG.md`](./CHANGELOG.md) 中使用玩家可读的中文分组（`### ✨ 新增功能` / `### ⚡ 体验与性能优化` / `### 🐛 问题修复`）记录变更。

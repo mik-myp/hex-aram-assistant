@@ -55,4 +55,11 @@ describe('release workflow safety contracts', () => {
     const md = '## [Unreleased]\n- pending\n\n## [v0.6.2] - 2026-12-01\n\n## [v0.6.1] - 2026-12-01\n- ok\n'
     expect(() => buildReleaseBody(md, 'v0.6.2')).toThrow(/empty/i)
   })
+  it('enforces Windows-only verification in verify-desktop.yml and pre-commit hook', () => {
+    const verifyWorkflow = load(readFileSync(new URL('../.github/workflows/verify-desktop.yml', import.meta.url), 'utf8'))
+    expect(verifyWorkflow.jobs.verify['runs-on']).toBe('windows-latest')
+    expect(verifyWorkflow.jobs.verify.strategy).toBeUndefined()
+    const hook = readFileSync(new URL('../.githooks/pre-commit', import.meta.url), 'utf8')
+    expect(hook).toContain('pnpm check:win')
+  })
 })

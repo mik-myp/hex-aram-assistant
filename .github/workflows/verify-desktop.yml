@@ -1,4 +1,4 @@
-name: Verify desktop (no release)
+name: Verify Windows desktop (no release)
 
 on:
   pull_request:
@@ -15,13 +15,9 @@ concurrency:
 
 jobs:
   verify:
-    name: Verify ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
+    name: Verify windows-latest
+    runs-on: windows-latest
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
     env:
       NPM_CONFIG_REGISTRY: https://registry.npmjs.org/
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
@@ -55,22 +51,15 @@ jobs:
         run: pnpm test:native
 
       - name: Build Windows installers locally without publishing
-        if: runner.os == 'Windows'
         run: pnpm exec electron-builder --win --x64 --publish never
-
-      - name: Package macOS app locally without publishing
-        if: runner.os == 'macOS'
-        run: pnpm exec electron-builder --mac --dir --publish never
 
       - name: Verify packaged entries and native dependency loading
         run: pnpm test:package
 
       - name: Verify Windows NSIS upgrade and Portable runtime
-        if: runner.os == 'Windows'
         run: pnpm test:install
 
       - name: Keep Windows candidate installers for real-game acceptance
-        if: runner.os == 'Windows'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: HexBuddy-Windows-Candidate
@@ -84,7 +73,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: desktop-qa-${{ matrix.os }}
+          name: desktop-qa-windows-latest
           path: |
             .qa/native-*/report.json
             .qa/native-*/hud.png
