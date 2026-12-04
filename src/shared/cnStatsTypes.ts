@@ -32,12 +32,16 @@ export interface CnStatsOverlay {
   heroAugmentStages: Record<string, Partial<Record<'1' | '2' | '3' | '4', CnCountRow[]>>>
   heroAugmentCombos: Record<string, Array<{ augmentIds: [string, string]; games: number; wins: number }>>
   heroBoots: Record<string, CnCountRow[]>
+  heroAugmentItems?: Record<string, Record<string, CnCountRow[]>>
   heroItems: Record<string, CnCountRow[]>
   heroSpells: Record<string, CnCountRow[]>
   coreBuilds: Record<string, Array<{ items: string[]; games: number; wins: number }>>
 }
 
+export interface CnStatsFlushResult { uploaded: number; message: string }
+
 export interface CnStatsStatus {
+  canFlush?: boolean
   totalContributedMatches: number
   overlayPatch: string | null
   overlayMatchesCount: number

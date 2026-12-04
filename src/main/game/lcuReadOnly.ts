@@ -1,0 +1,98 @@
+import https from 'node:https'
+import type { LcuCredentials } from './lcuCredentials'
+import type { LcuChampSelectSnapshot } from './lcuWatcher'
+
+const httpsAgent = new https.Agent({
+  rejectUnauthorized: false
+})
+
+/**
+ * STRICT READ-ONLY HTTP GET to 127.0.0.1 LCU API.
+ * Only GET is implemented by design.
+ */
+export function lcuReadOnlyGet<T>(creds: LcuCredentials, path: string, timeoutMs = 2000): Promise<T | null> {
+  return new Promise((resolve) => {
+    const auth = Buffer.from(`riot:${creds.token}`).toString('base64')
+    const req = https.request(
+      {
+        hostname: '127.0.0.1',
+        port: Number(creds.port),
+        path,
+        method: 'GET',
+        headers: {
+          Accept: 'application/json',
+          Authorization: `Basic ${auth}`
+        },
+        agent: httpsAgent,
+        signal: AbortSignal.timeout(timeoutMs),
+        timeout: timeoutMs
+      },
+      (res) => {
+        if (res.statusCode !== 200) {
+          res.resume()
+          resolve(null)
+          return
+        }
+        const chunks: Buffer[] = []
+        let size = 0
+        res.on('error', () => resolve(null))
+        res.on('aborted', () => resolve(null))
+        res.on('data', (c) => {
+          size += c.length
+          if (size > 2_000_000) { req.destroy(); resolve(null) }
+          else chunks.push(Buffer.from(c))
+        })
+        res.on('end', () => {
+          try {
+            resolve(JSON.parse(Buffer.concat(chunks).toString('utf-8')) as T)
+          } catch {
+            resolve(null)
+          }
+        })
+      }
+    )
+    req.on('error', () => resolve(null))
+    req.on('timeout', () => {
+      req.destroy()
+      resolve(null)
+    })
+    req.end()
+  })
+}
+
+export interface RawChampSelectSession {
+  gameId?: number
+  localPlayerCellId?: number
+  myTeam?: Array<{ cellId: number; championId: number }>
+  benchEnabled?: boolean
+  benchChampions?: Array<{ championId: number }>
+}
+
+export function parseSession(session: RawChampSelectSession | null): LcuChampSelectSnapshot {
+  if (!session || !Array.isArray(session.myTeam)) {
+    return { inChampSelect: false, myHeroId: null, allyHeroIds: [], benchHeroIds: [] }
+  }
+  let myHeroId: string | null = null
+  const allyHeroIds: string[] = []
+
+  for (const member of session.myTeam) {
+    if (!member.championId || member.championId <= 0) continue
+    const idStr = String(member.championId)
+    if (member.cellId === session.localPlayerCellId) {
+      myHeroId = idStr
+    }
+    allyHeroIds.push(idStr)
+  }
+
+  const benchHeroIds = (session.benchChampions || [])
+    .filter((b) => b.championId > 0)
+    .map((b) => String(b.championId))
+
+  return {
+    inChampSelect: true,
+    myHeroId,
+    allyHeroIds,
+    benchHeroIds
+  }
+}
+

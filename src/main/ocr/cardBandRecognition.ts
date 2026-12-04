@@ -2,7 +2,6 @@ import { nativeImage } from 'electron'
 import {
   buildResolutionAwareCardSlots,
   computeGameAugmentCardBoxesForCount,
-  computeOcrCardBandCropRect,
   computeOcrTitleStripCropRect
 } from '@shared/layoutGeometry'
 import type {
@@ -11,7 +10,6 @@ import type {
   CardSlotAnchor,
   HudCaptureMaskRect,
   OcrEngineMode,
-  OcrRecognizeResult,
   WindowBoundsRect
 } from '@shared/types'
 import { getIconFingerprintCount } from './iconFingerprintStore'
@@ -27,17 +25,12 @@ import { recoverMissingOcrSlots } from './ocrRecoveryPipeline'
 import { maskHudPixelsFromCapture } from './ocrCaptureMask'
 import {
   computeBgraVisualSignature,
-  hasVisualFrameChanged,
-  terminateTesseractWorker,
-  touchTesseractIdleTimer
+  hasVisualFrameChanged
 } from './tesseractOcrAdapter'
 import {
-  captureDesktopFallbackImage,
-  captureWin32RegionBgra,
-  cropBgraSubRegion,
-  isWin32FastCaptureAvailable
+  cropBgraSubRegion
 } from './win32ScreenCapture'
-import { getWinNativeOcrSupportState, terminateWinrtOcrWorker } from './winrtOcrAdapter'
+import { getWinNativeOcrSupportState } from './winrtOcrAdapter'
 
 let lastOcrStatsSummary = '尚未触发选卡识屏'
 let lastAutoStripSig: Uint8Array | null = null
@@ -69,7 +62,8 @@ export function buildResultFromPass(
         slotIndex: colIdx,
         totalSlots,
         augmentId: aid,
-        xRatio: Number(box.centerXRatio.toFixed(4)),
+        xRatio: Number((finalPass.matchedIds.length >= 3 && Number.isFinite(finalPass.slotCentersRatio?.[colIdx])
+          ? Math.max(0.04, Math.min(0.96, finalPass.slotCentersRatio![colIdx]!)) : box.centerXRatio).toFixed(4)),
         yRatio: 0.208,
         cardWidthRatio: Number((box.cardFrame.width / gameW).toFixed(4))
       })
@@ -177,7 +171,7 @@ export async function recognizeFromCardBandBgra(params: {
 
   // Fast exit ONLY when every offered slot matched with ultra-high icon confidence (prevents combat false positives & shimmer flips)
   const expectedFull = iconPass.totalSlots
-  if (iconPass.confidentCount >= expectedFull && iconPass.avgScore >= 0.84) {
+  if (isAutoPoll && iconPass.confidentCount >= expectedFull && iconPass.avgScore >= 0.84) {
     const fused = mergeIconAndOcrPasses(iconPass, null)
     return buildResultFromPass(fused, gameW, gameH, startMs, `${sourceTag}图标秒识`, visualChanged, isAutoPoll)
   }
@@ -250,6 +244,7 @@ export async function recognizeFromCardBandBgra(params: {
       : iconPass.matchedIds.length > 0
         ? `${sourceTag}图标`
         : `${sourceTag}OCR`
-  return buildResultFromPass(fused, gameW, gameH, startMs, tag, visualChanged, isAutoPoll)
+  return { ...buildResultFromPass(fused, gameW, gameH, startMs, tag, visualChanged, isAutoPoll),
+    partialIconEvidence: iconPass.matchedIds.length > 0 && iconPass.matchedIds.length < expectedFull }
 }
 

@@ -1,46 +1,33 @@
 import { nativeImage, type NativeImage } from 'electron'
 import {
-  buildResolutionAwareCardSlots,
-  computeGameAugmentCardBoxesForCount,
   computeOcrCardBandCropRect,
-  computeOcrTitleStripCropRect
+  computeOcrWideFallbackRect
 } from '@shared/layoutGeometry'
 import type {
   AugmentMeta,
-  AugmentOfferSlotIndex,
-  CardSlotAnchor,
   HudCaptureMaskRect,
   OcrEngineMode,
   OcrRecognizeResult,
   WindowBoundsRect
 } from '@shared/types'
 import { getIconFingerprintCount } from './iconFingerprintStore'
-import type { ParsedOcrPass } from './ocrColumnMatcher'
-import {
-  mergeIconAndOcrPasses,
-  rerunIconMatchForCardCount,
-  runIconMatchOnCardBand,
-  type IconBandMatchPass
-} from './iconFusionPass'
 import { runBestAvailableOcrOnBuffer } from './ocrEngineRouter'
-import { recoverMissingOcrSlots } from './ocrRecoveryPipeline'
 import { maskHudPixelsFromCapture } from './ocrCaptureMask'
 import {
-  computeBgraVisualSignature,
-  hasVisualFrameChanged,
   terminateTesseractWorker,
   touchTesseractIdleTimer
 } from './tesseractOcrAdapter'
 import {
   captureDesktopFallbackImage,
   captureWin32RegionBgra,
-  cropBgraSubRegion,
   isWin32FastCaptureAvailable
 } from './win32ScreenCapture'
 import { getWinNativeOcrSupportState, terminateWinrtOcrWorker } from './winrtOcrAdapter'
 
-import { buildResultFromPass, recognizeFromCardBandBgra, getLastOcrStatsSummary, resetAutoOcrVisualCache } from './cardBandRecognition'
-export { resetAutoOcrVisualCache } from './cardBandRecognition'
+import { buildResultFromPass, recognizeFromCardBandBgra, getLastOcrStatsSummary, resetAutoOcrVisualCache as resetBandCache } from './cardBandRecognition'
+let partialFrameKey = ''
+let partialFrames = 0
+export function resetAutoOcrVisualCache(): void { resetBandCache(); partialFrames = 0; partialFrameKey = '' }
 
 export interface CaptureOcrOptions {
   mode?: 'auto-poll' | 'manual'
@@ -54,6 +41,7 @@ export interface CaptureOcrOptions {
 export interface ExtendedOcrResult extends OcrRecognizeResult {
   skippedUnchanged?: boolean
   visualChanged?: boolean
+  partialIconEvidence?: boolean
 }
 
 export function getOcrDiagnosticStatus(preferredMode: OcrEngineMode = 'auto'): string {
@@ -184,7 +172,7 @@ export async function captureScreenAndRecognizeAugments(
         height: bandRect.height
       })
       if (captured) {
-        return await recognizeFromCardBandBgra({
+        const result = await recognizeFromCardBandBgra({
           bandBgra: captured.bgra,
           bandRect,
           gameW: phys.width,
@@ -197,6 +185,30 @@ export async function captureScreenAndRecognizeAugments(
           sourceTag: 'GDI·',
           hudCaptureMaskRects: options.hudCaptureMaskRects
         })
+        const key = `${phys.x}:${phys.y}:${phys.width}:${phys.height}`
+        if (!result.skippedUnchanged) {
+          partialFrames = isAutoPoll && result.matchedAugmentIds.length < 2 && result.partialIconEvidence
+            ? (partialFrameKey === key ? partialFrames : 0) + 1 : 0
+          partialFrameKey = key
+        }
+        const autoWide = isAutoPoll && !result.skippedUnchanged && partialFrames >= 2
+        if (partialFrames === 1) resetBandCache() // One bounded retry, even when the first partial frame is static.
+        if ((!isAutoPoll || autoWide) && result.matchedAugmentIds.length < 2) {
+          partialFrames = 0
+          const wideRect = computeOcrWideFallbackRect(phys.width, phys.height)
+          const wide = captureWin32RegionBgra({ ...wideRect, x: phys.x + wideRect.x, y: phys.y + wideRect.y })
+          if (wide) {
+            const masked = maskHudPixelsFromCapture(wide.bgra, wideRect.width, wideRect.height,
+              wideRect, phys.width, phys.height, options.hudCaptureMaskRects ?? [])
+            const image = nativeImage.createFromBitmap(masked, { width: wideRect.width, height: wideRect.height })
+            const pass = await runBestAvailableOcrOnBuffer(image.toPNG(), wideRect.width, augments,
+              engineMode, isAutoPoll, { stripOriginX: wideRect.x, stripScale: 1, gameW: phys.width, gameH: phys.height })
+            if (pass.matchedIds.length > result.matchedAugmentIds.length) {
+              return buildResultFromPass(pass, phys.width, phys.height, start, 'GDI·宽带OCR', true, isAutoPoll)
+            }
+          }
+        }
+        return result
       }
     }
 

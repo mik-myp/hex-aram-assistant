@@ -21,7 +21,7 @@ vi.mock('electron', () => ({
 }))
 vi.mock('../src/main/ocr/tesseractOcrAdapter', () => ({
   runTesseractPassOnBuffer: mocks.runTesseract,
-  touchTesseractIdleTimer: vi.fn()
+  touchTesseractIdleTimer: vi.fn(), terminateTesseractWorker: vi.fn().mockResolvedValue(undefined)
 }))
 vi.mock('../src/main/ocr/winrtOcrAdapter', () => ({
   getWinNativeOcrSupportState: () => mocks.winRtState,
@@ -95,5 +95,27 @@ describe('WinRT OCR routing', () => {
     vi.setSystemTime(126_000)
     prewarmWindowsNativeOcr()
     expect(mocks.tryWinRt).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('offline manual OCR fallback', () => {
+  it('preserves a valid WinRT hit when Tesseract rejects offline', async () => {
+    const pass = { matchedIds: ['one'], slotMap: new Map([[0, 'one']]), rawLines: [], avgConf: 0.9 }
+    mocks.tryWinRt.mockResolvedValue({ status: 'ok', pass })
+    mocks.runTesseract.mockRejectedValue(new Error('offline'))
+    expect(await runBestAvailableOcrOnBuffer(Buffer.from('png'), 1000, {}, 'auto', false)).toEqual(pass)
+  })
+})
+
+
+describe('bounded offline fallback', () => {
+  it('returns the existing WinRT pass after a 4500ms stuck Tesseract deadline', async () => {
+    vi.useFakeTimers()
+    const pass = { matchedIds: ['one'], slotMap: new Map([[0, 'one']]), rawLines: [], avgConf: 0.9 }
+    mocks.tryWinRt.mockResolvedValue({ status: 'ok', pass })
+    mocks.runTesseract.mockImplementation(() => new Promise(() => {}))
+    const pending = runBestAvailableOcrOnBuffer(Buffer.from('png'), 1000, {}, 'auto', false)
+    await vi.advanceTimersByTimeAsync(4500)
+    expect(await pending).toEqual(pass)
   })
 })

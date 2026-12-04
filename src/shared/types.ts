@@ -105,6 +105,9 @@ export interface ArchetypeCard {
   title: string
   badge: string
   summary: string
+  starterAugmentIds?: string[]
+  flexTagPool?: string[]
+  pivotFallbackTip?: string
   coreAugmentIds: string[]
   recommendedItems: string[]
   itemPivotTip: string

@@ -92,3 +92,26 @@ describe('CN empirical Bayes fusion and recommendation consumers', () => {
     expect(parseCnStatsOverlay({ ...cnOverlay(), heroItems: { '22': [['3031', 30, 15], ['3031', 30, 15]] } })).toBeNull()
   })
 })
+
+
+describe('conditional hero-augment-item counts', () => {
+  it('fuses same-patch conditional samples and records provenance without changing the seed', () => {
+    const base = readSeedBundle(), overlay = cnOverlay()
+    base.heroAugmentItems['22'] = { '1048': [['3031', '无尽之刃', 100, 50]] }
+    overlay.heroAugmentItems = { '22': { '1048': [['3031', 100, 80], ['3006', 100, 50], ['1036', 100, 50]] } }
+    const fused = mergeCnOverlayIntoBundle(base, overlay)
+    expect(fused.heroAugmentItems['22']['1048'][0].slice(0, 4)).toEqual(['3031', '无尽之刃', 300, 210])
+    expect(fused.heroAugmentItems['22']['1048']).toHaveLength(1)
+    expect(fused.componentSources?.['cn-augment-item:22:1048:3031']).toContain('HexBuddy CN')
+    expect(base.heroAugmentItems['22']['1048'][0][2]).toBe(100)
+    expect(parseSeedBundle(fused)).not.toBeNull()
+    expect(mergeCnOverlayIntoBundle(base, { ...overlay, patch: '16.22' })).toBe(base)
+  })
+  it.each([
+    { bad: {} }, { '22': { bad: [] } }, { '22': { '1048': [['3031', 3, 4]] } },
+    { '22': { '1048': [['3031', 2001, 1]] } },
+    { '22': { '1048': [['3031', 10, 5], ['3031', 10, 5]] } }
+  ])('rejects invalid optional conditional tables %j', heroAugmentItems => {
+    expect(parseCnStatsOverlay({ ...cnOverlay(), heroAugmentItems })).toBeNull()
+  })
+})

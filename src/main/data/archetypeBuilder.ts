@@ -29,11 +29,31 @@ function appendLegalItems(bundle: SeedBundle, state: ItemRecommendationState, re
   }
 }
 
+const TAG_LABELS: Record<string, string> = {
+  crit: '暴击联动', tank: '生命承伤', burn: '灼烧', haste: '技能急速',
+  onhit: '普攻特效', heal: '治疗续航', shield: '护盾', mobility: '机动进场'
+}
+function flexTags(augments: HeroAugmentStat[], bundle: SeedBundle, primary?: string): string[] {
+  const counts = new Map<string, number>()
+  for (const row of augments.filter(row => row.games >= 80 && !row.lowSample)) {
+    for (const tag of bundle.augments[row.augmentId]?.tags ?? []) {
+      if (TAG_LABELS[tag]) counts.set(tag, (counts.get(tag) ?? 0) + 1)
+    }
+  }
+  return [...counts.keys()].sort((a, b) => Number(b === primary) - Number(a === primary) || counts.get(b)! - counts.get(a)!)
+    .slice(0, 3).map(tag => TAG_LABELS[tag])
+}
+function compatibleStarters(bundle: SeedBundle, state: ItemRecommendationState,
+  rows: HeroAugmentStat[], items: string[]): HeroAugmentStat[] {
+  return rows.filter(row => items.every((id, index) => canRecommendItem(bundle,
+    { ...state, pickedAugmentIds: [row.augmentId] }, id, items.slice(0, index))))
+}
+
 export function deriveHeroArchetypes(
   hero: HeroMeta, augments: HeroAugmentStat[], bundle: SeedBundle
 ): ArchetypeCard[] {
   const byTag = new Map<string, HeroAugmentStat[]>()
-  for (const stat of augments.filter(row => row.deltaWinRate >= 0.01 && row.games >= 80)) {
+  for (const stat of augments.filter(row => row.deltaWinRate >= 0.01 && row.games >= 80 && !row.lowSample)) {
     for (const tag of bundle.augments[stat.augmentId]?.tags ?? []) {
       const list = byTag.get(tag) ?? []
       list.push(stat)
@@ -46,10 +66,10 @@ export function deriveHeroArchetypes(
   const state: ItemRecommendationState = { myHeroId: hero.id, currentItemIds: [], pickedAugmentIds: [] }
   for (const template of ARCHETYPE_TEMPLATES) {
     const matched = byTag.get(template.tag) ?? []
-    if (matched.length < 2 && !(matched.length === 1 && matched[0].deltaWinRate >= 0.035)) continue
+    if (!matched.length) continue
     const style = archetypeBuildStyle(hero, bundle, template.tag)
-    const topAugments = matched.slice(0, 4)
-    const cardState = { ...state, pickedAugmentIds: topAugments.map(row => row.augmentId) }
+    const topAugments = [...matched].sort((a, b) => b.smoothedWinRate - a.smoothedWinRate).slice(0, 4)
+    const cardState = { ...state, pickedAugmentIds: [topAugments[0].augmentId] }
     const bound = selectBoundFirstItem(topAugments.flatMap(row => row.boundItems ?? [])
       .filter(row => row.games >= 80 && canRecommendItem(bundle, cardState, row.itemId))
       .sort((a, b) => b.games - a.games), style, bundle)
@@ -66,26 +86,33 @@ export function deriveHeroArchetypes(
     const signature = recommendedItems.slice(0, 3).join(',')
     if (signatures.has(signature)) continue
     signatures.add(signature)
-    const augmentNames = topAugments.map(row => bundle.augments[row.augmentId]?.name ?? row.augmentId)
+    const starters = compatibleStarters(bundle, state, topAugments, recommendedItems)
+    const augmentNames = starters.map(row => bundle.augments[row.augmentId]?.name ?? row.augmentId)
     const itemNames = recommendedItems.map(id => bundle.items[id].name)
     cards.push({
       id: `${hero.id}-${template.tag}`, title: template.title, badge: template.badge,
-      summary: `${hero.name}可参考【${augmentNames.slice(0, 2).join(' / ')}】${template.summary}；机制参考，未验证组合胜率。`,
-      coreAugmentIds: topAugments.map(row => row.augmentId), recommendedItems,
+      starterAugmentIds: starters.map(row => row.augmentId),
+      flexTagPool: flexTags(augments, bundle, template.tag),
+      pivotFallbackTip: `若前两轮未抽到${template.tag === 'crit' ? '暴击联动' : '核心机制'}，沿用英雄常规核心，不硬赌。`,
+      summary: `${hero.name}抽到任意一张即可启动，可参考【${augmentNames.slice(0, 2).join(' / ')}】${template.summary}；机制参考，未验证组合胜率。`,
+      coreAugmentIds: starters.map(row => row.augmentId), recommendedItems,
       itemPivotTip: `英雄实战装备池参考：【${itemNames.slice(0, 3).join('、')}】；独立样本不代表组合胜率。`,
       meanSingleAugmentDelta: Number((topAugments.reduce((sum, row) => sum + row.deltaWinRate, 0) / topAugments.length).toFixed(4))
     })
   }
   cards.sort((a, b) => b.meanSingleAugmentDelta - a.meanSingleAugmentDelta)
   if (cards.length < 2) {
-    const top = augments.slice(0, 4)
+    const top = augments.filter(row => !row.lowSample).slice(0, 4)
     const recommendedItems: string[] = []
-    appendLegalItems(bundle, { ...state, pickedAugmentIds: top.map(row => row.augmentId) }, recommendedItems, defaultCore)
+    appendLegalItems(bundle, { ...state, pickedAugmentIds: top.slice(0, 1).map(row => row.augmentId) }, recommendedItems, defaultCore)
+    const starters = compatibleStarters(bundle, state, top, recommendedItems)
     const signature = recommendedItems.slice(0, 3).join(',')
-    if (top.length && recommendedItems.length >= 3 && !signatures.has(signature)) cards.push({
+    if (starters.length && recommendedItems.length >= 3 && !signatures.has(signature)) cards.push({
       id: `${hero.id}-staple`, title: '常规高胜率稳健流', badge: '稳健上分',
       summary: '参考英雄自身常规核心与单卡观测表现，未验证海克斯组合胜率。',
-      coreAugmentIds: top.map(row => row.augmentId), recommendedItems,
+      starterAugmentIds: starters.map(row => row.augmentId), flexTagPool: flexTags(augments, bundle),
+      pivotFallbackTip: '抽歪时沿用英雄常规核心，不强凑四轮组合。',
+      coreAugmentIds: starters.map(row => row.augmentId), recommendedItems,
       itemPivotTip: '参考英雄常规核心；结合实时阵容与装备合法性调整，不代表组合胜率。',
       meanSingleAugmentDelta: Number((top.reduce((sum, row) => sum + row.deltaWinRate, 0) / top.length).toFixed(4))
     })

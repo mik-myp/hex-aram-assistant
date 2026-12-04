@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webFrame } from 'electron'
-import type { CnStatsStatus } from '@shared/cnStatsTypes'
+import type { CnStatsFlushResult, CnStatsStatus } from '@shared/cnStatsTypes'
 import type {
   AppSettings,
   AppUpdateState,
@@ -24,6 +24,7 @@ import type {
 } from '@shared/types'
 
 export interface HexBuddyApi {
+  flushCnStats: () => Promise<CnStatsFlushResult>
   getCnStatsStatus: () => Promise<CnStatsStatus>
   clearCnStatsContribution: () => Promise<CnStatsStatus>
   getBootstrap: () => Promise<{
@@ -155,6 +156,7 @@ export interface HexBuddyApi {
 }
 
 const api: HexBuddyApi = {
+  flushCnStats: () => ipcRenderer.invoke('cn-stats:flush-now'),
   getCnStatsStatus: () => ipcRenderer.invoke('cn-stats:get-status'),
   clearCnStatsContribution: () => ipcRenderer.invoke('cn-stats:clear'),
   getBootstrap: () => ipcRenderer.invoke('data:get-bootstrap'),

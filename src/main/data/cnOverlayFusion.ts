@@ -29,7 +29,7 @@ export function mergeCnOverlayIntoBundle(base: SeedBundle, overlay: CnStatsOverl
   if (!overlay || overlay.patch !== base.meta.patch || overlay.matchesCount < 10 ||
     base.meta.mode !== 'normal' || base.meta.activeBand !== 'all' || !parseCnStatsOverlay(overlay)) return base
   const next: SeedBundle = { ...base, heroes: { ...base.heroes }, heroAugments: { ...base.heroAugments },
-    heroItems: { ...base.heroItems }, heroSpells: { ...base.heroSpells }, coreBuilds: { ...base.coreBuilds },
+    heroAugmentItems: structuredClone(base.heroAugmentItems), heroItems: { ...base.heroItems }, heroSpells: { ...base.heroSpells }, coreBuilds: { ...base.coreBuilds },
     heroAugmentStages: structuredClone(base.heroAugmentStages ?? {}),
     heroAugmentCombos: structuredClone(base.heroAugmentCombos ?? {}),
     heroBuildPaths: structuredClone(base.heroBuildPaths ?? {}), componentSources: { ...base.componentSources } }
@@ -45,6 +45,21 @@ export function mergeCnOverlayIntoBundle(base: SeedBundle, overlay: CnStatsOverl
     const augments = mergeRows((base.heroAugments[heroId] ?? []).map(([id, g, w]) => [id, g, w]),
       overlay.heroAugments[heroId] ?? [], hasAugment)
     next.heroAugments[heroId] = augments.map(([id, games, wins]) => [id, games, wins, games < 1000 ? 1 : 0])
+    for (const [augmentId, rows] of Object.entries(overlay.heroAugmentItems?.[heroId] ?? {})) {
+      if (!hasAugment(augmentId)) continue
+      const target = (next.heroAugmentItems[heroId] ??= {})[augmentId] ??= []
+      for (const [itemId, games, wins] of rows) {
+        if (games < 5 || !hasItem(itemId) || base.items[itemId].types.includes('Boots') || base.items[itemId].totalGold < 2000) continue
+        const index = target.findIndex(row => row[0] === itemId)
+        const old = target[index]
+        const [total, won] = fuseCnCounts(old?.[2] ?? 0, old?.[3] ?? 0, games, wins)
+        const merged: typeof target[number] = [itemId, old?.[1] ?? base.items[itemId].name, total, won,
+          { ...old?.[4], lowSample: old?.[4]?.lowSample === true || total < 80 }]
+        if (index >= 0) target[index] = merged
+        else target.push(merged)
+        next.componentSources![`cn-augment-item:${heroId}:${augmentId}:${itemId}`] = `HexBuddy CN · ${overlay.patch}`
+      }
+    }
     next.heroItems[heroId] = mergeRows(base.heroItems[heroId] ?? [], overlay.heroItems[heroId] ?? [], hasItem)
     next.heroSpells[heroId] = mergeRows(base.heroSpells[heroId] ?? [], overlay.heroSpells[heroId] ?? [], () => true)
     for (const stage of ['1', '2', '3', '4'] as const) {

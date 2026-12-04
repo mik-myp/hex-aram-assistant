@@ -23,10 +23,8 @@ export const HEAVY_SHIELD_HERO_IDS = new Set([
   '40', '43', '117', '147', '497', '98', '223', '89', '111', '82', '875', '61', '16'
 ])
 
-export const MANALESS_HERO_IDS = new Set([
-  '238', '157', '777', '86', '36', '55', '84', '64', '85', '68', '58', '23', '98', '107',
-  '266', '82', '875', '234', '233', '154', '8', '102', '150', '240'
-])
+import { MANALESS_HERO_IDS } from './heroResources'
+export { MANALESS_HERO_IDS } from './heroResources'
 
 export const TANK_ITEMS = new Set(['3084', '3075', '2502', '3068', '3065', '2504', '3143', '3110', '3076', '3742', '6665'])
 export const ARMOR_ITEMS = new Set(['3075', '3143', '3110', '3068', '3742', '2502', '6333', '3157', '3026'])

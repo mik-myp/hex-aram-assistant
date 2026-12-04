@@ -7,6 +7,7 @@ import {
   ensureHudTopmost,
   isLeagueCurrentlyForeground,
   normalizeIntegerBounds,
+  registerHudRecreation,
   syncHudBoundsToLeagueWindow
 } from './hudBoundsSync'
 import {
@@ -326,3 +327,5 @@ export function toggleSpatialHud(forceShow?: boolean, userInitiated = false): bo
   })
   return true
 }
+
+registerHudRecreation(() => { toggleSpatialHud(true, false) })

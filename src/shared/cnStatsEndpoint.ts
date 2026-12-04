@@ -1,5 +1,5 @@
-// No operator-owned domain has been supplied. .invalid is reserved and cannot receive data.
-export const DEFAULT_CN_STATS_ENDPOINT = 'https://cn-stats.hexbuddy.invalid'
+// Operator-owned production endpoint; contribution still requires explicit opt-in.
+export const DEFAULT_CN_STATS_ENDPOINT = 'https://hex.000328.xyz'
 
 export function parseCnStatsEndpoint(value: unknown, development = false): string | null {
   if (typeof value !== 'string' || value.length > 2048) return null

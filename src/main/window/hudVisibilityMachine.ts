@@ -1,0 +1,44 @@
+/** Pure admission/hysteresis policy; no native window or Electron dependencies. */
+import type { GameModeSupport } from '@shared/types'
+
+export const TOPMOST_KEEPALIVE_MS = 1500
+export interface HudVisibilityState {
+  unfocusedStreak: number
+  missingWindowStreak: number
+  lastTopmostRaiseAt: number
+  lastLeagueForeground: boolean
+}
+export const initialHudVisibility = (): HudVisibilityState => ({
+  unfocusedStreak: 0, missingWindowStreak: 0, lastTopmostRaiseAt: 0, lastLeagueForeground: false
+})
+interface Input {
+  inActiveSession: boolean
+  modeStatus: GameModeSupport['status']
+  manuallyHidden: boolean
+  autoHideWhenUnfocused: boolean
+  tracked: { isForeground: boolean } | null
+  windowExists: boolean
+  windowVisible: boolean
+  now: number
+}
+export function stepHudVisibility(previous: HudVisibilityState, input: Input) {
+  const foreground = input.tracked?.isForeground === true
+  const state: HudVisibilityState = {
+    ...previous,
+    unfocusedStreak: foreground ? 0 : previous.unfocusedStreak + 1,
+    missingWindowStreak: input.tracked ? 0 : previous.missingWindowStreak + 1,
+    lastLeagueForeground: foreground
+  }
+  // Unknown modes never auto-open, but a HUD the user has shown must retain its confirmation UI.
+  const modeAdmitted = input.modeStatus === 'supported' ||
+    input.modeStatus === 'unknown' && input.windowExists && input.windowVisible
+  const admitted = input.inActiveSession && modeAdmitted && !input.manuallyHidden
+  const visible = admitted && (foreground || !input.autoHideWhenUnfocused)
+  const hide = !admitted || input.autoHideWhenUnfocused && state.unfocusedStreak >= 3
+  const raiseTopmost = visible && foreground && (!previous.lastLeagueForeground ||
+    input.now - previous.lastTopmostRaiseAt >= TOPMOST_KEEPALIVE_MS)
+  if (raiseTopmost) state.lastTopmostRaiseAt = input.now
+  return { state, action: visible ? 'show' as const : hide ? 'hide' as const : 'keep' as const,
+    needsCreate: visible && !input.windowExists, clearBounds: hide && !input.manuallyHidden,
+    raiseTopmost, becameForeground: foreground && !previous.lastLeagueForeground }
+}

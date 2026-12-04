@@ -1,0 +1,123 @@
+import { EventEmitter } from 'node:events'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { LcuChampSelectSnapshot } from '../src/main/game/lcuWatcher'
+const mocks = vi.hoisted(() => ({ request: vi.fn(), credentials: vi.fn(), sockets: [] as EventEmitter[] }))
+vi.mock('node:https', () => ({ default: { Agent: class {}, request: mocks.request } }))
+vi.mock('../src/main/game/lcuCredentials', () => ({ detectLcuCredentials: mocks.credentials, invalidateLcuCredentials: vi.fn() }))
+vi.mock('ws', () => ({ default: class extends EventEmitter {
+  static OPEN = 1
+  static CONNECTING = 0
+  readyState = 1
+  send = vi.fn()
+  close = vi.fn()
+  terminate = vi.fn()
+  constructor() { super(); mocks.sockets.push(this) }
+} }))
+import { lcuReadOnlyGet, ReadOnlyLcuWatcher } from '../src/main/game/lcuWatcher'
+const creds = { port: '12345', token: 'private' }
+const session = (hero = 22, id = 123) => ({ gameId: id, localPlayerCellId: 1,
+  myTeam: [{ cellId: 1, championId: hero }], benchChampions: [{ championId: 99 }] })
+let flow: unknown, current: ReturnType<typeof session>, phase: string, updates: Array<LcuChampSelectSnapshot | null>
+let watcher: ReadOnlyLcuWatcher
+const send = (data: unknown, eventType = 'Update') => mocks.sockets.at(-1)!.emit('message',
+  Buffer.from(JSON.stringify([8, 'OnJsonApiEvent_lol-champ-select_v1_session', {
+    uri: '/lol-champ-select/v1/session', eventType, data }])))
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.setSystemTime(100000)
+  mocks.sockets.length = 0
+  mocks.credentials.mockResolvedValue(creds)
+  phase = 'ChampSelect'; current = session(); updates = []
+  flow = { phase, gameData: { gameId: 123, queue: { id: 2400 }, isCustomGame: false } }
+  mocks.request.mockImplementation((options: { path: string }, callback: (res: EventEmitter) => void) => {
+    const request = Object.assign(new EventEmitter(), { destroy: vi.fn(), end: () => {
+      const res = Object.assign(new EventEmitter(), { statusCode: 200, resume: vi.fn() })
+      callback(res)
+      const value = options.path.endsWith('gameflow-phase') ? phase : options.path.includes('champ-select') ? current : flow
+      res.emit('data', Buffer.from(JSON.stringify(value))); res.emit('end')
+    } })
+    return request
+  })
+  watcher = new ReadOnlyLcuWatcher(snap => updates.push(snap))
+})
+afterEach(() => { watcher.stop(); vi.useRealTimers() })
+
+describe('LCU WS admission cache and ordered updates', () => {
+  it('emits new hero/bench from WS synchronously before any GET can complete', async () => {
+    watcher.start(); await vi.advanceTimersByTimeAsync(0)
+    expect(updates.at(-1)?.modeSupport?.status).toBe('supported')
+    send({ ...session(99), benchChampions: [{ championId: 22 }, { championId: 12 }] })
+    expect(updates.at(-1)).toMatchObject({ myHeroId: '99', benchHeroIds: ['22', '12'], modeSupport: { status: 'supported' } })
+  })
+  it('retains same-session mode for 30 seconds when flow GET returns null', async () => {
+    watcher.start(); await vi.advanceTimersByTimeAsync(0)
+    flow = null
+    await vi.advanceTimersByTimeAsync(28000)
+    expect(updates.at(-1)?.modeSupport?.status).toBe('supported')
+    await vi.advanceTimersByTimeAsync(3500)
+    expect(updates.at(-1)?.modeSupport?.status).toBe('unknown')
+  })
+  it.each([0, 123])('allows compatible event IDs (%s) but never a conflicting positive ID', async id => {
+    watcher.start(); await vi.advanceTimersByTimeAsync(0)
+    send(session(99, id)); expect(updates.at(-1)?.myHeroId).toBe('99')
+    const count = updates.length
+    send(session(12, 124)); expect(updates).toHaveLength(count)
+  })
+  it('clears cache on Delete and never resurrects a delayed old poll', async () => {
+    watcher.start(); await vi.advanceTimersByTimeAsync(0)
+    send(null, 'Delete')
+    expect(updates.at(-1)?.inChampSelect).toBe(false)
+    flow = null
+    send(session(99))
+    expect(updates.at(-1)?.inChampSelect).toBe(false)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(updates.at(-1)?.modeSupport?.status).not.toBe('supported')
+  })
+  it('does not reuse supported cache over an explicitly conflicting queue', async () => {
+    watcher.start(); await vi.advanceTimersByTimeAsync(0)
+    flow = { phase, gameData: { gameId: 123, queue: { id: 450 }, isCustomGame: false } }
+    await vi.advanceTimersByTimeAsync(3500)
+    expect(updates.at(-1)?.modeSupport?.status).toBe('unsupported')
+  })
+  it('cannot overwrite an immediate WS hero with an older in-flight poll response', async () => {
+    watcher.start(); await vi.advanceTimersByTimeAsync(0)
+    const request = mocks.request.getMockImplementation()!
+    let release: (() => void) | undefined
+    mocks.request.mockImplementation((options: { path: string }, callback: (res: EventEmitter) => void) => {
+      if (options.path !== '/lol-gameflow/v1/session') return request(options, callback)
+      return Object.assign(new EventEmitter(), { destroy: vi.fn(), end: () => {
+        release = () => {
+          const res = Object.assign(new EventEmitter(), { statusCode: 200, resume: vi.fn() })
+          callback(res); res.emit('data', Buffer.from(JSON.stringify(flow))); res.emit('end')
+        }
+      } })
+    })
+    await vi.advanceTimersByTimeAsync(3500)
+    expect(release).toBeDefined()
+    send(session(99))
+    expect(updates.at(-1)?.myHeroId).toBe('99')
+    mocks.request.mockImplementation(request)
+    release!()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(updates.at(-1)?.myHeroId).toBe('99')
+    expect(updates.slice(1).every(snap => snap?.myHeroId !== '22')).toBe(true)
+  })
+  it('clears cached mode immediately on a WS phase leave and on lost credentials', async () => {
+    watcher.start(); await vi.advanceTimersByTimeAsync(0)
+    mocks.sockets.at(-1)!.emit('message', Buffer.from(JSON.stringify([8, '', {
+      uri: '/lol-gameflow/v1/gameflow-phase', data: 'InProgress' }])))
+    expect(updates.at(-1)).toBeNull()
+    flow = null
+    send(session(99))
+    expect(updates.at(-1)).toBeNull()
+    mocks.credentials.mockResolvedValue(null)
+    await vi.advanceTimersByTimeAsync(3500)
+    expect(updates.at(-1)).toBeNull()
+  })
+  it('supports the 8000ms collector read without changing the default 2000ms budget', async () => {
+    await lcuReadOnlyGet(creds, '/history', 8000)
+    expect(mocks.request.mock.calls.at(-1)?.[0]).toMatchObject({ method: 'GET', timeout: 8000 })
+    await lcuReadOnlyGet(creds, '/phase')
+    expect(mocks.request.mock.calls.at(-1)?.[0]).toMatchObject({ method: 'GET', timeout: 2000 })
+  })
+})

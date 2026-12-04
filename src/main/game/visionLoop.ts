@@ -1,23 +1,16 @@
 import { analyzeTeamComposition } from '../ai/teamCompAnalyzer'
 import { trackBuildPath } from '../ai/buildPathTracker'
 import { syncAugmentClickObserver } from './augmentClickObserver'
-import { createPickTracker, inferredPick, applyTrackedPick, trackOffer, refreshPreDismissBaseline } from './augmentPickTracker'
+import { createPickTracker, inferredPick, applyTrackedPick, refreshPreDismissBaseline } from './augmentPickTracker'
 import { augmentMilestone as currentActiveMilestone, getAugmentSelection } from '@shared/augmentSelection'
-import { modeRestriction, unknownGameMode } from '@shared/gameMode'
-import {
-  findMissingOfferSlots,
-  recordPartialOfferFrame,
-  resolveOfferSlotCount
-} from './midGameRecovery'
-import { observeAugmentOffer, selectionToken, unobservedSelection } from './augmentSelection'
+import { unknownGameMode } from '@shared/gameMode'
+import { unobservedSelection } from './augmentSelection'
 import { appendLocalMatchRecord } from '../data/matchHistoryStore'
 import { logDiag } from '../logger/diagLogger'
 import { observeMidGameProgress, createMidGameRecoveryState } from './midGameRecovery'
 import { resetVisionOfferPollingState, tickSpatialOfferRecognition } from './visionOfferLoop'
 import {
-  captureScreenAndRecognizeAugments,
-  resetAutoOcrVisualCache,
-  type ExtendedOcrResult
+  resetAutoOcrVisualCache
 } from '../ocr/augmentOcr'
 import { broadcastGameState, runtime, syncService } from '../state/runtimeStore'
 import { prewarmWindowsNativeOcr } from '../ocr/ocrEngineRouter'
@@ -33,12 +26,6 @@ import {
 import { resolveManualMode } from './manualModeConfirmation'
 
 let lastSeenMilestone = 0
-
-function showHudForCardsImmediately(): void {
-  if (runtime.manuallyHiddenHud) return
-  toggleSpatialHud(true, false)
-  syncHudBoundsToLeagueWindow(true)
-}
 
 function flushCompletedMatchHistory(): void {
   if (!runtime.wasLiveInGame || !runtime.eligibleMatchForHistory || !runtime.gameState.myHeroId) {
@@ -62,51 +49,7 @@ function flushCompletedMatchHistory(): void {
   runtime.eligibleMatchForHistory = false
 }
 
-export async function triggerManualHudOcr(): Promise<ExtendedOcrResult> {
-  const restriction = modeRestriction(runtime.gameState)
-  if (restriction) throw new Error(restriction)
-  if (runtime.ocrBusy) throw new Error('正在识别中，请稍候重试')
-  runtime.ocrBusy = true
-  try {
-    toggleSpatialHud(true, true)
-    syncHudBoundsToLeagueWindow(true)
-    const bundle = syncService.getBundle()
-    const token = selectionToken(runtime.gameState)
-    const result = await captureScreenAndRecognizeAugments(
-      bundle.augments,
-      runtime.lastTrackedDipBounds,
-      runtime.currentPrefs.ocrEngineMode,
-        {
-          mode: 'manual',
-          trackedPhysicalBounds: runtime.lastTrackedPhysicalBounds,
-          hudCaptureMaskRects: runtime.hudCaptureMaskRects
-        }
-    )
-    if (result.matchedAugmentIds.length > 0 && token === selectionToken(runtime.gameState)) {
-      runtime.emptyOfferScans = 0
-      resetVisionOfferPollingState()
-      const totalSlots = resolveOfferSlotCount(
-        result.totalSlots, result.cardSlots, result.matchedAugmentIds.length
-      )
-      runtime.midGameRecovery = recordPartialOfferFrame(
-        runtime.midGameRecovery, Date.now(), result.matchedAugmentIds.length, totalSlots
-      )
-      // Manual OCR does not update the automatic signature; discard an older empty strip.
-      resetAutoOcrVisualCache()
-      runtime.gameState = {
-        ...observeAugmentOffer(runtime.gameState, result.matchedAugmentIds, result.cardSlots),
-        offerTotalSlots: totalSlots,
-        unrecognizedCardSlots: findMissingOfferSlots(totalSlots, result.cardSlots)
-      }
-      runtime.pickTracker = trackOffer(runtime.pickTracker, runtime.gameState)
-      showHudForCardsImmediately()
-      broadcastGameState()
-    }
-    return result
-  } finally {
-    runtime.ocrBusy = false
-  }
-}
+export { triggerManualHudOcr } from './manualHudOcr'
 
 export async function tickSpatialVisionAndCursor(): Promise<void> {
   syncHudBoundsToLeagueWindow()
@@ -135,6 +78,7 @@ export function recomputeRealGameState(): void {
       Boolean(support.gameId && runtime.liveGameId && support.gameId !== runtime.liveGameId)
     const now = Date.now()
     if (enteredNewMatch) {
+      runtime.manuallyHiddenHud = false
       if (runtime.wasLiveInGame) flushCompletedMatchHistory()
       runtime.manualModeSignature = ''
       runtime.pickTracker = createPickTracker()
@@ -269,6 +213,7 @@ export function recomputeRealGameState(): void {
     runtime.liveGameId = null
     const enteredChampSelect = !runtime.wasInChampSelect
     if (enteredChampSelect) {
+      runtime.manuallyHiddenHud = false
       runtime.closedOfferMilestones.clear()
       runtime.closedOfferAt.clear()
       runtime.milestoneAttempts.clear()

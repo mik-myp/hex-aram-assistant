@@ -1,5 +1,5 @@
 import { getAugmentSelection, shoppingAvailability } from '@shared/augmentSelection'
-import type { GameLiveState } from '@shared/types'
+import type { BenchSuggestion, GameLiveState } from '@shared/types'
 import type { GameAugmentCardBox } from '@shared/layoutGeometry'
 
 export function cardBadgeCssWidth(boxes: GameAugmentCardBox[], slotIndex: number, viewportWidth: number, userScale: number): number {
@@ -47,7 +47,7 @@ export function hasActiveAugmentOffer(state: GameLiveState): boolean {
 export function adviceContextKey(state: GameLiveState | null, heroId: string | null): string {
   if (!state || !heroId) return ''
   return [
-    heroId,
+    state.connectionMode === 'lcu-champ-select' ? 'champ-select' : heroId,
     state.connectionMode,
     state.modeSupport?.status || '',
     state.modeSupport?.gameId || '',
@@ -65,4 +65,12 @@ export function shouldShowShoppingDrawer(
   return enabled && inGame && !hasActiveAugmentOffer(state) &&
     shoppingAvailability(state).status !== 'blocked' &&
     preference === 'expanded'
+}
+
+/** Keep only current slots while IPC is pending or transiently unavailable. */
+export function reconcileBenchSuggestions(previous: BenchSuggestion[], heroIds: string[]): BenchSuggestion[] {
+  return heroIds.flatMap((id, benchIndex) => {
+    const row = previous.find(item => item.heroId === id)
+    return row ? [{ ...row, benchIndex }] : []
+  })
 }

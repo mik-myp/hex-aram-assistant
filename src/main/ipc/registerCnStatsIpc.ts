@@ -3,10 +3,11 @@ import { cnStatsCollector, runtime, savePrefsToDisk, syncService } from '../stat
 import type { CnStatsStatus } from '@shared/cnStatsTypes'
 
 function status(): CnStatsStatus {
-  return { totalContributedMatches: cnStatsCollector.state.value.totalContributedMatches,
+  return { canFlush: cnStatsCollector.canFlush(), totalContributedMatches: cnStatsCollector.state.value.totalContributedMatches,
     lastPreviewMatch: cnStatsCollector.state.value.lastPreviewMatch, ...syncService.getCnOverlayStatus() }
 }
 export function registerCnStatsIpc(): void {
+  ipcMain.handle('cn-stats:flush-now', () => cnStatsCollector.triggerManualFlush())
   ipcMain.handle('cn-stats:get-status', () => status())
   ipcMain.handle('cn-stats:clear', async () => {
     if (runtime.currentPrefs.enableCnStatsContribution) await savePrefsToDisk({ enableCnStatsContribution: false })

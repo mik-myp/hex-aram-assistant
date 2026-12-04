@@ -6,7 +6,7 @@ import { HudSpatialBadgesLayer } from '../src/renderer/src/features/hud/componen
 import { HudFountainBuyNowRow } from '../src/renderer/src/features/hud/components/HudFountainBuyNowRow'
 import { HudTopControlBar } from '../src/renderer/src/features/hud/components/HudTopControlBar'
 import { shopItemCopyTip } from '../src/shared/shopSearch'
-import type { GameLiveState } from '../src/shared/types'
+import type { AugmentMeta, GameLiveState } from '../src/shared/types'
 import type { FountainShoppingPlan, HeroMeta, ItemMeta, TacticalAdvice } from '../src/shared/types'
 
 describe('HUD spatial badge positioning', () => {
@@ -33,6 +33,51 @@ describe('HUD spatial badge positioning', () => {
     expect(Number.parseFloat(top ?? '')).toBe(cardBoxes[1].badgeTopModeBottomY)
     expect(Number.parseFloat(top ?? '')).toBeGreaterThan(0)
     expect(Number.parseFloat(top ?? '')).toBeLessThan(1080)
+  })
+
+  it('anchors compact four-card badges to measured centers and keeps scaled badges separated', () => {
+    const viewportW = 1920, viewportH = 1080, offsetX = 2, userHudScale = 1.3
+    for (const spacing of [0.305, 0.275]) {
+      const cardSlots = ([0, 1, 2, 3] as const).map(slotIndex => ({ slotIndex, totalSlots: 4 as const,
+        augmentId: String(slotIndex + 1), xRatio: (viewportW / 2 + (slotIndex - 1.5) * spacing * viewportH) / viewportW,
+        yRatio: 0.4 }))
+      const gameState: GameLiveState = { connectionMode: 'live-in-game', myHeroId: '22', allyHeroIds: [],
+        benchHeroIds: [], enemyHeroIds: [], enemyPlayers: [], currentLevel: 7, currentGold: 1000, isDead: false,
+        isAugmentMilestone: true, currentItemIds: [], pickedAugmentIds: [], candidateAugmentIds: cardSlots.map(s => s.augmentId),
+        cardSlots, offerTotalSlots: 4, lastUpdatedAt: 0 }
+      const augments: Record<string, AugmentMeta> = Object.fromEntries(cardSlots.map(({ augmentId }) => [augmentId,
+        { id: augmentId, name: `海克斯${augmentId}`, rarity: 'gold', desc: '', iconUrl: '', tags: [], pinyinFull: '', pinyinInitials: '' }]))
+      const advice: TacticalAdvice = { route: { id: 'crit', style: 'AD_CRIT', tempo: 'attacks', title: '暴击路线',
+        source: 'hero-default', evidence: [], warning: null, itemIds: [], bootId: '', playstyleTip: '' },
+        shopping: { status: 'blocked', reason: '选卡中' }, headline: '',
+        threatRadar: { enemyApRatio: 0.5, enemyAdRatio: 0.5, enemyTankCount: 0, enemyHealThreat: 0,
+          enemyDiveThreat: 0, fedBossHeroId: null, fedBossKills: 0, allyDamageWarning: null },
+        recommendedShoe: null, immediateNextItem: null, dynamicBuildPlan: [],
+        situationalCandidates: cardSlots.map(({ augmentId }) => ({ augmentId,
+          isRecommendedPick: false, verdict: 'A', verdictLabel: '可选', hasConflict: false,
+          statistics: null, ruleAdjustment: 0, rankingScore: 50, primaryTag: '机制参考', situationReasons: [] })),
+        counterItemIds: [], nextAugmentFocus: '', playstyleTips: [] }
+      const cardBoxes = computeGameAugmentCardBoxesForCount(viewportW, viewportH, 4, offsetX)
+      const markup = renderToStaticMarkup(<HudSpatialBadgesLayer
+        isChampSelect={false} enableBenchBadges={false} hasThreePick={true} enableThreePickBadges={true}
+        benchList={[]} heroes={{}} augments={augments} gameState={gameState} advice={advice}
+        viewportW={viewportW} viewportH={viewportH} offsetX={offsetX} offsetY={0} userHudScale={userHudScale} hudUiScale={1.3}
+        badgeAtBottom={false} opacityMode="glass" densityMode="compact"
+        clientEffective={{ x: 0, y: 0, width: viewportW, height: viewportH }} cardBoxes={cardBoxes}
+        onRescan={() => {}} enterInteractive={() => {}} leaveInteractive={() => {}} />)
+      const badges = [...markup.matchAll(/<div[^>]*data-hud-card-slot="(\d)"[^>]*style="([^"]+)"/g)]
+      expect(badges).toHaveLength(4)
+      const edges = badges.map(([, index, style]) => {
+        const left = Number(style.match(/left:([\d.]+)px/)?.[1])
+        const width = Number(style.match(/width:([\d.]+)px/)?.[1])
+        const scale = Number(style.match(/scale\(([\d.]+)\)/)?.[1])
+        expect(left).toBe(Math.round(cardSlots[Number(index)].xRatio * viewportW + (offsetX / 100) * viewportW))
+        expect(width).toBeGreaterThan(0)
+        expect(scale).toBe(cardBoxes[Number(index)].uiScale * userHudScale)
+        return { left: left - width * scale / 2, right: left + width * scale / 2 }
+      })
+      for (let i = 1; i < edges.length; i++) expect(edges[i - 1].right + 8).toBeLessThanOrEqual(edges[i].left)
+    }
   })
 
   it('renders the champ-select brief as soon as a hero is known, even with no bench cards', () => {

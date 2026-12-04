@@ -8,9 +8,12 @@ import {
   stopHudCursorHitTestLoop
 } from './hudInteraction'
 
-let lastLeagueForeground = false
-let lastTopmostRaiseAt = 0
-const TOPMOST_KEEPALIVE_MS = 6000
+import { initialHudVisibility, stepHudVisibility } from './hudVisibilityMachine'
+
+let visibility = initialHudVisibility()
+let createHud: (() => void) | null = null
+export function registerHudRecreation(create: () => void): void { createHud = create }
+export function resetHudVisibility(): void { visibility = initialHudVisibility() }
 
 /**
  * Electron 36 strictly requires finite integer bounds for `setBounds` and `getDisplayMatching`.
@@ -54,64 +57,49 @@ export function ensureHudTopmost(win: BrowserWindow | null = runtime.hudWindow):
     if (process.platform === 'win32') {
       raiseWindowTopmostNoActivate(win.getNativeWindowHandle())
     }
-    lastTopmostRaiseAt = Date.now()
+    visibility.lastTopmostRaiseAt = Date.now()
   } catch (err) {
     logDiag('HUD', `ensureHudTopmost guarded error: ${String(err).slice(0, 120)}`)
   }
 }
 
 export function syncHudBoundsToLeagueWindow(forceRaiseTopmost = false): void {
-  if (!runtime.hudWindow || runtime.hudWindow.isDestroyed() || runtime.simulatorActive) return
-
+  if (runtime.simulatorActive) return
   const tracked = getActiveLeagueWindow()
-  if (!tracked) {
+  const latestMode = runtime.latestLive?.inGame ? runtime.latestLive.modeSupport : runtime.latestLcu?.modeSupport
+  const modeStatus = latestMode?.status === 'unsupported' ? 'unsupported'
+    : latestMode?.status === 'supported' || runtime.gameState.modeSupport?.status === 'supported' &&
+      runtime.gameState.modeSupport.manualConfirmed === true ? 'supported' : 'unknown'
+  const existingHud = runtime.hudWindow && !runtime.hudWindow.isDestroyed() ? runtime.hudWindow : null
+  const decision = stepHudVisibility(visibility, {
+    inActiveSession: Boolean(runtime.latestLive?.inGame || runtime.latestLcu?.inChampSelect),
+    modeStatus,
+    manuallyHidden: runtime.manuallyHiddenHud || runtime.userPinnedHudWhileDisconnected,
+    autoHideWhenUnfocused: runtime.currentPrefs.autoHideWhenUnfocused,
+    tracked, windowExists: Boolean(existingHud), windowVisible: existingHud?.isVisible() === true, now: Date.now()
+  })
+  visibility = decision.state
+  if (decision.needsCreate) createHud?.()
+  const hud = runtime.hudWindow
+  if (!hud || hud.isDestroyed()) return
+  if (decision.clearBounds) {
     runtime.lastTrackedDipBounds = undefined
     runtime.lastTrackedPhysicalBounds = undefined
-    lastLeagueForeground = false
-    if (
-      runtime.currentPrefs.autoHideWhenUnfocused &&
-      !runtime.manuallyHiddenHud &&
-      !runtime.userPinnedHudWhileDisconnected &&
-      runtime.hudWindow.isVisible()
-    ) {
-      runtime.hudWindow.hide()
-      stopHudCursorHitTestLoop()
-    }
+  }
+  if (decision.action === 'hide' && (!runtime.userPinnedHudWhileDisconnected || modeStatus === 'unsupported')) {
+    if (hud.isVisible()) { hud.hide(); stopHudCursorHitTestLoop() }
     return
   }
-
-  runtime.lastTrackedPhysicalBounds = tracked.physicalBounds
-  runtime.gameState.targetWindowKind = tracked.kind
-
-  const becameForeground = tracked.isForeground && !lastLeagueForeground
-  lastLeagueForeground = tracked.isForeground
-
-  const inActiveSession = Boolean(runtime.latestLive?.inGame || runtime.latestLcu?.inChampSelect)
   let shown = false
-
-  if (runtime.currentPrefs.autoHideWhenUnfocused && !runtime.manuallyHiddenHud) {
-    if (!tracked.isForeground) {
-      if (runtime.hudWindow.isVisible()) {
-        runtime.hudWindow.hide()
-        stopHudCursorHitTestLoop()
-      }
-      return
-    }
-    if (tracked.isForeground && !runtime.hudWindow.isVisible() && inActiveSession) {
-      runtime.hudWindow.showInactive()
-      shown = true
-      startHudCursorHitTestLoop()
-    }
-  } else if (
-    !runtime.currentPrefs.autoHideWhenUnfocused &&
-    !runtime.manuallyHiddenHud &&
-    inActiveSession &&
-    !runtime.hudWindow.isVisible()
-  ) {
-    runtime.hudWindow.showInactive()
+  if (decision.action === 'show' && !hud.isVisible()) {
+    hud.showInactive()
     shown = true
     startHudCursorHitTestLoop()
   }
+  if (!tracked) return
+  runtime.lastTrackedPhysicalBounds = tracked.physicalBounds
+  runtime.gameState.targetWindowKind = tracked.kind
+  const becameForeground = decision.becameForeground
 
   let dipRect: WindowBoundsRect | null = null
   try {
@@ -151,7 +139,7 @@ export function syncHudBoundsToLeagueWindow(forceRaiseTopmost = false): void {
   runtime.lastTrackedDipBounds = dipRect
 
   try {
-    const cur = runtime.hudWindow.getBounds()
+    const cur = hud.getBounds()
     const changed =
       Math.abs(cur.x - safeBounds.x) > 1 ||
       Math.abs(cur.y - safeBounds.y) > 1 ||
@@ -159,17 +147,17 @@ export function syncHudBoundsToLeagueWindow(forceRaiseTopmost = false): void {
       Math.abs(cur.height - safeBounds.height) > 1
 
     if (changed) {
-      runtime.hudWindow.setBounds(safeBounds, false)
+      hud.setBounds(safeBounds, false)
     }
 
-    if (tracked.isForeground && runtime.hudWindow.isVisible()) {
+    if (tracked.isForeground && hud.isVisible()) {
       if (shown || forceRaiseTopmost || becameForeground || changed) {
-        ensureHudTopmost(runtime.hudWindow)
-      } else if (Date.now() - lastTopmostRaiseAt >= TOPMOST_KEEPALIVE_MS) {
+        ensureHudTopmost(hud)
+      } else if (decision.raiseTopmost) {
         if (process.platform === 'win32') {
-          raiseWindowTopmostNoActivate(runtime.hudWindow.getNativeWindowHandle())
+          raiseWindowTopmostNoActivate(hud.getNativeWindowHandle())
         }
-        lastTopmostRaiseAt = Date.now()
+        visibility.lastTopmostRaiseAt = Date.now()
       }
     }
   } catch (err) {

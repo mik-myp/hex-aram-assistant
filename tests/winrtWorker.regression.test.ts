@@ -150,6 +150,33 @@ describe('production WinRT worker request lifecycle', () => {
     expect(await readdir(mocks.temp)).toEqual([])
   })
 
+  it('keeps a warm worker past 20 seconds and releases it only after 180 seconds idle', async () => {
+    const pending = request()
+    await vi.waitFor(() => expect(workers[0]?.requests).toHaveLength(1))
+    workers[0].reply()
+    expect((await pending).status).toBe('ok')
+    await vi.advanceTimersByTimeAsync(179_999)
+    expect(adapter.isWinrtWorkerAlive()).toBe(true)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(adapter.isWinrtWorkerAlive()).toBe(false)
+  })
+
+  it('retries initialization failures and only caches genuinely unsupported language engines', async () => {
+    const first = request()
+    await vi.waitFor(() => expect(workers[0]?.requests).toHaveLength(1))
+    workers[0].reply('ERROR:initialization')
+    expect((await first).status).toBe('error')
+    expect(adapter.getWinNativeOcrSupportState()).not.toBe(false)
+    workers[0].kill()
+    const retry = request()
+    await vi.waitFor(() => expect(workers[1]?.requests).toHaveLength(1))
+    workers[1].reply('UNSUPPORTED')
+    expect((await retry).status).toBe('unsupported')
+    expect(adapter.getWinNativeOcrSupportState()).toBe(false)
+    expect((await request()).status).toBe('unsupported')
+    expect(mocks.spawn).toHaveBeenCalledTimes(2)
+  })
+
   it.each([
     ['ERROR:recognize:-2147024809', 'recognize:-2147024809'],
     ['ERROR:C:\\Users\\private\\image.png', 'worker-error']

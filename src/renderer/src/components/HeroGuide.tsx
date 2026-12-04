@@ -1,10 +1,11 @@
+import { HeroArchetypeStrip } from './HeroArchetypeStrip'
+import { HeroGuideHover } from './HeroGuideHover'
 import React, { useMemo, useState } from 'react'
 import { ArrowRight, Search } from 'lucide-react'
 import { matchesSearchQuery } from '@shared/pinyin'
 import { HeroGuideIdentity } from './HeroGuideIdentity'
 import type {
   AugmentMeta,
-  AugmentRarity,
   AugmentVerdict,
   HeroAugmentStat,
   HeroDetailGuide,
@@ -20,25 +21,8 @@ interface HeroGuideProps {
   onOpenInAugmentDex: (augId: string) => void
 }
 
-export const RARITY_LABEL: Record<AugmentRarity, string> = {
-  prismatic: '棱彩',
-  gold: '黄金',
-  silver: '白银'
-}
-
-export const RARITY_BADGE: Record<AugmentRarity, string> = {
-  prismatic: 'bg-purple-500/20 text-purple-200 border-purple-400/50',
-  gold: 'bg-amber-500/20 text-amber-200 border-amber-400/50',
-  silver: 'bg-slate-400/15 text-slate-200 border-slate-400/40'
-}
-
-export const VERDICT_STYLE: Record<AugmentVerdict, string> = {
-  'S+': 'bg-[#0AC8B9]/20 text-[#5CF2E5] border-[#0AC8B9]/50',
-  S: 'bg-[#C8AA6E]/25 text-[#F5E2B8] border-[#C8AA6E]/55',
-  A: 'bg-slate-700/45 text-slate-200 border-slate-500/35',
-  B: 'bg-slate-800/60 text-slate-400 border-slate-600/25',
-  TRAP: 'bg-rose-600/20 text-rose-300 border-rose-500/45'
-}
+import { RARITY_LABEL, RARITY_BADGE, VERDICT_STYLE } from './heroGuideStyles'
+export { RARITY_LABEL, RARITY_BADGE, VERDICT_STYLE } from './heroGuideStyles'
 
 const SHORT_VERDICT: Record<AugmentVerdict, string> = {
   'S+': 'S+ 参考',
@@ -170,72 +154,8 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
         </div>
       </div>
 
-      {/* Hover Popover for Equipment or Augment Detail (Fixed bottom-right crisp HUD card, zero layout shift!) */}
-      {(hoveredAug || hoveredItem) && (
-        <div className="fixed bottom-5 right-6 z-50 w-104 p-4 rounded-xl bg-[#0c1526]/98 border border-primary/60 shadow-2xl pointer-events-none space-y-2.5">
-          {hoveredItem && (
-            <>
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <img src={hoveredItem.iconUrl} alt="" className="w-10 h-10 rounded border border-primary/45" />
-                  <div>
-                    <div className="text-sm font-bold text-foreground">{hoveredItem.name}</div>
-                    <div className="text-xs text-secondary-foreground font-medium">总价 {hoveredItem.totalGold} 金币</div>
-                  </div>
-                </div>
-              </div>
-              <p className="text-xs text-[#dbe4f0] leading-relaxed whitespace-pre-line">
-                {hoveredItem.fullDesc || hoveredItem.brief || '标准传说装备'}
-              </p>
-            </>
-          )}
-
-          {hoveredAug && !hoveredItem && augments[hoveredAug.augmentId] && (
-            <>
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  {augments[hoveredAug.augmentId].iconUrl && (
-                    <img
-                      src={augments[hoveredAug.augmentId].iconUrl}
-                      alt=""
-                      className="w-10 h-10 rounded bg-black/50 p-0.5 border border-white/20"
-                    />
-                  )}
-                  <div>
-                    <div className="text-sm font-bold text-foreground">
-                      {augments[hoveredAug.augmentId].name}
-                    </div>
-                    <div className="text-xs text-muted-foreground tabular-nums">
-                      样本 {hoveredAug.games.toLocaleString()} 局{hoveredAug.lowSample ? ' · 低样本' : ''} · 点击查看英雄参考
-                    </div>
-                  </div>
-                </div>
-                <span
-                  className={`text-xs px-2 py-0.5 rounded border font-semibold ${
-                    VERDICT_STYLE[hoveredAug.verdict]
-                  }`}
-                >
-                  {hoveredAug.verdictLabel}
-                </span>
-              </div>
-              <p className="text-sm text-[#e6edf6] leading-relaxed">
-                {augments[hoveredAug.augmentId].desc}
-              </p>
-              <p className="text-xs text-muted-foreground tabular-nums">
-                观测胜率 {(hoveredAug.rawWinRate * 100).toFixed(1)}% · 平滑 {(hoveredAug.smoothedWinRate * 100).toFixed(1)}%；结算持有统计，非选择收益
-              </p>
-              {hoveredAug.boundItems && hoveredAug.boundItems.length > 0 && (
-                <div className="pt-1 text-xs text-[#5CF2E5] font-medium">
-                  分路线首件参考（择一，非购买顺序）：
-                  {hoveredAug.boundItems
-                    .map((bi) => `${bi.style || '未分流派'}：${bi.name}（${bi.games}局${bi.lowSample ? '·低样本' : ''}）`)
-                    .join(' / ')}
-                </div>
-              )}
-            </>
-          )}
-        </div>
-      )}
+      <HeroArchetypeStrip archetypes={guide.archetypes} augments={augments} />
+      <HeroGuideHover hoveredAug={hoveredAug} hoveredItem={hoveredItem} augments={augments} />
 
       {/* 2. Three-Column Parallel Augment Tier Board: 棱彩 | 黄金 | 白银 */}
       <div className="flex-1 grid grid-cols-3 divide-x divide-[#C8AA6E]/15 min-h-0">

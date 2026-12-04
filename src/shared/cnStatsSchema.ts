@@ -51,6 +51,7 @@ export function parseCnStatsOverlay(v: unknown): CnStatsOverlay | null {
     new Set((value as unknown[][]).map(row => row[0])).size === (value as unknown[]).length
   if (!map(v.heroes, row => Array.isArray(row) && row.length === 2 && counts(row[0], row[1], max)) ||
     !map(v.heroAugments, row => triples(row)) || !map(v.heroBoots, row => triples(row)) ||
+    (v.heroAugmentItems !== undefined && !map(v.heroAugmentItems, row => map(row, triples))) ||
     !map(v.heroItems, row => triples(row)) || !map(v.heroSpells, row => triples(row, true)) ||
     !map(v.heroAugmentStages, row => cnRecord(row) && Object.entries(row).every(([stage, rows]) => /^[1-4]$/.test(stage) && triples(rows))) ||
     !map(v.heroAugmentCombos, row => list(row, r => cnRecord(r) && ids(r.augmentIds, 2) && r.augmentIds.length === 2 &&

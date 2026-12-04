@@ -1,7 +1,26 @@
 import { nativeImage } from 'electron'
 import type { AugmentMeta, OcrEngineMode } from '@shared/types'
-import { runTesseractPassOnBuffer, touchTesseractIdleTimer } from './tesseractOcrAdapter'
+import { runTesseractPassOnBuffer, touchTesseractIdleTimer, terminateTesseractWorker } from './tesseractOcrAdapter'
 import { getWinNativeOcrSupportState, isWinrtWorkerAlive, tryWindowsNativeOcrOnBuffer, type ParsedOcrPass } from './winrtOcrAdapter'
+
+async function safeTesseract(
+  png: Buffer, width: number, augments: Record<string, AugmentMeta>,
+  geometry?: { stripOriginX: number; stripScale: number; gameW: number; gameH: number },
+  prior: ParsedOcrPass = { matchedIds: [], slotMap: new Map(), rawLines: [], avgConf: 0 }
+): Promise<ParsedOcrPass> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    const pass = await Promise.race([
+      runTesseractPassOnBuffer(png, width, augments, geometry),
+      new Promise<never>((_, reject) => { timer = setTimeout(() => {
+        void terminateTesseractWorker().catch(() => {})
+        reject(new Error('Tesseract timeout'))
+      }, 4500) })
+    ])
+    return pass.matchedIds.length > prior.matchedIds.length ? pass : prior
+  } catch { return prior }
+  finally { if (timer) clearTimeout(timer) }
+}
 
 let lastPrewarmAt = 0
 
@@ -24,7 +43,7 @@ export async function runBestAvailableOcrOnBuffer(
   geomHint?: { stripOriginX: number; stripScale: number; gameW: number; gameH: number }
 ): Promise<ParsedOcrPass> {
   if (engineMode === 'tesseract') {
-    return runTesseractPassOnBuffer(pngBuf, stripWidthHint, augments, geomHint)
+    return safeTesseract(pngBuf, stripWidthHint, augments, geomHint)
   }
 
   let imageBuffer = pngBuf
@@ -49,9 +68,7 @@ export async function runBestAvailableOcrOnBuffer(
   )
   if (winOutcome.status === 'ok' && winOutcome.pass) {
     if (isAutoPoll || winOutcome.pass.matchedIds.length >= 2) return winOutcome.pass
-    const tessPass = await runTesseractPassOnBuffer(imageBuffer, width, augments, adjustedGeometry)
-    return winOutcome.pass.matchedIds.length >= tessPass.matchedIds.length
-      ? winOutcome.pass : tessPass
+    return safeTesseract(imageBuffer, width, augments, adjustedGeometry, winOutcome.pass)
   }
 
   // WinRT may disappear between capability probes, time out on cold start, or
@@ -65,5 +82,5 @@ export async function runBestAvailableOcrOnBuffer(
       return retry.pass
     }
   }
-  return runTesseractPassOnBuffer(imageBuffer, width, augments, adjustedGeometry)
+  return safeTesseract(imageBuffer, width, augments, adjustedGeometry)
 }

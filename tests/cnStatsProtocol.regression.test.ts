@@ -53,6 +53,8 @@ describe('independent client/server wire contract', () => {
       const overlay = parseCnStatsOverlay(JSON.parse(output.stdout))
       expect(overlay).not.toBeNull()
       expect(overlay?.matchesCount).toBe(120)
+      expect(overlay?.heroAugmentItems?.['22']?.['1048']).toContainEqual(['3031', 120, 120])
+      expect(overlay?.heroAugmentItems?.['22']?.['1048']?.some(row => row[0] === '3006')).toBe(false)
       const base = readSeedBundle(), merged = mergeCnOverlayIntoBundle(base, overlay)
       expect(merged).not.toBe(base)
       expect(merged.heroAugmentStages?.['22']?.['1']).toEqual([['1048', 120, 120]])

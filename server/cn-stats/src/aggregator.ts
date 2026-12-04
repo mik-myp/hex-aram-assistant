@@ -27,6 +27,7 @@ function combinations(values: string[], size: number): string[][] {
 }
 const triples = (table: Counts): Row[] => [...table].sort(([a], [b]) => a.localeCompare(b)).map(([id, [g, w]]) => [id, g, w])
 async function* aggregateHeroes(db: DatabaseSync, patch: string, cancelled: () => boolean): AsyncGenerator<OverlayData> {
+  const augmentItems: Counts = new Map()
   const augments: Counts = new Map(), stages: Counts = new Map(), pairs: Counts = new Map()
   const boots: Counts = new Map(), items: Counts = new Map(), spells: Counts = new Map(), cores: Counts = new Map()
   const bootIds = new Set(catalog.boots)
@@ -51,11 +52,16 @@ async function* aggregateHeroes(db: DatabaseSync, patch: string, cancelled: () =
     for (const [pair, [g, w]] of pairs) if (g >= 5) {
       ;(overlay.heroAugmentCombos[hero] ??= []).push({ augmentIds: pair.split('_') as [string, string], games: g, wins: w })
     }
+    for (const [key, [g, w]] of augmentItems) {
+      if (g < 5) continue
+      const [augmentId, itemId] = key.split(':')
+      ;(((overlay.heroAugmentItems ??= {})[hero] ??= {})[augmentId] ??= []).push([itemId, g, w])
+    }
     for (const [core, [g, w]] of cores) {
       if (g < 5) continue
       ;(overlay.coreBuilds[hero] ??= []).push({ items: core.split('_'), games: g, wins: w })
     }
-    for (const table of [augments, stages, pairs, boots, items, spells, cores]) table.clear()
+    for (const table of [augmentItems, augments, stages, pairs, boots, items, spells, cores]) table.clear()
     games = 0; wins = 0
     return overlay
   }
@@ -76,8 +82,9 @@ async function* aggregateHeroes(db: DatabaseSync, patch: string, cancelled: () =
     for (const ids of combinations([...new Set(p.augments)].sort(), 2)) add(pairs, ids.join('_'), win)
     const uniqueItems = [...new Set(p.items)]
     for (const id of uniqueItems.filter(id => bootIds.has(id))) add(boots, id, win)
-    const complete = uniqueItems.filter(id => itemIds.has(id)).sort()
+    const complete = uniqueItems.filter(id => itemIds.has(id) && !bootIds.has(id)).sort()
     for (const id of complete) add(items, id, win)
+    for (const augmentId of new Set(p.augments)) for (const itemId of complete) add(augmentItems, `${augmentId}:${itemId}`, win)
     // Final inventories provide unordered co-occurrence evidence, never a purchase sequence.
     for (const ids of combinations(complete, 3)) add(cores, ids.join('_'), win)
     add(spells, [...p.spells].sort((a, b) => Number(a) - Number(b)).join('_'), win)

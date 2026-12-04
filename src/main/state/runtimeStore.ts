@@ -112,7 +112,7 @@ export const runtime = {
 
 export const cnStatsCollector = new CnStatsCollector({
   statePath: () => join(app.getPath('userData'), 'cn-stats-state.json'),
-  preferences: () => runtime.currentPrefs, read: lcuReadOnlyGet, development: () => !app.isPackaged,
+  preferences: () => runtime.currentPrefs, read: (creds, path) => lcuReadOnlyGet(creds, path, 8000), development: () => !app.isPackaged,
   networkBlocked: () => runtime.isQuitting || runtime.latestLive?.inGame === true || runtime.gameState.connectionMode === 'live-in-game' ||
     process.platform === 'win32' && hasActiveGameWindow(),
   log: message => logDiag('CN-STATS', message)

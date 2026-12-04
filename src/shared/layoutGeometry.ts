@@ -1,15 +1,12 @@
 import type { AugmentOfferSlotIndex, CardSlotAnchor, WindowBoundsRect } from './types'
 
 /**
- * Empirically calibrated spatial geometry for League of Legends CN/Global Client & Game.
- *
- * 1. LeagueClientUx ("RCLIENT") — Always 16:9 inner client area (1024×576, 1280×720, 1600×900, 1920×1080):
+ * LeagueClientUx ("RCLIENT") — Always 16:9 inner client area (1024×576, 1280×720, 1600×900, 1920×1080):
  *    - 10 ARAM Bench Portrait Slots (i = 0..9) measured at 1920×1080:
  *      x0 = 528 + 88 * i, y0 = 16, width = 72, height = 72 (pitch = 88px, center = 564 + 88 * i)
  *    - 5 Left-Side My-Team Portrait Slots (i = 0..4) measured at 1920×1080:
  *      x0 = 85, y0 = 160 + 120 * i, width = 86, height = 86
- *
- * 2. League of Legends In-Game ("RiotWindowClass") — Arbitrary resolution & aspect ratio (16:9, 16:10, 21:9, 32:9, 4:3):
+ * League of Legends In-Game ("RiotWindowClass") — Arbitrary resolution & aspect ratio (16:9, 16:10, 21:9, 32:9, 4:3):
  *    - Centered Hextech Augment modal scales strictly by client HEIGHT (H) and anchors horizontally around W / 2!
  *    - Card center horizontal spacing = 0.3417 * H (369px @ 1080p)
  *    - Card frame width = 0.2869 * H (310px @ 1080p)
@@ -235,49 +232,22 @@ export function fitAugmentColumnsToLayout(
   gameW: number,
   gameH: number
 ): { totalSlots: 3 | 4; slotIndices: AugmentOfferSlotIndex[]; residual: number } {
-  const spacing = GAME_CARD_STEP_BY_H * Math.max(240, gameH)
-  const offsets = centersX.map((cx) => (cx - gameW / 2) / spacing)
-
-  const fit = (slots: number[]): { cols: AugmentOfferSlotIndex[] | null; err: number } => {
-    const cols: AugmentOfferSlotIndex[] = []
-    let worst = 0
-    for (const u of offsets) {
-      let bestIdx = 0
-      let bestDist = Infinity
-      for (let j = 0; j < slots.length; j++) {
-        const d = Math.abs(u - slots[j])
-        if (d < bestDist) {
-          bestDist = d
-          bestIdx = j
-        }
+  const H = Math.max(240, gameH)
+  const candidates = ([3, 4] as const).flatMap(totalSlots =>
+    (totalSlots === 4 ? [GAME_CARD_STEP_BY_H, 0.305, 0.275] : [GAME_CARD_STEP_BY_H]).map(step => {
+      const spacing = step * H
+      const cols: AugmentOfferSlotIndex[] = []
+      let residual = 0
+      for (const cx of centersX) {
+        const offset = (cx - gameW / 2) / spacing + (totalSlots - 1) / 2
+        const index = Math.max(0, Math.min(totalSlots - 1, Math.round(offset))) as AugmentOfferSlotIndex
+        cols.push(index)
+        residual = Math.max(residual, Math.abs(offset - index) * spacing)
       }
-      cols.push(bestIdx as AugmentOfferSlotIndex)
-      if (bestDist > worst) worst = bestDist
-    }
-    if (new Set(cols).size !== cols.length) return { cols: null, err: Infinity }
-    return { cols, err: worst }
-  }
-
-  const fit4 = fit([-1.5, -0.5, 0.5, 1.5])
-  if (centersX.length >= 4) {
-    const cols4 =
-      fit4.cols ?? ([0, 1, 2, 3].slice(0, centersX.length) as AugmentOfferSlotIndex[])
-    const err4 = Number.isFinite(fit4.err) ? fit4.err : 1
-    return { totalSlots: 4, slotIndices: cols4, residual: Math.round(err4 * spacing) }
-  }
-
-  const fit3 = fit([-1.0, 0.0, 1.0])
-  if (fit4.cols && fit4.err < 0.25 && fit4.err < fit3.err) {
-    return { totalSlots: 4, slotIndices: fit4.cols, residual: Math.round(fit4.err * spacing) }
-  }
-  if (fit3.cols) {
-    return { totalSlots: 3, slotIndices: fit3.cols, residual: Math.round(fit3.err * spacing) }
-  }
-  return {
-    totalSlots: 3,
-    slotIndices: centersX.map((_, idx) => Math.min(2, idx) as AugmentOfferSlotIndex),
-    residual: Math.round(spacing)
-  }
+      if (new Set(cols).size !== cols.length || centersX.length > totalSlots) residual = Infinity
+      return { totalSlots, slotIndices: cols, residual: Math.round(residual) }
+    }))
+  return candidates.sort((a, b) => a.residual - b.residual)[0]
 }
 
 export function computeGameAugmentCardBoxes(
@@ -319,8 +289,8 @@ export function computeOcrTitleStripCropRect(imgW: number, imgH: number): Window
   const padX = Math.round(0.02 * imgH)
   const x0 = clamp(boxes4[0].titleBand.x - padX, 0, imgW - 1)
   const x1 = clamp(boxes4[3].titleBand.x + boxes4[3].titleBand.width + padX, x0 + 1, imgW)
-  const y0 = clamp(Math.round(0.372 * imgH), 0, imgH - 1)
-  const y1 = clamp(Math.round(0.448 * imgH), y0 + 1, imgH)
+  const y0 = clamp(Math.round(0.350 * imgH), 0, imgH - 1)
+  const y1 = clamp(Math.round(0.470 * imgH), y0 + 1, imgH)
   return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }
 }
 
@@ -329,8 +299,8 @@ export function computeOcrCardBandCropRect(imgW: number, imgH: number): WindowBo
   const padX = Math.round(0.02 * imgH)
   const x0 = clamp(boxes4[0].titleBand.x - padX, 0, imgW - 1)
   const x1 = clamp(boxes4[3].titleBand.x + boxes4[3].titleBand.width + padX, x0 + 1, imgW)
-  const y0 = clamp(Math.round(0.24 * imgH), 0, imgH - 1)
-  const y1 = clamp(Math.round(0.452 * imgH), y0 + 1, imgH)
+  const y0 = clamp(Math.round(0.220 * imgH), 0, imgH - 1)
+  const y1 = clamp(Math.round(0.475 * imgH), y0 + 1, imgH)
   return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }
 }
 
@@ -360,69 +330,10 @@ export function resolveHoveredAugmentSlot(
   return bestSlot
 }
 
-export interface ResolutionPreset {
-  id: string
-  label: string
-  shortLabel: string
-  width: number
-  height: number
-  aspectTag: string
-  recommendedFor: 'both' | 'client' | 'game'
-}
+export { SIMULATOR_RESOLUTION_PRESETS, type ResolutionPreset } from './resolutionPresets'
 
-export const SIMULATOR_RESOLUTION_PRESETS: ResolutionPreset[] = [
-  {
-    id: '1280x720',
-    label: '1280×720 · 客户端标准小窗 / 720P',
-    shortLabel: '1280×720 (小窗)',
-    width: 1280,
-    height: 720,
-    aspectTag: '16:9',
-    recommendedFor: 'both'
-  },
-  {
-    id: '1600x900',
-    label: '1600×900 · 客户端大窗 / 常见窗口化',
-    shortLabel: '1600×900 (窗口)',
-    width: 1600,
-    height: 900,
-    aspectTag: '16:9',
-    recommendedFor: 'both'
-  },
-  {
-    id: '1920x1080',
-    label: '1920×1080 · 主流 1080P 全高清',
-    shortLabel: '1920×1080 (16:9)',
-    width: 1920,
-    height: 1080,
-    aspectTag: '16:9',
-    recommendedFor: 'both'
-  },
-  {
-    id: '2560x1440',
-    label: '2560×1440 · 主流 2K 电竞屏',
-    shortLabel: '2560×1440 (2K)',
-    width: 2560,
-    height: 1440,
-    aspectTag: '16:9',
-    recommendedFor: 'game'
-  },
-  {
-    id: '2560x1600',
-    label: '2560×1600 · 游戏本全屏 16:10',
-    shortLabel: '2560×1600 (16:10)',
-    width: 2560,
-    height: 1600,
-    aspectTag: '16:10',
-    recommendedFor: 'game'
-  },
-  {
-    id: '3440x1440',
-    label: '3440×1440 · 超宽带鱼屏 21:9',
-    shortLabel: '3440×1440 (21:9)',
-    width: 3440,
-    height: 1440,
-    aspectTag: '21:9',
-    recommendedFor: 'game'
-  }
-]
+export function computeOcrWideFallbackRect(imgW: number, imgH: number): WindowBoundsRect {
+  const x = Math.round(imgW * 0.04), y = Math.round(imgH * 0.18)
+  return { x, y, width: Math.max(1, Math.round(imgW * 0.96) - x),
+    height: Math.max(1, Math.round(imgH * 0.60) - y) }
+}

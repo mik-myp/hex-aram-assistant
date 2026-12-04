@@ -32,8 +32,13 @@ const SWP_NOOWNERZORDER = 0x0200
 const LEAGUE_OR_APP_EXE_NAMES = new Set([
   'league of legends.exe',
   'leagueclientux.exe',
+  'leagueclientuxrender.exe',
   'leagueclient.exe',
   'hexbuddy.exe'
+])
+
+const TRANSIENT_OVERLAY_EXE_NAMES = new Set([
+  'textinputhost.exe', 'ctfmon.exe', 'shellexperiencehost.exe', 'searchhost.exe'
 ])
 
 export function quoteWin32Arg(arg: string): string {
@@ -149,11 +154,13 @@ export function getActiveLeagueWindow(): TrackedLeagueWindow | null {
       } else if (fgPid > 0) {
         const exePath = queryExePathByPid(api, fgPid)
         const exeBase = exePath.split(/[\\/]/).pop()?.toLowerCase() || ''
-        if (LEAGUE_OR_APP_EXE_NAMES.has(exeBase)) {
+        if (LEAGUE_OR_APP_EXE_NAMES.has(exeBase) || TRANSIENT_OVERLAY_EXE_NAMES.has(exeBase)) {
           isForeground = true
         }
       }
     }
+
+    if (fgAddr === 0n) isForeground = true
 
     return {
       kind,

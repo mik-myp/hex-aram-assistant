@@ -73,6 +73,12 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
   const evalByAugId = new Map(
     (advice?.situationalCandidates || []).map((ev) => [ev.augmentId, ev])
   )
+  const badgeBoxes = cardBoxes.map((box) => {
+    const slot = gameState.cardSlots.find((slot) => slot.slotIndex === box.slotIndex)
+    return slot && Number.isFinite(slot.xRatio) && slot.xRatio > 0 && slot.xRatio < 1
+      ? { ...box, centerX: Math.round(slot.xRatio * viewportW + (offsetX / 100) * viewportW) }
+      : box
+  })
 
   return (
     <>
@@ -185,14 +191,14 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
           {gameState.cardSlots.map((slot) => {
             const meta = augments[slot.augmentId]
             const ev = evalByAugId.get(slot.augmentId)
-            const box = cardBoxes[slot.slotIndex]
+            const box = badgeBoxes[slot.slotIndex]
             if (!meta || !ev || !box) return null
 
             const isBest = ev.isRecommendedPick
             const isTrap = ev.verdict === 'TRAP' || ev.hasConflict
             const anchorY = badgeAtBottom ? box.badgeBottomModeTopY : box.badgeTopModeBottomY
             const finalBadgeScale = box.uiScale * userHudScale
-            const badgeCssWidth = cardBadgeCssWidth(cardBoxes, slot.slotIndex, viewportW, userHudScale)
+            const badgeCssWidth = cardBadgeCssWidth(badgeBoxes, slot.slotIndex, viewportW, userHudScale)
 
             return (
               <div

@@ -1,8 +1,9 @@
-import https from 'node:https'
 import WebSocket from 'ws'
 import type { GameModeSupport } from '@shared/types'
 import { assessChampSelectMode, parseGameflowMode } from './gameflowMode'
 import { detectLcuCredentials, invalidateLcuCredentials, type LcuCredentials } from './lcuCredentials'
+import { lcuReadOnlyGet, parseSession, type RawChampSelectSession } from './lcuReadOnly'
+export { lcuReadOnlyGet } from './lcuReadOnly'
 export { detectLcuCredentials, type LcuCredentials } from './lcuCredentials'
 
 export interface LcuChampSelectSnapshot {
@@ -12,100 +13,7 @@ export interface LcuChampSelectSnapshot {
   allyHeroIds: string[]
   benchHeroIds: string[]
 }
-
-const httpsAgent = new https.Agent({
-  rejectUnauthorized: false
-})
-
-/**
- * STRICT READ-ONLY HTTP GET to 127.0.0.1 LCU API.
- * Only GET is implemented by design.
- */
-export function lcuReadOnlyGet<T>(creds: LcuCredentials, path: string): Promise<T | null> {
-  return new Promise((resolve) => {
-    const auth = Buffer.from(`riot:${creds.token}`).toString('base64')
-    const req = https.request(
-      {
-        hostname: '127.0.0.1',
-        port: Number(creds.port),
-        path,
-        method: 'GET',
-        headers: {
-          Accept: 'application/json',
-          Authorization: `Basic ${auth}`
-        },
-        agent: httpsAgent,
-        signal: AbortSignal.timeout(2000),
-        timeout: 2000
-      },
-      (res) => {
-        if (res.statusCode !== 200) {
-          res.resume()
-          resolve(null)
-          return
-        }
-        const chunks: Buffer[] = []
-        let size = 0
-        res.on('error', () => resolve(null))
-        res.on('aborted', () => resolve(null))
-        res.on('data', (c) => {
-          size += c.length
-          if (size > 2_000_000) { req.destroy(); resolve(null) }
-          else chunks.push(Buffer.from(c))
-        })
-        res.on('end', () => {
-          try {
-            resolve(JSON.parse(Buffer.concat(chunks).toString('utf-8')) as T)
-          } catch {
-            resolve(null)
-          }
-        })
-      }
-    )
-    req.on('error', () => resolve(null))
-    req.on('timeout', () => {
-      req.destroy()
-      resolve(null)
-    })
-    req.end()
-  })
-}
-
-interface RawChampSelectSession {
-  gameId?: number
-  localPlayerCellId?: number
-  myTeam?: Array<{ cellId: number; championId: number }>
-  benchEnabled?: boolean
-  benchChampions?: Array<{ championId: number }>
-}
-
-function parseSession(session: RawChampSelectSession | null): LcuChampSelectSnapshot {
-  if (!session || !Array.isArray(session.myTeam)) {
-    return { inChampSelect: false, myHeroId: null, allyHeroIds: [], benchHeroIds: [] }
-  }
-  let myHeroId: string | null = null
-  const allyHeroIds: string[] = []
-
-  for (const member of session.myTeam) {
-    if (!member.championId || member.championId <= 0) continue
-    const idStr = String(member.championId)
-    if (member.cellId === session.localPlayerCellId) {
-      myHeroId = idStr
-    }
-    allyHeroIds.push(idStr)
-  }
-
-  const benchHeroIds = (session.benchChampions || [])
-    .filter((b) => b.championId > 0)
-    .map((b) => String(b.championId))
-
-  return {
-    inChampSelect: true,
-    myHeroId,
-    allyHeroIds,
-    benchHeroIds
-  }
-}
+const gameId = (value: unknown): string | null => /^[1-9]\d{0,19}$/.test(String(value)) ? String(value) : null
 
 export class ReadOnlyLcuWatcher {
   private timer: NodeJS.Timeout | null = null
@@ -116,6 +24,29 @@ export class ReadOnlyLcuWatcher {
   private pollInFlight = false
   private pendingPoll = false
   private running = false
+  private sessionRevision = 0
+  private latestSession: RawChampSelectSession | null = null
+  private cachedChampSelectMode: { gameId: string | null; modeSupport: GameModeSupport; verifiedAt: number } | null = null
+
+  private clearSession(): void {
+    this.sessionRevision++
+    this.latestSession = null
+    this.cachedChampSelectMode = null
+  }
+  private cachedMode(session: RawChampSelectSession | null): GameModeSupport | undefined {
+    const cache = this.cachedChampSelectMode
+    const id = gameId(session?.gameId)
+    if (!cache || Date.now() - cache.verifiedAt > 30_000 ||
+      (id && cache.gameId && id !== cache.gameId)) return undefined
+    return cache.modeSupport
+  }
+  private phaseChanged(phase: unknown, creds: LcuCredentials): void {
+    if (typeof phase === 'string' && phase !== 'ChampSelect') {
+      this.clearSession()
+      if (this.hadActiveSession) { this.hadActiveSession = false; this.emitIfChanged(null) }
+    }
+    this.onPhase?.(typeof phase === 'string' ? phase : null, creds)
+  }
   private onUpdate: (snapshot: LcuChampSelectSnapshot | null) => void
 
   constructor(onUpdate: (snapshot: LcuChampSelectSnapshot | null) => void,
@@ -135,6 +66,7 @@ export class ReadOnlyLcuWatcher {
   stop(): void {
     this.running = false
     this.pendingPoll = false
+    this.clearSession()
     if (this.timer) {
       clearInterval(this.timer)
       this.timer = null
@@ -182,6 +114,7 @@ export class ReadOnlyLcuWatcher {
       const creds = await detectLcuCredentials()
       if (!this.running) return
       if (!creds) {
+        this.clearSession()
         this.onPhase?.(null, null)
         this.closeWs()
         if (this.hadActiveSession) {
@@ -195,28 +128,38 @@ export class ReadOnlyLcuWatcher {
         this.ws &&
         (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)
       if (this.currentPort !== creds.port || !wsAlive) {
+        this.clearSession()
         this.connectWs(creds)
       }
 
+      const beforePhase = this.sessionRevision
       const phase = await lcuReadOnlyGet<unknown>(creds, '/lol-gameflow/v1/gameflow-phase')
       if (!this.running) return
-      this.onPhase?.(typeof phase === 'string' ? phase : null, creds)
-
-      const session = await lcuReadOnlyGet<RawChampSelectSession>(
-        creds,
-        '/lol-champ-select/v1/session'
-      )
-      if (!this.running) return
+      if (beforePhase !== this.sessionRevision) { this.pendingPoll = true; return }
+      this.phaseChanged(phase, creds)
+      if (typeof phase === 'string' && phase !== 'ChampSelect') {
+        if (this.hadActiveSession) { this.hadActiveSession = false; this.emitIfChanged(null) }
+        return
+      }
+      const revision = this.sessionRevision
+      const readSession = await lcuReadOnlyGet<RawChampSelectSession>(creds, '/lol-champ-select/v1/session')
+      if (!this.running || revision !== this.sessionRevision) { this.pendingPoll = true; return }
+      const session = this.latestSession ?? readSession
       const snap = parseSession(session)
-      if (snap.inChampSelect) {
-        const flow = await lcuReadOnlyGet<unknown>(creds, '/lol-gameflow/v1/session')
-        if (!this.running) return
-        snap.modeSupport = assessChampSelectMode(parseGameflowMode(flow), session?.gameId)
+      if (!snap.inChampSelect) return // A transient GET failure cannot erase a WS session.
+      const flow = await lcuReadOnlyGet<unknown>(creds, '/lol-gameflow/v1/session')
+      if (!this.running || revision !== this.sessionRevision) { this.pendingPoll = true; return }
+      const assessed = assessChampSelectMode(parseGameflowMode(flow), session?.gameId)
+      if (assessed.status !== 'unknown') {
+        this.cachedChampSelectMode = { gameId: gameId(session?.gameId) ?? assessed.gameId ?? null,
+          modeSupport: assessed, verifiedAt: Date.now() }
       }
-      if (snap.inChampSelect || this.hadActiveSession) {
-        this.hadActiveSession = snap.inChampSelect
-        this.emitIfChanged(snap)
-      }
+      // Explicit conflicts are never masked by the cache; only missing flow is tolerated.
+      snap.modeSupport = assessed.status === 'unknown' && flow === null
+        ? this.cachedMode(session) ?? assessed : assessed
+      this.latestSession = null
+      this.hadActiveSession = true
+      this.emitIfChanged(snap)
     } catch {
       // ignore transient LCU startup/teardown errors
     } finally {
@@ -263,12 +206,13 @@ export class ReadOnlyLcuWatcher {
       try {
         const parsed = JSON.parse(data.toString())
         if (Array.isArray(parsed) && parsed[2]?.uri === '/lol-gameflow/v1/gameflow-phase') {
-          this.onPhase?.(typeof parsed[2].data === 'string' ? parsed[2].data : null, creds)
+          this.phaseChanged(parsed[2].data, creds)
           return
         }
-        if (Array.isArray(parsed) && parsed[2]?.data) {
+        if (Array.isArray(parsed) && parsed[2]?.uri === '/lol-champ-select/v1/session') {
           const evType = parsed[2].eventType
           if (evType === 'Delete') {
+            this.clearSession()
             this.hadActiveSession = false
             this.emitIfChanged({
               inChampSelect: false,
@@ -277,7 +221,16 @@ export class ReadOnlyLcuWatcher {
               benchHeroIds: []
             })
           } else {
-            // Re-read both endpoints; an event alone must not reuse another session's queue.
+            const session = parsed[2].data as RawChampSelectSession | null
+            const snap = parseSession(session)
+            if (!snap.inChampSelect) return
+            this.sessionRevision++
+            this.latestSession = session
+            snap.modeSupport = this.cachedMode(session)
+            if (snap.modeSupport) {
+              this.hadActiveSession = true
+              this.emitIfChanged(snap)
+            } else this.cachedChampSelectMode = null
             void this.pollOnce()
           }
         }

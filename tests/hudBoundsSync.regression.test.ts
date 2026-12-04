@@ -6,7 +6,8 @@ const mocks = vi.hoisted(() => ({
 }))
 vi.mock('electron', () => ({ screen: {
   screenToDipRect: (_win: unknown, rect: unknown) => rect,
-  getDisplayMatching: () => ({ bounds: { x: 0, y: 0, width: 1920, height: 1080 } })
+  getDisplayMatching: () => ({ bounds: { x: 0, y: 0, width: 1920, height: 1080 } }),
+  getPrimaryDisplay: () => ({ bounds: { x: 0, y: 0, width: 1920, height: 1080 } })
 } }))
 vi.mock('../src/main/state/runtimeStore', () => ({ runtime: mocks.runtime }))
 vi.mock('../src/main/game/windowTracker', () => ({ getActiveLeagueWindow: mocks.tracked, raiseWindowTopmostNoActivate: mocks.raise }))
@@ -14,7 +15,7 @@ vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: vi.fn() }))
 vi.mock('../src/main/window/hudInteraction', () => ({
   syncHudInteractiveFromCursor: mocks.hitSync, startHudCursorHitTestLoop: mocks.start, stopHudCursorHitTestLoop: mocks.stop
 }))
-import { syncHudBoundsToLeagueWindow } from '../src/main/window/hudBoundsSync'
+import { syncHudBoundsToLeagueWindow, resetHudVisibility, registerHudRecreation } from '../src/main/window/hudBoundsSync'
 
 const bounds = { x: 100, y: 80, width: 1280, height: 720 }
 function windowFixture() {
@@ -33,10 +34,13 @@ beforeEach(() => {
   vi.setSystemTime(100_000)
   vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
   vi.clearAllMocks()
+  resetHudVisibility()
+  registerHudRecreation(vi.fn())
   win = windowFixture()
   Object.assign(mocks.runtime, {
-    hudWindow: win, simulatorActive: false, manuallyHiddenHud: false,
-    currentPrefs: { autoHideWhenUnfocused: true }, latestLive: { inGame: true },
+    hudWindow: win, simulatorActive: false, manuallyHiddenHud: false, userPinnedHudWhileDisconnected: false,
+    latestLcu: null, lastTrackedDipBounds: undefined, lastTrackedPhysicalBounds: undefined,
+    currentPrefs: { autoHideWhenUnfocused: true }, latestLive: { inGame: true, modeSupport: { status: 'supported' } },
     gameState: { cardSlots: ['urgent'] }
   })
   mocks.tracked.mockReturnValue(null)
@@ -47,12 +51,12 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers() })
 
 describe('WIN-P0-1 HUD topmost maintenance', () => {
-  it('raises fully on foreground transition, then uses one lightweight call per 6s with urgent cards', () => {
+  it('raises fully on foreground transition, then uses one lightweight call per 1.5s with urgent cards', () => {
     syncHudBoundsToLeagueWindow()
     expect(win.moveTop).toHaveBeenCalledTimes(1)
     expect(win.setAlwaysOnTop).toHaveBeenCalledTimes(1)
     expect(mocks.raise).toHaveBeenCalledTimes(1)
-    for (let tick = 0; tick < 19; tick++) {
+    for (let tick = 0; tick < 4; tick++) {
       vi.advanceTimersByTime(300)
       syncHudBoundsToLeagueWindow()
     }
@@ -81,5 +85,89 @@ describe('WIN-P0-1 HUD topmost maintenance', () => {
     syncHudBoundsToLeagueWindow()
     expect(win.moveTop).toHaveBeenCalledTimes(1)
     expect(mocks.raise).toHaveBeenCalledTimes(1)
+  })
+})
+
+
+describe('HUD recreation and bounds retention on Windows', () => {
+  it('recreates a missing HUD on returning to the supported game', () => {
+    const create = vi.fn(() => { mocks.runtime.hudWindow = win as unknown as typeof mocks.runtime.hudWindow })
+    registerHudRecreation(create)
+    mocks.runtime.hudWindow = null
+    syncHudBoundsToLeagueWindow()
+    expect(create).toHaveBeenCalledOnce()
+  })
+  it('does not clear OCR coordinates on one or two missing foreground ticks', () => {
+    syncHudBoundsToLeagueWindow()
+    mocks.tracked.mockReturnValue(null)
+    syncHudBoundsToLeagueWindow()
+    syncHudBoundsToLeagueWindow()
+    expect(mocks.runtime.lastTrackedPhysicalBounds).toEqual(bounds)
+    expect(win.hide).not.toHaveBeenCalled()
+    syncHudBoundsToLeagueWindow()
+    expect(win.hide).toHaveBeenCalledOnce()
+    expect(mocks.runtime.lastTrackedPhysicalBounds).toBeUndefined()
+  })
+})
+
+describe('Windows unknown-mode manual HUD confirmation', () => {
+  function setMode(status: 'unknown' | 'unsupported') {
+    mocks.runtime.latestLive!.modeSupport = { status, queueId: null, gameId: '123', ruleset: 'unverified', reason: '' }
+  }
+  it('keeps a manually shown HUD visible through 300ms ticks and maintains native topmost/bounds', () => {
+    setMode('unknown')
+    for (let tick = 0; tick < 6; tick++) {
+      syncHudBoundsToLeagueWindow()
+      vi.advanceTimersByTime(300)
+    }
+    expect(win.isVisible()).toBe(true)
+    expect(win.hide).not.toHaveBeenCalled()
+    expect(mocks.stop).not.toHaveBeenCalled()
+    expect(mocks.runtime.lastTrackedPhysicalBounds).toEqual(bounds)
+    expect(mocks.raise).toHaveBeenCalledTimes(2)
+  })
+  it.each(['hidden', 'missing'] as const)('does not automatically show an unknown-mode %s HUD', (kind) => {
+    setMode('unknown')
+    const create = vi.fn()
+    registerHudRecreation(create)
+    win.isVisible.mockReturnValue(false)
+    if (kind === 'missing') mocks.runtime.hudWindow = null
+    syncHudBoundsToLeagueWindow()
+    expect(create).not.toHaveBeenCalled()
+    expect(win.showInactive).not.toHaveBeenCalled()
+  })
+  it('hides an unknown-mode HUD when manually hidden or after three unfocused ticks', () => {
+    setMode('unknown')
+    mocks.runtime.manuallyHiddenHud = true
+    syncHudBoundsToLeagueWindow()
+    expect(win.hide).toHaveBeenCalledOnce()
+    mocks.runtime.manuallyHiddenHud = false
+    win.isVisible.mockReturnValue(true)
+    mocks.tracked.mockReturnValue({ physicalBounds: bounds, isForeground: false, kind: 'game' })
+    for (let tick = 0; tick < 3; tick++) {
+      syncHudBoundsToLeagueWindow()
+      expect(win.hide).toHaveBeenCalledTimes(tick < 2 ? 1 : 2)
+    }
+    expect(win.hide).toHaveBeenCalledTimes(2)
+    expect(mocks.stop).toHaveBeenCalledTimes(2)
+  })
+  it('continues automatic admission for an unknown result with an explicit manual confirmation', () => {
+    setMode('unknown')
+    mocks.runtime.gameState.modeSupport = { ...mocks.runtime.latestLive!.modeSupport!,
+      status: 'supported', manualConfirmed: true }
+    win.isVisible.mockReturnValue(false)
+    syncHudBoundsToLeagueWindow()
+    expect(win.showInactive).toHaveBeenCalledOnce()
+    expect(mocks.start).toHaveBeenCalledOnce()
+  })
+  it('forces unsupported HUDs hidden even with stale manual confirmation or disconnected pinning', () => {
+    setMode('unsupported')
+    mocks.runtime.gameState.modeSupport = { ...mocks.runtime.latestLive!.modeSupport!,
+      status: 'supported', manualConfirmed: true }
+    mocks.runtime.userPinnedHudWhileDisconnected = true
+    syncHudBoundsToLeagueWindow()
+    expect(win.hide).toHaveBeenCalledOnce()
+    expect(mocks.stop).toHaveBeenCalledOnce()
+    expect(win.showInactive).not.toHaveBeenCalled()
   })
 })

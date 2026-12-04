@@ -1,3 +1,4 @@
+import { augmentItemSynergy } from './augmentItemSynergy'
 import { counterSuggestions } from './counterItemPlanner'
 import type { GameLiveState, SeedBundle, TacticalAdvice, DynamicBuildStep, HeroDetailGuide } from '@shared/types'
 import type { GlobalMatchContext } from './matchContext'
@@ -87,6 +88,10 @@ export function planDynamicItems(bundle: SeedBundle, state: GameLiveState, guide
 
   const requirements = pickedItemRequirements(bundle, state.pickedAugmentIds, ownedSet, threatRadar.enemyApRatio)
   for (const row of requirements.required) pushStep(row.itemId, '海克斯变阵', row.reason)
+
+  for (const row of augmentItemSynergy(bundle, state, route.style, [...planMap.keys()])) {
+    pushStep(row.itemId, '海克斯变阵', row.reason)
+  }
 
   const pickedAugStats = state.pickedAugmentIds
     .map((aid) => guide?.augments.find((a) => a.augmentId === aid))

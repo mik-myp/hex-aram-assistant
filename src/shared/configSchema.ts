@@ -178,7 +178,8 @@ export function sanitizeUserPreferences(raw: unknown): UserPreferences {
     autoSyncDataOnBoot: asBool(src.autoSyncDataOnBoot, DEFAULT_USER_PREFERENCES.autoSyncDataOnBoot),
     enableCnStatsContribution: asBool(src.enableCnStatsContribution, false),
     enableCnStatsOverlay: asBool(src.enableCnStatsOverlay, true),
-    cnStatsEndpoint: parseCnStatsEndpoint(src.cnStatsEndpoint, true) ?? DEFAULT_CN_STATS_ENDPOINT,
+    cnStatsEndpoint: src.cnStatsEndpoint === 'https://cn-stats.hexbuddy.invalid'
+      ? DEFAULT_CN_STATS_ENDPOINT : parseCnStatsEndpoint(src.cnStatsEndpoint, true) ?? DEFAULT_CN_STATS_ENDPOINT,
     restoreClipboardAfterCopy: asBool(
       src.restoreClipboardAfterCopy,
       DEFAULT_USER_PREFERENCES.restoreClipboardAfterCopy

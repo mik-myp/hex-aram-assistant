@@ -81,6 +81,7 @@ export class ReadOnlyLiveWatcher {
   private hadActiveGame = false
   private pollInFlight = false
   private lastSnapKey = ''
+  private consecutiveLiveFailures = 0
   private windowMissingSince: number | null = null
   private endedGameReported = false
   private getHeroes: () => Record<string, HeroMeta>
@@ -151,12 +152,17 @@ export class ReadOnlyLiveWatcher {
     }
   }
 
+  private liveFailure(): void {
+    if (++this.consecutiveLiveFailures >= 3) this.invalidateMode()
+  }
+
   private async pollOnce(): Promise<void> {
     if (this.pollInFlight) return
     this.pollInFlight = true
     try {
       // Zero-network idle short-circuit: do NOT open TCP/TLS sockets to 127.0.0.1:2999 when RiotWindowClass isn't open!
       if (!hasActiveGameWindow()) {
+        this.consecutiveLiveFailures = 0
         this.invalidateMode()
         if (this.hadActiveGame && this.windowMissingSince === null) {
           this.windowMissingSince = Date.now()
@@ -175,11 +181,12 @@ export class ReadOnlyLiveWatcher {
       const beforeMode = await this.readMode().catch(() => null)
       const data = await readOnlyGetLive2999()
       if (!data || !Array.isArray(data.allPlayers) || data.allPlayers.length === 0) {
-        this.invalidateMode()
+        this.liveFailure()
         // An unavailable API is not a match-end signal while the game window still exists.
         // Retain the last session until the window has actually exited through the grace period.
         return
       }
+      this.consecutiveLiveFailures = 0
       const heroes = this.getHeroes()
       const active = data.activePlayer
       const mePlayer = findLocalPlayer(active, data.allPlayers)
@@ -247,7 +254,7 @@ export class ReadOnlyLiveWatcher {
         this.emitIfChanged(null)
       }
     } catch {
-      this.invalidateMode() // Preserve the session, never preserve permission to recognize a stale mode.
+      this.liveFailure()
     } finally {
       this.pollInFlight = false
     }

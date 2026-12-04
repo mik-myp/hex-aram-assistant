@@ -26,6 +26,7 @@
     "src/shared/**/*",
     "resources/seed-data/augment-ocr-aliases.json",
     "src/renderer/src/features/hud/components/SpatialCardBadge.tsx",
+    "src/renderer/src/components/HeroArchetypeStrip.tsx",
     "src/renderer/src/features/hud/hudPresentation.ts",
     "tests/**/*"
   ],

@@ -1,5 +1,6 @@
 import { cnRecord } from '@shared/cnStatsSchema'
 import { parseCnStatsEndpoint } from '@shared/cnStatsEndpoint'
+import type { CnStatsFlushResult } from '@shared/cnStatsTypes'
 import type { UserPreferences } from '@shared/types'
 import type { LcuCredentials } from '../game/lcuCredentials'
 import { CnStatsState } from './cnStatsState'
@@ -17,6 +18,7 @@ interface CollectorDependencies {
 const SAFE_PHASES = new Set(['None', 'Lobby', 'EndOfGame', 'PreEndOfGame', 'WaitingForStats'])
 const END_PHASES = new Set(['EndOfGame', 'Lobby'])
 const MATCH_PHASES = new Set(['InProgress', 'Reconnect', 'PreEndOfGame', 'WaitingForStats'])
+class ScanFailure extends Error { constructor(readonly reason: string) { super(reason) } }
 
 export class CnStatsCollector {
   readonly state: CnStatsState
@@ -29,24 +31,29 @@ export class CnStatsCollector {
   private generation = 0
   private stopped = false
   private sawMatch = false
+  private retryCount = 0
+  private needsFollowup = false
+  private lastReason = ''
   constructor(private deps: CollectorDependencies) { this.state = new CnStatsState(deps.statePath) }
   async init(): Promise<void> {
     await this.state.load()
     if (this.deps.preferences().enableCnStatsContribution === true) this.pending = 10
   }
   canSync(): boolean { return !this.stopped && !this.deps.networkBlocked?.() && this.phase !== null && SAFE_PHASES.has(this.phase) }
+  canFlush(): boolean { return this.canSync() && this.deps.preferences().enableCnStatsContribution === true }
   onPhase(phase: string | null, credentials: LcuCredentials | null): void {
     const old = this.phase
     this.phase = !credentials && phase === null ? 'None' : phase
     this.credentials = credentials
     if (phase && MATCH_PHASES.has(phase)) this.sawMatch = true
-    if (!this.canSync()) this.cancel()
+    if (!this.canSync()) { this.cancel(); this.needsFollowup = false }
     if (phase && phase !== old && END_PHASES.has(phase) && this.sawMatch) {
       this.sawMatch = false
       if (this.deps.preferences().enableCnStatsContribution === true) {
         this.pending = Math.max(this.pending, 3)
-        this.timer = setTimeout(() => { this.timer = null; void this.flush() }, 6000)
-        this.timer.unref?.()
+        this.retryCount = 0
+        this.needsFollowup = true
+        this.schedule(6000)
       }
     }
     if (!this.timer && this.canSync()) void this.flush()
@@ -56,8 +63,14 @@ export class CnStatsCollector {
     if (prefs.enableCnStatsContribution !== true || prefs.cnStatsEndpoint !== previous.cnStatsEndpoint) this.cancel()
     if (prefs.enableCnStatsContribution === true && (previous.enableCnStatsContribution !== true || prefs.cnStatsEndpoint !== previous.cnStatsEndpoint)) {
       this.pending = 10
+      this.retryCount = 0
       void this.flush()
     }
+  }
+  private schedule(delay: number): void {
+    if (this.timer) clearTimeout(this.timer)
+    this.timer = setTimeout(() => { this.timer = null; void this.flush() }, delay)
+    this.timer.unref?.()
   }
   private cancel(): void {
     this.generation++
@@ -73,54 +86,86 @@ export class CnStatsCollector {
     await this.running
     await this.state.clear()
   }
+  async triggerManualFlush(): Promise<CnStatsFlushResult> {
+    if (this.running) await this.running
+    if (!this.canFlush()) return { uploaded: 0, message: '请开启匿名贡献，并在非局内时扫描' }
+    if (!this.credentials) return { uploaded: 0, message: '未检测到国服客户端' }
+    if (this.timer) clearTimeout(this.timer)
+    this.timer = null
+    const before = this.state.value.totalContributedMatches
+    this.pending = Math.max(this.pending, 10)
+    this.retryCount = 0
+    await this.flush()
+    const uploaded = this.state.value.totalContributedMatches - before
+    if (!this.canFlush()) return { uploaded, message: '扫描已取消' }
+    return { uploaded, message: uploaded ? `已上报 ${uploaded} 局` : this.lastReason
+      ? '扫描暂不可用，已安排重试' : '最近对局已全部同步' }
+  }
   async flush(): Promise<void> {
     if (this.running) return this.running
-    if (!this.pending || !this.canSync() || !this.credentials || this.deps.preferences().enableCnStatsContribution !== true) return
-    const limit = this.pending
-    this.pending = 0
-    this.running = this.scan(limit).catch(() => {
-      if (this.canSync() && this.deps.preferences().enableCnStatsContribution === true) this.deps.log('匿名统计采集暂不可用，已静默跳过')
-    }).finally(() => { this.running = null })
+    if (!this.pending || !this.canFlush() || !this.credentials || this.retryCount > 2) return
+    const limit = this.pending, generation = this.generation
+    this.lastReason = ''
+    this.running = this.scan(limit).then(uploaded => {
+      if (generation !== this.generation) return
+      this.pending = 0
+      this.retryCount = 0
+      if (!uploaded) this.deps.log('no-new-mayhem')
+      if (!uploaded && this.needsFollowup && this.canFlush()) {
+        this.pending = 3
+        this.schedule(15_000)
+      }
+      this.needsFollowup = false
+    }).catch((error: unknown) => {
+      if (generation !== this.generation || !this.canFlush()) return
+      this.lastReason = error instanceof ScanFailure ? error.reason : 'network-error'
+      this.deps.log(this.lastReason)
+      if (this.retryCount++ < 2) this.schedule(20_000)
+    }).finally(() => { this.running = null; this.controller = null })
     return this.running
   }
-  private async scan(limit: number): Promise<void> {
+  private async scan(limit: number): Promise<number> {
     const generation = this.generation, credentials = this.credentials!
     const prefs = this.deps.preferences()
     const development = typeof this.deps.development === 'function' ? this.deps.development() : this.deps.development
     const endpoint = parseCnStatsEndpoint(prefs.cnStatsEndpoint, development)
-    if (!endpoint || new URL(endpoint).hostname.endsWith('.invalid')) return
+    if (!endpoint || new URL(endpoint).hostname.endsWith('.invalid')) throw new ScanFailure('endpoint-invalid')
     const allowed = () => this.generation === generation && this.canSync() &&
       this.deps.preferences().enableCnStatsContribution === true && this.deps.preferences().cnStatsEndpoint === prefs.cnStatsEndpoint
     this.state.ensureInstallId()
     await this.state.save()
-    if (!allowed()) return
+    if (!allowed()) return 0
     const history = await this.deps.read(credentials,
       `/lol-match-history/v1/products/lol/current-summoner/matches?begIndex=0&endIndex=${limit}`)
-    if (!allowed() || !cnRecord(history) || !cnRecord(history.games) || !Array.isArray(history.games.games)) return
+    if (!allowed()) return 0
+    if (!cnRecord(history) || !cnRecord(history.games) || !Array.isArray(history.games.games)) throw new ScanFailure('history-null')
+    let uploaded = 0
     for (const game of history.games.games.slice(0, limit)) {
-      if (!allowed()) return
+      if (!allowed()) return uploaded
       if (!cnRecord(game) || game.queueId !== 2400 || !/^[1-9]\d{0,19}$/.test(String(game.gameId))) continue
       const raw = await this.deps.read(credentials, `/lol-match-history/v1/games/${game.gameId}`)
-      if (!allowed()) return
+      if (!allowed()) return uploaded
+      if (raw === null) throw new ScanFailure('detail-null')
       const match = sanitizeLcuMatchDetail(raw)
       if (!match) continue
       this.state.value.lastPreviewMatch = match
       await this.state.save()
-      if (!allowed()) return
+      if (!allowed()) return uploaded
       if (this.state.value.uploadedHashes.includes(match.matchHash)) continue
       const controller = this.controller = new AbortController()
       const response = await (this.deps.fetch ?? fetch)(`${endpoint}/api/v1/matches/ingest`, {
         method: 'POST', headers: { 'Content-Type': 'application/json', 'X-HexBuddy-Client': this.state.value.installId },
         body: JSON.stringify(match), redirect: 'error', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)])
       })
-      if (!allowed()) return
-      if (!response.ok) throw new Error('Contribution unavailable')
+      if (!allowed()) return uploaded
+      if (!response.ok) throw new ScanFailure(`http-${response.status}`)
       const result: unknown = await response.json()
-      if (!allowed()) return
-      if (!cnRecord(result) || result.ok !== true || typeof result.deduplicated !== 'boolean') throw new Error('Invalid acknowledgement')
+      if (!allowed()) return uploaded
+      if (!cnRecord(result) || result.ok !== true || typeof result.deduplicated !== 'boolean') throw new ScanFailure('invalid-ack')
       this.state.value.uploadedHashes = [...this.state.value.uploadedHashes, match.matchHash].slice(-200)
-      if (!result.deduplicated) this.state.value.totalContributedMatches++
+      if (!result.deduplicated) { this.state.value.totalContributedMatches++; uploaded++ }
       await this.state.save()
     }
+    return uploaded
   }
 }

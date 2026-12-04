@@ -1,3 +1,4 @@
+import { MANALESS_HERO_IDS } from './heroResources'
 import type { GameLiveState, SeedBundle } from '@shared/types'
 import type { ItemConstraint } from '@shared/seedExtensions'
 import { augmentEffect } from './augmentItemRules'
@@ -34,18 +35,21 @@ export function ownsItemOrEvolution(bundle: SeedBundle, owned: readonly string[]
 export function canRecommendItem(bundle: SeedBundle, state: ItemRecommendationState, id: string, planned: readonly string[] = []): boolean {
   if (!bundle.items[id]) return false
   const rule = itemConstraint(bundle, id)
+  if (state.myHeroId && MANALESS_HERO_IDS.has(state.myHeroId) &&
+      (bundle.items[id].types.includes('Mana') || ['3003', '3040', '3004', '3042', '6657', '3110', '3119', '3121', '2503', '6655'].includes(id))) return false
   if (!rule.purchasable || rule.acquisition && rule.acquisition !== 'shop') return false
   const effects = state.pickedAugmentIds.map(aid => augmentEffect(bundle, aid))
   if (effects.some(effect => effect.laterFreeItems?.includes(id))) return false
   const range = effects.some(e => e.rangeChange === 'melee') ? 125 : state.liveStats?.stats.attackRange ??
     (state.myHeroId ? bundle.heroCombatProfiles?.[state.myHeroId]?.attackRange : undefined)
-  if (rule.rangeReq && range !== undefined && (rule.rangeReq === 'ranged') !== (range >= 300)) return false
+  if (rule.rangeReq && (range === undefined || (rule.rangeReq === 'ranged') !== (range >= 300))) return false
   const allowed = new Set(effects.flatMap(effect => effect.allowsExclusiveGroups ?? []))
   const conflicts = (other: string) => other !== id && rule.exclusiveGroups?.some(group =>
     !allowed.has(group) && itemConstraint(bundle, other).exclusiveGroups?.includes(group))
   // Owned evolutions may be displayed as satisfied; planned items must never coexist in a unique group.
   return !state.currentItemIds.some(other => !ownsItemOrEvolution(bundle, [other], id) && conflicts(other)) &&
-    !planned.some(conflicts)
+    !planned.some(other => conflicts(other) || other !== id &&
+      (ownsItemOrEvolution(bundle, [other], id) || ownsItemOrEvolution(bundle, [id], other)))
 }
 export function completedItemIds(bundle: SeedBundle, ids: readonly string[]): string[] {
   return ids.filter(id => bundle.items[id]?.totalGold >= 2000 && !bundle.items[id].types.includes('Boots'))

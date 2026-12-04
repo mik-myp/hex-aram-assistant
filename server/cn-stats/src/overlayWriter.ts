@@ -8,7 +8,7 @@ import type { Overlay } from './types.ts'
 export type OverlayMetadata = Pick<Overlay, 'schemaVersion' | 'patch' | 'generatedAt' | 'matchesCount' | 'playerSamples'>
 export type OverlayData = Omit<Overlay, keyof OverlayMetadata>
 const sections: Array<keyof OverlayData> = ['heroes', 'heroAugments', 'heroAugmentStages', 'heroAugmentCombos',
-  'heroBoots', 'heroItems', 'heroSpells', 'coreBuilds']
+  'heroAugmentItems', 'heroBoots', 'heroItems', 'heroSpells', 'coreBuilds']
 
 /** Keep a single hero in memory; assemble the wire contract from bounded on-disk fragments. */
 export async function writeOverlay(path: string, meta: OverlayMetadata, chunks: AsyncIterable<OverlayData>,
@@ -21,7 +21,7 @@ export async function writeOverlay(path: string, meta: OverlayMetadata, chunks: 
     for (const section of sections) handles.set(section, await open(join(temporary, section), 'w', 0o600))
     for await (const chunk of chunks) {
       if (cancelled()) throw new Error('Aggregation cancelled')
-      for (const section of sections) for (const [hero, rows] of Object.entries(chunk[section])) {
+      for (const section of sections) for (const [hero, rows] of Object.entries(chunk[section] ?? {})) {
         await handles.get(section)!.writeFile(`${written.has(section) ? ',' : ''}${JSON.stringify(hero)}:${JSON.stringify(rows)}`)
         written.add(section)
       }

@@ -1,5 +1,5 @@
 import { createPickTracker } from '../src/main/game/augmentPickTracker'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeGameState, readSeedBundle, verifiedMayhemMode } from './helpers/regressionFixtures'
 
 const mocks = vi.hoisted(() => ({
@@ -26,7 +26,7 @@ const result = { success: true, matchedAugmentIds: ['1205', '1030'], cardSlots: 
 beforeEach(() => {
   vi.clearAllMocks()
   Object.assign(mocks.runtime, { pickTracker: createPickTracker(), gameState: makeGameState({ connectionMode: 'live-in-game', myHeroId: '22', modeSupport: verifiedMayhemMode() }),
-    simulatorActive: false, emptyOfferScans: 1, currentPrefs: {}, mainWindow: null, hudWindow: null })
+    ocrBusy: false, simulatorActive: false, emptyOfferScans: 1, currentPrefs: {}, mainWindow: null, hudWindow: null })
   mocks.bundle.mockReturnValue(readSeedBundle())
   mocks.capture.mockResolvedValue(result)
   mocks.image.mockResolvedValue(result)
@@ -59,5 +59,35 @@ describe('manual OCR IPC boundaries', () => {
     mocks.runtime.gameState.connectionMode = 'simulator'
     await mocks.handlers.get('ocr:recognize-image')!(undefined, 'data:image/png;base64,fixture')
     expect(mocks.runtime.gameState.candidateAugmentIds).toEqual(result.matchedAugmentIds)
+  })
+})
+
+afterEach(() => vi.useRealTimers())
+
+describe('queued manual OCR', () => {
+  it('waits for the background frame instead of throwing on contention', async () => {
+    vi.useFakeTimers()
+    mocks.runtime.ocrBusy = true
+    const pending = mocks.handlers.get('ocr:capture-screen')!(undefined)
+    await vi.advanceTimersByTimeAsync(200)
+    expect(mocks.capture).not.toHaveBeenCalled()
+    mocks.runtime.ocrBusy = false
+    await vi.advanceTimersByTimeAsync(100)
+    expect(await pending).toEqual(result)
+    expect(mocks.runtime.ocrBusy).toBe(false)
+  })
+  it('reports an explicit bounded busy timeout', async () => {
+    vi.useFakeTimers()
+    mocks.runtime.ocrBusy = true
+    const assertion = expect(mocks.handlers.get('ocr:capture-screen')!(undefined)).rejects.toThrow('仍繁忙')
+    await vi.advanceTimersByTimeAsync(3500)
+    await assertion
+    expect(mocks.capture).not.toHaveBeenCalled()
+    mocks.runtime.ocrBusy = false
+  })
+  it('explains why champion selection never needs card recognition', async () => {
+    mocks.runtime.gameState.connectionMode = 'lcu-champ-select'
+    await expect(mocks.handlers.get('ocr:capture-screen')!(undefined)).rejects.toThrow('选人阶段无需识卡')
+    expect(mocks.capture).not.toHaveBeenCalled()
   })
 })

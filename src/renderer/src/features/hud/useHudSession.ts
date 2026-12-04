@@ -10,7 +10,7 @@ import type {
   UserPreferences
 } from '@shared/types'
 import { TEN_BENCH_TEST_IDS } from './hudConstants'
-import { adviceContextKey, hudSessionReducer, INITIAL_HUD_SESSION } from './hudPresentation'
+import { adviceContextKey, hudSessionReducer, INITIAL_HUD_SESSION, reconcileBenchSuggestions } from './hudPresentation'
 import { shopItemCopyTip } from '@shared/shopSearch'
 
 export interface CustomScreenshotState {
@@ -197,11 +197,12 @@ export function useHudSession() {
   useEffect(() => {
     if (!gameState) return
     let current = true
+    setBenchList(previous => reconcileBenchSuggestions(previous, gameState.benchHeroIds))
     if (gameState.benchHeroIds.length > 0) {
       window.hexbuddy
         .getBenchSuggestions(gameState.myHeroId, gameState.allyHeroIds, gameState.benchHeroIds)
         .then((next) => { if (current) setBenchList(next) })
-        .catch(() => { if (current) setBenchList([]) })
+        .catch(() => { if (current) setBenchList(previous => reconcileBenchSuggestions(previous, gameState.benchHeroIds)) })
     } else {
       setBenchList([])
     }
@@ -225,8 +226,8 @@ export function useHudSession() {
     showActionError(null)
     try {
       const result = await window.hexbuddy.captureScreenOcr()
-      if (!result.matchedAugmentIds.length) showActionError('未识别到卡片，可稍后重试')
-    } catch { showActionError('识屏失败，可稍后重试') }
+      if (!result.matchedAugmentIds.length) showActionError(result.error || '未识别到海克斯卡片，请确认选卡界面完全显示后重试')
+    } catch (error) { showActionError(error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '').slice(0, 120) : '识屏异常，请稍后重试') }
     finally { ocrInFlight.current = false; setOcrBusy(false) }
   }
 

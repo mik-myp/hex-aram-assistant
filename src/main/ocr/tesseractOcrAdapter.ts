@@ -176,7 +176,7 @@ export async function runTesseractPassOnBuffer(
       .flatMap((line) => line.words)
       .filter((w) => w.text?.trim() && w.bbox &&
         Number.isFinite(w.bbox.x0) && Number.isFinite(w.bbox.x1) && w.bbox.x1 > w.bbox.x0)
-      .map((w) => ({ t: w.text.trim(), x0: w.bbox.x0, x1: w.bbox.x1 }))
+      .map((w) => ({ t: w.text.trim(), x0: w.bbox.x0, x1: w.bbox.x1, y0: w.bbox.y0, y1: w.bbox.y1 }))
 
     return matchWordsAdaptiveColumns(normWords, stripWidthHint, rawLines, augments, geomHint)
   } finally {

@@ -279,6 +279,8 @@ export function mergeIconAndOcrPasses(
     matchedIds,
     slotMap,
     totalSlots,
+    slotCentersRatio: ocrMatchesLayout?.slotCentersRatio,
+    slotOffsetsByStep: ocrMatchesLayout?.slotOffsetsByStep,
     rawLines: ocrPass?.rawLines || [],
     avgConf
   }

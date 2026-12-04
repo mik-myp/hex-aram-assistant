@@ -1,0 +1,152 @@
+import { createPickTracker } from '../src/main/game/augmentPickTracker'
+import { EventEmitter } from 'node:events'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { buildResolutionAwareCardSlots } from '../src/shared/layoutGeometry'
+import type { ExtendedOcrResult } from '../src/main/ocr/augmentOcr'
+import type { LiveMatchSnapshot } from '../src/main/game/liveWatcher'
+import { makeGameState, readSeedBundle } from './helpers/regressionFixtures'
+
+const mocks = vi.hoisted(() => ({
+  runtime: {} as typeof import('../src/main/state/runtimeStore').runtime,
+  capture: vi.fn(),
+  appendRecord: vi.fn().mockResolvedValue(undefined),
+  request: vi.fn(),
+  hasWindow: vi.fn(() => true),
+  elevationParity: vi.fn(() => ({ isSelfElevated: false, leagueElevatedMismatch: false })),
+  updateElevationWarning: vi.fn(),
+  getBundle: vi.fn(),
+  toggleHud: vi.fn(), syncBounds: vi.fn(), diag: vi.fn()
+}))
+vi.mock('electron', () => ({ screen: { getCursorScreenPoint: () => ({ x: 0, y: 0 }) } }))
+vi.mock('../src/main/state/runtimeStore', () => ({
+  runtime: mocks.runtime,
+  syncService: { getBundle: mocks.getBundle },
+  broadcastGameState: vi.fn()
+}))
+vi.mock('../src/main/ocr/augmentOcr', () => ({
+  captureScreenAndRecognizeAugments: mocks.capture,
+  resetAutoOcrVisualCache: vi.fn()
+}))
+vi.mock('../src/main/data/matchHistoryStore', () => ({ appendLocalMatchRecord: mocks.appendRecord }))
+vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: mocks.diag }))
+vi.mock('../src/main/window/windowManager', () => ({
+  clearHudIdleDestroyTimer: vi.fn(),
+  ensureHudTopmost: vi.fn(),
+  isLeagueCurrentlyForeground: () => true,
+  scheduleIdleHudHibernation: vi.fn(),
+  syncHudBoundsToLeagueWindow: mocks.syncBounds,
+  updateElevationMismatchWarning: mocks.updateElevationWarning,
+  toggleSpatialHud: mocks.toggleHud
+}))
+vi.mock('../src/main/ocr/ocrEngineRouter', () => ({ prewarmWindowsNativeOcr: vi.fn() }))
+vi.mock('../src/main/game/windowTracker', () => ({
+  hasActiveGameWindow: mocks.hasWindow,
+  checkWindowsElevationParity: mocks.elevationParity
+}))
+vi.mock('node:https', () => ({ default: { Agent: class {}, request: mocks.request } }))
+
+import { recomputeRealGameState, tickSpatialVisionAndCursor, triggerManualHudOcr } from '../src/main/game/visionLoop'
+import { ReadOnlyLiveWatcher } from '../src/main/game/liveWatcher'
+import { pickSimulatorAugment, selectBuildArchetype, updateSimulatorState } from '../src/main/game/gameplayActions'
+import { observeAugmentOffer } from '../src/main/game/augmentSelection'
+import { computeLocalTacticalAdvice } from '../src/main/ai/tacticalEngine'
+import { getAugmentSelection, shoppingAvailability } from '../src/shared/augmentSelection'
+import { createSimulatorScene } from '../src/main/game/mockSimulator'
+import { parseGameflowMode } from '../src/main/game/gameflowMode'
+
+const liveHeroIds = ['222', '1', '12', '22', '32', '40', '53', '54', '63', '99']
+function readModeFixture() {
+  return Promise.resolve(parseGameflowMode({ phase: 'InProgress', gameClient: { running: true },
+    gameData: { gameId: 123, queue: { id: 2400 }, isCustomGame: false,
+      playerChampionSelections: liveHeroIds.map(championId => ({ championId: Number(championId) })) } }))
+}
+function liveDataFixture() {
+  const heroes = readSeedBundle().heroes
+  return {
+    activePlayer: { summonerName: 'player', level: 7 },
+    allPlayers: liveHeroIds.map((id, i) => ({ summonerName: i ? `fixture-${i}` : 'player',
+      championName: heroes[id].alias, team: i < 5 ? 'ORDER' : 'CHAOS',
+      scores: { kills: i ? 0 : 10, deaths: i ? 0 : 5, assists: i ? 0 : 20 } })),
+    events: { Events: [] as Array<{ EventName: string; Result?: string }> },
+    gameData: { gameTime: 300, gameMode: 'ARAM', mapNumber: 12 }
+  }
+}
+
+function liveSnapshot(heroId = '222'): LiveMatchSnapshot {
+  return {
+    modeSupport: { status: 'supported', queueId: 2400, gameId: '123', ruleset: 'unverified', reason: 'Mayhem fixture' },
+    inGame: true, myHeroId: heroId, allyHeroIds: [heroId], enemyHeroIds: [], enemyPlayers: [],
+    currentLevel: 7, currentGold: 1400, isDead: false, isAugmentMilestone: true,
+    currentItemIds: [], myKills: 2, myDeaths: 1, myAssists: 3, gameTimeSec: 300,
+    matchResult: 'unknown'
+  }
+}
+
+function recognized(ids: string[], confidence = 0.95): ExtendedOcrResult {
+  return {
+    success: true, matchedAugmentIds: ids,
+    cardSlots: buildResolutionAwareCardSlots(ids, 1920, 1080),
+    confidence, elapsedMs: 10, rawTexts: [], visualChanged: true
+  }
+}
+
+function mockLiveEndpoint(readPayload: () => unknown, readFailure: () => string | null = () => null): void {
+  mocks.request.mockImplementation((_options: unknown, callback: (r: EventEmitter & {
+    statusCode: number; resume: () => void
+  }) => void) => {
+    const req = Object.assign(new EventEmitter(), {
+      destroy: vi.fn(),
+      end: () => {
+        const failure = readFailure()
+        if (failure === 'timeout') { req.emit('timeout'); return }
+        const res = Object.assign(new EventEmitter(), {
+          statusCode: failure === 'http-error' ? 503 : 200,
+          resume: vi.fn()
+        })
+        callback(res)
+        const body = failure
+          ? failure === 'malformed' ? '{bad json' : JSON.stringify({ allPlayers: [] })
+          : JSON.stringify(readPayload())
+        res.emit('data', Buffer.from(body))
+        res.emit('end')
+      }
+    })
+    return req
+  })
+}
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date('2026-11-30T10:00:00+08:00'))
+  vi.clearAllMocks()
+  Object.assign(mocks.runtime, {
+    pickTracker: createPickTracker(), simulatorActive: false, latestLive: null, latestLcu: null,
+    gameState: makeGameState(), wasLiveInGame: false, wasInChampSelect: false,
+    wasDeadInLive: false, lastLiveMatchStats: null, lastRespawnedAt: 0,
+    closedOfferAt: new Map(), hudCaptureMaskRects: [],
+    closedOfferMilestones: new Set(), milestoneAttempts: new Map(),
+    currentPrefs: { autoOcrOnMilestone: true, releaseMainOnMatch: false },
+    hudWindow: null, mainWindow: null, lastOcrScanAt: 0, ocrBusy: false,
+    emptyOfferScans: 0, matchEnteredAt: Date.now()
+  })
+  recomputeRealGameState() // Reset the production loop's module-local pending confirmations.
+  mocks.getBundle.mockReturnValue(readSeedBundle())
+  mocks.hasWindow.mockReturnValue(true)
+  mocks.elevationParity.mockReturnValue({ isSelfElevated: false, leagueElevatedMismatch: false })
+})
+
+afterEach(() => vi.useRealTimers())
+
+describe('OCR confirmation and live session regressions', () => {
+  it('resets manual hiding on a fresh match and fresh champion selection', () => {
+    mocks.runtime.manuallyHiddenHud = true
+    mocks.runtime.latestLive = liveSnapshot()
+    recomputeRealGameState()
+    expect(mocks.runtime.manuallyHiddenHud).toBe(false)
+    mocks.runtime.manuallyHiddenHud = true
+    mocks.runtime.latestLive = null
+    mocks.runtime.latestLcu = { inChampSelect: true, myHeroId: '22', allyHeroIds: [], benchHeroIds: [] }
+    recomputeRealGameState()
+    expect(mocks.runtime.manuallyHiddenHud).toBe(false)
+  })
+})

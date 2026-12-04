@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import type { UserPreferences } from '@shared/types'
 import type { CnStatsStatus } from '@shared/cnStatsTypes'
-import { DEFAULT_CN_STATS_ENDPOINT } from '@shared/cnStatsEndpoint'
+import { parseCnStatsEndpoint } from '@shared/cnStatsEndpoint'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Switch } from '@/components/ui/switch'
@@ -52,9 +52,13 @@ export const CnStatsPrivacySection: React.FC<Props> = ({ prefs, onPatchPref, onN
       </ul>
       <p className="text-muted-foreground">匿名随机安装标识仅作配额限制，可关闭并清理重置；不关联账号或硬件。服务器处理请求所需 IP 仅在内存中限流一小时，不写入数据库。</p>
       <p>已累计贡献 {status?.totalContributedMatches ?? 0} 局 · 当前国服聚合池：{status?.overlayPatch ? `Patch ${status.overlayPatch} · ${status.overlayMatchesCount} 局` : '尚无可用统计'}</p>
-      {(!prefs.cnStatsEndpoint || prefs.cnStatsEndpoint === DEFAULT_CN_STATS_ENDPOINT) &&
+      {(!parseCnStatsEndpoint(prefs.cnStatsEndpoint) || new URL(prefs.cnStatsEndpoint!).hostname.endsWith('.invalid')) &&
         <p className="text-muted-foreground">统计服务尚未配置，当前使用本地数据，贡献开关开启后也不会发出上报。</p>}
       <div className="flex gap-2 flex-wrap">
+        <Button size="sm" disabled={busy || prefs.enableCnStatsContribution !== true || status?.canFlush !== true}
+          onClick={() => void perform(async () => onNotify((await window.hexbuddy.flushCnStats()).message))}>
+          立即扫描最近战绩
+        </Button>
         <Button size="sm" disabled={busy} onClick={() => void perform(async () => {
           await window.hexbuddy.getCnStatsStatus().then(setStatus)
           setPreview(v => !v)
