@@ -103,11 +103,11 @@ describe('updater cache validation', () => {
     const transfer = updater['streamAndVerifyFile']('https://example.invalid/stalled.exe', join(paths.temp, 'stalled.part'), original.length, digest.slice(7), abort.signal)
       .then(() => { settled = true }, () => { settled = true })
     await vi.advanceTimersByTimeAsync(60_000)
-    // Stream shutdown waits for a real fs open/close even while our network clock is fake.
-    for (let turn = 0; turn < 100 && !settled; turn++) await new Promise(setImmediate)
+    // Stream shutdown waits for real fs open/close/unlink; restore real timers so slow Windows NTFS never flakes.
+    vi.useRealTimers()
     try {
       expect(vi.mocked(fetch).mock.calls[0]?.[1]?.signal?.aborted).toBe(true)
-      expect(settled).toBe(true)
+      await vi.waitFor(() => expect(settled).toBe(true), { timeout: 3000, interval: 10 })
     }
     finally { abort.abort(); await transfer }
   })
