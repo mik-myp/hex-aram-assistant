@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { parseCnStatsEndpoint } from '@shared/cnStatsEndpoint'
 import { cnRecord, parseCnStatsOverlay } from '@shared/cnStatsSchema'
 import type { CnStatsOverlay } from '@shared/cnStatsTypes'
+import { classifyNetworkError } from './networkError'
 
 const MAX_BYTES = 8 * 1024 * 1024
 export class CnOverlayClient {
@@ -12,7 +13,7 @@ export class CnOverlayClient {
   private endpoint = ''
   private inFlight: Promise<boolean> | null = null
   private lastAttempt = 0
-  constructor(private directory: string, private log: () => void) {}
+  constructor(private directory: string, private log: (reason: string) => void) {}
   async load(endpoint: string): Promise<void> {
     if (this.endpoint === endpoint) return
     this.cancel()
@@ -47,8 +48,9 @@ export class CnOverlayClient {
     const origin = parseCnStatsEndpoint(endpoint, development)
     if (!origin || new URL(origin).hostname.endsWith('.invalid')) return Promise.resolve(false)
     this.lastAttempt = Date.now()
-    this.inFlight = this.download(origin, canSync).catch(() => {
-      if (canSync()) this.log()
+    this.inFlight = this.download(origin, canSync).catch((error: unknown) => {
+      this.lastAttempt = Date.now() - 1_500_000
+      if (canSync()) this.log(classifyNetworkError(error))
       return false
     }).finally(() => { this.inFlight = null })
     return this.inFlight
@@ -59,9 +61,10 @@ export class CnOverlayClient {
     const controller = this.controller = new AbortController()
     const allowed = () => !controller.signal.aborted && canSync() && this.endpoint === endpoint
     const res = await fetch(`${endpoint}/api/v1/stats/latest.json`, { headers: this.etag ? { 'If-None-Match': this.etag } : {},
-      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]), redirect: 'error' })
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]), redirect: 'error' })
     if (!allowed() || res.status === 304) return false
-    if (!res.ok || Number(res.headers.get('Content-Length') ?? 0) > MAX_BYTES) throw new Error('Overlay unavailable')
+    if (!res.ok) throw Object.assign(new Error('Overlay unavailable'), { status: res.status })
+    if (Number(res.headers.get('Content-Length') ?? 0) > MAX_BYTES) throw new Error('Overlay too large')
     const reader = res.body?.getReader()
     if (!reader) return false
     const chunks: Uint8Array[] = []

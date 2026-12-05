@@ -1,7 +1,34 @@
 import type { EffectiveBuildStyle, SeedBundle } from '@shared/types'
 import { smoothWinRate } from '@shared/statistics'
 import { itemFitsStyle } from '../data/boundItemSelection'
-import { canRecommendItem } from './itemConstraints'
+import { canRecommendItem, type ItemRecommendationState } from './itemConstraints'
+
+export function selectPrimaryBuildPath(bundle: SeedBundle, hero: { id: string }, style: EffectiveBuildStyle) {
+  const state = { myHeroId: hero.id, currentItemIds: [], pickedAugmentIds: [] }
+  return [...(bundle.heroBuildPaths?.[hero.id] ?? [])].filter(path => path.style === style &&
+    path.coreItems.some(id => bundle.items[id]?.totalGold >= 2000 && itemFitsStyle(bundle, id, style) &&
+      canRecommendItem(bundle, state, id)))
+    .sort((a, b) => b.games - a.games)[0]
+}
+
+export function buildLegalItemPool(
+  bundle: SeedBundle,
+  state: ItemRecommendationState,
+  style: EffectiveBuildStyle,
+  requiredItemIds: readonly string[] = [],
+  contextualItemIds: readonly string[] = []
+): string[] {
+  const heroId = state.myHeroId
+  const observed = heroId ? [
+    ...(bundle.heroItems[heroId] ?? []).map(row => row[0]),
+    ...(bundle.heroBuildPaths?.[heroId] ?? []).flatMap(path => [...path.coreItems, ...path.laterItems.map(row => row.itemId)])
+  ] : []
+  const shop = Object.values(bundle.items).filter(item => item.totalGold >= 2000 &&
+    !item.types.includes('Boots') && itemFitsStyle(bundle, item.id, style, true)).map(item => item.id)
+  const candidates = [...new Set([...requiredItemIds, ...contextualItemIds, ...observed, ...shop])]
+  return candidates.filter(id => canRecommendItem(bundle, state, id) &&
+    (requiredItemIds.includes(id) || contextualItemIds.includes(id) || itemFitsStyle(bundle, id, style, true)))
+}
 
 /** Shared ranking for independent hero-item observations, not a joint build win rate. */
 export function heroItemScore(bundle: SeedBundle, heroId: string, itemId: string): number {
@@ -15,9 +42,10 @@ export function heroItemScore(bundle: SeedBundle, heroId: string, itemId: string
 }
 
 export function rankHeroStyleItems(bundle: SeedBundle, heroId: string, style: EffectiveBuildStyle): string[] {
+  const primary = selectPrimaryBuildPath(bundle, { id: heroId }, style)
   const paths = [...(bundle.heroBuildPaths?.[heroId] ?? [])]
     .filter(path => path.style === style).sort((a, b) => b.games - a.games)
-  const core = paths.flatMap(path => path.coreItems)
+  const core = [...(primary?.coreItems ?? []), ...paths.flatMap(path => path.coreItems)]
   const observed = (bundle.heroItems[heroId] ?? []).map(row => row[0])
     .sort((a, b) => heroItemScore(bundle, heroId, b) - heroItemScore(bundle, heroId, a))
   const candidates = [...new Set([...core, ...observed])]

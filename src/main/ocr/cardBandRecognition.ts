@@ -31,6 +31,7 @@ import {
   cropBgraSubRegion
 } from './win32ScreenCapture'
 import { getWinNativeOcrSupportState } from './winrtOcrAdapter'
+import { isTwoCharacterAugmentName } from '@shared/pinyin'
 
 let lastOcrStatsSummary = '尚未触发选卡识屏'
 let lastAutoStripSig: Uint8Array | null = null
@@ -45,7 +46,8 @@ export function buildResultFromPass(
   startMs: number,
   channelTag: string,
   visualChanged: boolean,
-  isAutoPoll: boolean
+  isAutoPoll: boolean,
+  iconEvidence?: { count: number; confidence: number }
 ): ExtendedOcrResult {
   const totalSlots: 2 | 3 | 4 =
     finalPass.totalSlots ?? (finalPass.matchedIds.length >= 4 ? 4 : 3)
@@ -86,6 +88,8 @@ export function buildResultFromPass(
     confidence: finalPass.avgConf,
     totalSlots,
     elapsedMs,
+    iconMatchCount: iconEvidence?.count ?? 0,
+    iconConfidence: iconEvidence?.confidence ?? 0,
     error: finalPass.matchedIds.length === 0 ? '未检测到三选一海克斯卡片' : undefined
   }
 }
@@ -151,7 +155,8 @@ export async function recognizeFromCardBandBgra(params: {
         cardSlots: [],
         rawTexts: [],
         confidence: 0,
-        elapsedMs: Date.now() - startMs
+        elapsedMs: Date.now() - startMs,
+        diagnosticReason: 'low-contrast'
       }
     }
   }
@@ -171,9 +176,11 @@ export async function recognizeFromCardBandBgra(params: {
 
   // Fast exit ONLY when every offered slot matched with ultra-high icon confidence (prevents combat false positives & shimmer flips)
   const expectedFull = iconPass.totalSlots
+  const iconConfidence = Math.max(0, ...[...iconPass.slotMatches.values()].map(match => match.score))
   if (isAutoPoll && iconPass.confidentCount >= expectedFull && iconPass.avgScore >= 0.84) {
     const fused = mergeIconAndOcrPasses(iconPass, null)
-    return buildResultFromPass(fused, gameW, gameH, startMs, `${sourceTag}图标秒识`, visualChanged, isAutoPoll)
+    return buildResultFromPass(fused, gameW, gameH, startMs, `${sourceTag}图标秒识`, visualChanged, isAutoPoll,
+      { count: iconPass.matchedIds.length, confidence: iconConfidence })
   }
 
   // Secondary channel: run OCR on narrow title strip only if WinRT/Tesseract is needed
@@ -181,7 +188,8 @@ export async function recognizeFromCardBandBgra(params: {
   const winrtUnavailable = process.platform === 'win32' && getWinNativeOcrSupportState() === false
   if (isAutoPoll && engineMode === 'auto' && winrtUnavailable && iconPass.matchedIds.length === 0) {
     const fused = mergeIconAndOcrPasses(iconPass, null)
-    return buildResultFromPass(fused, gameW, gameH, startMs, `${sourceTag}图标`, visualChanged, isAutoPoll)
+    return buildResultFromPass(fused, gameW, gameH, startMs, `${sourceTag}图标`, visualChanged, isAutoPoll,
+      { count: iconPass.matchedIds.length, confidence: iconConfidence })
   }
 
   const titleRect = computeOcrTitleStripCropRect(gameW, gameH)
@@ -219,6 +227,14 @@ export async function recognizeFromCardBandBgra(params: {
   }
 
   let fused = mergeIconAndOcrPasses(iconPass, ocrPass)
+  const shortNameOnly = isAutoPoll && fused.matchedIds.length > 0 && fused.matchedIds.length <= 2 &&
+    iconPass.matchedIds.length === 0 && fused.matchedIds.every(id => isTwoCharacterAugmentName(augments[id]?.name))
+  if (shortNameOnly) return {
+    success: false, visualChanged, matchedAugmentIds: [], cardSlots: [], rawTexts: [], confidence: 0,
+    totalSlots: fused.totalSlots ?? 3, elapsedMs: Date.now() - startMs,
+    error: '候选仅有短名 OCR 命中，已拦截文字噪声', diagnosticReason: 'short-name-only-guard',
+    iconMatchCount: 0, iconConfidence: 0
+  }
   const totalSlots = fused.totalSlots ?? 3
   if ((totalSlots === 3 || totalSlots === 4) && fused.matchedIds.length > 0 && fused.matchedIds.length < totalSlots) {
     const unresolved = Array.from({ length: totalSlots }, (_, index) => index)
@@ -244,7 +260,11 @@ export async function recognizeFromCardBandBgra(params: {
       : iconPass.matchedIds.length > 0
         ? `${sourceTag}图标`
         : `${sourceTag}OCR`
-  return { ...buildResultFromPass(fused, gameW, gameH, startMs, tag, visualChanged, isAutoPoll),
+  const result = buildResultFromPass(fused, gameW, gameH, startMs, tag, visualChanged, isAutoPoll,
+    { count: iconPass.matchedIds.length, confidence: iconConfidence })
+  return { ...result,
+    diagnosticReason: ocrPass?.residual !== undefined && ocrPass.residual > Math.max(52, gameH * 0.13)
+      ? 'residual-too-high' : undefined,
     partialIconEvidence: iconPass.matchedIds.length > 0 && iconPass.matchedIds.length < expectedFull }
 }
 

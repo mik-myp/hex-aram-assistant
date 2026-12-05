@@ -17,6 +17,10 @@ export function normalizeChineseText(input: string): string {
     .trim()
 }
 
+export function isTwoCharacterAugmentName(name: string | undefined): boolean {
+  return normalizeChineseText(name ?? '').length === 2
+}
+
 export function levenshteinDistance(a: string, b: string): number {
   if (a === b) return 0
   if (a.length === 0) return b.length
@@ -107,9 +111,12 @@ export function matchAugmentsFromOcrText(
         let score = 0
         if (line === item.norm) {
           score = 1.0
+        } else if (item.norm.length === 2) {
+          // Two-character titles occur frequently in combat/UI text; require a whole-line exact match.
+          continue
         } else if (
           line.includes(item.norm) &&
-          (item.norm.length >= 3 || (item.norm.length === 2 && line.length <= 4))
+          item.norm.length >= 3
         ) {
           score = 0.94
         } else if (item.norm.includes(line) && line.length >= 3) {

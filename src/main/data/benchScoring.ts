@@ -112,7 +112,7 @@ export function computeBenchSuggestions(
         (isFavorite ? 0.045 : 0) +
         (matchesPreferredRole ? 0.02 : 0) +
         compBonus
-      const primaryStyle = bundle.heroBuildPaths?.[id]?.slice().sort((a, b) => b.games - a.games)[0]?.style ?? defaultBuildStyle(h)
+      const primaryStyle = bundle.heroBuildPaths?.[id]?.slice().sort((a, b) => b.games - a.games)[0]?.style ?? defaultBuildStyle(h, bundle)
 
       return {
         heroId: id,

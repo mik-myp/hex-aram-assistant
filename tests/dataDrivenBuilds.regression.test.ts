@@ -53,8 +53,8 @@ describe('all-hero offline data-driven builds', () => {
     expect(multi.length).toBeGreaterThanOrEqual(133)
     for (const [heroId, paths] of multi) {
       const styles = availableBuildStyles(seed.heroes[heroId], seed)
-      expect(styles[0]).toBe(defaultBuildStyle(seed.heroes[heroId]))
-      expect(new Set(styles)).toEqual(new Set([defaultBuildStyle(seed.heroes[heroId]), ...paths.map(path => path.style)]))
+      expect(styles[0]).toBe(defaultBuildStyle(seed.heroes[heroId], seed))
+      expect(new Set(styles)).toEqual(new Set([defaultBuildStyle(seed.heroes[heroId], seed), ...paths.map(path => path.style)]))
     }
     for (const heroId of ['110', '24', '64', '12']) {
       const advice = computeLocalTacticalAdvice(seed, makeGameState({ myHeroId: heroId }), heroId)

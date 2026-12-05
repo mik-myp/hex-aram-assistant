@@ -11,9 +11,15 @@ import {
 import { initialHudVisibility, stepHudVisibility } from './hudVisibilityMachine'
 
 let visibility = initialHudVisibility()
+let lastLoggedVisible: boolean | null = null
+let lastBlockedLogAt = 0
 let createHud: (() => void) | null = null
 export function registerHudRecreation(create: () => void): void { createHud = create }
-export function resetHudVisibility(): void { visibility = initialHudVisibility() }
+export function resetHudVisibility(): void {
+  visibility = initialHudVisibility()
+  lastLoggedVisible = null
+  lastBlockedLogAt = 0
+}
 
 /**
  * Electron 36 strictly requires finite integer bounds for `setBounds` and `getDisplayMatching`.
@@ -71,14 +77,38 @@ export function syncHudBoundsToLeagueWindow(forceRaiseTopmost = false): void {
     : latestMode?.status === 'supported' || runtime.gameState.modeSupport?.status === 'supported' &&
       runtime.gameState.modeSupport.manualConfirmed === true ? 'supported' : 'unknown'
   const existingHud = runtime.hudWindow && !runtime.hudWindow.isDestroyed() ? runtime.hudWindow : null
+  const wasVisible = existingHud?.isVisible() === true
+  const inActiveSession = Boolean(runtime.latestLive?.inGame || runtime.latestLcu?.inChampSelect)
   const decision = stepHudVisibility(visibility, {
-    inActiveSession: Boolean(runtime.latestLive?.inGame || runtime.latestLcu?.inChampSelect),
+    inActiveSession,
     modeStatus,
     manuallyHidden: runtime.manuallyHiddenHud || runtime.userPinnedHudWhileDisconnected,
     autoHideWhenUnfocused: runtime.currentPrefs.autoHideWhenUnfocused,
     tracked, windowExists: Boolean(existingHud), windowVisible: existingHud?.isVisible() === true, now: Date.now()
   })
   visibility = decision.state
+  const nowVisible = decision.action === 'show' ? true : decision.action === 'hide' ? false : wasVisible
+  if (lastLoggedVisible === null) lastLoggedVisible = wasVisible
+  if (!lastLoggedVisible && nowVisible) {
+    const session = runtime.latestLcu?.inChampSelect ? 'champ' : 'live'
+    const bounds = tracked?.physicalBounds
+    logDiag('HUD', `hidden -> shown session=${session} mode=${modeStatus === 'unsupported' ? 'unknown' : modeStatus} bounds=${bounds ? `${bounds.width}x${bounds.height}` : 'unknown'}`)
+  } else if (lastLoggedVisible && !nowVisible) {
+    const reason = !inActiveSession ? 'session-ended' : runtime.manuallyHiddenHud || runtime.userPinnedHudWhileDisconnected
+      ? 'manually-hidden' : modeStatus === 'unsupported' ? 'mode-unsupported'
+        : modeStatus === 'unknown' ? 'mode-unknown' : !tracked ? 'noTrackedWindow' : 'unfocused-x3'
+    const exe = tracked?.foregroundExeName && /^[a-z0-9_.-]{1,80}\.exe$/i.test(tracked.foregroundExeName)
+      ? ` foreground=${tracked.foregroundExeName.toLowerCase()}` : ''
+    logDiag('HUD', `shown -> hidden reason=${reason}${reason === 'unfocused-x3' ? exe : ''}`)
+  }
+  lastLoggedVisible = nowVisible
+  const blockedReason = !inActiveSession || nowVisible ? null :
+    runtime.manuallyHiddenHud || runtime.userPinnedHudWhileDisconnected ? 'manuallyHidden' :
+      !tracked ? 'noTrackedWindow' : modeStatus === 'unknown' ? 'mode-unknown' : null
+  if (blockedReason && Date.now() - lastBlockedLogAt >= 15_000) {
+    lastBlockedLogAt = Date.now()
+    logDiag('HUD', `blocked reason=${blockedReason} session=${runtime.latestLcu?.inChampSelect ? 'champ' : 'live'} mode=${modeStatus === 'unsupported' ? 'unknown' : modeStatus}`)
+  }
   if (decision.needsCreate) createHud?.()
   const hud = runtime.hudWindow
   if (!hud || hud.isDestroyed()) return

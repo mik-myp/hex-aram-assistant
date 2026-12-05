@@ -1,0 +1,65 @@
+import React, { useEffect } from 'react'
+import type { AugmentMeta, GameLiveState } from '@shared/types'
+
+interface Props {
+  gameState: GameLiveState
+  augments: Record<string, AugmentMeta>
+  showNames?: boolean
+}
+
+const SOURCE_LABELS: Record<string, string> = {
+  'api-verified': '面板核验', 'auto-inferred': '自动推断', 'user-confirmed': '玩家确认', simulator: '模拟器'
+}
+
+export const HudPickedAugmentsStrip: React.FC<Props> = ({
+  gameState, augments, showNames = false
+}) => {
+  const picked = gameState.pickedAugmentIds.slice(0, 6)
+  return <span className="inline-flex flex-wrap items-center gap-1">
+    {picked.map(id => {
+      const augment = augments[id]
+      if (!augment) return null
+      const source = gameState.pickedAugments?.find(row => row.augmentId === id)?.source ?? 'auto-inferred'
+      return <button key={id} type="button" aria-label={`移除误识海克斯：${augment.name}`}
+        title={`${augment.name} · ${SOURCE_LABELS[source] ?? source} · 点击移除误识`}
+        onClick={() => { void window.hexbuddy.removeLiveAugmentPick(id).catch(() => {}) }}
+        className={`overflow-hidden rounded-full border border-white/25 hover:border-rose-300 cursor-pointer ${showNames ? 'inline-flex items-center gap-1 px-1 py-0.5 text-[9px] text-[#F0E6D2]' : 'h-[18px] w-[18px]'}`}>
+        <img src={augment.iconUrl} alt="" className="h-full w-full object-cover" />
+        {showNames && augment.name}
+      </button>
+    })}
+  </span>
+}
+
+interface ConfirmationProps extends Props { enterInteractive: () => void; leaveInteractive: () => void }
+export const HudAugmentConfirmationBar: React.FC<ConfirmationProps> = ({
+  gameState, augments, enterInteractive, leaveInteractive
+}) => {
+  const pending = gameState.pendingAugmentConfirmation
+  useEffect(() => {
+    if (!pending) return
+    const timer = setTimeout(() => {
+      void window.hexbuddy.skipLiveAugmentConfirmation(pending.offerId).catch(() => {})
+    }, Math.max(0, pending.expiresAt - Date.now()))
+    return () => clearTimeout(timer)
+  }, [pending?.offerId, pending?.expiresAt])
+
+  return pending ? <div data-hud-interactive="1" data-hud-capture-mask="1"
+      onMouseEnter={enterInteractive} onMouseLeave={leaveInteractive}
+      className="pointer-events-auto mt-1 flex max-w-[min(560px,90vw)] flex-wrap items-center gap-1 rounded-lg border border-[#C8AA6E]/45 bg-[#0B1424]/95 px-2 py-1 shadow-xl">
+      <span className="mr-1 text-[10px] text-[#E2C992]">刚选了哪张？</span>
+      {pending.candidateIds.slice(0, 4).map(id => {
+        const augment = augments[id]
+        if (!augment) return null
+        return <button key={id} type="button" title={augment.name}
+          onClick={() => { void window.hexbuddy.confirmLiveAugmentPick(id, pending.offerId).catch(() => {}) }}
+          className="flex items-center gap-1 rounded-full border border-white/15 px-1.5 py-0.5 text-[10px] text-[#F0E6D2] hover:border-[#0AC8B9] cursor-pointer">
+          <img src={augment.iconUrl} alt="" className="h-4 w-4 rounded-full" />
+          <span className="max-w-16 truncate">{augment.name}</span>
+        </button>
+      })}
+      <button type="button" aria-label="暂不确认" title="关闭确认提示"
+        onClick={() => { void window.hexbuddy.skipLiveAugmentConfirmation(pending.offerId).catch(() => {}) }}
+        className="rounded px-1 text-xs text-[#94A3B8] hover:text-white cursor-pointer">×</button>
+    </div> : null
+}

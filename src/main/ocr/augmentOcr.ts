@@ -42,6 +42,9 @@ export interface ExtendedOcrResult extends OcrRecognizeResult {
   skippedUnchanged?: boolean
   visualChanged?: boolean
   partialIconEvidence?: boolean
+  iconMatchCount?: number
+  iconConfidence?: number
+  diagnosticReason?: 'low-contrast' | 'residual-too-high' | 'short-name-only-guard'
 }
 
 export function getOcrDiagnosticStatus(preferredMode: OcrEngineMode = 'auto'): string {

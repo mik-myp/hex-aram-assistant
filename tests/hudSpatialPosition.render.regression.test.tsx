@@ -146,7 +146,7 @@ describe('HUD spatial badge positioning', () => {
         targetGoldRemaining: 2000, canCompleteNow: false, freeSlots: 6,
         recommendedComponents: [{ itemId: '1038', name: '暴风之剑', cost: 1300, combinesOwned: false, reason: '路线合成件' }] } }
     const item = (id: string, name: string): ItemMeta => ({ id, name, iconUrl: '', category: 'other', types: [], totalGold: 0, brief: '', fullDesc: '' })
-    return renderToStaticMarkup(<HudTopControlBar gameState={state()}
+    return renderToStaticMarkup(<HudTopControlBar gameState={state()} augments={{}}
       items={{ '3031': item('3031', '无尽之刃'), '1038': item('1038', '暴风之剑') }} advice={advice} isChampSelect={false} isSimulator={false}
       canShowShoppingDrawer={true} showShoppingDrawer={false} onToggleShoppingDrawer={() => {}}
       hoveredBar={false} topBarCenterX={640} topBarTopPx={8} hudUiScale={1.3} maxPanelHeight={500}

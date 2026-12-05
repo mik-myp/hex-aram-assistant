@@ -10,7 +10,7 @@ import { DEFAULT_USER_PREFERENCES, parseConfigBackupJson } from '../src/shared/c
 import { parseCnStatsEndpoint } from '../src/shared/cnStatsEndpoint'
 import { cnOverlay } from './helpers/cnStatsFixtures'
 
-afterEach(async () => { vi.unstubAllGlobals(); if (paths.directory) await rm(paths.directory, { recursive: true, force: true }) })
+afterEach(async () => { vi.useRealTimers(); vi.unstubAllGlobals(); if (paths.directory) await rm(paths.directory, { recursive: true, force: true }) })
 async function setup() {
   paths.directory = await mkdtemp(join(tmpdir(), 'cn-sync-'))
   const prefs = { ...DEFAULT_USER_PREFERENCES, cnStatsEndpoint: 'https://stats.example.com' }
@@ -45,7 +45,7 @@ describe('background overlay cache, startup and consent boundaries', () => {
     expect(s.service.getBundle().heroAugments['22']).not.toEqual(counts)
     expect(s.service.getBundle().extensionSources?.some(source => source.scope === 'cn-stats/normal/all')).toBe(false)
   })
-  it('sends ETag, accepts 304 and an eight-second abort signal, and skips all network during games', async () => {
+  it('sends ETag, accepts 304 with a bounded abort signal, and skips all network during games', async () => {
     await setup()
     const client = new CnOverlayClient(paths.directory, vi.fn()), fetcher = vi.fn<typeof fetch>()
     fetcher.mockResolvedValueOnce(new Response(JSON.stringify(cnOverlay()), { headers: { ETag: '"first"' } }))
@@ -62,6 +62,29 @@ describe('background overlay cache, startup and consent boundaries', () => {
     await writeFile(temporary, 'incomplete cache')
     await client.clear()
     await expect(readFile(temporary)).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+  it('classifies DNS failures without logging host or other request details', async () => {
+    const s = await setup(), client = new CnOverlayClient(paths.directory, reason => s.log(reason))
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('getaddrinfo ENOTFOUND private.example') }))
+    expect(await client.refresh(s.prefs.cnStatsEndpoint, () => true, false, true)).toBe(false)
+    expect(s.log).toHaveBeenCalledWith('dns')
+    expect(JSON.stringify(s.log.mock.calls)).not.toContain('private.example')
+  })
+  it('retries a failed overlay after five minutes instead of applying the normal thirty-minute interval', async () => {
+    const s = await setup(), client = new CnOverlayClient(paths.directory, () => {})
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-05T00:00:00Z'))
+    const fetcher = vi.fn<typeof fetch>().mockRejectedValueOnce(new Error('temporary failure'))
+      .mockResolvedValueOnce(new Response(null, { status: 304 }))
+    vi.stubGlobal('fetch', fetcher)
+    expect(await client.refresh(s.prefs.cnStatsEndpoint, () => true, false)).toBe(false)
+    await vi.advanceTimersByTimeAsync(299_999)
+    expect(await client.refresh(s.prefs.cnStatsEndpoint, () => true, false)).toBe(false)
+    expect(fetcher).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(await client.refresh(s.prefs.cnStatsEndpoint, () => true, false)).toBe(false)
+    expect(fetcher).toHaveBeenCalledTimes(2)
+    vi.useRealTimers()
   })
   it('restricts endpoints and never imports opt-in consent from backups', () => {
     expect(parseCnStatsEndpoint('http://127.0.0.1:8787', false)).toBeNull()

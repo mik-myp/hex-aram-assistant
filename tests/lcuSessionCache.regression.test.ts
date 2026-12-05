@@ -17,7 +17,7 @@ import { lcuReadOnlyGet, ReadOnlyLcuWatcher } from '../src/main/game/lcuWatcher'
 const creds = { port: '12345', token: 'private' }
 const session = (hero = 22, id = 123) => ({ gameId: id, localPlayerCellId: 1,
   myTeam: [{ cellId: 1, championId: hero }], benchChampions: [{ championId: 99 }] })
-let flow: unknown, current: ReturnType<typeof session>, phase: string, updates: Array<LcuChampSelectSnapshot | null>
+let flow: unknown, lobby: unknown, current: ReturnType<typeof session>, phase: string, updates: Array<LcuChampSelectSnapshot | null>
 let watcher: ReadOnlyLcuWatcher
 const send = (data: unknown, eventType = 'Update') => mocks.sockets.at(-1)!.emit('message',
   Buffer.from(JSON.stringify([8, 'OnJsonApiEvent_lol-champ-select_v1_session', {
@@ -29,11 +29,13 @@ beforeEach(() => {
   mocks.credentials.mockResolvedValue(creds)
   phase = 'ChampSelect'; current = session(); updates = []
   flow = { phase, gameData: { gameId: 123, queue: { id: 2400 }, isCustomGame: false } }
+  lobby = null
   mocks.request.mockImplementation((options: { path: string }, callback: (res: EventEmitter) => void) => {
     const request = Object.assign(new EventEmitter(), { destroy: vi.fn(), end: () => {
       const res = Object.assign(new EventEmitter(), { statusCode: 200, resume: vi.fn() })
       callback(res)
-      const value = options.path.endsWith('gameflow-phase') ? phase : options.path.includes('champ-select') ? current : flow
+      const value = options.path.endsWith('gameflow-phase') ? phase : options.path.includes('champ-select') ? current
+        : options.path.includes('/lol-lobby/') ? lobby : flow
       res.emit('data', Buffer.from(JSON.stringify(value))); res.emit('end')
     } })
     return request
@@ -49,13 +51,30 @@ describe('LCU WS admission cache and ordered updates', () => {
     send({ ...session(99), benchChampions: [{ championId: 22 }, { championId: 12 }] })
     expect(updates.at(-1)).toMatchObject({ myHeroId: '99', benchHeroIds: ['22', '12'], modeSupport: { status: 'supported' } })
   })
-  it('retains same-session mode for 30 seconds when flow GET returns null', async () => {
+  it('retains same-session mode for 120 seconds when both mode probes return null', async () => {
     watcher.start(); await vi.advanceTimersByTimeAsync(0)
-    flow = null
-    await vi.advanceTimersByTimeAsync(28000)
+    flow = null; lobby = null
+    await vi.advanceTimersByTimeAsync(118000)
     expect(updates.at(-1)?.modeSupport?.status).toBe('supported')
-    await vi.advanceTimersByTimeAsync(3500)
+    await vi.advanceTimersByTimeAsync(7000)
     expect(updates.at(-1)?.modeSupport?.status).toBe('unknown')
+  })
+  it('uses the read-only lobby endpoint to recover a delayed queue 2400 champ-select session', async () => {
+    flow = { phase: 'ReadyCheck', gameData: { gameId: 123, queue: { id: 0 }, isCustomGame: null } }
+    lobby = { gameConfig: { queueId: 2400, isCustom: false }, members: [{ summonerName: 'private' }] }
+    watcher.start(); await vi.advanceTimersByTimeAsync(0)
+    expect(updates.at(-1)?.modeSupport).toMatchObject({ status: 'supported', reason: '已通过房间队列 2400 核验海克斯大乱斗' })
+    const lobbyOptions = mocks.request.mock.calls.map(call => call[0] as { method: string; path: string })
+      .find(options => options.path === '/lol-lobby/v2/lobby')
+    expect(lobbyOptions).toMatchObject({ method: 'GET', path: '/lol-lobby/v2/lobby' })
+  })
+  it('keeps a valid champ-select session through a delayed Lobby phase instead of clearing the HUD state', async () => {
+    phase = 'Lobby'
+    flow = { phase: 'Matchmaking', gameData: { gameId: 123, queue: { id: 0 }, isCustomGame: null } }
+    lobby = { gameConfig: { queueId: 2400, isCustom: false } }
+    watcher.start(); await vi.advanceTimersByTimeAsync(0)
+    expect(updates.at(-1)).toMatchObject({ inChampSelect: true, modeSupport: { status: 'supported' } })
+    expect(updates).not.toContain(null)
   })
   it.each([0, 123])('allows compatible event IDs (%s) but never a conflicting positive ID', async id => {
     watcher.start(); await vi.advanceTimersByTimeAsync(0)

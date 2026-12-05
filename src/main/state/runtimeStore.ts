@@ -112,7 +112,7 @@ export const runtime = {
 
 export const cnStatsCollector = new CnStatsCollector({
   statePath: () => join(app.getPath('userData'), 'cn-stats-state.json'),
-  preferences: () => runtime.currentPrefs, read: (creds, path) => lcuReadOnlyGet(creds, path, 8000), development: () => !app.isPackaged,
+  preferences: () => runtime.currentPrefs, read: (creds, path) => lcuReadOnlyGet(creds, path, 12_000), development: () => !app.isPackaged,
   networkBlocked: () => runtime.isQuitting || runtime.latestLive?.inGame === true || runtime.gameState.connectionMode === 'live-in-game' ||
     process.platform === 'win32' && hasActiveGameWindow(),
   log: message => logDiag('CN-STATS', message)
@@ -122,7 +122,7 @@ export async function initCnStats(): Promise<void> {
   await cnStatsCollector.init()
   syncService.configureCnStats({ directory: app.getPath('userData'), preferences: () => runtime.currentPrefs,
     canSync: () => cnStatsCollector.canSync(), development: !app.isPackaged, onUpdated: broadcastCatalogUpdated,
-    log: () => logDiag('CN-STATS', '国服统计暂不可用，继续使用本地数据') })
+    log: reason => logDiag('CN-STATS', `overlay-${reason}; using-local-data`) })
 }
 
 function getSettingsPath(): string {

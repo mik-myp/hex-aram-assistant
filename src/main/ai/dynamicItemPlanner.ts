@@ -6,6 +6,8 @@ import { shoppingAvailability } from '@shared/augmentSelection'
 import { itemFitsStyle, selectBoundFirstItem } from '../data/boundItemSelection'
 import { canRecommendItem, ownsItemOrEvolution, completedItemIds } from './itemConstraints'
 import { pickedItemRequirements } from './augmentItemRules'
+import { buildLegalItemPool, selectPrimaryBuildPath } from './heroItemPool'
+import { scoreDynamicItemPool } from './dynamicItemScorer'
 import { computeEffectiveItemCost, planFountainSubItems } from './subItemPlanner'
 const BOOT_IDS = new Set(['3020', '3111', '3047', '3158', '3006', '3009', '3008'])
 export function planDynamicItems(bundle: SeedBundle, state: GameLiveState, guide: HeroDetailGuide | null, ctx: GlobalMatchContext) {
@@ -54,7 +56,11 @@ export function planDynamicItems(bundle: SeedBundle, state: GameLiveState, guide
   }
 
   // 2. Dynamic 5-item build plan driven by chosen archetype OR live inferred style + augments + enemy items
-  const matchingCore = (guide?.coreBuilds[0]?.items || []).filter((id) => itemFitsStyle(bundle, id, route.style))
+  const primaryPath = selectPrimaryBuildPath(bundle, myHero ?? { id: state.myHeroId ?? '' }, route.style)
+  const pathCore = (primaryPath?.coreItems ?? []).filter((id) => itemFitsStyle(bundle, id, route.style))
+  const fallbackCore = guide?.coreBuilds.find(build => build.items.some(id => itemFitsStyle(bundle, id, route.style)))
+    ?.items.filter(id => itemFitsStyle(bundle, id, route.style)) ?? []
+  const matchingCore = pathCore.length ? pathCore : fallbackCore
   const baseCore = matchingCore.length ? matchingCore : route.itemIds
   const planMap = new Map<string, DynamicBuildStep>()
 
@@ -89,7 +95,8 @@ export function planDynamicItems(bundle: SeedBundle, state: GameLiveState, guide
   const requirements = pickedItemRequirements(bundle, state.pickedAugmentIds, ownedSet, threatRadar.enemyApRatio)
   for (const row of requirements.required) pushStep(row.itemId, '海克斯变阵', row.reason)
 
-  for (const row of augmentItemSynergy(bundle, state, route.style, [...planMap.keys()])) {
+  const augmentSynergy = augmentItemSynergy(bundle, state, route.style, [...planMap.keys()])
+  for (const row of augmentSynergy) {
     pushStep(row.itemId, '海克斯变阵', row.reason)
   }
 
@@ -153,13 +160,65 @@ export function planDynamicItems(bundle: SeedBundle, state: GameLiveState, guide
   }
 
   if (recommendedShoe && !canRecommendItem(bundle, state, recommendedShoe.itemId)) recommendedShoe = null
+  const requiredIds = [...requirements.required.map(row => row.itemId),
+    ...(activeArchetype?.recommendedItems.slice(0, 4) ?? [])]
+  const urgentCounterIds = counters.filter(row => !row.defer &&
+    (ctx.fedBoss !== null || ctx.threatRadar.enemyHealThreat >= 3 || ctx.threatRadar.enemyTankCount >= 3 ||
+      ctx.enemyShieldThreat >= 3)).map(row => row.itemId)
+  const contextualIds: string[] = []
+  if (route.style === 'TANK' && ctx.enemyCritThreats >= 2) {
+    contextualIds.push('3143')
+    urgentCounterIds.unshift('3143')
+  }
+  if (route.style.startsWith('AD_') && ctx.enemyShieldThreat >= 2 && !ctx.team.allyAntiShieldNames.length) {
+    contextualIds.push('6695')
+  }
+  if (ctx.threatRadar.enemyTankCount >= 2 || ctx.enemyArmorStackers + ctx.enemyMrStackers >= 2) {
+    if (route.style.startsWith('AD_')) contextualIds.push('3036', '3033')
+    if (route.style === 'AP') contextualIds.push('3135')
+  }
+  const legalPool = buildLegalItemPool(bundle, state, route.style,
+    [...requiredIds, ...augmentSynergy.map(row => row.itemId)], contextualIds)
+  const previousPlan = new Map(planMap)
+  const ownedSteps = [...previousPlan.values()].filter(step => step.owned).slice(0, 5)
+  planMap.clear()
+  for (const step of ownedSteps) planMap.set(step.itemId, step)
+  const scored = scoreDynamicItemPool({ bundle, state, context: ctx, style: route.style,
+    candidateIds: [...new Set([...previousPlan.keys(), ...legalPool])], requiredIds,
+    preferredIds: augmentSynergy.map(row => row.itemId), contextualIds,
+    priorityIds: urgentCounterIds,
+    baselineIds: baseCore,
+    take: Math.max(0, 5 - ownedSteps.length) })
+  for (const row of scored) {
+    const existing = previousPlan.get(row.itemId)
+    const archetypeItem = activeArchetype?.recommendedItems.includes(row.itemId) ?? false
+    const counterItem = counters.find(counter => counter.itemId === row.itemId)
+    if (archetypeItem) {
+      row.sourceTag = '流派定制'
+      row.reason = `流派【${activeArchetype?.title ?? ''}】机制参考`
+      if (existing) { existing.sourceTag = row.sourceTag; existing.reason = row.reason }
+    } else if (existing && counterItem) {
+      row.sourceTag = counterItem.sourceTag
+      row.reason = counterItem.reason
+      existing.sourceTag = counterItem.sourceTag
+      existing.reason = counterItem.reason
+    } else if (existing && !['流派定制', '专治大爹', '防秒抗性', '重伤克制', '打坦穿透'].includes(existing.sourceTag)) {
+      existing.sourceTag = row.sourceTag
+      existing.reason = row.reason
+    }
+    pushStep(row.itemId, row.sourceTag, row.reason)
+  }
   const dynamicBuildPlan = [...planMap.values()].slice(0, 5)
   const immediateNextItem = shopping.status === 'ready'
     ? dynamicBuildPlan.find((s) => !s.owned) || null : null
   const shoppingTarget = shopping.status === 'blocked' ? null :
     immediateNextItem ?? dynamicBuildPlan.find((step) => !step.owned) ?? null
+  const hasAntiHealStarter = ['3123', '3916', '3076'].some(id => state.currentItemIds.includes(id))
+  const antiHealTransition = ctx.threatRadar.enemyHealThreat >= 3 && !ctx.team.allyAntiHealNames.length &&
+    !hasAntiHealStarter && gold >= 800 && gold <= 1500 ? ({ AP: '3916', SUPPORT: '3916', AD_CRIT: '3123', AD_ONHIT: '3123',
+      AD_CASTER: '3123', TANK: '3076' } as const)[route.style] : undefined
   const fountainShopping = shoppingTarget
-    ? planFountainSubItems(bundle, shoppingTarget.itemId, state.currentItemIds, gold)
+    ? planFountainSubItems(bundle, shoppingTarget.itemId, state.currentItemIds, gold, antiHealTransition)
     : undefined
 
   if (counterItemIds.length === 0 && immediateNextItem) {

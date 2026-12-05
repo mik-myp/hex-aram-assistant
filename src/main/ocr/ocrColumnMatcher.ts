@@ -11,6 +11,7 @@ export interface ParsedOcrPass {
   slotOffsetsByStep?: Partial<Record<AugmentOfferSlotIndex, number>>
   rawLines: string[]
   avgConf: number
+  residual?: number
 }
 
 export interface StripGeometryHint {
@@ -120,6 +121,7 @@ export function matchWordsAdaptiveColumns(
         }
       }
     }
+    return { matchedIds: [], slotMap: new Map(), rawLines, avgConf: 0, residual: fitted.residual }
   }
 
   // Text match ranking is not screen order. Keep raw text for diagnostics, but never invent slots.

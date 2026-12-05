@@ -24,7 +24,8 @@ export const AUGMENT_ITEM_FAMILIES: Family[] = [
   { names: ['歌利亚巨人', '钢化你心', '坦克引擎', '巨像的勇气', '重量级打击手', '蛋白粉奶昔', '死亡之环'],
     reason: '生命、治疗或护盾转化机制强化持续承伤与续航', items: {
       TANK: ['3084', '3083', '2501', '3748'], AD_CASTER: ['2501', '3748', '3084', '3083'],
-      AD_ONHIT: ['3748', '2501'], SUPPORT: ['6617', '3107', '6616', '3504'] } },
+      AD_ONHIT: ['3748', '2501'], AP: ['6653', '3116'],
+      SUPPORT: ['6617', '3107', '6616', '3504'] } },
   { names: ['双刀流', '虚幻武器', '台风', '嗡嗡怪兽', '点亮他们！', '双发快射'], reason: '多重普攻与特效触发，提高每次攻击的附加收益', items: {
     AD_ONHIT: ['3153', '6672', '3124', '3302', '3091', '3085'],
     AD_CRIT: ['3153', '6672', '3124', '3302', '3091', '3085'], AD_CASTER: ['3153', '6672', '3091'], AP: ['3115'] } },
@@ -49,16 +50,19 @@ export function augmentItemSynergy(bundle: SeedBundle, state: GameLiveState, sty
     if (!augment) continue
     const families = AUGMENT_ITEM_FAMILIES.filter(f => f.names.some(name => normalizeName(name) === normalizeName(augment.name)))
     const conditional = (bundle.heroAugmentItems[heroId]?.[augmentId] ?? [])
-      .filter(row => row[2] >= 100 && row[4]?.lowSample !== true &&
+      .filter(row => row[2] >= 20 &&
         (!row[4]?.style || row[4].style === '不拆' || row[4].style === 'AP' && style === 'AP' ||
          row[4].style === 'AD' && style.startsWith('AD_') || row[4].style === '坦克' && style === 'TANK'))
     const compatible = (id: string): boolean => itemFitsStyle(bundle, id, style, true) ||
       families.some(f => f.items[style]?.includes(id))
     for (const row of conditional) {
       if (!compatible(row[0])) continue
+      const prior = bundle.heroes[heroId]?.smoothedWinRate ?? 0.5
+      const evidenceWeight = row[2] / (row[2] + 80)
+      const conditionalLift = smoothWinRate(row[3], row[2], prior, 80) - prior
       candidates.push({ itemId: row[0], conditional: true, observed: observed.has(row[0]),
-        score: smoothWinRate(row[3], row[2], bundle.heroes[heroId]?.smoothedWinRate ?? 0.5, 200),
-        reason: `【${augment.name}】同英雄条件装备观测（${row[2]}场，非因果收益）` })
+        score: heroItemScore(bundle, heroId, row[0]) + conditionalLift * evidenceWeight,
+        reason: `【${augment.name}】同英雄条件装备观测（${row[2]}场${row[2] < 100 ? '，低样本' : ''}；非因果收益）` })
     }
     for (const family of families) for (const [index, itemId] of (family.items[style] ?? []).entries()) {
       if (!compatible(itemId)) continue

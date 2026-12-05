@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeGameState, readSeedBundle } from './helpers/regressionFixtures'
-import { applyTrackedPick, closeTrackedOffer, createPickTracker, inferredPick, trackOffer, trackResidual, refreshPreDismissBaseline } from '../src/main/game/augmentPickTracker'
+import { applyTrackedPick, closeTrackedOffer, createPickTracker, inferredPick, trackOffer, trackResidual,
+  refreshPreDismissBaseline, rememberAutoInferredPick, retractOverlappingAutoPick } from '../src/main/game/augmentPickTracker'
 import { observeAugmentOffer } from '../src/main/game/augmentSelection'
 import { canRecommendItem, ownsItemOrEvolution } from '../src/main/ai/itemConstraints'
 import { augmentEffect } from '../src/main/ai/augmentItemRules'
@@ -20,7 +21,9 @@ function setup(ids: string[]) {
     isHeavyHealer: false, isHeavyShielder: false, isHeavyPoke: false, isDiveThreat: false } }
   const state = observeAugmentOffer(makeGameState({ connectionMode: 'live-in-game', myHeroId: '22',
     currentGold: 1000, currentLevel: 7, isDead: true,
-    liveStats: { observedAt: now - 2000, gameTime: 300, stats: { attackRange: 600, critChance: 0 },
+    liveStats: { observedAt: now - 2000, gameTime: 300, stats: { attackRange: 600, critChance: 0,
+      abilityHaste: 0, maxHealth: 1000, maxMana: 500, abilityPower: 0, attackDamage: 60,
+      attackSpeed: 0.7, armor: 30, magicResist: 30, moveSpeed: 350 },
       summonerSpells: ['flash', 'snowball'], lastCombatEventAt: null } }), ids, [])
   const tracker = { ...trackOffer(createPickTracker(), state), dismissedAt: now - 500 }
   return { bundle, state, tracker }
@@ -73,10 +76,10 @@ describe('six read-only pick signal channels', () => {
   })
   it('recognizes a card click when the first missing frame is timely, despite a longer close grace', () => {
     const { bundle, state, tracker } = setup(['1048', '2087'])
-    tracker.click = { augmentId: '1048', at: now - 2200 }
+    tracker.click = { augmentId: '1048', at: now - 3000 }
     tracker.firstMissingAt = now - 750
     tracker.dismissedAt = now - 100
-    expect(tracker.dismissedAt - tracker.click.at).toBeGreaterThan(1800)
+    expect(tracker.dismissedAt - tracker.click.at).toBeGreaterThan(2500)
     const closed = closeTrackedOffer(bundle, state, tracker, now)
     expect(closed.pickedAugmentIds).toContain('1048')
     expect(closed.pickedAugments?.[0]).toMatchObject({ augmentId: '1048', source: 'auto-inferred' })
@@ -96,6 +99,36 @@ describe('six read-only pick signal channels', () => {
     expect(closeTrackedOffer(bundle, state, residual, now).pendingAugmentConfirmation?.inferredAugmentId).toBe('1048')
     state.liveStats = { ...state.liveStats!, stats: { ...state.liveStats!.stats, critChance: 0.25 } }
     expect(inferredPick(bundle, state, residual, now)?.confidence).toBe(0.88)
+  })
+  it('does not turn a recent refresh click into a pick signal', () => {
+    const { bundle, state, tracker } = setup(['1048', '2087'])
+    tracker.lastRerollClickAt = now - 500
+    tracker.click = { augmentId: '1048', at: now - 2500 }
+    tracker.firstMissingAt = now - 100
+    expect(inferredPick(bundle, state, tracker, now)).toBeNull()
+  })
+  it('retracts an overlapping same-milestone auto pick and caps repeated automatic records', () => {
+    const { bundle, state, tracker } = setup(['1048', '2087'])
+    const prior = { augmentId: '1310', milestone: 7, source: 'auto-inferred' as const,
+      confidence: 0.86, evidence: 'click', pickedAt: now - 1000 }
+    const picked = applyTrackedPick(state, prior)
+    const remembered = rememberAutoInferredPick(tracker, prior, tracker.offerId, tracker.candidateIds)
+    expect(retractOverlappingAutoPick(picked, remembered, ['1048', '9001'], 7, now).pickedAugmentIds).toEqual([])
+    tracker.click = { augmentId: '1048', at: now - 500 }
+    tracker.lastAutoInferredPick = remembered.lastAutoInferredPick
+    expect(inferredPick(bundle, state, tracker, now)).toBeNull()
+  })
+  it('uses a unique Live Client stat delta only when inventory stayed unchanged', () => {
+    const { bundle, state, tracker } = setup(['1048', '2087', '1310'])
+    bundle.augments['1048'].desc = '获得40法术强度'
+    bundle.augments['2087'].desc = '获得25攻击力'
+    bundle.augments['1310'].desc = '获得25护甲'
+    state.liveStats!.stats = { ...state.liveStats!.stats, abilityPower: 40 }
+    expect(inferredPick(bundle, state, tracker, now)).toMatchObject({
+      augmentId: '1048', source: 'api-verified', confidence: 0.89
+    })
+    state.currentItemIds = ['1058']
+    expect(inferredPick(bundle, state, tracker, now)).toBeNull()
   })
   it('never infers from disappearance alone and exposes ambiguous picks for confirmation', () => {
     const { bundle, state, tracker } = setup(['1048', '2087'])

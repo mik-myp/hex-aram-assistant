@@ -20,6 +20,7 @@ export function itemConstraint(bundle: SeedBundle, id: string): ItemConstraint {
     hasCrit: item?.types.includes('CriticalStrike'), hasOnHit: item?.types.includes('OnHit'),
     ...stored,
     // Cached v0.8.0 constraints must not bypass newly completed deterministic rules.
+    ...(['994403', '223069'].includes(id) ? { purchasable: false, acquisition: 'quest' as const } : {}),
     exclusiveGroups: [...new Set([...(stored?.exclusiveGroups ?? []),
       ...Object.entries(GROUPS).filter(([, ids]) => ids.includes(id)).map(([key]) => key)])],
     ...(id === '3085' ? { rangeReq: 'ranged' as const } : {})

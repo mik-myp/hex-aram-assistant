@@ -22,6 +22,7 @@ export interface LiveChampionStats {
   attackSpeed?: number
   critChance?: number
   maxHealth?: number
+  maxMana?: number
   abilityPower?: number
   attackDamage?: number
   armor?: number

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { assessChampSelectMode, assessLiveMode, parseGameflowMode } from '../src/main/game/gameflowMode'
+import { assessChampSelectMode, assessChampSelectModeWithFallback, assessLiveMode, parseGameflowMode, parseLobbyMode } from '../src/main/game/gameflowMode'
 import { modeRestriction } from '../src/shared/gameMode'
 import { computeLocalTacticalAdvice } from '../src/main/ai/tacticalEngine'
 import { makeGameState, readSeedBundle } from './helpers/regressionFixtures'
@@ -90,6 +90,30 @@ describe('current-match mode admission', () => {
     expect(assessChampSelectMode(current, 123, now).status).toBe('supported')
     expect(assessChampSelectMode(current, 124, now).status).toBe('unknown')
     expect(assessChampSelectMode(evidence(), 123, now).status).toBe('unknown')
+  })
+  it('uses only fresh lobby queue evidence when gameflow is delayed or incomplete', () => {
+    const lobby = parseLobbyMode({ gameConfig: { queueId: 2400, isCustom: false }, members: [{ summonerName: 'private' }] }, now)
+    expect(lobby).toMatchObject({ queueId: 2400, customGame: false, observedAt: now })
+    expect(JSON.stringify(lobby)).not.toMatch(/private|summoner|members/)
+    expect(assessChampSelectModeWithFallback(null, lobby, 123, now).status).toBe('supported')
+    expect(assessChampSelectModeWithFallback({ ...evidence(), phase: 'ReadyCheck' }, lobby, 123, now).status).toBe('supported')
+    expect(assessChampSelectModeWithFallback({ ...evidence(), phase: 'ChampSelect', queueId: 0, customGame: null }, lobby, 123, now).status).toBe('supported')
+    expect(assessChampSelectModeWithFallback(null, { ...lobby!, observedAt: now - 15_001 }, 123, now).status).toBe('unknown')
+  })
+  it('accepts queue 2400 when champ-select omits only the custom flag unless lobby conflicts', () => {
+    const flow = { ...evidence(), phase: 'ChampSelect', customGame: null }
+    const lobby = parseLobbyMode({ gameConfig: { queueId: 2400, isCustom: false } }, now)
+    expect(assessChampSelectModeWithFallback(flow, lobby, 123, now)).toMatchObject({ status: 'supported', queueId: 2400 })
+    expect(assessChampSelectModeWithFallback(flow, null, 123, now).status).toBe('supported')
+    expect(assessChampSelectModeWithFallback(flow,
+      parseLobbyMode({ gameConfig: { queueId: 2400, isCustom: true } }, now), 123, now).status).toBe('unsupported')
+    expect(assessChampSelectModeWithFallback(flow,
+      parseLobbyMode({ gameConfig: { queueId: 450, isCustom: false } }, now), 123, now).status).toBe('unknown')
+  })
+  it('never lets a verified non-Mayhem queue or custom game be overridden by the lobby', () => {
+    const lobby = parseLobbyMode({ gameConfig: { queueId: 2400, isCustom: false } }, now)
+    expect(assessChampSelectModeWithFallback({ ...evidence(450), phase: 'ChampSelect' }, lobby, 123, now).status).toBe('unsupported')
+    expect(assessChampSelectModeWithFallback({ ...evidence(), phase: 'ChampSelect', customGame: true }, lobby, 123, now).status).toBe('unsupported')
   })
   it.each([undefined, 0, null, '0'])('WIN-P0-3 admits CN champion select with session gameId=%s', gameId => {
     const current = { ...evidence(), phase: 'ChampSelect' }

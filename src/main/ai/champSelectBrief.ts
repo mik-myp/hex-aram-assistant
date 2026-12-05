@@ -31,7 +31,7 @@ export function buildChampSelectBrief(
   if (!hero) return undefined
   const paths = (bundle.heroBuildPaths?.[hero.id] ?? []).slice().sort((a, b) => b.games - a.games)
   const styles = [...new Set(paths.map(path => path.style))]
-  const primaryStyleLabel = ROUTE_LABELS[styles[0] ?? defaultBuildStyle(hero)]
+  const primaryStyleLabel = ROUTE_LABELS[styles[0] ?? defaultBuildStyle(hero, bundle)]
   const secondaryStyleLabel = styles[1] ? ROUTE_LABELS[styles[1]] : undefined
   const modifiers = bundle.heroModeModifiers?.[hero.id]
   const modifierSourceVerified = bundle.extensionSources?.some(source =>

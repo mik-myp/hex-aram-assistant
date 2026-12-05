@@ -30,5 +30,8 @@
     "src/renderer/src/features/hud/hudPresentation.ts",
     "tests/**/*"
   ],
-  "exclude": ["tests/hudSpatialPosition.render.regression.test.tsx"]
+  "exclude": [
+    "tests/hudSpatialPosition.render.regression.test.tsx",
+    "tests/hudPickedAugmentsStrip.render.regression.test.tsx"
+  ]
 }

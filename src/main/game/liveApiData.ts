@@ -38,7 +38,7 @@ export function readLiveSignals(data: RawLiveAllGameData, me: RawLivePlayer | un
   const stats: LiveChampionStats = {}
   const raw = data.activePlayer?.championStats
   const keys: Array<keyof LiveChampionStats> = ['attackRange', 'abilityHaste', 'attackSpeed', 'critChance',
-    'maxHealth', 'abilityPower', 'attackDamage', 'armor', 'magicResist', 'moveSpeed']
+    'maxHealth', 'maxMana', 'abilityPower', 'attackDamage', 'armor', 'magicResist', 'moveSpeed']
   for (const key of keys) {
     const value = raw?.[key]
     if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {

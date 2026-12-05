@@ -1,10 +1,13 @@
 import WebSocket from 'ws'
 import type { GameModeSupport } from '@shared/types'
-import { assessChampSelectMode, parseGameflowMode } from './gameflowMode'
+import { assessChampSelectModeWithFallback, parseGameflowMode, parseLobbyMode } from './gameflowMode'
 import { detectLcuCredentials, invalidateLcuCredentials, type LcuCredentials } from './lcuCredentials'
 import { lcuReadOnlyGet, parseSession, type RawChampSelectSession } from './lcuReadOnly'
+import { logDiag } from '../logger/diagLogger'
 export { lcuReadOnlyGet } from './lcuReadOnly'
 export { detectLcuCredentials, type LcuCredentials } from './lcuCredentials'
+
+const DELAYED_CHAMP_SELECT_PHASES = new Set(['ReadyCheck', 'Matchmaking', 'Lobby'])
 
 export interface LcuChampSelectSnapshot {
   inChampSelect: boolean
@@ -26,6 +29,10 @@ export class ReadOnlyLcuWatcher {
   private running = false
   private sessionRevision = 0
   private latestSession: RawChampSelectSession | null = null
+  private currentPhase: string | null = null
+  private quickRetryTimer: NodeJS.Timeout | null = null
+  private quickRetryUsed = false
+  private lastUnknownModeLogAt = 0
   private cachedChampSelectMode: { gameId: string | null; modeSupport: GameModeSupport; verifiedAt: number } | null = null
 
   private clearSession(): void {
@@ -33,19 +40,35 @@ export class ReadOnlyLcuWatcher {
     this.latestSession = null
     this.cachedChampSelectMode = null
   }
+  private isChampSelectCandidatePhase(phase: string | null): boolean {
+    return phase === null || phase === 'ChampSelect' || DELAYED_CHAMP_SELECT_PHASES.has(phase)
+  }
   private cachedMode(session: RawChampSelectSession | null): GameModeSupport | undefined {
     const cache = this.cachedChampSelectMode
     const id = gameId(session?.gameId)
-    if (!cache || Date.now() - cache.verifiedAt > 30_000 ||
+    if (!cache || Date.now() - cache.verifiedAt > 120_000 ||
       (id && cache.gameId && id !== cache.gameId)) return undefined
     return cache.modeSupport
   }
   private phaseChanged(phase: unknown, creds: LcuCredentials): void {
-    if (typeof phase === 'string' && phase !== 'ChampSelect') {
+    this.currentPhase = typeof phase === 'string' ? phase : null
+    if (typeof phase === 'string' && phase !== 'ChampSelect' && !DELAYED_CHAMP_SELECT_PHASES.has(phase)) {
       this.clearSession()
+      this.quickRetryUsed = false
+      if (this.quickRetryTimer) clearTimeout(this.quickRetryTimer)
+      this.quickRetryTimer = null
       if (this.hadActiveSession) { this.hadActiveSession = false; this.emitIfChanged(null) }
     }
     this.onPhase?.(typeof phase === 'string' ? phase : null, creds)
+  }
+  private scheduleQuickRetry(): void {
+    if (this.quickRetryUsed || this.quickRetryTimer || !this.running) return
+    this.quickRetryUsed = true
+    this.quickRetryTimer = setTimeout(() => {
+      this.quickRetryTimer = null
+      void this.pollOnce()
+    }, 1200)
+    this.quickRetryTimer.unref()
   }
   private onUpdate: (snapshot: LcuChampSelectSnapshot | null) => void
 
@@ -67,6 +90,9 @@ export class ReadOnlyLcuWatcher {
     this.running = false
     this.pendingPoll = false
     this.clearSession()
+    this.currentPhase = null
+    if (this.quickRetryTimer) clearTimeout(this.quickRetryTimer)
+    this.quickRetryTimer = null
     if (this.timer) {
       clearInterval(this.timer)
       this.timer = null
@@ -132,34 +158,64 @@ export class ReadOnlyLcuWatcher {
         this.connectWs(creds)
       }
 
-      const beforePhase = this.sessionRevision
       const phase = await lcuReadOnlyGet<unknown>(creds, '/lol-gameflow/v1/gameflow-phase')
       if (!this.running) return
-      if (beforePhase !== this.sessionRevision) { this.pendingPoll = true; return }
       this.phaseChanged(phase, creds)
-      if (typeof phase === 'string' && phase !== 'ChampSelect') {
-        if (this.hadActiveSession) { this.hadActiveSession = false; this.emitIfChanged(null) }
+      if (typeof phase === 'string' && !this.isChampSelectCandidatePhase(phase)) {
         return
       }
       const revision = this.sessionRevision
       const readSession = await lcuReadOnlyGet<RawChampSelectSession>(creds, '/lol-champ-select/v1/session')
-      if (!this.running || revision !== this.sessionRevision) { this.pendingPoll = true; return }
+      if (!this.running || !this.isChampSelectCandidatePhase(this.currentPhase)) return
+      if (revision !== this.sessionRevision && !this.latestSession) return
       const session = this.latestSession ?? readSession
       const snap = parseSession(session)
-      if (!snap.inChampSelect) return // A transient GET failure cannot erase a WS session.
+      if (!snap.inChampSelect) {
+        if (this.hadActiveSession && DELAYED_CHAMP_SELECT_PHASES.has(this.currentPhase ?? '')) {
+          this.clearSession()
+          this.hadActiveSession = false
+          this.emitIfChanged(null)
+        }
+        return
+      }
       const flow = await lcuReadOnlyGet<unknown>(creds, '/lol-gameflow/v1/session')
-      if (!this.running || revision !== this.sessionRevision) { this.pendingPoll = true; return }
-      const assessed = assessChampSelectMode(parseGameflowMode(flow), session?.gameId)
+      if (!this.running || !this.isChampSelectCandidatePhase(this.currentPhase) ||
+          revision !== this.sessionRevision && !this.latestSession) return
+      const flowEvidence = parseGameflowMode(flow)
+      let lobbyRaw: unknown = null
+      let lobbyEvidence = null
+      let assessed = assessChampSelectModeWithFallback(flowEvidence, null, session?.gameId)
+      const lobbyMustConfirmMissingCustomFlag = flowEvidence?.phase === 'ChampSelect' &&
+        flowEvidence.queueId === 2400 && flowEvidence.customGame === null
+      if (assessed.status === 'unknown' || lobbyMustConfirmMissingCustomFlag) {
+        lobbyRaw = await lcuReadOnlyGet<unknown>(creds, '/lol-lobby/v2/lobby')
+        if (!this.running || !this.isChampSelectCandidatePhase(this.currentPhase)) return
+        lobbyEvidence = parseLobbyMode(lobbyRaw)
+        assessed = assessChampSelectModeWithFallback(flowEvidence, lobbyEvidence, session?.gameId)
+      }
+      if (!this.isChampSelectCandidatePhase(this.currentPhase)) return
+      const currentSession = this.latestSession ?? session
+      const currentSnap = parseSession(currentSession)
+      if (!currentSnap.inChampSelect) return
       if (assessed.status !== 'unknown') {
-        this.cachedChampSelectMode = { gameId: gameId(session?.gameId) ?? assessed.gameId ?? null,
+        this.cachedChampSelectMode = { gameId: gameId(currentSession?.gameId) ?? assessed.gameId ?? null,
           modeSupport: assessed, verifiedAt: Date.now() }
       }
-      // Explicit conflicts are never masked by the cache; only missing flow is tolerated.
-      snap.modeSupport = assessed.status === 'unknown' && flow === null
-        ? this.cachedMode(session) ?? assessed : assessed
-      this.latestSession = null
+      // A delayed WS hero/reroll update during the GET does not invalidate the verified mode.
+      currentSnap.modeSupport = assessed.status === 'unknown' && flow === null && lobbyRaw === null
+        ? this.cachedMode(currentSession) ?? assessed : assessed
+      if (currentSnap.modeSupport.status === 'unknown') {
+        const flowWhy = flowEvidence ? `flowPhase=${flowEvidence.phase},flowQueue=${flowEvidence.queueId},flowCustom=${flowEvidence.customGame}` : 'flow=null'
+        const lobbyWhy = lobbyEvidence ? `lobbyQueue=${lobbyEvidence.queueId},lobbyCustom=${lobbyEvidence.customGame}` : 'lobby=null'
+        if (Date.now() - this.lastUnknownModeLogAt >= 15_000) {
+          this.lastUnknownModeLogAt = Date.now()
+          logDiag('LCU', `ChampSelect mode=unknown (${flowWhy},${lobbyWhy})`)
+        }
+        this.scheduleQuickRetry()
+      } else this.quickRetryUsed = false
+      if (this.sessionRevision === revision) this.latestSession = null
       this.hadActiveSession = true
-      this.emitIfChanged(snap)
+      this.emitIfChanged(currentSnap)
     } catch {
       // ignore transient LCU startup/teardown errors
     } finally {

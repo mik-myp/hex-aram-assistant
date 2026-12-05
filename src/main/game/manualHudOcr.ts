@@ -2,7 +2,7 @@ import { modeRestriction } from '@shared/gameMode'
 import { selectionToken, observeAugmentOffer } from './augmentSelection'
 import { recordPartialOfferFrame, resolveOfferSlotCount, findMissingOfferSlots } from './midGameRecovery'
 import { trackOffer } from './augmentPickTracker'
-import { resetVisionOfferPollingState } from './visionOfferLoop'
+import { logOcrDiagnostic, resetVisionOfferPollingState } from './visionOfferLoop'
 import { captureScreenAndRecognizeAugments, resetAutoOcrVisualCache, type ExtendedOcrResult } from '../ocr/augmentOcr'
 import { broadcastGameState, runtime, syncService } from '../state/runtimeStore'
 import { toggleSpatialHud, syncHudBoundsToLeagueWindow } from '../window/windowManager'
@@ -43,6 +43,9 @@ export async function triggerManualHudOcr(): Promise<ExtendedOcrResult> {
           hudCaptureMaskRects: runtime.hudCaptureMaskRects
         }
     )
+    if (result.diagnosticReason || result.matchedAugmentIds.length === 0) {
+      logOcrDiagnostic(result.diagnosticReason ?? 'manual-no-match', result)
+    }
     if (result.matchedAugmentIds.length > 0 && token === selectionToken(runtime.gameState)) {
       runtime.emptyOfferScans = 0
       resetVisionOfferPollingState()

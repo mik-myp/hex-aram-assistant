@@ -1,6 +1,7 @@
 import type { GameLiveState, PickedAugmentRecord, SeedBundle } from '@shared/types'
 import { augmentMilestone, getAugmentSelection } from '@shared/augmentSelection'
 import { augmentEffect } from '../ai/augmentItemRules'
+import { matchUniqueAugmentStatDelta } from './augmentStatDelta'
 
 export interface PickTrackerState {
   offerId: string
@@ -11,12 +12,15 @@ export interface PickTrackerState {
   firstMissingAt: number
   dismissedAt: number
   click?: { augmentId: string; at: number }
+  lastRerollClickAt: number
+  lastAutoInferredPick?: { augmentId: string; milestone: number; offerId: string; candidateIds: string[];
+    at: number; source: PickedAugmentRecord['source'] }
   residualId?: string
   residualFrames: number
 }
 export function createPickTracker(): PickTrackerState {
   return { offerId: '', candidateIds: [], milestone: 3, baseline: null,
-    preDismissBaseline: null, firstMissingAt: 0, dismissedAt: 0, residualFrames: 0 }
+    preDismissBaseline: null, firstMissingAt: 0, dismissedAt: 0, residualFrames: 0, lastRerollClickAt: 0 }
 }
 function snapshot(state: GameLiveState): GameLiveState {
   return { ...state, currentItemIds: [...state.currentItemIds], liveStats: state.liveStats
@@ -28,7 +32,8 @@ export function trackOffer(tracker: PickTrackerState, state: GameLiveState): Pic
   if (selection.offerId === tracker.offerId) return tracker
   const baseline = snapshot(state)
   return { ...createPickTracker(), offerId: selection.offerId, candidateIds: [...selection.candidateIds],
-    milestone: selection.milestone, baseline, preDismissBaseline: baseline }
+    milestone: selection.milestone, baseline, preDismissBaseline: baseline,
+    lastRerollClickAt: tracker.lastRerollClickAt, lastAutoInferredPick: tracker.lastAutoInferredPick }
 }
 export function refreshPreDismissBaseline(tracker: PickTrackerState, state: GameLiveState): PickTrackerState {
   if (!tracker.offerId || (!state.cardSlots.length && !state.candidateAugmentIds.length)) return tracker
@@ -62,6 +67,12 @@ export function inferredPick(
     signals.push({ augmentId: id, milestone: tracker.milestone || augmentMilestone(state.currentLevel), source,
       confidence, evidence, pickedAt: now })
   }
+  if (previous && state.currentLevel === previous.currentLevel &&
+      state.currentItemIds.length === previous.currentItemIds.length &&
+      state.currentItemIds.every((id, index) => id === previous.currentItemIds[index])) {
+    const statMatch = matchUniqueAugmentStatDelta(bundle, candidates, baseStats, stats)
+    if (statMatch) add(statMatch, 0.89, 'Live Client 面板属性差分唯一吻合', 'api-verified')
+  }
   for (const id of candidates) {
     if (state.pickedAugmentIds.includes(id) || state.suppressedInferredAugmentIds?.includes(id)) continue
     const effect = augmentEffect(bundle, id)
@@ -90,10 +101,12 @@ export function inferredPick(
           return adjustedGold >= -20 && adjustedGold <= effect.grantsGold + tolerance &&
             Math.abs(adjustedGold - effect.grantsGold) <= tolerance
         })()) add(id, 0.86, '无击杀/助攻的赠金增量吻合', 'auto-inferred')
-    const clickClosedQuickly = tracker.click && tracker.firstMissingAt >= tracker.click.at
-      ? tracker.firstMissingAt - tracker.click.at <= 1500
+    const clickBlockedByReroll = tracker.lastRerollClickAt > 0 && now >= tracker.lastRerollClickAt &&
+      now - tracker.lastRerollClickAt <= 2000 && (!tracker.click || tracker.click.at <= tracker.lastRerollClickAt)
+    const clickClosedQuickly = !clickBlockedByReroll && tracker.click && tracker.firstMissingAt >= tracker.click.at
+      ? tracker.firstMissingAt - tracker.click.at <= 3500
       : tracker.click && tracker.firstMissingAt === 0
-        ? tracker.dismissedAt - tracker.click.at <= 1500
+        ? !clickBlockedByReroll && tracker.dismissedAt - tracker.click.at <= 3500
         : false
     if (justClosed && tracker.click?.augmentId === id && clickClosedQuickly) {
       add(id, 0.86, '只读点击落点与选卡闭合吻合（已排除刷新区）', 'auto-inferred')
@@ -107,7 +120,30 @@ export function inferredPick(
   }
   // Ambiguous independent signals never silently choose one candidate.
   const unique = [...new Set(signals.map(signal => signal.augmentId))]
-  return unique.length === 1 ? signals.sort((a, b) => b.confidence - a.confidence)[0] : null
+  const selected = unique.length === 1 ? signals.sort((a, b) => b.confidence - a.confidence)[0] : null
+  const previousAuto = tracker.lastAutoInferredPick
+  return selected?.source === 'auto-inferred' && previousAuto?.source === 'auto-inferred' &&
+    previousAuto.milestone === selected.milestone && now - previousAuto.at <= 45_000 ? null : selected
+}
+
+export function rememberAutoInferredPick(
+  tracker: PickTrackerState, record: PickedAugmentRecord, offerId: string, candidateIds: string[]
+): PickTrackerState {
+  return record.source !== 'auto-inferred' ? tracker : { ...tracker,
+    lastAutoInferredPick: { augmentId: record.augmentId, milestone: record.milestone, offerId,
+      candidateIds: [...candidateIds], at: record.pickedAt, source: record.source } }
+}
+
+export function retractOverlappingAutoPick(
+  state: GameLiveState, tracker: PickTrackerState, candidateIds: readonly string[], milestone: number, now: number
+): GameLiveState {
+  const last = tracker.lastAutoInferredPick
+  if (!last || last.source === 'user-confirmed' || last.milestone !== milestone || now - last.at > 12_000 ||
+      !candidateIds.some(id => last.candidateIds.includes(id))) return state
+  const record = state.pickedAugments?.find(row => row.augmentId === last.augmentId)
+  if (record?.source !== 'auto-inferred' || record.milestone !== milestone) return state
+  return { ...state, pickedAugmentIds: state.pickedAugmentIds.filter(id => id !== last.augmentId),
+    pickedAugments: state.pickedAugments?.filter(row => row.augmentId !== last.augmentId) }
 }
 export function applyTrackedPick(state: GameLiveState, record: PickedAugmentRecord): GameLiveState {
   if (state.pickedAugmentIds.includes(record.augmentId) || state.pickedAugmentIds.length >= 6) return state
@@ -120,5 +156,5 @@ export function closeTrackedOffer(bundle: SeedBundle, state: GameLiveState, trac
   if (!tracker.candidateIds.length) return state
   return { ...state, pendingAugmentConfirmation: { offerId: tracker.offerId, milestone: tracker.milestone,
     candidateIds: [...tracker.candidateIds], inferredAugmentId: record?.augmentId, inferredReason: record?.evidence,
-    createdAt: now, expiresAt: now + 12_000 } }
+    createdAt: now, expiresAt: now + 10_000 } }
 }

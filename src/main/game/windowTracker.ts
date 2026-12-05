@@ -16,6 +16,7 @@ export interface TrackedLeagueWindow {
   physicalBounds: WindowBoundsRect
   /** Whether League of Legends or HexBuddy is currently the foreground focused window */
   isForeground: boolean
+  foregroundExeName?: string
 }
 
 export interface LeagueClientProcessInfo {
@@ -144,6 +145,7 @@ export function getActiveLeagueWindow(): TrackedLeagueWindow | null {
     const fgAddr = hwndAddr(fgHwnd)
     let isForeground =
       fgAddr !== 0n && (fgAddr === targetAddr || fgAddr === gameAddr || fgAddr === clientAddr)
+    let foregroundExeName: string | undefined
 
     if (!isForeground && fgAddr !== 0n) {
       const pidOut: [number] = [0]
@@ -154,6 +156,7 @@ export function getActiveLeagueWindow(): TrackedLeagueWindow | null {
       } else if (fgPid > 0) {
         const exePath = queryExePathByPid(api, fgPid)
         const exeBase = exePath.split(/[\\/]/).pop()?.toLowerCase() || ''
+        if (/^[a-z0-9_.-]{1,80}\.exe$/i.test(exeBase)) foregroundExeName = exeBase
         if (LEAGUE_OR_APP_EXE_NAMES.has(exeBase) || TRANSIENT_OVERLAY_EXE_NAMES.has(exeBase)) {
           isForeground = true
         }
@@ -165,7 +168,8 @@ export function getActiveLeagueWindow(): TrackedLeagueWindow | null {
     return {
       kind,
       physicalBounds: { x: Math.round(pt.x), y: Math.round(pt.y), width, height },
-      isForeground
+      isForeground,
+      foregroundExeName
     }
   } catch (err) {
     logDiag('WIN32', `getActiveLeagueWindow guarded error: ${String(err).slice(0, 140)}`)

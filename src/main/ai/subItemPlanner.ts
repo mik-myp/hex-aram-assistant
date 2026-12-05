@@ -80,7 +80,8 @@ export function planFountainSubItems(
   bundle: SeedBundle,
   targetItemId: string,
   currentItemIds: string[],
-  currentGold: number
+  currentGold: number,
+  priorityComponentId?: string
 ): FountainShoppingPlan {
   const initial = computeEffectiveItemCost(bundle, targetItemId, currentItemIds)
   const freeSlots = Math.max(0, 6 - currentItemIds.length)
@@ -122,6 +123,14 @@ export function planFountainSubItems(
     })
     inventory = candidate.nextInventory
     gold -= candidate.cost.effectiveCost
+  }
+  const priority = priorityComponentId ? bundle.items[priorityComponentId] : undefined
+  if (priority && priority.totalGold === 800 && currentGold >= 800 && currentGold <= 1500 &&
+      freeSlots > 0 && !currentItemIds.some(id => id === priorityComponentId) &&
+      !plan.recommendedComponents.some(row => row.itemId === priorityComponentId)) {
+    plan.recommendedComponents = [{ itemId: priority.id, name: priority.name, cost: 800,
+      combinesOwned: false, reason: '敌方强回复压力高且队友暂无重伤，先补 800 金重伤小件' },
+    ...plan.recommendedComponents.filter(row => row.itemId !== priority.id)].slice(0, 2)
   }
   return plan
 }

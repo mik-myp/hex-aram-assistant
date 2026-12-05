@@ -119,9 +119,11 @@ export function shouldRetainOfferAfterMiss(
 export function shouldPublishPartialOffer(
   state: MidGameRecoveryState,
   now: number,
-  matchedCount: number
+  matchedCount: number,
+  highConfidenceSingleIcon = false
 ): boolean {
-  return matchedCount >= 2 && (now >= state.partialHoldUntil || state.partialMisses >= 2)
+  const recognized = matchedCount >= 2 || matchedCount === 1 && highConfidenceSingleIcon
+  return recognized && (now >= state.partialHoldUntil || state.partialMisses >= 2)
 }
 
 export function shouldPublishEmptyPartialOffer(
@@ -129,10 +131,12 @@ export function shouldPublishEmptyPartialOffer(
   now: number,
   matchedCount: number,
   stableKey: boolean,
-  confidence: number
+  confidence: number,
+  highConfidenceSingleIcon = false
 ): boolean {
-  return matchedCount >= 2 && stableKey && confidence >= 0.72 &&
-    shouldPublishPartialOffer(state, now, matchedCount)
+  return (matchedCount >= 2 || matchedCount === 1 && highConfidenceSingleIcon) && stableKey &&
+    confidence >= (highConfidenceSingleIcon ? 0.90 : 0.72) &&
+    shouldPublishPartialOffer(state, now, matchedCount, highConfidenceSingleIcon)
 }
 
 export function resolveOfferSlotCount(

@@ -83,6 +83,12 @@ describe('P0 security and validation regressions', () => {
 })
 
 describe('OCR matching, clustering, and fusion regressions', () => {
+  it('requires exact whole-line matches for two-character augment titles', () => {
+    expect(matchAugmentsFromOcrText(['当前出现属性变化'], seedBundle.augments).matchedIds).not.toContain('1404')
+    expect(matchAugmentsFromOcrText(['属性！'], seedBundle.augments, 1).matchedIds).toContain('1404')
+    expect(matchAugmentsFromOcrText(['力量'], seedBundle.augments, 1).matchedIds).toContain('3171')
+    expect(matchAugmentsFromOcrText(['技能力量增强'], seedBundle.augments).matchedIds).not.toContain('3171')
+  })
   it('distinguishes 罪恶快感 vs 罪恶快感！ and matches 1-char+punct 邦！', () => {
     const bangRes = matchAugmentsFromOcrText(['邦！'], seedBundle.augments, 1)
     expect(bangRes.matchedIds[0]).toBe('2111')

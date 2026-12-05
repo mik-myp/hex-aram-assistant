@@ -1,7 +1,8 @@
 import { analyzeTeamComposition } from '../ai/teamCompAnalyzer'
 import { trackBuildPath } from '../ai/buildPathTracker'
 import { syncAugmentClickObserver } from './augmentClickObserver'
-import { createPickTracker, inferredPick, applyTrackedPick, refreshPreDismissBaseline } from './augmentPickTracker'
+import { createPickTracker, inferredPick, applyTrackedPick, refreshPreDismissBaseline,
+  rememberAutoInferredPick } from './augmentPickTracker'
 import { augmentMilestone as currentActiveMilestone, getAugmentSelection } from '@shared/augmentSelection'
 import { unknownGameMode } from '@shared/gameMode'
 import { unobservedSelection } from './augmentSelection'
@@ -193,7 +194,11 @@ export function recomputeRealGameState(): void {
     runtime.gameState.buildPathId = runtime.gameState.myHeroId
       ? trackBuildPath(syncService.getBundle(), runtime.gameState, runtime.gameState.myHeroId, runtime.gameState.buildPathId)?.id : undefined
     const inferred = inferredPick(syncService.getBundle(), runtime.gameState, runtime.pickTracker, now)
-    if (inferred && inferred.confidence >= 0.82) runtime.gameState = applyTrackedPick(runtime.gameState, inferred)
+    if (inferred && inferred.confidence >= 0.82) {
+      runtime.gameState = applyTrackedPick(runtime.gameState, inferred)
+      runtime.pickTracker = rememberAutoInferredPick(runtime.pickTracker, inferred,
+        runtime.pickTracker.offerId, runtime.pickTracker.candidateIds)
+    }
     if (support.status !== 'supported') {
       runtime.gameState = { ...runtime.gameState, candidateAugmentIds: [], cardSlots: [],
         augmentSelection: unobservedSelection(runtime.latestLive.currentLevel) }

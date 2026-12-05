@@ -46,7 +46,7 @@ function lockedStyle(hero: HeroMeta, bundle: SeedBundle, selected: string | null
   if (explicit) return explicit
   if (!selected?.startsWith(`${hero.id}-`)) return null
   const legacy = selected.slice(hero.id.length + 1)
-  if (legacy === 'staple') return defaultBuildStyle(hero)
+  if (legacy === 'staple') return defaultBuildStyle(hero, bundle)
   if (['crit', 'tank', 'burn', 'haste', 'onhit', 'heal', 'mobility'].includes(legacy)) {
     return archetypeBuildStyle(hero, bundle, legacy)
   }
@@ -58,12 +58,12 @@ export function inferBuildRoute(bundle: SeedBundle, state: GameLiveState, hero: 
   const ids = new Set(picked.map((a) => a.id))
   const text = picked.map((a) => a.name).join(' ')
   const ultimateSealed = /回归基本功/.test(text)
-  const haste = picked.some((a) => a.tags.includes('haste'))
-  const skill = ids.has('2087') || ids.has('3055') || haste
   const ultimate = !ultimateSealed && (ids.has('3055') || /终极刷新|终极唤醒|奥术公理/.test(text))
+  const haste = picked.some((a) => a.tags.includes('haste'))
+  const skill = ids.has('2087') || ids.has('3055') || haste || ultimate
   const apSignal = ids.has('1205') || ids.has('1030') || /巫师式思考|超凡邪恶|沃格勒特的巫师帽/.test(text)
   const adConversion = /魔法转物理/.test(text)
-  const defaultStyle = defaultBuildStyle(hero)
+  const defaultStyle = defaultBuildStyle(hero, bundle)
   const styles = availableBuildStyles(hero, bundle)
   let proposed = defaultStyle
   const evidence: string[] = []

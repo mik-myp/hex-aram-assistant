@@ -8,7 +8,7 @@ interface Options {
   canSync: () => boolean
   development: boolean
   onUpdated: () => void
-  log: () => void
+  log: (reason: string) => void
 }
 /** Own the unfused prior separately so refreshes and toggles cannot count CN evidence twice. */
 export class CnOverlayCoordinator {

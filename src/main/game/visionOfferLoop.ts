@@ -4,7 +4,9 @@ import {
   trackResidual,
   closeTrackedOffer,
   markFirstMissingFrame,
-  clearFirstMissingFrame
+  clearFirstMissingFrame,
+  rememberAutoInferredPick,
+  retractOverlappingAutoPick
 } from './augmentPickTracker'
 import { augmentMilestone, getAugmentSelection } from '@shared/augmentSelection'
 import { modeRestriction } from '@shared/gameMode'
@@ -26,6 +28,7 @@ import {
   shouldRetainOfferAfterMiss
 } from './midGameRecovery'
 import { logDiag } from '../logger/diagLogger'
+import { isTwoCharacterAugmentName } from '@shared/pinyin'
 import { captureScreenAndRecognizeAugments } from '../ocr/augmentOcr'
 import { broadcastGameState, runtime, syncService } from '../state/runtimeStore'
 import {
@@ -36,6 +39,21 @@ import {
 
 let pendingOpenOfferKey = ''
 let pendingUpdateOfferKey = ''
+const diagnosticAt = new Map<string, number>()
+
+export function logOcrDiagnostic(reason: string, result?: { elapsedMs: number; iconMatchCount?: number;
+  confidence: number; matchedAugmentIds?: string[] }): void {
+  const now = Date.now()
+  if (now - (diagnosticAt.get(reason) ?? 0) < 10_000) return
+  diagnosticAt.set(reason, now)
+  logDiag('OCR', `${reason}${result ? ` elapsed=${result.elapsedMs}ms iconHits=${result.iconMatchCount ?? 0} matches=${result.matchedAugmentIds?.length ?? 0} conf=${result.confidence}` : ''}`)
+}
+
+function highConfidenceSingleIcon(result: Awaited<ReturnType<typeof captureScreenAndRecognizeAugments>>): boolean {
+  return result.matchedAugmentIds.length === 1 && result.partialIconEvidence === true &&
+    result.iconMatchCount === 1 && (result.iconConfidence ?? 0) >= 0.90 &&
+    !isTwoCharacterAugmentName(syncService.getBundle().augments[result.matchedAugmentIds[0]]?.name)
+}
 
 export function resetVisionOfferPollingState(): void {
   pendingOpenOfferKey = ''
@@ -57,6 +75,8 @@ function publishOffer(
   slots: typeof runtime.gameState.cardSlots,
   totalSlots: 2 | 3 | 4
 ): void {
+  const milestone = getAugmentSelection(runtime.gameState).milestone
+  runtime.gameState = retractOverlappingAutoPick(runtime.gameState, runtime.pickTracker, ids, milestone, Date.now())
   runtime.gameState = {
     ...observeAugmentOffer(runtime.gameState, ids, slots),
     offerTotalSlots: totalSlots,
@@ -124,9 +144,8 @@ export function handleCurrentOffer(
       runtime.midGameRecovery, now, result.matchedAugmentIds.length, totalSlots
     )
     const nextKey = offerKey(result.cardSlots)
-    const partialReady = shouldPublishPartialOffer(
-      runtime.midGameRecovery, now, result.matchedAugmentIds.length
-    )
+    const partialReady = shouldPublishPartialOffer(runtime.midGameRecovery, now,
+      result.matchedAugmentIds.length, highConfidenceSingleIcon(result))
     const stableRefresh = hadCompleteOffer && pendingOpenOfferKey === nextKey
     const initialOfferReady = !hadCompleteOffer &&
       (pendingOpenOfferKey === nextKey || runtime.gameState.candidateAugmentIds.length > 0)
@@ -156,7 +175,12 @@ export function handleCurrentOffer(
   runtime.closedOfferMilestones.add(milestone)
   runtime.closedOfferAt.set(milestone, now)
   runtime.pickTracker = { ...runtime.pickTracker, dismissedAt: now }
-  const dismissed = closeTrackedOffer(syncService.getBundle(), runtime.gameState, runtime.pickTracker, now)
+  const tracker = runtime.pickTracker
+  const dismissed = closeTrackedOffer(syncService.getBundle(), runtime.gameState, tracker, now)
+  const inferred = dismissed.pickedAugments?.at(-1)
+  if (inferred && inferred.pickedAt === now) {
+    runtime.pickTracker = rememberAutoInferredPick(tracker, inferred, tracker.offerId, tracker.candidateIds)
+  }
   runtime.gameState = {
     ...dismissAugmentOffer(dismissed),
     unrecognizedCardSlots: [],
@@ -170,10 +194,10 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
   if (
     runtime.simulatorActive ||
     !runtime.latestLive?.inGame ||
-    modeRestriction(runtime.gameState) !== null ||
-    runtime.ocrBusy ||
-    !isLeagueCurrentlyForeground()
+    runtime.ocrBusy
   ) return
+  if (modeRestriction(runtime.gameState) !== null) { logOcrDiagnostic('mode-restricted'); return }
+  if (!isLeagueCurrentlyForeground()) { logOcrDiagnostic('not-foreground'); return }
 
   const milestone = augmentMilestone(runtime.latestLive.currentLevel)
   const offerCurrentlyOpen = runtime.gameState.cardSlots.length > 0 ||
@@ -200,7 +224,10 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
         }
       )
       if (token !== selectionToken(runtime.gameState)) return
-      if (!result.skippedUnchanged) handleCurrentOffer(result, now)
+      if (!result.skippedUnchanged) {
+        if (result.diagnosticReason) logOcrDiagnostic(result.diagnosticReason, result)
+        handleCurrentOffer(result, now)
+      }
     } finally {
       runtime.ocrBusy = false
     }
@@ -229,6 +256,7 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
         hudCaptureMaskRects: runtime.hudCaptureMaskRects
       }
     )
+    if (result.diagnosticReason) logOcrDiagnostic(result.diagnosticReason, result)
     if (token !== selectionToken(runtime.gameState) || result.skippedUnchanged) return
     const totalSlots = resolveOfferSlotCount(
       result.totalSlots, result.cardSlots, result.matchedAugmentIds.length
@@ -248,7 +276,7 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
     const key = offerKey(result.cardSlots)
     const partialReady = !complete && shouldPublishEmptyPartialOffer(
       runtime.midGameRecovery, now, result.matchedAugmentIds.length,
-      pendingOpenOfferKey === key, result.confidence
+      pendingOpenOfferKey === key, result.confidence, highConfidenceSingleIcon(result)
     )
     const completeReady = complete &&
       (result.matchedAugmentIds.length >= 3 && result.confidence >= 0.85 || pendingOpenOfferKey === key)
@@ -261,7 +289,7 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
     pendingUpdateOfferKey = ''
     logDiag(
       'OCR',
-      `Auto-detected Lv${runtime.latestLive.currentLevel} (M${milestone}) cards: ${result.matchedAugmentIds.join(',')} (${result.elapsedMs}ms, conf=${result.confidence})`
+      `offer-detected slots=${result.matchedAugmentIds.length}/${totalSlots} elapsed=${result.elapsedMs}ms iconHits=${result.iconMatchCount ?? 0} conf=${result.confidence}`
     )
     publishOffer(result.matchedAugmentIds, result.cardSlots, totalSlots)
     if (!complete) runtime.midGameRecovery = clearPartialOfferHold(runtime.midGameRecovery)

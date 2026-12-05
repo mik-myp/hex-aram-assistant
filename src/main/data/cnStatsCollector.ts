@@ -5,6 +5,7 @@ import type { UserPreferences } from '@shared/types'
 import type { LcuCredentials } from '../game/lcuCredentials'
 import { CnStatsState } from './cnStatsState'
 import { sanitizeLcuMatchDetail } from './cnStatsSanitizer'
+import { classifyNetworkError } from './networkError'
 
 interface CollectorDependencies {
   statePath: string | (() => string)
@@ -118,7 +119,7 @@ export class CnStatsCollector {
       this.needsFollowup = false
     }).catch((error: unknown) => {
       if (generation !== this.generation || !this.canFlush()) return
-      this.lastReason = error instanceof ScanFailure ? error.reason : 'network-error'
+      this.lastReason = error instanceof ScanFailure ? error.reason : classifyNetworkError(error)
       this.deps.log(this.lastReason)
       if (this.retryCount++ < 2) this.schedule(20_000)
     }).finally(() => { this.running = null; this.controller = null })
@@ -155,7 +156,7 @@ export class CnStatsCollector {
       const controller = this.controller = new AbortController()
       const response = await (this.deps.fetch ?? fetch)(`${endpoint}/api/v1/matches/ingest`, {
         method: 'POST', headers: { 'Content-Type': 'application/json', 'X-HexBuddy-Client': this.state.value.installId },
-        body: JSON.stringify(match), redirect: 'error', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)])
+        body: JSON.stringify(match), redirect: 'error', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)])
       })
       if (!allowed()) return uploaded
       if (!response.ok) throw new ScanFailure(`http-${response.status}`)

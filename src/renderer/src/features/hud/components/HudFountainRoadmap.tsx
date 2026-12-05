@@ -1,10 +1,13 @@
 import React, { useState } from 'react'
-import type { ItemMeta, OverlayOpacityMode, TacticalAdvice } from '@shared/types'
+import type { AugmentMeta, GameLiveState, ItemMeta, OverlayOpacityMode, TacticalAdvice } from '@shared/types'
 import { resolveFountainSurface } from '../hudConstants'
 import { HudFountainBuyNowRow } from './HudFountainBuyNowRow'
+import { HudPickedAugmentsStrip } from './HudPickedAugmentsStrip'
 
 interface HudFountainRoadmapProps {
   advice: TacticalAdvice
+  gameState: GameLiveState
+  augments: Record<string, AugmentMeta>
   items: Record<string, ItemMeta>
   opacityMode: OverlayOpacityMode
   maxHeight: number
@@ -14,7 +17,7 @@ interface HudFountainRoadmapProps {
 }
 
 export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
-  advice, items, opacityMode, maxHeight, enterInteractive, leaveInteractive, onCopyShopItemName
+  advice, gameState, augments, items, opacityMode, maxHeight, enterInteractive, leaveInteractive, onCopyShopItemName
 }) => {
   const [routeError, setRouteError] = useState('')
   const [changingRoute, setChangingRoute] = useState(false)
@@ -36,6 +39,10 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
         <span className="text-[#94A3B8]">装备与阵容参考</span>
       </div>
       <HudFountainBuyNowRow advice={advice} items={items} onCopyShopItemName={onCopyShopItemName} />
+      {gameState.pickedAugmentIds.length > 0 && <div className="flex items-center gap-1.5 text-[9px] text-[#94A3B8]">
+        <span className="shrink-0">已拿海克斯</span>
+        <HudPickedAugmentsStrip gameState={gameState} augments={augments} showNames />
+      </div>}
       {advice.availableArchetypes && advice.availableArchetypes.length > 1 && <div className="flex flex-wrap items-center gap-1" aria-label="快速切换流派">
         <button type="button" disabled={changingRoute} onClick={() => void setRoute(null)}
           className={`rounded-full border px-2 py-0.5 text-[9px] cursor-pointer ${!advice.activeArchetypeId ? 'border-[#0AC8B9]/60 text-[#5CF2E5]' : 'border-white/15 text-[#CBD5E1]'}`}>自动</button>

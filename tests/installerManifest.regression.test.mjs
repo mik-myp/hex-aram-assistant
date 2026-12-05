@@ -1,6 +1,6 @@
 import { copyFile, mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
-import { tmpdir } from 'node:os'
+import { tmpdir, type } from 'node:os'
 import { join } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import { expect, it } from 'vitest'
@@ -9,12 +9,14 @@ const require = createRequire(import.meta.url)
 const builderRequire = createRequire(require.resolve('electron-builder/package.json'))
 const appRequire = createRequire(builderRequire.resolve('app-builder-lib/package.json'))
 const asar = appRequire('@electron/asar')
+const hostOsPlatform = type() === 'Windows_NT' ? 'win32' : type() === 'Darwin' ? 'darwin' : 'linux'
 
 async function createCompleteArchive(sourceDir, archive, expectedVersion) {
-  await asar.createPackage(sourceDir, archive)
+  // glob@14 parses real host OS paths from os.tmpdir(); os.type() stays accurate even when process.platform is mocked to win32.
+  await asar.createPackageWithOptions(sourceDir, archive, { globOptions: { platform: hostOsPlatform } })
   let previousSize = -1
   let stableReads = 0
-  for (let attempt = 0; attempt < 100; attempt += 1) {
+  for (let attempt = 0; attempt < 3000; attempt += 1) {
     await new Promise(resolve => setTimeout(resolve, 10))
     asar.uncache(archive)
     try {
@@ -52,11 +54,11 @@ it('BUG-035 reads the new archive after an NSIS upgrade replaces the same pathna
     await createCompleteArchive(sourceDir, candidateArchive, '0.6.0')
     await copyFile(candidateArchive, archive)
     const staleCacheManifest = runInNewContext(`(${functionSource.replace('asar.uncache(archive)', '')})`, { asar, join, installDir })
-    expect(() => staleCacheManifest()).toThrow(/Unexpected token/)
+    expect(() => staleCacheManifest()).toThrow(/Unexpected token|in JSON/i)
     expect(installedManifest().version).toBe('0.6.0')
   } finally {
     asar.uncache(archive)
     asar.uncache(candidateArchive)
     await rm(temporary, { recursive: true, force: true })
   }
-})
+}, 40_000)

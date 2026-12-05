@@ -22,6 +22,7 @@
     "src/renderer/src/**/*",
     "src/preload/index.d.ts",
     "src/shared/**/*",
-    "tests/hudSpatialPosition.render.regression.test.tsx"
+    "tests/hudSpatialPosition.render.regression.test.tsx",
+    "tests/hudPickedAugmentsStrip.render.regression.test.tsx"
   ]
 }

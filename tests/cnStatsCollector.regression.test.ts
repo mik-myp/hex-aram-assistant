@@ -102,6 +102,13 @@ describe('opt-in collection, game-phase silence and cancellation', () => {
     expect(s.collector.state.value.uploadedHashes).toEqual([])
     expect(s.collector.state.value.lastPreviewMatch).not.toBeNull()
   })
+  it('logs a bounded timeout category without including network or identity details', async () => {
+    const s = await setup(true)
+    s.fetcher.mockRejectedValue(new DOMException('request exceeded deadline', 'TimeoutError'))
+    s.collector.onPhase('Lobby', credentials); await s.collector.flush()
+    expect(s.log).toHaveBeenCalledWith('timeout')
+    expect(JSON.stringify(s.log.mock.calls)).not.toMatch(/PRIVATE|12345|deadline/)
+  })
 })
 
 

@@ -6,7 +6,7 @@ import type { DiagnosticSummary, GameLiveState } from '@shared/types'
 
 const MAX_LOG_BYTES = 1024 * 1024 // 1 MB hard cap with automatic rotation
 const recentMemLines: string[] = []
-const MAX_MEM_LINES = 40
+const MAX_MEM_LINES = 80
 
 let logWriteChain: Promise<void> = Promise.resolve()
 
@@ -70,7 +70,7 @@ export async function buildDiagnosticSummary(extra: {
       const content = await readFile(p, 'utf-8').catch(() => '')
       const fileLines = content.trim().split(/\r?\n/).filter(Boolean)
       if (fileLines.length > tailLines.length) {
-        tailLines = fileLines.slice(-20)
+        tailLines = fileLines.slice(-30)
       }
     }
   }
@@ -94,8 +94,8 @@ export async function buildDiagnosticSummary(extra: {
     } | 本地战绩记录: ${extra.localMatchesRecorded ?? 0} 局`,
     `OCR状态: ${extra.ocrEngineSummary}`,
     `数据集: ${extra.datasetSummary}`,
-    `--- 最近运行日志 (最新 ${Math.min(12, tailLines.length)} 条) ---`,
-    ...tailLines.slice(-12)
+    `--- 最近运行日志 (最新 ${Math.min(30, tailLines.length)} 条) ---`,
+    ...tailLines.slice(-30)
   ]
 
   return {

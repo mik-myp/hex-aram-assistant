@@ -33,13 +33,17 @@ describe('single-augment equipment mechanism matrix', () => {
     expect(result.length).toBeLessThanOrEqual(2)
     expect(result.every(row => ids.includes(row.itemId) && row.reason.includes(name))).toBe(true)
   })
-  it('puts high-sample conditional evidence before static mappings, and ignores low samples', () => {
+  it('uses Bayesian conditional evidence from high samples and a smaller low-sample signal', () => {
     const bundle = withAugment('珠光护手')
     bundle.heroAugmentItems['99'] = { [augmentId]: [['4646', '风暴狂涌', 1000, 900]] }
     const state = makeGameState({ myHeroId: '99', pickedAugmentIds: [augmentId] })
     expect(augmentItemSynergy(bundle, state, 'AP')[0]).toMatchObject({ itemId: '4646', reason: expect.stringContaining('1000场') })
     bundle.heroAugmentItems['99'][augmentId][0][4] = { lowSample: true }
-    expect(augmentItemSynergy(bundle, state, 'AP').some(row => row.reason.includes('条件装备观测'))).toBe(false)
+    bundle.heroAugmentItems['99'][augmentId][0][2] = 20
+    bundle.heroAugmentItems['99'][augmentId][0][3] = 17
+    const lowSample = augmentItemSynergy(bundle, state, 'AP').find(row => row.reason.includes('条件装备观测'))
+    expect(lowSample?.reason).toContain('低样本')
+    expect(lowSample?.itemId).toBe('4646')
   })
   it('never asks for mana equipment on a manaless hero or a second sheen item', () => {
     const bundle = withAugment('溢流')

@@ -10,6 +10,12 @@ export interface GameflowModeEvidence {
   championIds: string[]
 }
 
+export interface LobbyModeEvidence {
+  observedAt: number
+  queueId: number
+  customGame: boolean | null
+}
+
 function record(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
     ? value as Record<string, unknown> : {}
@@ -36,6 +42,14 @@ export function parseGameflowMode(value: unknown, now = Date.now()): GameflowMod
   }
 }
 
+/** Retain queue mode only; lobby member and identity fields are intentionally discarded. */
+export function parseLobbyMode(value: unknown, now = Date.now()): LobbyModeEvidence | null {
+  const config = record(record(value).gameConfig)
+  const queueId = config.queueId
+  if (typeof queueId !== 'number' || !Number.isSafeInteger(queueId) || queueId < 0 || queueId > 100_000) return null
+  return { observedAt: now, queueId, customGame: typeof config.isCustom === 'boolean' ? config.isCustom : null }
+}
+
 function classify(evidence: GameflowModeEvidence): GameModeSupport {
   const supported = evidence.queueId === 2400
   return {
@@ -57,6 +71,44 @@ export function assessChampSelectMode(
   const sessionGameId = positiveId(gameId)
   if (sessionGameId !== null && evidence.gameId !== null && sessionGameId !== evidence.gameId) return unknownGameMode()
   return classify(evidence)
+}
+
+export function assessChampSelectModeWithFallback(
+  flow: GameflowModeEvidence | null,
+  lobby: LobbyModeEvidence | null,
+  gameId: unknown,
+  now = Date.now()
+): GameModeSupport {
+  const sessionGameId = positiveId(gameId)
+  if (fresh(flow, now)) {
+    if (flow.customGame === true || flow.queueId > 0 && flow.queueId !== 2400 && flow.customGame === false) {
+      return { status: 'unsupported', queueId: flow.queueId, gameId: flow.gameId,
+        ruleset: 'unverified', reason: '当前模式不支持海克斯推荐，已暂停局内识屏与推荐' }
+    }
+    if (sessionGameId && flow.gameId && sessionGameId !== flow.gameId) return unknownGameMode()
+    const assessed = assessChampSelectMode(flow, gameId, now)
+    if (assessed.status !== 'unknown') return assessed
+    const delayedPhase = ['ReadyCheck', 'Matchmaking', 'Lobby'].includes(flow.phase)
+    const incomplete = flow.queueId === 0 || flow.customGame === null
+    const omittedCustomFlag = flow.phase === 'ChampSelect' && flow.queueId === 2400 && flow.customGame === null
+    if (omittedCustomFlag) {
+      const lobbyFresh = Boolean(lobby && now >= lobby.observedAt && now - lobby.observedAt <= 15_000)
+      if (lobbyFresh && lobby!.customGame === true) {
+        return { status: 'unsupported', queueId: lobby!.queueId, gameId: flow.gameId,
+          ruleset: 'unverified', reason: '当前模式不支持海克斯推荐，已暂停局内识屏与推荐' }
+      }
+      if (!lobbyFresh || lobby!.queueId === 2400) {
+        return { status: 'supported', queueId: 2400, gameId: sessionGameId ?? flow.gameId,
+          ruleset: 'unverified', reason: '已核验海克斯大乱斗队列，房间未标记为自定义模式' }
+      }
+      return unknownGameMode()
+    }
+    if (!delayedPhase && !incomplete && !omittedCustomFlag) return assessed
+  }
+  if (!lobby || now < lobby.observedAt || now - lobby.observedAt > 15_000 ||
+      lobby.queueId !== 2400 || lobby.customGame !== false) return unknownGameMode()
+  return { status: 'supported', queueId: 2400, gameId: sessionGameId ?? flow?.gameId ?? null,
+    ruleset: 'unverified', reason: '已通过房间队列 2400 核验海克斯大乱斗' }
 }
 
 const MAYHEM_LIVE_MODES = new Set(['KIWI', 'ARAM'])

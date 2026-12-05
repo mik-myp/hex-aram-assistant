@@ -1,0 +1,197 @@
+import type { DynamicBuildStep, EffectiveBuildStyle, GameLiveState, SeedBundle } from '@shared/types'
+import type { GlobalMatchContext } from './matchContext'
+import { AUGMENT_MECHANICS, buildAugmentMechanicsIndex, type AugmentMechanic, type AugmentMechanicsIndex } from './augmentMechanicsIndex'
+import { buildItemFeatureIndex, type ItemFeature, type ItemFeatureVector } from './itemFeatureIndex'
+import { itemFitsStyle } from '../data/boundItemSelection'
+import { canRecommendItem, completedItemIds } from './itemConstraints'
+import { heroItemScore } from './heroItemPool'
+
+export interface UtilityWeights { hero: number; augment: number; matchup: number; ally: number; slot: number }
+export interface ScoredItem { itemId: string; score: number; weights: UtilityWeights; sourceTag: DynamicBuildStep['sourceTag']; reason: string }
+export interface DynamicScorerInput {
+  bundle: SeedBundle
+  state: GameLiveState
+  context: GlobalMatchContext
+  style: EffectiveBuildStyle
+  candidateIds: readonly string[]
+  requiredIds?: readonly string[]
+  preferredIds?: readonly string[]
+  contextualIds?: readonly string[]
+  priorityIds?: readonly string[]
+  baselineIds?: readonly string[]
+  take?: number
+}
+
+type FeatureLinks = Partial<Record<AugmentMechanic, Partial<Record<ItemFeature, number>>>>
+const LINKS: FeatureLinks = {
+  itemHaste: { activeOrProcCd: 1, haste: 0.2 }, spellCrit: { crit: 0.8, ap: 0.25, magicPenPct: 0.2 },
+  critAttack: { crit: 0.8, attackSpeed: 0.25, ad: 0.2 },
+  onHitAttackSpeed: { onHit: 0.7, attackSpeed: 0.7, ad: 0.2 },
+  burnDot: { burn: 1, maxHpDamage: 0.3, ap: 0.2 }, manaScale: { mana: 0.8, ap: 0.25, ad: 0.2 },
+  healthScale: { health: 0.8, maxHpDamage: 0.3, armor: 0.2 },
+  healShield: { healShieldPower: 0.7, spellvamp: 0.45, lifesteal: 0.35 },
+  abilityHaste: { haste: 0.8, mana: 0.15 }, sheenWeave: { sheen: 1, ad: 0.3, ap: 0.25 },
+  resistScale: { armor: 0.55, mr: 0.55, health: 0.25 },
+  lethalityBurst: { lethality: 0.7, armorPenPct: 0.55, magicPenPct: 0.2, ad: 0.2 },
+  vampSustain: { lifesteal: 0.7, spellvamp: 0.7 }, statConversion: { ad: 0.45, ap: 0.45, crit: 0.2 }
+}
+const clamp = (value: number, min: number, max: number): number => Math.max(min, Math.min(max, value))
+
+function heroWeight(bundle: SeedBundle, heroId: string, id: string, coreIds: readonly string[]): number {
+  const item = bundle.items[id]
+  if (!item) return 0
+  const observed = (bundle.heroItems[heroId] ?? []).some(row => row[0] === id)
+  return clamp(heroItemScore(bundle, heroId, id) * 30 + (coreIds.includes(id) ? 8 : 0) + (observed ? 3 : 0), 0, 30)
+}
+
+function augmentWeight(input: DynamicScorerInput, id: string, features: ItemFeatureVector,
+  saturation: ItemFeatureVector, mechanics: AugmentMechanicsIndex): number {
+  let raw = 0
+  for (const augmentId of input.state.pickedAugmentIds) {
+    const vector = mechanics[augmentId]
+    if (!vector) continue
+    for (const mechanic of AUGMENT_MECHANICS) for (const [feature, coefficient] of Object.entries(LINKS[mechanic] ?? {})) {
+      raw += vector[mechanic] * (features[feature as ItemFeature] ?? 0) * (coefficient ?? 0) *
+        Math.max(0.3, 1 - saturation[feature as ItemFeature] * 0.55)
+    }
+  }
+  const coreSynergy = input.preferredIds?.includes(id) ? 20 : 0
+  const heroId = input.context.myHero?.id ?? input.state.myHeroId ?? ''
+  const conditional = (input.bundle.heroAugmentItems[heroId] ?? {})
+  const empirical = input.state.pickedAugmentIds.flatMap(aid => conditional[aid] ?? [])
+    .filter(row => row[0] === id && row[2] >= 20)
+    .reduce((best, row) => Math.max(best, 14 * row[2] / (row[2] + 80) * clamp((row[3] / row[2] -
+      (input.bundle.heroes[heroId]?.smoothedWinRate ?? 0.5)) * 7, 0, 1)), 0)
+  return clamp(raw * 7 + coreSynergy + empirical, 0, 38)
+}
+
+function matchupWeight(input: DynamicScorerInput, f: ItemFeatureVector): number {
+  const { threatRadar: radar, team } = input.context
+  let score = 0
+  if (radar.enemyTankCount >= 2 || (input.context.enemyArmorStackers + input.context.enemyMrStackers) >= 2) {
+    score += f.maxHpDamage * 9 + f.armorPenPct * 8 + f.magicPenPct * 8 + f.onHit * 2
+  } else if (radar.enemyTankCount === 0) score += f.lethality * 8 + f.crit * 4 - f.maxHpDamage * 5
+  if (radar.enemyHealThreat >= 2 && team.allyAntiHealNames.length === 0) score += f.antiHeal * (radar.enemyHealThreat >= 3 ? 22 : 14)
+  if (styleIsAd(input.style) && input.context.enemyShieldThreat >= 2 && team.allyAntiShieldNames.length === 0) {
+    score += f.antiShield * 18
+  }
+  if (radar.enemyApRatio >= 0.62) score += f.mr * 20 + f.health * 3 - f.armor * 2
+  if (radar.enemyApRatio <= 0.38) score += f.armor * 20 + f.health * 3 - f.mr * 2
+  if (input.context.fedBoss) {
+    const bossDamageType = input.context.fedBossHero?.damageType
+    score += bossDamageType === 'AP' ? f.mr * 5 : bossDamageType === 'AD' ? f.armor * 5
+      : f.armor * 2.5 + f.mr * 2.5
+  }
+  return clamp(score, -6, 26)
+}
+
+function styleIsAd(style: EffectiveBuildStyle): boolean {
+  return style.startsWith('AD_')
+}
+
+function allyWeight(input: DynamicScorerInput, f: ItemFeatureVector): number {
+  const { team, effectiveStyle } = input.context
+  let score = 0
+  if (team.allyAntiHealNames.length && f.antiHeal) score -= 8
+  if (team.allyAntiShieldNames.length && f.antiShield) score -= 6
+  if ((effectiveStyle === 'SUPPORT' || effectiveStyle === 'TANK') && team.allyFedCarry) {
+    score += f.healShieldPower * 6 + f.activeOrProcCd * 4
+  }
+  if (input.context.allyApCount >= 4 && effectiveStyle === 'AP') score += f.magicPenPct * 4
+  if (input.context.allyAdCount >= 4 && effectiveStyle.startsWith('AD_')) score += f.armorPenPct * 4
+  return clamp(score, -8, 10)
+}
+
+function slotWeight(slot: number, f: ItemFeatureVector): number {
+  if (slot === 0) return clamp(f.standaloneStarter * 12 + f.attackSpeed * 3 + f.haste * 2 + f.lifesteal * 2 - f.multiplierCap * 18, -18, 12)
+  if (slot === 1) return clamp(f.antiHeal * 5 + f.antiShield * 5 + f.maxHpDamage * 3 + f.armorPenPct * 3 + f.magicPenPct * 3, -4, 10)
+  if (slot === 2 || slot === 3) return clamp(f.multiplierCap * 10 + f.armorPenPct * 3 + f.magicPenPct * 3, -3, 12)
+  return clamp(f.armor * 2 + f.mr * 2 + f.health * 2 + f.activeOrProcCd * 2, -4, 10)
+}
+
+function explanation(row: UtilityWeights, input: DynamicScorerInput, id: string): Pick<ScoredItem, 'sourceTag' | 'reason'> {
+  const { threatRadar: radar } = input.context
+  if (id === '6695' && input.contextualIds?.includes(id) && input.context.enemyShieldThreat >= 2 &&
+      input.context.team.allyAntiShieldNames.length === 0) {
+    return { sourceTag: '打坦穿透', reason: '敌方护盾较多，优先破盾' }
+  }
+  if (id === '3143' && input.contextualIds?.includes(id) && input.context.enemyCritThreats >= 2) {
+    return { sourceTag: '防秒抗性', reason: '敌方暴击威胁高，优先减伤' }
+  }
+  if (input.requiredIds?.includes(id)) {
+    const name = input.state.pickedAugmentIds.map(aid => input.bundle.augments[aid]?.name).find(Boolean) ?? '已选海克斯'
+    return { sourceTag: '海克斯变阵', reason: `【${name.slice(0, 8)}】任务装备优先` }
+  }
+  if (input.preferredIds?.includes(id)) {
+    const name = input.state.pickedAugmentIds.map(aid => input.bundle.augments[aid]?.name).find(Boolean) ?? '已选海克斯'
+    return { sourceTag: '海克斯变阵', reason: `【${name.slice(0, 8)}】机制协同` }
+  }
+  if (row.augment >= Math.max(row.matchup, row.ally, row.hero, row.slot) && row.augment > 0) {
+    const name = input.state.pickedAugmentIds.map(aid => input.bundle.augments[aid]?.name).find(Boolean) ?? '已选海克斯'
+    return { sourceTag: '海克斯变阵', reason: `【${name.slice(0, 8)}】机制适配` }
+  }
+  if (row.matchup >= Math.max(row.hero, row.augment, row.ally, row.slot) && row.matchup > 0) {
+    if (radar.enemyHealThreat >= 2 && input.context.team.allyAntiHealNames.length === 0 && input.bundle.itemConstraints?.[id]?.hasAntiHeal) {
+      return { sourceTag: '重伤克制', reason: `敌方强回复，补重伤` }
+    }
+    if (styleIsAd(input.style) && input.context.enemyShieldThreat >= 2 &&
+        /护盾.{0,8}(?:降低|削减|摧毁|穿透)|(?:降低|削减|摧毁|穿透).{0,8}护盾/.test(input.bundle.items[id]?.fullDesc ?? '')) {
+      return { sourceTag: '打坦穿透', reason: '敌方护盾较多，优先破盾' }
+    }
+    if (radar.enemyTankCount >= 2) return { sourceTag: '打坦穿透', reason: '敌方前排较多，补穿透' }
+    return { sourceTag: '防秒抗性', reason: radar.enemyApRatio > 0.5 ? '敌方法伤偏高，补魔抗' : '敌方物伤偏高，补护甲' }
+  }
+  if (row.ally > Math.max(row.hero, row.augment, row.matchup, row.slot)) return { sourceTag: '团队补位', reason: '补强团队保护与协同' }
+  return { sourceTag: '常规核心', reason: input.bundle.items[id]?.brief.slice(0, 24) || '英雄合法核心参考' }
+}
+
+export function scoreDynamicItemPool(input: DynamicScorerInput): ScoredItem[] {
+  const { bundle, state, context, style } = input
+  const heroId = context.myHero?.id ?? state.myHeroId ?? ''
+  const features = buildItemFeatureIndex(bundle)
+  const mechanics = buildAugmentMechanicsIndex(bundle.augments)
+  const required = input.requiredIds ?? []
+  const owned = completedItemIds(bundle, state.currentItemIds)
+  const used = [...state.currentItemIds]
+  const results: ScoredItem[] = []
+  const limit = Math.max(0, input.take ?? 5)
+  for (let index = 0; index < limit; index++) {
+    const slot = Math.min(4, owned.length + index)
+    const legal = [...new Set(input.candidateIds)].filter(id => {
+      if (!bundle.items[id] || used.includes(id) || !canRecommendItem(bundle, state, id, results.map(row => row.itemId))) return false
+      const vector = features[id]
+      const lateMultiplier = vector.multiplierCap >= 0.85 || vector.armorPenPct >= 0.85 || vector.magicPenPct >= 0.85
+      const hasCoreAugmentOverride = input.requiredIds?.includes(id) || input.preferredIds?.includes(id)
+      if (slot === 0 && owned.length < 2 && lateMultiplier && !hasCoreAugmentOverride) return false
+      const styleOverride = required.includes(id) || input.preferredIds?.includes(id) ||
+        input.contextualIds?.includes(id) || input.priorityIds?.includes(id) || context.route.itemIds.includes(id)
+      return styleOverride || itemFitsStyle(bundle, id, style, true)
+    })
+    if (!legal.length) break
+    const requiredId = required.find(id => legal.includes(id))
+    const preferredId = index < 2 ? input.preferredIds?.find(id => legal.includes(id)) : undefined
+    const manualRouteId = context.route.source === 'manual'
+      ? context.route.itemIds.find(id => legal.includes(id)) : undefined
+    const baselineId = index === 0 && owned.length === 0
+      ? input.baselineIds?.find(id => legal.includes(id)) : undefined
+    const priorityId = input.priorityIds?.find(id => legal.includes(id))
+    const ranked = legal.map(id => {
+      const vector = features[id]
+      const saturation = Object.fromEntries(Object.keys(vector).map(key => [key,
+        Math.max(0, ...used.map(old => features[old]?.[key as ItemFeature] ?? 0))])) as ItemFeatureVector
+      const weights: UtilityWeights = {
+        hero: heroWeight(bundle, heroId, id, context.route.itemIds),
+        augment: augmentWeight(input, id, vector, saturation, mechanics), matchup: matchupWeight(input, vector),
+        ally: allyWeight(input, vector), slot: slotWeight(slot, vector)
+      }
+      return { id, weights, score: Object.values(weights).reduce((sum, value) => sum + value, 0) }
+    }).sort((a, b) => (b.score + Number(input.preferredIds?.includes(b.id)) * 18) -
+      (a.score + Number(input.preferredIds?.includes(a.id)) * 18))
+    const chosenId = requiredId ?? preferredId ?? manualRouteId ?? baselineId ?? priorityId
+    const chosen = chosenId ? ranked.find(row => row.id === chosenId)! : ranked[0]
+    used.push(chosen.id)
+    const reason = explanation(chosen.weights, input, chosen.id)
+    results.push({ itemId: chosen.id, score: Math.round(chosen.score * 100) / 100, weights: chosen.weights, ...reason })
+  }
+  return results
+}

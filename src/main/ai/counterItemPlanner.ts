@@ -39,7 +39,7 @@ export function counterSuggestions(bundle: SeedBundle, state: GameLiveState, ctx
   }
   if (ctx.enemyShieldThreat >= 2) {
     const ally = team.allyAntiShieldNames[0]
-    choose('antiShield', '团队补位', ally ? `队友【${ally}】已有破盾，可延后` :
+    choose('antiShield', ally ? '团队补位' : '打坦穿透', ally ? `队友【${ally}】已有破盾，可延后` :
       `全队缺破盾，针对 ${team.enemies.filter(p => p.isShielder).map(p => p.name).join('/')}`, Boolean(ally))
   }
   if (!tank && !support) {
@@ -69,7 +69,10 @@ export function counterSuggestions(bundle: SeedBundle, state: GameLiveState, ctx
     `敌方物理/暴击压力，针对 ${team.enemies.filter(p => p.magicShare < 0.5 || p.isCrit).map(p => p.name).join('/')}`)
   if ((tank || support) && team.allyFedCarry) choose('peel', '团队补位',
     `保护我方超神大核【${team.allyFedCarry.name}】，优先保排`)
-  // Before the first completed core these remain future hints; they never displace core development.
+  // Delay counters before the first core unless the live matchup is already high pressure.
   const early = completedItemIds(bundle, state.currentItemIds).length === 0
-  return result.map(row => ({ ...row, defer: row.defer || early }))
+  const urgent = radar.enemyHealThreat >= 3 && team.allyAntiHealNames.length === 0 ||
+    radar.enemyTankCount >= 3 || Boolean(ctx.fedBoss) ||
+    ctx.enemyShieldThreat >= 3 && team.allyAntiShieldNames.length === 0
+  return result.map(row => ({ ...row, defer: row.defer || early && !urgent }))
 }

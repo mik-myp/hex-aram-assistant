@@ -4,8 +4,10 @@ packages:
 # Temporary scoped fixes until the packager upgrades its own dependency ranges.
 # Compatibility is covered by packagingPatterns.regression.test.ts and local packaging.
 overrides:
-  "app-builder-lib@26.18.0>minimatch": "11.0.9"
-  "@electron/universal@2.0.3>minimatch": "11.0.9"
+  glob: "^14.0.6"
+  minimatch: ">=11.0.10"
+  "app-builder-lib@26.18.0>minimatch": ">=11.0.10"
+  "@electron/universal@2.0.3>minimatch": ">=11.0.10"
   "app-builder-lib@26.18.0>tar": "8.0.5"
   "node-gyp@12.4.0>tar": "8.0.5"
 
@@ -18,3 +20,6 @@ allowBuilds:
 
 minimumReleaseAgeExclude:
   - tar@8.0.5
+
+patchedDependencies:
+  '@electron/asar@3.4.1': patches/@electron__asar@3.4.1.patch
