@@ -77,11 +77,12 @@ export function assessChampSelectModeWithFallback(
   flow: GameflowModeEvidence | null,
   lobby: LobbyModeEvidence | null,
   gameId: unknown,
-  now = Date.now()
+  now = Date.now(),
+  lobbyMaxAgeMs = 15_000
 ): GameModeSupport {
   const sessionGameId = positiveId(gameId)
   if (fresh(flow, now)) {
-    if (flow.customGame === true || flow.queueId > 0 && flow.queueId !== 2400 && flow.customGame === false) {
+    if (flow.customGame === true || flow.queueId > 0 && flow.queueId !== 2400) {
       return { status: 'unsupported', queueId: flow.queueId, gameId: flow.gameId,
         ruleset: 'unverified', reason: '当前模式不支持海克斯推荐，已暂停局内识屏与推荐' }
     }
@@ -92,7 +93,7 @@ export function assessChampSelectModeWithFallback(
     const incomplete = flow.queueId === 0 || flow.customGame === null
     const omittedCustomFlag = flow.phase === 'ChampSelect' && flow.queueId === 2400 && flow.customGame === null
     if (omittedCustomFlag) {
-      const lobbyFresh = Boolean(lobby && now >= lobby.observedAt && now - lobby.observedAt <= 15_000)
+      const lobbyFresh = Boolean(lobby && now >= lobby.observedAt && now - lobby.observedAt <= lobbyMaxAgeMs)
       if (lobbyFresh && lobby!.customGame === true) {
         return { status: 'unsupported', queueId: lobby!.queueId, gameId: flow.gameId,
           ruleset: 'unverified', reason: '当前模式不支持海克斯推荐，已暂停局内识屏与推荐' }
@@ -105,7 +106,7 @@ export function assessChampSelectModeWithFallback(
     }
     if (!delayedPhase && !incomplete && !omittedCustomFlag) return assessed
   }
-  if (!lobby || now < lobby.observedAt || now - lobby.observedAt > 15_000 ||
+  if (!lobby || now < lobby.observedAt || now - lobby.observedAt > lobbyMaxAgeMs ||
       lobby.queueId !== 2400 || lobby.customGame !== false) return unknownGameMode()
   return { status: 'supported', queueId: 2400, gameId: sessionGameId ?? flow?.gameId ?? null,
     ruleset: 'unverified', reason: '已通过房间队列 2400 核验海克斯大乱斗' }

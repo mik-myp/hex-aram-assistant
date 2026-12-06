@@ -20,7 +20,8 @@ beforeEach(() => {
 })
 afterEach(() => vi.restoreAllMocks())
 describe('Win32 transient foreground tolerance', () => {
-  it.each(['textinputhost.exe', 'ctfmon.exe', 'shellexperiencehost.exe', 'searchhost.exe', 'leagueclientuxrender.exe'])
+  it.each(['textinputhost.exe', 'ctfmon.exe', 'shellexperiencehost.exe', 'searchhost.exe',
+    'leagueclientuxrender.exe', 'riotclientux.exe', 'riotclientuxrender.exe'])
   ('retains visible League foreground under %s', exe => {
     native.exe.mockReturnValue(`C:\\Windows\\${exe}`)
     expect(getActiveLeagueWindow()?.isForeground).toBe(true)

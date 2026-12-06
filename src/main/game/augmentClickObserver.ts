@@ -1,14 +1,17 @@
 import { getWin32 } from './win32Native'
 import { runtime } from '../state/runtimeStore'
-import { isLeagueCurrentlyForeground } from '../window/windowManager'
+import { getActiveLeagueWindow } from './windowTracker'
 import { buildAugmentClickRegions, containsPoint } from './augmentClickGeometry'
 
 let timer: NodeJS.Timeout | null = null
 let wasDown = false
 let primed = false
+function isLeagueForeground(): boolean {
+  return process.platform !== 'win32' || Boolean(getActiveLeagueWindow()?.isForeground)
+}
 /** Polling only: no hooks, input injection, or game process memory access. */
 export function syncAugmentClickObserver(): void {
-  if (process.platform !== 'win32' || !runtime.gameState.cardSlots.length || !isLeagueCurrentlyForeground()) {
+  if (process.platform !== 'win32' || !runtime.gameState.cardSlots.length || !isLeagueForeground()) {
     if (timer) clearInterval(timer)
     timer = null
     wasDown = false
@@ -18,7 +21,7 @@ export function syncAugmentClickObserver(): void {
   if (timer) return
   timer = setInterval(() => {
     const api = getWin32(), bounds = runtime.lastTrackedPhysicalBounds
-    if (!runtime.gameState.cardSlots.length || !isLeagueCurrentlyForeground()) {
+    if (!runtime.gameState.cardSlots.length || !isLeagueForeground()) {
       if (timer) clearInterval(timer)
       timer = null
       wasDown = false

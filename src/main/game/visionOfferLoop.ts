@@ -76,7 +76,13 @@ function publishOffer(
   totalSlots: 2 | 3 | 4
 ): void {
   const milestone = getAugmentSelection(runtime.gameState).milestone
-  runtime.gameState = retractOverlappingAutoPick(runtime.gameState, runtime.pickTracker, ids, milestone, Date.now())
+  const retraction = retractOverlappingAutoPick(
+    runtime.gameState, runtime.pickTracker, ids, milestone, Date.now()
+  )
+  runtime.gameState = retraction.state
+  if (retraction.retracted) {
+    runtime.pickTracker = { ...runtime.pickTracker, lastAutoInferredPick: undefined }
+  }
   runtime.gameState = {
     ...observeAugmentOffer(runtime.gameState, ids, slots),
     offerTotalSlots: totalSlots,

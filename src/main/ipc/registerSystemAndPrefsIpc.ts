@@ -23,7 +23,6 @@ import {
   broadcastCatalogUpdated,
   cnStatsCollector,
   computeCacheStats,
-  copyShopItemWithOptionalRestore,
   runtime,
   savePrefsToDisk,
   saveSettingsToDisk,
@@ -205,9 +204,6 @@ export function registerSystemAndPrefsIpc(): void {
   ipcMain.handle('system:copy-text', (_, text: string) => {
     if (typeof text === 'string' && text) return clipboard.writeText(text)
   })
-  ipcMain.handle('system:copy-shop-item', (_, itemName: string) =>
-    copyShopItemWithOptionalRestore(itemName)
-  )
 
   ipcMain.handle('system:get-diagnostics', async () => {
     const elev = checkWindowsElevationParity()

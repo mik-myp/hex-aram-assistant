@@ -1,18 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  BookMarked,
-  Compass,
-  Copy,
-  CornerDownLeft,
-  Search,
-  Settings,
-  ShoppingBag
+  BookMarked, Compass, CornerDownLeft, Search, Settings
 } from 'lucide-react'
 import { matchesSearchQuery } from '@shared/pinyin'
 import type {
   AugmentMeta,
   HeroMeta,
-  ItemMeta,
   SettingsSectionId
 } from '@shared/types'
 import { RARITY_BADGE, RARITY_LABEL } from './HeroGuide'
@@ -25,11 +18,9 @@ interface CommandPaletteProps {
   onOpenChange: (open: boolean) => void
   heroes: Record<string, HeroMeta>
   augments: Record<string, AugmentMeta>
-  items: Record<string, ItemMeta>
   onSelectHero: (heroId: string) => void
   onSelectAugment: (augmentId: string) => void
   onSelectSetting: (section: SettingsSectionId) => void
-  onCopyItem: (itemName: string) => void
 }
 
 type CommandEntry =
@@ -42,11 +33,6 @@ type CommandEntry =
       kind: 'augment'
       id: string
       augment: AugmentMeta
-    }
-  | {
-      kind: 'item'
-      id: string
-      item: ItemMeta
     }
   | {
       kind: 'setting'
@@ -83,8 +69,8 @@ const QUICK_SETTINGS_ENTRIES: Array<{
   {
     section: 'data',
     title: '常玩定位、前 5% 高玩分段与缓存清理',
-    subtitle: '设置替补席常玩定位加权、商店剪贴板还原及大乱斗数据集口径',
-    keywords: 'data dingwei gaowan huancun 定位 高玩 分段 缓存 剪贴板'
+    subtitle: '设置替补席常玩定位加权与大乱斗数据集口径',
+    keywords: 'data dingwei gaowan huancun 定位 高玩 分段 缓存'
   },
   {
     section: 'about',
@@ -99,11 +85,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onOpenChange,
   heroes,
   augments,
-  items,
   onSelectHero,
   onSelectAugment,
   onSelectSetting,
-  onCopyItem
 }) => {
   const [query, setQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
@@ -177,18 +161,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       .slice(0, 8)
       .map((augment) => ({ kind: 'augment', id: `aug-${augment.id}`, augment }))
 
-    const ql = q.toLowerCase()
-    const matchedItems: CommandEntry[] = Object.values(items)
-      .filter(
-        (im) =>
-          im.totalGold >= 1000 &&
-          (im.name.toLowerCase().includes(ql) || im.brief.toLowerCase().includes(ql))
-      )
-      .slice(0, 6)
-      .map((item) => ({ kind: 'item', id: `item-${item.id}`, item }))
-
-    return [...matchedHeroes, ...matchedAugments, ...matchedItems, ...matchedSettings].slice(0, 18)
-  }, [query, heroes, augments, items])
+    return [...matchedHeroes, ...matchedAugments, ...matchedSettings].slice(0, 18)
+  }, [query, heroes, augments])
 
   useEffect(() => {
     setActiveIndex(0)
@@ -209,8 +183,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       onSelectAugment(entry.augment.id)
     } else if (entry.kind === 'setting') {
       onSelectSetting(entry.section)
-    } else if (entry.kind === 'item') {
-      onCopyItem(entry.item.name)
     }
   }
 
@@ -234,7 +206,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       <DialogContent showCloseButton={false} className="max-w-xl p-0">
         <DialogTitle className="sr-only">全局速查命令面板</DialogTitle>
         <DialogDescription className="sr-only">
-          输入中文或拼音首字母快速检索英雄攻略、海克斯符文、装备名称或设置项
+          输入中文或拼音首字母快速检索英雄攻略、海克斯符文或设置项
         </DialogDescription>
 
         <div className="flex items-center gap-2.5 px-3.5 py-2.5 border-b border-border bg-[#09101d]">
@@ -335,33 +307,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                     </>
                   )}
 
-                  {entry.kind === 'item' && (
-                    <>
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <img
-                          src={entry.item.iconUrl}
-                          alt=""
-                          className="size-7 rounded border border-primary/35 shrink-0"
-                        />
-                        <div className="min-w-0">
-                          <div className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                            <span className="truncate">{entry.item.name}</span>
-                            <span className="text-2xs text-secondary-foreground tabular-nums">
-                              {entry.item.totalGold}金
-                            </span>
-                          </div>
-                          <div className="text-2xs text-muted-foreground truncate">
-                            {entry.item.brief || '回车一键复制名称用于商店搜索'}
-                          </div>
-                        </div>
-                      </div>
-                      <Badge variant="default">
-                        <Copy />
-                        复制装备名
-                      </Badge>
-                    </>
-                  )}
-
                   {entry.kind === 'setting' && (
                     <>
                       <div className="flex items-center gap-2.5 min-w-0">
@@ -390,12 +335,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           <div className="flex items-center gap-3">
             <span>↑↓ 选择条目</span>
             <span className="inline-flex items-center gap-1">
-              <CornerDownLeft className="size-3" /> 回车直达 / 复制
+              <CornerDownLeft className="size-3" /> 回车直达
             </span>
           </div>
-          <span className="inline-flex items-center gap-1">
-            <ShoppingBag className="size-3 text-primary" /> 支持全拼与首字母检索
-          </span>
+          <span>支持全拼与首字母检索</span>
         </div>
       </DialogContent>
     </Dialog>

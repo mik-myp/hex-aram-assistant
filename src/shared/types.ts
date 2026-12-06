@@ -204,7 +204,6 @@ export interface UserPreferences {
   enableCnStatsContribution?: boolean
   enableCnStatsOverlay?: boolean
   cnStatsEndpoint?: string
-  restoreClipboardAfterCopy: boolean
   ocrEngineMode: OcrEngineMode
   onboardingDismissed: boolean
   autoOcrOnMilestone: boolean

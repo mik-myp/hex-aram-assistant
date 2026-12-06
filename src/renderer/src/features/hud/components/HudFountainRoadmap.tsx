@@ -3,6 +3,7 @@ import type { AugmentMeta, GameLiveState, ItemMeta, OverlayOpacityMode, Tactical
 import { resolveFountainSurface } from '../hudConstants'
 import { HudFountainBuyNowRow } from './HudFountainBuyNowRow'
 import { HudPickedAugmentsStrip } from './HudPickedAugmentsStrip'
+import { shopItemSearchLabel } from '@shared/shopSearch'
 
 interface HudFountainRoadmapProps {
   advice: TacticalAdvice
@@ -13,11 +14,10 @@ interface HudFountainRoadmapProps {
   maxHeight: number
   enterInteractive: () => void
   leaveInteractive: () => void
-  onCopyShopItemName: (name: string) => void
 }
 
 export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
-  advice, gameState, augments, items, opacityMode, maxHeight, enterInteractive, leaveInteractive, onCopyShopItemName
+  advice, gameState, augments, items, opacityMode, maxHeight, enterInteractive, leaveInteractive
 }) => {
   const [routeError, setRouteError] = useState('')
   const [changingRoute, setChangingRoute] = useState(false)
@@ -38,7 +38,7 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
         <span className="font-semibold text-[#5CF2E5]">{advice.route.title}</span>
         <span className="text-[#94A3B8]">装备与阵容参考</span>
       </div>
-      <HudFountainBuyNowRow advice={advice} items={items} onCopyShopItemName={onCopyShopItemName} />
+      <HudFountainBuyNowRow advice={advice} items={items} />
       {gameState.pickedAugmentIds.length > 0 && <div className="flex items-center gap-1.5 text-[9px] text-[#94A3B8]">
         <span className="shrink-0">已拿海克斯</span>
         <HudPickedAugmentsStrip gameState={gameState} augments={augments} showNames />
@@ -67,13 +67,12 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
       <div className="flex items-center gap-2">
         {pendingItems.slice(0, 2).map((step, index) => {
           const item = items[step.itemId]
-          return <button key={step.itemId} type="button" title={`${step.reason}；点击复制装备名`}
-            onClick={() => onCopyShopItemName(item.name)}
-            className={`min-w-0 flex-1 p-1.5 rounded border text-left flex items-center gap-2 cursor-pointer hover:border-[#0AC8B9] ${index === 0 ? 'bg-[#10283B] border-[#0AC8B9]/60' : 'bg-[#121E32] border-white/15'}`}>
+          return <div key={step.itemId} title={step.reason}
+            className={`min-w-0 flex-1 p-1.5 rounded border text-left flex items-center gap-2 ${index === 0 ? 'bg-[#10283B] border-[#0AC8B9]/60' : 'bg-[#121E32] border-white/15'}`}>
             <img src={item.iconUrl} alt="" className="w-7 h-7 rounded" />
             <div className="min-w-0"><div className="text-[9px] text-[#94A3B8]">{step.sourceTag === '海克斯变阵' ? '海克斯联动' : index === 0 ? '优先参考' : '随后考虑'}</div>
-              <div className="text-[11px] text-[#F8FAFC] truncate">{item.name}</div></div>
-          </button>
+              <div className="text-[11px] text-[#F8FAFC] truncate">{shopItemSearchLabel(item.name)}</div></div>
+          </div>
         })}
         {pendingItems.length === 0 && <span className="text-[11px] text-[#94A3B8]">当前路线装备已齐</span>}
       </div>
@@ -92,17 +91,15 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
           {routeError && <p role="alert" className="text-rose-200">{routeError}</p>}
           <div className="flex flex-wrap gap-1">
             {[...(advice.recommendedShoe && !advice.recommendedShoe.owned ? [advice.recommendedShoe] : []), ...pendingItems.slice(2)]
-              .map((step) => items[step.itemId] && <button key={step.itemId} type="button" title={step.reason}
-                className="px-2 py-1 rounded border border-white/15 hover:border-[#0AC8B9] cursor-pointer"
-                onClick={() => onCopyShopItemName(items[step.itemId].name)}>{items[step.itemId].name}</button>)}
+              .map((step) => items[step.itemId] && <span key={step.itemId} title={step.reason}
+                className="px-2 py-1 rounded border border-white/15">{shopItemSearchLabel(items[step.itemId].name)}</span>)}
           </div>
           {advice.counterItemIds.filter(counter => items[counter.itemId] && !pendingItems.some(step => step.itemId === counter.itemId)).length > 0 && (
             <div className="flex flex-wrap items-center gap-1">
               <span className="text-[9px] text-[#94A3B8]">后续克制参考</span>
               {advice.counterItemIds.filter(counter => items[counter.itemId] && !pendingItems.some(step => step.itemId === counter.itemId))
-                .map(counter => <button key={counter.itemId} type="button" title={counter.reason}
-                  className="px-1.5 py-0.5 rounded border border-white/15 hover:border-[#C8AA6E] cursor-pointer"
-                  onClick={() => onCopyShopItemName(items[counter.itemId].name)}>{items[counter.itemId].name}</button>)}
+                .map(counter => <span key={counter.itemId} title={counter.reason}
+                  className="px-1.5 py-0.5 rounded border border-white/15">{shopItemSearchLabel(items[counter.itemId].name)}</span>)}
             </div>
           )}
           {advice.anvilFocus && <p>铁砧优先 {advice.anvilFocus.primary} · 次选 {advice.anvilFocus.secondary}</p>}

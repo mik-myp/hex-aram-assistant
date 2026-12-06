@@ -135,20 +135,6 @@ export const StrategyDataSection: React.FC<StrategyDataSectionProps> = ({
 
           <Separator />
 
-          <div className="flex items-center justify-between gap-4">
-            <div>
-              <div className="text-xs font-semibold text-foreground">
-                泉水点击复制装备名后，20 秒自动还原原剪贴板内容
-              </div>
-              <p className="text-2xs text-muted-foreground mt-0.5">
-                方便商店 Ctrl+V 搜完装备后不覆盖你原先复制的聊天文字或链接
-              </p>
-            </div>
-            <Switch
-              checked={prefs.restoreClipboardAfterCopy}
-              onCheckedChange={(checked) => onPatchPref({ restoreClipboardAfterCopy: checked })}
-            />
-          </div>
         </CardContent>
       </Card>
 

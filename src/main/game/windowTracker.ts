@@ -39,7 +39,8 @@ const LEAGUE_OR_APP_EXE_NAMES = new Set([
 ])
 
 const TRANSIENT_OVERLAY_EXE_NAMES = new Set([
-  'textinputhost.exe', 'ctfmon.exe', 'shellexperiencehost.exe', 'searchhost.exe'
+  'textinputhost.exe', 'ctfmon.exe', 'shellexperiencehost.exe', 'searchhost.exe',
+  'riotclientux.exe', 'riotclientuxrender.exe'
 ])
 
 export function quoteWin32Arg(arg: string): string {

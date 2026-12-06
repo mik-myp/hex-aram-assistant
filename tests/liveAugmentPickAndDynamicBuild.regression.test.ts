@@ -113,7 +113,7 @@ describe('six read-only pick signal channels', () => {
       confidence: 0.86, evidence: 'click', pickedAt: now - 1000 }
     const picked = applyTrackedPick(state, prior)
     const remembered = rememberAutoInferredPick(tracker, prior, tracker.offerId, tracker.candidateIds)
-    expect(retractOverlappingAutoPick(picked, remembered, ['1048', '9001'], 7, now).pickedAugmentIds).toEqual([])
+    expect(retractOverlappingAutoPick(picked, remembered, ['1048', '9001'], 7, now).state.pickedAugmentIds).toEqual([])
     tracker.click = { augmentId: '1048', at: now - 500 }
     tracker.lastAutoInferredPick = remembered.lastAutoInferredPick
     expect(inferredPick(bundle, state, tracker, now)).toBeNull()
@@ -163,6 +163,21 @@ describe('live correction and dynamic build integration', () => {
     addManualPickedAugment('1048')
     expect(mocks.runtime.gameState.pickedAugmentIds).toEqual(['1048'])
     expect(mocks.broadcast).toHaveBeenCalledTimes(4)
+  })
+  it('clears the matching auto-inference guard when a player removes that pick', () => {
+    const { bundle, state, tracker } = setup([])
+    mocks.getBundle.mockReturnValue(bundle)
+    const inferred = { augmentId: '1205', milestone: 7, source: 'auto-inferred' as const,
+      confidence: 0.86, evidence: 'click', pickedAt: now }
+    Object.assign(mocks.runtime, {
+      gameState: applyTrackedPick(state, inferred),
+      pickTracker: rememberAutoInferredPick(tracker, inferred, tracker.offerId, ['1205', '1048'])
+    })
+
+    removeLiveAugmentPick('1205')
+
+    expect(mocks.runtime.gameState.pickedAugmentIds).not.toContain('1205')
+    expect(mocks.runtime.pickTracker.lastAutoInferredPick).toBeUndefined()
   })
   it('keeps a one-item conversion responsive but respects two completed items and explicit routes', () => {
     const { bundle, state } = setup([])

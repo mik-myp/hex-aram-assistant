@@ -42,6 +42,9 @@ export function confirmLiveAugmentPick(id: string, offerId?: string): GameLiveSt
 }
 export function removeLiveAugmentPick(id: string): GameLiveState {
   const state = assertLive()
+  if (runtime.pickTracker.lastAutoInferredPick?.augmentId === id) {
+    runtime.pickTracker = { ...runtime.pickTracker, lastAutoInferredPick: undefined }
+  }
   return publish({ ...state, pickedAugmentIds: state.pickedAugmentIds.filter(aid => aid !== id),
     suppressedInferredAugmentIds: [...(state.suppressedInferredAugmentIds ?? []), id],
     pickedAugments: state.pickedAugments?.filter(row => row.augmentId !== id) })

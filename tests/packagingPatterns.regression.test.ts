@@ -25,7 +25,7 @@ describe('packager glob compatibility', () => {
     for (const path of ['out/main/index.js', 'out/preload/index.js', 'out/renderer/assets/index.js', 'resources/icon.png', 'resources/seed-data/seed-bundle.json']) {
       expect(filter(join(root, path), { isDirectory: () => false }), path).toBe(true)
     }
-    for (const path of ['src/main/index.ts', 'tests/clipboard.regression.test.ts', '.qa/native-smoke/report.json', 'README.md', '.env']) {
+    for (const path of ['src/main/index.ts', 'tests/hudPickedAugmentsStrip.render.regression.test.tsx', '.qa/native-smoke/report.json', 'README.md', '.env']) {
       expect(filter(join(root, path), { isDirectory: () => false }), path).toBe(false)
     }
     expect(filter(join(root, 'resources'), { isDirectory: () => true })).toBe(true)

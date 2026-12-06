@@ -81,7 +81,6 @@ export const runtime = {
   elevationMismatchActive: false,
 
   shortcutRecordingPaused: false,
-  clipboardRestoreTimer: null as NodeJS.Timeout | null,
   shortcutStatus: {
     command: { accelerator: DEFAULT_APP_SETTINGS.shortcutCommand, registered: true },
     overlay: { accelerator: DEFAULT_APP_SETTINGS.shortcutOverlay, registered: false },
@@ -331,5 +330,3 @@ export async function computeCacheStats(): Promise<CacheStatsInfo> {
     totalBytes: bundleBytes + logBytes + chromiumCacheBytes
   }
 }
-
-export { copyShopItemWithOptionalRestore } from './shopClipboard'

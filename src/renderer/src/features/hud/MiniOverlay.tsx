@@ -195,10 +195,8 @@ export const MiniOverlay: React.FC = () => {
           onManualOcr={session.handleManualOcr}
           actionError={session.actionError}
           maxPanelHeight={Math.max(140, viewportH / hudUiScale - 76)}
-          copiedItemTip={session.copiedItemTip}
           enterInteractive={session.enterInteractive}
           leaveInteractive={session.leaveInteractive}
-          onCopyShopItemName={session.handleCopyShopItemName}
         />
 
         <HudSpatialBadgesLayer

@@ -130,7 +130,6 @@ export interface HexBuddyApi {
   setHudCaptureMaskRects: (rects: HudCaptureMaskRect[]) => void
   openExternal: (url: string) => Promise<void>
   copyText: (text: string) => Promise<void>
-  copyShopItemText: (itemName: string) => Promise<{ restoredAfterSec: number }>
   getDiagnostics: () => Promise<DiagnosticSummary>
   openLogDir: () => Promise<void>
   relaunchAsAdmin: () => Promise<boolean>
@@ -208,7 +207,6 @@ const api: HexBuddyApi = {
   setHudCaptureMaskRects: (rects) => ipcRenderer.send('window:set-hud-capture-mask-rects', rects),
   openExternal: (url) => ipcRenderer.invoke('window:open-external', url),
   copyText: (text) => ipcRenderer.invoke('system:copy-text', text),
-  copyShopItemText: (itemName) => ipcRenderer.invoke('system:copy-shop-item', itemName),
   getDiagnostics: () => ipcRenderer.invoke('system:get-diagnostics'),
   openLogDir: () => ipcRenderer.invoke('system:open-log-dir'),
   relaunchAsAdmin: () => ipcRenderer.invoke('system:relaunch-admin'),

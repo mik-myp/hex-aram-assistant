@@ -1,7 +1,7 @@
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { HudAugmentConfirmationBar } from '../src/renderer/src/features/hud/components/HudPickedAugmentsStrip'
+import { HudAugmentConfirmationBar, HudPickedAugmentsStrip } from '../src/renderer/src/features/hud/components/HudPickedAugmentsStrip'
 import type { AugmentMeta, GameLiveState } from '../src/shared/types'
 
 describe('picked augment confirmation strip', () => {
@@ -16,7 +16,23 @@ describe('picked augment confirmation strip', () => {
       { id, name: `四选一海克斯${index + 1}`, rarity: 'gold', desc: '', iconUrl: '', tags: [], pinyinFull: '', pinyinInitials: '' }]))
     const markup = renderToStaticMarkup(<HudAugmentConfirmationBar gameState={state} augments={augments}
       enterInteractive={() => {}} leaveInteractive={() => {}} />)
-    expect((markup.match(/<img /g) ?? [])).toHaveLength(4)
+    expect((markup.match(/<img /g) ?? [])).toHaveLength(0)
+    expect((markup.match(/aria-hidden="true"/g) ?? [])).toHaveLength(4)
     for (const [index] of candidateIds.entries()) expect(markup).toContain(`四选一海克斯${index + 1}`)
+  })
+
+  it('keeps expanded icons fixed-size and uses an initial for missing URLs', () => {
+    const state: GameLiveState = { connectionMode: 'live-in-game', myHeroId: '22', allyHeroIds: [], benchHeroIds: [],
+      enemyHeroIds: [], enemyPlayers: [], currentLevel: 7, currentGold: 1000, isDead: false,
+      isAugmentMilestone: false, currentItemIds: [], pickedAugmentIds: ['picked', 'missing'], candidateAugmentIds: [], cardSlots: [], lastUpdatedAt: 0 }
+    const augments: Record<string, AugmentMeta> = {
+      picked: { id: 'picked', name: '奏响乐', rarity: 'gold', desc: '', iconUrl: 'https://example.invalid/icon.png', tags: [], pinyinFull: '', pinyinInitials: '' },
+      missing: { id: 'missing', name: '无图海克斯', rarity: 'silver', desc: '', iconUrl: '', tags: [], pinyinFull: '', pinyinInitials: '' }
+    }
+    const markup = renderToStaticMarkup(<HudPickedAugmentsStrip gameState={state} augments={augments} showNames />)
+    expect(markup).toContain('h-4 w-4 shrink-0 rounded-full object-cover')
+    expect(markup).toContain('奏响乐')
+    expect(markup).toContain('<img')
+    expect(markup).not.toContain('src=""')
   })
 })

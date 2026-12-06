@@ -41,7 +41,8 @@ vi.mock('../src/main/window/windowManager', () => ({
 vi.mock('../src/main/ocr/ocrEngineRouter', () => ({ prewarmWindowsNativeOcr: vi.fn() }))
 vi.mock('../src/main/game/windowTracker', () => ({
   hasActiveGameWindow: mocks.hasWindow,
-  checkWindowsElevationParity: mocks.elevationParity
+  checkWindowsElevationParity: mocks.elevationParity,
+  getActiveLeagueWindow: () => ({ isForeground: true })
 }))
 vi.mock('node:https', () => ({ default: { Agent: class {}, request: mocks.request } }))
 

@@ -27,17 +27,15 @@ interface HudTopControlBarProps {
   ocrBusy: boolean
   onManualOcr: () => void
   actionError: string | null
-  copiedItemTip: string | null
   enterInteractive: () => void
   leaveInteractive: () => void
-  onCopyShopItemName: (name: string) => void
 }
 
 export const HudTopControlBar: React.FC<HudTopControlBarProps> = ({
   currentHero, gameState, augments, items, advice, isChampSelect, isSimulator,
   canShowShoppingDrawer, showShoppingDrawer, onToggleShoppingDrawer, hoveredBar, topBarCenterX, topBarTopPx,
-  hudUiScale, maxPanelHeight, opacityMode, ocrBusy, onManualOcr, actionError, copiedItemTip,
-  enterInteractive, leaveInteractive, onCopyShopItemName
+  hudUiScale, maxPanelHeight, opacityMode, ocrBusy, onManualOcr, actionError,
+  enterInteractive, leaveInteractive
 }) => {
   const blocked = hasActiveAugmentOffer(gameState)
   const nextStep = advice?.immediateNextItem || advice?.dynamicBuildPlan.find((step) => !step.owned)
@@ -61,32 +59,30 @@ export const HudTopControlBar: React.FC<HudTopControlBarProps> = ({
         {currentHero && !blocked && <span className="font-semibold text-[#F0E6D2]">{currentHero.name}</span>}
         {!blocked && gameState.pickedAugmentIds.length > 0 && <HudPickedAugmentsStrip gameState={gameState} augments={augments} />}
         {gameState.isDead && fountainPlan?.canCompleteNow && fountainTarget && showShoppingControls ? (
-          <button type="button" onClick={() => onCopyShopItemName(fountainTarget.name)} title="点击复制装备名；商店可输入拼音首字母搜索"
-            className="flex items-center gap-1.5 border-l border-white/15 pl-2 text-[10px] text-[#5CF2E5] cursor-pointer hover:text-white">
+          <div title="商店可输入拼音首字母搜索"
+            className="flex items-center gap-1.5 border-l border-white/15 pl-2 text-[10px] text-[#5CF2E5]">
             <span>下一件</span><img src={fountainTarget.iconUrl} alt="" className="h-5 w-5 rounded" />
             <span>{shopItemSearchLabel(fountainTarget.name)} · 金币够</span>
-          </button>
+          </div>
         ) : gameState.isDead && fountainPlan && fountainTarget && fountainComponent && fountainComponentItem && showShoppingControls ? (
-          <button type="button" onClick={() => onCopyShopItemName(fountainComponentItem.name)}
-            title={`${fountainComponent.reason}；点击复制，商店可输入拼音首字母搜索`}
-            className="flex items-center gap-1.5 border-l border-white/15 pl-2 text-[10px] cursor-pointer hover:text-white">
+          <div title={`${fountainComponent.reason}；商店可输入拼音首字母搜索`}
+            className="flex items-center gap-1.5 border-l border-white/15 pl-2 text-[10px]">
             <span className="text-[#94A3B8]">下一件</span><img src={fountainTarget.iconUrl} alt="" className="h-5 w-5 rounded" />
             <span className="text-[#F0E6D2]">{shopItemSearchLabel(fountainTarget.name)}</span>
             <span className="text-[#94A3B8]">差{fountainPlan.targetGoldRemaining}金 → 先买</span>
             <img src={fountainComponentItem.iconUrl} alt="" className="h-5 w-5 rounded" />
             <span className="text-[#5CF2E5]">{shopItemSearchLabel(fountainComponentItem.name)}</span>
-          </button>
+          </div>
         ) : nextItem && nextStep && showShoppingControls && (
-          <button type="button" onClick={() => onCopyShopItemName(nextItem.name)}
-            title={`${nextStep.reason}；点击复制，商店可输入拼音首字母搜索`}
-            className="flex items-center gap-1.5 border-l border-white/15 pl-2 cursor-pointer hover:text-white">
+          <div title={`${nextStep.reason}；商店可输入拼音首字母搜索`}
+            className="flex items-center gap-1.5 border-l border-white/15 pl-2">
             <span className="text-[10px] text-[#94A3B8]">{gameState.isDead ? '下一件' : '预备'}</span>
             <img src={nextItem.iconUrl} alt="" className="w-5 h-5 rounded" />
             <span className="text-[#F0E6D2]">{shopItemSearchLabel(nextItem.name)}</span>
             {nextStep.sourceTag === '海克斯变阵' && <span className="text-[9px] text-amber-200">海克斯联动</span>}
             {gameState.isDead && <span className={`text-[10px] tabular-nums ${nextStep.affordableNow ? 'text-[#5CF2E5]' : 'text-[#94A3B8]'}`}>
               {nextStep.affordableNow ? '金币够' : `差${nextStep.goldRemaining}金`}</span>}
-          </button>
+          </div>
         )}
         <div className={`flex items-center gap-1 ${blocked || (!currentHero && !showShoppingControls) ? '' : 'border-l border-white/15 pl-1.5'}`}>
           {showShoppingControls && <button type="button" onClick={onToggleShoppingDrawer}
@@ -106,15 +102,12 @@ export const HudTopControlBar: React.FC<HudTopControlBarProps> = ({
       </div>
       {!blocked && gameState.pendingAugmentConfirmation && <HudAugmentConfirmationBar gameState={gameState} augments={augments}
         enterInteractive={enterInteractive} leaveInteractive={leaveInteractive} />}
-      {copiedItemTip && !blocked && <div role="status" data-hud-capture-mask="1"
-        className="mt-1 rounded bg-[#0B1E2D]/95 px-2 py-1 text-[10px] text-[#5CF2E5]">{copiedItemTip}</div>}
       {actionError && <div role="alert" className="mt-1 rounded bg-[#240B15]/95 px-2 py-1 text-[10px] text-rose-200">{actionError}</div>}
       {showShoppingDrawer && !isChampSelect && advice && !blocked && (
         <HudFountainRoadmap advice={advice} items={items} opacityMode={opacityMode}
           gameState={gameState} augments={augments}
           maxHeight={maxPanelHeight}
-          enterInteractive={enterInteractive} leaveInteractive={leaveInteractive}
-          onCopyShopItemName={onCopyShopItemName} />
+          enterInteractive={enterInteractive} leaveInteractive={leaveInteractive} />
       )}
     </div>
   )

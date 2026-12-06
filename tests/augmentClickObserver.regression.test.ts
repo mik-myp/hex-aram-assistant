@@ -29,7 +29,9 @@ vi.mock('../src/main/game/win32Native', () => ({ getWin32: () => ({
   GetCursorPos: (point: { x: number; y: number }) => { point.x = mocks.point.x; point.y = mocks.point.y; return 1 }
 }) }))
 vi.mock('../src/main/state/runtimeStore', () => ({ runtime: mocks.runtime }))
-vi.mock('../src/main/window/windowManager', () => ({ isLeagueCurrentlyForeground: () => true }))
+vi.mock('../src/main/game/windowTracker', () => ({
+  getActiveLeagueWindow: () => ({ isForeground: true }), raiseWindowTopmostNoActivate: vi.fn()
+}))
 import { syncAugmentClickObserver } from '../src/main/game/augmentClickObserver'
 
 describe('25ms key-state edge observer', () => {

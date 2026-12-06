@@ -37,11 +37,12 @@ const LINKS: FeatureLinks = {
 }
 const clamp = (value: number, min: number, max: number): number => Math.max(min, Math.min(max, value))
 
-function heroWeight(bundle: SeedBundle, heroId: string, id: string, coreIds: readonly string[]): number {
+function heroWeight(bundle: SeedBundle, heroId: string, id: string, coreIds: readonly string[], baselineId?: string): number {
   const item = bundle.items[id]
   if (!item) return 0
   const observed = (bundle.heroItems[heroId] ?? []).some(row => row[0] === id)
-  return clamp(heroItemScore(bundle, heroId, id) * 30 + (coreIds.includes(id) ? 8 : 0) + (observed ? 3 : 0), 0, 30)
+  return clamp(heroItemScore(bundle, heroId, id) * 30 + (coreIds.includes(id) ? 8 : 0) +
+    (id === baselineId ? 6 : 0) + (observed ? 3 : 0), 0, 30)
 }
 
 function augmentWeight(input: DynamicScorerInput, id: string, features: ItemFeatureVector,
@@ -172,22 +173,21 @@ export function scoreDynamicItemPool(input: DynamicScorerInput): ScoredItem[] {
     const preferredId = index < 2 ? input.preferredIds?.find(id => legal.includes(id)) : undefined
     const manualRouteId = context.route.source === 'manual'
       ? context.route.itemIds.find(id => legal.includes(id)) : undefined
-    const baselineId = index === 0 && owned.length === 0
-      ? input.baselineIds?.find(id => legal.includes(id)) : undefined
     const priorityId = input.priorityIds?.find(id => legal.includes(id))
     const ranked = legal.map(id => {
       const vector = features[id]
       const saturation = Object.fromEntries(Object.keys(vector).map(key => [key,
         Math.max(0, ...used.map(old => features[old]?.[key as ItemFeature] ?? 0))])) as ItemFeatureVector
       const weights: UtilityWeights = {
-        hero: heroWeight(bundle, heroId, id, context.route.itemIds),
+        hero: heroWeight(bundle, heroId, id, context.route.itemIds,
+          index === 0 && owned.length === 0 ? input.baselineIds?.[0] : undefined),
         augment: augmentWeight(input, id, vector, saturation, mechanics), matchup: matchupWeight(input, vector),
         ally: allyWeight(input, vector), slot: slotWeight(slot, vector)
       }
       return { id, weights, score: Object.values(weights).reduce((sum, value) => sum + value, 0) }
-    }).sort((a, b) => (b.score + Number(input.preferredIds?.includes(b.id)) * 18) -
-      (a.score + Number(input.preferredIds?.includes(a.id)) * 18))
-    const chosenId = requiredId ?? preferredId ?? manualRouteId ?? baselineId ?? priorityId
+    }).sort((a, b) => (b.score + Number(Boolean(input.preferredIds?.includes(b.id))) * 18) -
+      (a.score + Number(Boolean(input.preferredIds?.includes(a.id))) * 18))
+    const chosenId = requiredId ?? preferredId ?? manualRouteId ?? priorityId
     const chosen = chosenId ? ranked.find(row => row.id === chosenId)! : ranked[0]
     used.push(chosen.id)
     const reason = explanation(chosen.weights, input, chosen.id)

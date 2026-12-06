@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   runtime: {} as typeof import('../src/main/state/runtimeStore').runtime,
-  tracked: vi.fn(), raise: vi.fn(), hitSync: vi.fn(), start: vi.fn(), stop: vi.fn()
+  tracked: vi.fn(), raise: vi.fn(), hitSync: vi.fn(), start: vi.fn(), stop: vi.fn(), clickObserver: vi.fn()
 }))
 vi.mock('electron', () => ({ screen: {
   screenToDipRect: (_win: unknown, rect: unknown) => rect,
@@ -12,6 +12,7 @@ vi.mock('electron', () => ({ screen: {
 vi.mock('../src/main/state/runtimeStore', () => ({ runtime: mocks.runtime }))
 vi.mock('../src/main/game/windowTracker', () => ({ getActiveLeagueWindow: mocks.tracked, raiseWindowTopmostNoActivate: mocks.raise }))
 vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: vi.fn() }))
+vi.mock('../src/main/game/augmentClickObserver', () => ({ syncAugmentClickObserver: mocks.clickObserver }))
 vi.mock('../src/main/window/hudInteraction', () => ({
   syncHudInteractiveFromCursor: mocks.hitSync, startHudCursorHitTestLoop: mocks.start, stopHudCursorHitTestLoop: mocks.stop
 }))

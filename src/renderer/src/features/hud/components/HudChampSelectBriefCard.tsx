@@ -22,22 +22,27 @@ export const HudChampSelectBriefCard: React.FC<HudChampSelectBriefCardProps> = (
   const bestSwap = hero && benchList.filter(row => row.score > hero.smoothedWinRate + 0.015)
     .sort((a, b) => b.score - a.score)[0]
   const swapHero = bestSwap ? heroes[bestSwap.heroId] : undefined
-  const left = Math.round(clientEffective.x + (192 / 1920) * clientEffective.width)
+  const briefScale = Math.max(0.88, Math.min(1.25, hudUiScale))
+  const horizontalInset = Math.min(8, clientEffective.width / 2)
+  const briefWidth = Math.max(0, Math.min(296, clientEffective.width / briefScale - horizontalInset * 2))
+  const preferredLeft = clientEffective.x + (192 / 1920) * clientEffective.width
+  const left = Math.round(Math.max(clientEffective.x + horizontalInset,
+    Math.min(preferredLeft, clientEffective.x + clientEffective.width - briefWidth * briefScale - horizontalInset)))
   const top = Math.round(clientEffective.y + (260 / 1080) * clientEffective.height)
   return (
     <div data-hud-role="champ-select-brief" aria-label="选人速览卡"
-      style={{ left, top, transform: `scale(${hudUiScale})`, transformOrigin: 'top left' }}
-      className="absolute z-30 pointer-events-none w-[264px] rounded-lg border border-[#C8AA6E]/55 bg-[#09101D]/94 p-2 shadow-xl text-[#F0E6D2] space-y-1">
+      style={{ left, top, width: briefWidth, transform: `scale(${briefScale})`, transformOrigin: 'top left' }}
+      className="absolute z-30 pointer-events-none w-[296px] rounded-lg border border-[#C8AA6E]/55 bg-[#09101D]/96 p-2.5 shadow-xl text-[#F0E6D2] space-y-1.5">
       <section className="border-b border-white/10 pb-1">
         <div className="flex items-center gap-1.5">
-          <strong className="truncate text-[12px]">{brief?.heroName ?? hero?.name ?? '英雄速览'}</strong>
-          <span className="shrink-0 rounded bg-amber-500/15 px-1 text-[9px] text-amber-200">{brief?.heroTier ?? hero?.tier ?? '—'}</span>
+          <strong className="truncate text-[15px] font-bold">{brief?.heroName ?? hero?.name ?? '英雄速览'}</strong>
+          <span className="shrink-0 rounded bg-amber-500/15 px-1 text-[11px] text-amber-200">{brief?.heroTier ?? hero?.tier ?? '—'}</span>
         </div>
-        <div className="truncate text-[9px] text-[#5CF2E5]">
+        <div className="truncate text-[12px] text-[#5CF2E5]">
           {brief?.primaryStyleLabel ?? '流派载入中'}{brief?.secondaryStyleLabel ? ` / 副：${brief.secondaryStyleLabel}` : ''}
         </div>
       </section>
-      <section className="border-b border-white/10 pb-1 text-[9px] leading-snug">
+      <section className="border-b border-white/10 pb-1 text-[12px] leading-snug">
         <div><span className="text-[#94A3B8]">技能：</span>{brief?.recommendedSpells ?? '闪现 + 雪球'}
           {brief?.skillOrder && <span> · {brief.skillOrder}</span>}</div>
         {brief?.skillOrderNotice && <div className="text-amber-200">{brief.skillOrderNotice}</div>}
@@ -45,13 +50,14 @@ export const HudChampSelectBriefCard: React.FC<HudChampSelectBriefCardProps> = (
       </section>
       <section className="space-y-0.5 border-b border-white/10 pb-1">
         {(Object.keys(RARITY) as Array<keyof typeof RARITY>).map(rarity => (
-          <div key={rarity} className="flex min-h-[17px] items-center gap-1 text-[8px]">
-            <span className={`w-7 shrink-0 font-bold ${RARITY[rarity].color}`}>{RARITY[rarity].label}</span>
+          <div key={rarity} className="flex min-h-[20px] items-center gap-1 text-[11.5px]">
+            <span className={`w-8 shrink-0 font-bold ${RARITY[rarity].color}`}>{RARITY[rarity].label}</span>
             <div className="flex min-w-0 gap-1 overflow-hidden">
               {(brief?.chaseAugments[rarity] ?? []).map(pick => (
                 <span key={pick.augmentId} title={`${pick.games} 场单卡样本`} className="inline-flex min-w-0 items-center gap-0.5 rounded bg-white/8 px-1">
-                  <img src={pick.iconUrl} alt="" className="h-3 w-3 rounded-sm" />
-                  <span className="max-w-[82px] truncate">{pick.name}</span>
+                  {pick.iconUrl ? <img src={pick.iconUrl} alt="" className="h-4 w-4 shrink-0 rounded-sm object-cover" />
+                    : <span aria-hidden="true" className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-sm bg-[#C8AA6E]/25 text-[9px] text-[#E2C992]">{pick.name.slice(0, 1)}</span>}
+                  <span className="max-w-[100px] truncate">{pick.name}</span>
                   <b className="shrink-0 text-[#5CF2E5]">+{(pick.deltaWinRate * 100).toFixed(1)}%</b>
                 </span>
               ))}
@@ -60,7 +66,7 @@ export const HudChampSelectBriefCard: React.FC<HudChampSelectBriefCardProps> = (
           </div>
         ))}
       </section>
-      <section className="space-y-0.5 text-[9px]">
+      <section className="space-y-0.5 text-[12px] leading-snug">
         <div className="flex items-center gap-1.5 tabular-nums">
           <span className="text-orange-200">AD {brief?.compSummary.adCount ?? 0}</span>
           <span className="text-sky-200">AP {brief?.compSummary.apCount ?? 0}</span>

@@ -1,5 +1,5 @@
 import { useHudHitRegions } from './useHudHitRegions'
-import { useEffect, useReducer, useRef, useState } from 'react'
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import type {
   AugmentMeta,
   BenchSuggestion,
@@ -11,7 +11,6 @@ import type {
 } from '@shared/types'
 import { TEN_BENCH_TEST_IDS } from './hudConstants'
 import { adviceContextKey, hudSessionReducer, INITIAL_HUD_SESSION, reconcileBenchSuggestions } from './hudPresentation'
-import { shopItemCopyTip } from '@shared/shopSearch'
 
 export interface CustomScreenshotState {
   url: string
@@ -36,18 +35,19 @@ export function useHudSession() {
   const lastAdviceContext = useRef('')
   const ocrInFlight = useRef(false)
   const [hoveredBar, setHoveredBar] = useState(false)
-  const [copiedItemTip, setCopiedItemTip] = useState<string | null>(null)
-  const copiedTipTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const lastGameStateTs = useRef(0)
 
   const [hostSize, setHostSize] = useState<{ w: number; h: number }>({
     w: typeof window !== 'undefined' ? window.innerWidth : 1920,
     h: typeof window !== 'undefined' ? window.innerHeight : 1080
   })
+  const updateHostSize = useCallback((next: { w: number; h: number }): void => {
+    setHostSize(previous => previous.w === next.w && previous.h === next.h ? previous : next)
+  }, [])
 
   const [simPresetId, setSimPresetId] = useState<string>('1920x1080')
 
-  useHudHitRegions(setHostSize)
+  useHudHitRegions(updateHostSize)
 
   useEffect(() => {
     let mounted = true
@@ -174,7 +174,6 @@ export function useHudSession() {
 
   useEffect(() => () => {
     if (actionErrorTimer.current) clearTimeout(actionErrorTimer.current)
-    if (copiedTipTimer.current) clearTimeout(copiedTipTimer.current)
   }, [])
 
   const contextKey = adviceContextKey(gameState, heroId)
@@ -231,20 +230,6 @@ export function useHudSession() {
     finally { ocrInFlight.current = false; setOcrBusy(false) }
   }
 
-  const handleCopyShopItemName = async (name: string): Promise<void> => {
-    showActionError(null)
-    try {
-      await window.hexbuddy.copyShopItemText(name)
-      const msg = shopItemCopyTip(name)
-      setCopiedItemTip(msg)
-      if (copiedTipTimer.current) clearTimeout(copiedTipTimer.current)
-      copiedTipTimer.current = setTimeout(() => {
-        copiedTipTimer.current = null
-        setCopiedItemTip((prev) => (prev === msg ? null : prev))
-      }, 4000)
-    } catch { showActionError('复制失败，请重试') }
-  }
-
   return {
     heroes,
     augments,
@@ -264,9 +249,7 @@ export function useHudSession() {
     hoveredBar,
     drawerPreference,
     setShoppingDrawerOpen: (expanded: boolean) => dispatchHud({ type: 'set-drawer', expanded }),
-    copiedItemTip,
     enterInteractive,
-    leaveInteractive,
-    handleCopyShopItemName
+    leaveInteractive
   }
 }

@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeGameState, readSeedBundle } from './helpers/regressionFixtures'
 import { observeAugmentOffer } from '../src/main/game/augmentSelection'
-import { createPickTracker, trackOffer } from '../src/main/game/augmentPickTracker'
+import { applyTrackedPick, createPickTracker, rememberAutoInferredPick, trackOffer } from '../src/main/game/augmentPickTracker'
 import { createMidGameRecoveryState } from '../src/main/game/midGameRecovery'
 import type { CardSlotAnchor, OcrRecognizeResult } from '../src/shared/types'
 
@@ -124,4 +124,36 @@ describe('vision offer residual handling', () => {
 
     expect(mocks.runtime.gameState.cardSlots.map(slot => slot.augmentId)).toEqual(refreshed)
   })
+
+  it('retracts an inferred refresh misread and records the real pick three seconds later', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(13_500)
+    const wrongPick = { augmentId: '1310', milestone: 3, source: 'auto-inferred' as const,
+      confidence: 0.86, evidence: 'read-only click', pickedAt: 12_000 }
+    mocks.runtime.gameState = applyTrackedPick(mocks.runtime.gameState, wrongPick)
+    mocks.runtime.pickTracker = rememberAutoInferredPick(
+      mocks.runtime.pickTracker, wrongPick, mocks.runtime.pickTracker.offerId, originalIds
+    )
+    const refreshed = ['1048', '1205', '1030']
+
+    handleCurrentOffer(observation(refreshed), 13_000)
+    handleCurrentOffer(observation(refreshed), 13_500)
+
+    expect(mocks.runtime.gameState.pickedAugmentIds).not.toContain('1310')
+    expect(mocks.runtime.pickTracker.lastAutoInferredPick).toBeUndefined()
+    expect(mocks.runtime.gameState.cardSlots.map(slot => slot.augmentId)).toEqual(refreshed)
+
+    mocks.runtime.pickTracker = { ...mocks.runtime.pickTracker,
+      click: { augmentId: '1048', at: 16_500 } }
+    const empty = { ...observation([]), cardSlots: [], totalSlots: 3 as const }
+    handleCurrentOffer(empty, 16_600)
+    handleCurrentOffer(empty, 16_700)
+
+    expect(mocks.runtime.gameState.pickedAugmentIds).toContain('1048')
+    expect(mocks.runtime.gameState.pickedAugments?.at(-1)).toMatchObject({
+      augmentId: '1048', source: 'auto-inferred', confidence: 0.86
+    })
+  })
 })
+
+afterEach(() => { vi.useRealTimers() })

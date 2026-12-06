@@ -1,6 +1,7 @@
 import { type BrowserWindow, screen } from 'electron'
 import type { WindowBoundsRect } from '@shared/types'
 import { getActiveLeagueWindow, raiseWindowTopmostNoActivate } from '../game/windowTracker'
+import { syncAugmentClickObserver } from '../game/augmentClickObserver'
 import { logDiag } from '../logger/diagLogger'
 import { runtime } from '../state/runtimeStore'
 import {
@@ -130,6 +131,7 @@ export function syncHudBoundsToLeagueWindow(forceRaiseTopmost = false): void {
   runtime.lastTrackedPhysicalBounds = tracked.physicalBounds
   runtime.gameState.targetWindowKind = tracked.kind
   const becameForeground = decision.becameForeground
+  if (becameForeground && runtime.gameState.cardSlots.length > 0) syncAugmentClickObserver()
 
   let dipRect: WindowBoundsRect | null = null
   try {

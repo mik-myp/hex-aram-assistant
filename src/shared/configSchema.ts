@@ -34,7 +34,6 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   enableCnStatsContribution: false,
   enableCnStatsOverlay: true,
   cnStatsEndpoint: DEFAULT_CN_STATS_ENDPOINT,
-  restoreClipboardAfterCopy: false,
   ocrEngineMode: 'auto',
   onboardingDismissed: false,
   autoOcrOnMilestone: true,
@@ -180,10 +179,6 @@ export function sanitizeUserPreferences(raw: unknown): UserPreferences {
     enableCnStatsOverlay: asBool(src.enableCnStatsOverlay, true),
     cnStatsEndpoint: src.cnStatsEndpoint === 'https://cn-stats.hexbuddy.invalid'
       ? DEFAULT_CN_STATS_ENDPOINT : parseCnStatsEndpoint(src.cnStatsEndpoint, true) ?? DEFAULT_CN_STATS_ENDPOINT,
-    restoreClipboardAfterCopy: asBool(
-      src.restoreClipboardAfterCopy,
-      DEFAULT_USER_PREFERENCES.restoreClipboardAfterCopy
-    ),
     ocrEngineMode,
     onboardingDismissed: asBool(
       src.onboardingDismissed,

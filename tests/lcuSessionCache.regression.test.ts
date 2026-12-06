@@ -17,7 +17,7 @@ import { lcuReadOnlyGet, ReadOnlyLcuWatcher } from '../src/main/game/lcuWatcher'
 const creds = { port: '12345', token: 'private' }
 const session = (hero = 22, id = 123) => ({ gameId: id, localPlayerCellId: 1,
   myTeam: [{ cellId: 1, championId: hero }], benchChampions: [{ championId: 99 }] })
-let flow: unknown, lobby: unknown, current: ReturnType<typeof session>, phase: string, updates: Array<LcuChampSelectSnapshot | null>
+let flow: unknown, lobby: unknown, current: ReturnType<typeof session> | null, phase: string, updates: Array<LcuChampSelectSnapshot | null>
 let watcher: ReadOnlyLcuWatcher
 const send = (data: unknown, eventType = 'Update') => mocks.sockets.at(-1)!.emit('message',
   Buffer.from(JSON.stringify([8, 'OnJsonApiEvent_lol-champ-select_v1_session', {
@@ -59,6 +59,13 @@ describe('LCU WS admission cache and ordered updates', () => {
     await vi.advanceTimersByTimeAsync(7000)
     expect(updates.at(-1)?.modeSupport?.status).toBe('unknown')
   })
+  it('retains verified mode when a non-empty but incomplete flow response is returned', async () => {
+    watcher.start(); await vi.advanceTimersByTimeAsync(0)
+    flow = { phase: 'ChampSelect', gameData: { gameId: 123, queue: { id: 0 }, isCustomGame: null } }
+    lobby = null
+    await vi.advanceTimersByTimeAsync(3500)
+    expect(updates.at(-1)?.modeSupport?.status).toBe('supported')
+  })
   it('uses the read-only lobby endpoint to recover a delayed queue 2400 champ-select session', async () => {
     flow = { phase: 'ReadyCheck', gameData: { gameId: 123, queue: { id: 0 }, isCustomGame: null } }
     lobby = { gameConfig: { queueId: 2400, isCustom: false }, members: [{ summonerName: 'private' }] }
@@ -75,6 +82,54 @@ describe('LCU WS admission cache and ordered updates', () => {
     watcher.start(); await vi.advanceTimersByTimeAsync(0)
     expect(updates.at(-1)).toMatchObject({ inChampSelect: true, modeSupport: { status: 'supported' } })
     expect(updates).not.toContain(null)
+  })
+  it('carries recent Lobby evidence into champ select when both live probes are temporarily empty', async () => {
+    phase = 'ReadyCheck'
+    current = null
+    flow = { phase, gameData: { gameId: 123, queue: { id: 0 }, isCustomGame: null } }
+    lobby = { gameConfig: { queueId: 2400, isCustom: false } }
+    watcher.start(); await vi.advanceTimersByTimeAsync(0)
+    phase = 'ChampSelect'
+    current = session()
+    flow = { phase, gameData: { gameId: 123, queue: { id: 0 }, isCustomGame: null } }
+    lobby = null
+    await vi.advanceTimersByTimeAsync(3500)
+    expect(updates.at(-1)?.modeSupport?.status).toBe('supported')
+  })
+  it.each(['InProgress', 'EndOfGame', 'None'])('clears cached lobby evidence on %s', async terminalPhase => {
+    phase = 'ReadyCheck'
+    current = null
+    flow = { phase, gameData: { gameId: 123, queue: { id: 0 }, isCustomGame: null } }
+    lobby = { gameConfig: { queueId: 2400, isCustom: false } }
+    watcher.start(); await vi.advanceTimersByTimeAsync(0)
+    phase = terminalPhase
+    await vi.advanceTimersByTimeAsync(3500)
+    phase = 'ChampSelect'
+    current = session()
+    flow = { phase, gameData: { gameId: 123, queue: { id: 0 }, isCustomGame: null } }
+    lobby = null
+    await vi.advanceTimersByTimeAsync(3500)
+    expect(updates.at(-1)?.modeSupport?.status).toBe('unknown')
+  })
+  it('clears cached lobby evidence when LCU credentials become invalid', async () => {
+    phase = 'ReadyCheck'; current = null
+    flow = { phase, gameData: { gameId: 123, queue: { id: 0 }, isCustomGame: null } }
+    lobby = { gameConfig: { queueId: 2400, isCustom: false } }
+    watcher.start(); await vi.advanceTimersByTimeAsync(0)
+    mocks.credentials.mockResolvedValue(null)
+    await vi.advanceTimersByTimeAsync(3500)
+    mocks.credentials.mockResolvedValue(creds)
+    phase = 'ChampSelect'; current = session(); lobby = null
+    flow = { phase, gameData: { gameId: 123, queue: { id: 0 }, isCustomGame: null } }
+    await vi.advanceTimersByTimeAsync(3500)
+    expect(updates.at(-1)?.modeSupport?.status).toBe('unknown')
+  })
+  it('preserves verified champ-select mode when the same-port WebSocket reconnects', async () => {
+    watcher.start(); await vi.advanceTimersByTimeAsync(0)
+    flow = null; lobby = null
+    mocks.sockets.at(-1)!.emit('error', new Error('temporary disconnect'))
+    await vi.advanceTimersByTimeAsync(3500)
+    expect(updates.at(-1)?.modeSupport?.status).toBe('supported')
   })
   it.each([0, 123])('allows compatible event IDs (%s) but never a conflicting positive ID', async id => {
     watcher.start(); await vi.advanceTimersByTimeAsync(0)
@@ -97,6 +152,13 @@ describe('LCU WS admission cache and ordered updates', () => {
     flow = { phase, gameData: { gameId: 123, queue: { id: 450 }, isCustomGame: false } }
     await vi.advanceTimersByTimeAsync(3500)
     expect(updates.at(-1)?.modeSupport?.status).toBe('unsupported')
+  })
+  it('does not mask an explicit conflicting lobby queue with the supported-mode cache', async () => {
+    watcher.start(); await vi.advanceTimersByTimeAsync(0)
+    flow = { phase, gameData: { gameId: 123, queue: { id: 2400 }, isCustomGame: null } }
+    lobby = { gameConfig: { queueId: 450, isCustom: false } }
+    await vi.advanceTimersByTimeAsync(3500)
+    expect(updates.at(-1)?.modeSupport?.status).toBe('unknown')
   })
   it('cannot overwrite an immediate WS hero with an older in-flight poll response', async () => {
     watcher.start(); await vi.advanceTimersByTimeAsync(0)

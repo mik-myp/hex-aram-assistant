@@ -194,7 +194,6 @@ const MainWorkspace: React.FC = () => {
         onOpenChange={setCommandOpen}
         heroes={ws.heroes}
         augments={ws.augments}
-        items={ws.items}
         onSelectHero={(hid) => {
           ws.setSelectedHeroId(hid)
           setMainView('heroes')
@@ -203,14 +202,6 @@ const MainWorkspace: React.FC = () => {
         onSelectSetting={(section) => {
           setSettingsSection(section)
           setMainView('settings')
-        }}
-        onCopyItem={async (itemName) => {
-          const res = await window.hexbuddy.copyShopItemText(itemName)
-          ws.showNotice(
-            res.restoredAfterSec > 0
-              ? `✓ 已复制「${itemName}」（${res.restoredAfterSec}秒后自动恢复原剪贴板）`
-              : `✓ 已复制装备「${itemName}」，可在游戏商店 Ctrl+V 搜索`
-          )
         }}
       />
     </div>

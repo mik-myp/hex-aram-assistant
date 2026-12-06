@@ -23,8 +23,10 @@ export const HudPickedAugmentsStrip: React.FC<Props> = ({
       return <button key={id} type="button" aria-label={`移除误识海克斯：${augment.name}`}
         title={`${augment.name} · ${SOURCE_LABELS[source] ?? source} · 点击移除误识`}
         onClick={() => { void window.hexbuddy.removeLiveAugmentPick(id).catch(() => {}) }}
-        className={`overflow-hidden rounded-full border border-white/25 hover:border-rose-300 cursor-pointer ${showNames ? 'inline-flex items-center gap-1 px-1 py-0.5 text-[9px] text-[#F0E6D2]' : 'h-[18px] w-[18px]'}`}>
-        <img src={augment.iconUrl} alt="" className="h-full w-full object-cover" />
+        className={`overflow-hidden rounded-full border border-white/25 hover:border-rose-300 cursor-pointer ${showNames ? 'inline-flex items-center gap-1 px-1 py-0.5 text-[9px] text-[#F0E6D2]' : 'h-[18px] w-[18px] shrink-0'}`}>
+        {augment.iconUrl ? <img src={augment.iconUrl} alt="" className={showNames
+          ? 'h-4 w-4 shrink-0 rounded-full object-cover' : 'h-[18px] w-[18px] shrink-0 object-cover'} />
+          : <span aria-hidden="true" className={`inline-flex shrink-0 items-center justify-center rounded-full bg-[#C8AA6E]/25 text-[#E2C992] ${showNames ? 'h-4 w-4 text-[9px]' : 'h-[18px] w-[18px] text-[10px]'}`}>{augment.name.slice(0, 1)}</span>}
         {showNames && augment.name}
       </button>
     })}
@@ -54,7 +56,8 @@ export const HudAugmentConfirmationBar: React.FC<ConfirmationProps> = ({
         return <button key={id} type="button" title={augment.name}
           onClick={() => { void window.hexbuddy.confirmLiveAugmentPick(id, pending.offerId).catch(() => {}) }}
           className="flex items-center gap-1 rounded-full border border-white/15 px-1.5 py-0.5 text-[10px] text-[#F0E6D2] hover:border-[#0AC8B9] cursor-pointer">
-          <img src={augment.iconUrl} alt="" className="h-4 w-4 rounded-full" />
+          {augment.iconUrl ? <img src={augment.iconUrl} alt="" className="h-4 w-4 shrink-0 rounded-full object-cover" />
+            : <span aria-hidden="true" className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#C8AA6E]/25 text-[9px] text-[#E2C992]">{augment.name.slice(0, 1)}</span>}
           <span className="max-w-16 truncate">{augment.name}</span>
         </button>
       })}

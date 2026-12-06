@@ -54,6 +54,38 @@ describe('automatic item feature indexing', () => {
 })
 
 describe('dynamic item scoring regression fixes', () => {
+  it('lets a non-family indexed augment mechanism change the baseline first item', () => {
+    const bundle = readSeedBundle()
+    const baselineId = '3031'
+    const mechanicItemId = 'mechanic-test-item'
+    const mechanicAugmentId = 'mechanic-test-augment'
+    const baselineItem = { ...bundle.items[baselineId], name: '基础装备', types: ['Damage'], brief: '',
+      fullDesc: '提升攻击力。', totalGold: 3600 }
+    const mechanicItem = { ...bundle.items['3036'], id: mechanicItemId, name: '机制协同装备',
+      types: ['Damage', 'SpellDamage', 'CriticalStrike'], brief: '', fullDesc: '', totalGold: 3600 }
+    bundle.items = { ...bundle.items, [baselineId]: baselineItem, [mechanicItemId]: mechanicItem }
+    bundle.itemConstraints = { ...bundle.itemConstraints, [baselineId]: { purchasable: true, acquisition: 'shop' },
+      [mechanicItemId]: { purchasable: true, acquisition: 'shop', ap: 100, ad: 100, hasCrit: true } }
+    bundle.heroItems['22'] = [[baselineId, 100, 50], [mechanicItemId, 100, 50]]
+    const augment = { ...bundle.augments['1001'], id: mechanicAugmentId, name: '沃格勒特的巫师帽' }
+    expect(AUGMENT_ITEM_FAMILIES.every(family => !family.names.includes(augment.name))).toBe(true)
+    bundle.augments = { ...bundle.augments, [mechanicAugmentId]: augment }
+    const mechanicIndex = buildAugmentMechanicsIndex({ [augment.id]: augment })
+    expect(mechanicIndex[augment.id].statConversion).toBe(1)
+    const scoreFirst = (pickedAugmentIds: string[]) => {
+      const state = makeGameState({ connectionMode: 'live-in-game', myHeroId: '22', pickedAugmentIds })
+      const context = analyzeMatchContext(bundle, state, '22')
+      context.route = { ...context.route, source: 'hero-default', itemIds: [] }
+      context.effectiveStyle = 'AD_CRIT'
+      return scoreDynamicItemPool({ bundle, state, context, style: 'AD_CRIT',
+        candidateIds: [baselineId, mechanicItemId], baselineIds: [baselineId], take: 2 })
+    }
+    expect(itemFitsStyle(bundle, baselineId, 'AD_CRIT', true)).toBe(true)
+    expect(itemFitsStyle(bundle, mechanicItemId, 'AD_CRIT', true)).toBe(true)
+    expect(scoreFirst([])[0]?.itemId).toBe(baselineId)
+    expect(scoreFirst([augment.id])[0]?.itemId).toBe(mechanicItemId)
+  })
+
   it('forces quest/prismatic items out even when stored seed constraints claim they are purchasable', () => {
     const bundle = readSeedBundle()
     const state = makeGameState({ myHeroId: '517' })

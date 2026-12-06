@@ -5,7 +5,7 @@ import { computeGameAugmentCardBoxesForCount } from '../src/shared/layoutGeometr
 import { HudSpatialBadgesLayer } from '../src/renderer/src/features/hud/components/HudSpatialBadgesLayer'
 import { HudFountainBuyNowRow } from '../src/renderer/src/features/hud/components/HudFountainBuyNowRow'
 import { HudTopControlBar } from '../src/renderer/src/features/hud/components/HudTopControlBar'
-import { shopItemCopyTip } from '../src/shared/shopSearch'
+import { shopItemSearchLabel } from '../src/shared/shopSearch'
 import type { AugmentMeta, GameLiveState } from '../src/shared/types'
 import type { FountainShoppingPlan, HeroMeta, ItemMeta, TacticalAdvice } from '../src/shared/types'
 
@@ -98,6 +98,27 @@ describe('HUD spatial badge positioning', () => {
     }))
     expect(markup).toContain('data-hud-role="champ-select-brief"')
     expect(markup).toContain('艾希')
+    for (const [viewportW, viewportH] of [[1280, 720], [1600, 900], [1920, 1080], [200, 300]]) {
+      const scale = viewportW / 1920
+      const bounds = { x: 0, y: 0, width: viewportW, height: viewportH }
+      const sizedMarkup = renderToStaticMarkup(React.createElement(HudSpatialBadgesLayer, {
+        isChampSelect: true, enableBenchBadges: true, hasThreePick: false, enableThreePickBadges: true,
+        benchList: [], heroes: { '22': hero }, augments: {}, gameState, advice: null,
+        viewportW, viewportH, offsetX: 0, offsetY: 0, userHudScale: 1, hudUiScale: scale,
+        badgeAtBottom: false, opacityMode: 'glass', densityMode: 'compact', clientEffective: bounds,
+        cardBoxes: computeGameAugmentCardBoxesForCount(viewportW, viewportH, 3),
+        onRescan: () => {}, enterInteractive: () => {}, leaveInteractive: () => {}
+      }))
+      const card = sizedMarkup.match(/<div data-hud-role="champ-select-brief"[^>]*>/)?.[0] ?? ''
+      const style = card.match(/style="([^"]+)"/)?.[1] ?? ''
+      const left = Number(style.match(/left:([\d.]+)px/)?.[1])
+      const width = Number(style.match(/width:([\d.]+)px/)?.[1])
+      const cardScale = Number(style.match(/scale\(([\d.]+)\)/)?.[1])
+      expect(cardScale).toBeGreaterThanOrEqual(0.88)
+      expect(cardScale).toBeLessThanOrEqual(1.25)
+      expect(left).toBeGreaterThanOrEqual(0)
+      expect(left + width * cardScale).toBeLessThanOrEqual(viewportW)
+    }
   })
 
   it('renders both identical Deathcap components without duplicate React keys', () => {
@@ -114,12 +135,11 @@ describe('HUD spatial badge positioning', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     try {
       const markup = renderToStaticMarkup(React.createElement(HudFountainBuyNowRow, {
-        advice, items: { '3089': item('3089', '灭世者的死亡之帽'), '1058': item('1058', '无用大棒') },
-        onCopyShopItemName: () => {}
+        advice, items: { '3089': item('3089', '灭世者的死亡之帽'), '1058': item('1058', '无用大棒') }
       }))
       expect(markup).toContain('回城可买')
       expect((markup.match(/无用大棒/g) ?? []).length).toBeGreaterThanOrEqual(2)
-      expect((markup.match(/<button/g) ?? [])).toHaveLength(2)
+      expect((markup.match(/<button/g) ?? [])).toHaveLength(0)
       expect(markup).toContain('无用大棒 · wydb')
       expect(error).not.toHaveBeenCalled()
     } finally {
@@ -150,8 +170,8 @@ describe('HUD spatial badge positioning', () => {
       items={{ '3031': item('3031', '无尽之刃'), '1038': item('1038', '暴风之剑') }} advice={advice} isChampSelect={false} isSimulator={false}
       canShowShoppingDrawer={true} showShoppingDrawer={false} onToggleShoppingDrawer={() => {}}
       hoveredBar={false} topBarCenterX={640} topBarTopPx={8} hudUiScale={1.3} maxPanelHeight={500}
-      opacityMode="glass" ocrBusy={false} onManualOcr={() => {}} actionError={null} copiedItemTip={null}
-      enterInteractive={() => {}} leaveInteractive={() => {}} onCopyShopItemName={() => {}} {...overrides} />)
+      opacityMode="glass" ocrBusy={false} onManualOcr={() => {}} actionError={null}
+      enterInteractive={() => {}} leaveInteractive={() => {}} {...overrides} />)
   }
   it('WIN-P1-1 shows no manual augment entry, typing field or confirmation strip even with pending picks', () => {
     for (const gameState of [state(), { ...state(), pickedAugmentIds: [] }, {
@@ -163,25 +183,23 @@ describe('HUD spatial badge positioning', () => {
       expect(markup).toContain('data-hud-role="top-capsule" data-hud-capture-mask="1"')
     }
   })
-  it('WIN-P1-2 renders copy feedback under the capsule with a closed drawer and displays search initials', () => {
-    const tip = shopItemCopyTip('暴风之剑')
-    expect(tip).toBe('✓ 已复制「暴风之剑」· 商店若不能粘贴可直接输入 bfzj')
-    const markup = renderTop({ copiedItemTip: tip })
-    expect(markup).toContain(`role="status"`)
-    expect(markup).toContain(tip)
-    expect(markup).not.toContain('data-hud-role="shopping-panel"')
-    expect(markup).toMatch(/· [a-z]{2,}/)
-    expect(markup.indexOf('role="status"')).toBeGreaterThan(markup.indexOf('data-hud-role="top-capsule"'))
-    const expanded = renderTop({ showShoppingDrawer: true, copiedItemTip: tip })
+  it('WIN-P1-2 keeps pinyin search labels on noninteractive equipment cards without clipboard feedback', () => {
+    expect(shopItemSearchLabel('暴风之剑')).toBe('暴风之剑 · bfzj')
+    const markup = renderTop()
+    expect(markup).toContain('暴风之剑 · bfzj')
+    expect(markup).not.toContain('已复制')
+    expect(markup).not.toContain('role="status"')
+    const expanded = renderTop({ showShoppingDrawer: true })
     expect(expanded).toContain('data-hud-role="shopping-panel" data-hud-capture-mask="1"')
-    expect((expanded.match(/role="status"/g) ?? [])).toHaveLength(1)
+    expect(expanded).toContain('暴风之剑 · bfzj')
+    expect(expanded).not.toContain('已复制')
   })
   it('WIN-P0-2 moves the capsule to right:12px and suppresses drawer and toast on any active offer', () => {
     const base = state()
     for (const offer of [{ ...base, candidateAugmentIds: ['1048'] }, {
       ...base, cardSlots: [{ augmentId: '1048', slotIndex: 0 as const, xRatio: 0.3, yRatio: 0.4 }]
     }, { ...base, augmentSelection: { ...base.augmentSelection!, phase: 'offered' as const } }]) {
-      const markup = renderTop({ gameState: offer, showShoppingDrawer: true, copiedItemTip: 'copied' })
+      const markup = renderTop({ gameState: offer, showShoppingDrawer: true })
       expect(markup).toContain('right:12px;top:8px')
       expect(markup).not.toContain('data-hud-role="shopping-panel"')
       expect(markup).not.toContain('role="status"')

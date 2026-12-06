@@ -49,6 +49,8 @@ export function useHudHitRegions(onHostResize: (size: { w: number; h: number }) 
       }
     }
 
+    const syncHostSize = (): void => onHostResize({ w: window.innerWidth, h: window.innerHeight })
+
     const scheduleSync = (): void => {
       if (rafId) return
       rafId = window.requestAnimationFrame(() => {
@@ -58,15 +60,19 @@ export function useHudHitRegions(onHostResize: (size: { w: number; h: number }) 
     }
 
     const onResize = (): void => {
-      onHostResize({ w: window.innerWidth, h: window.innerHeight })
+      syncHostSize()
       scheduleSync()
     }
     const mo = new MutationObserver(scheduleSync)
     mo.observe(document.body, { childList: true, subtree: true, attributes: true })
-    const ro = new ResizeObserver(scheduleSync)
+    const ro = new ResizeObserver(() => {
+      syncHostSize()
+      scheduleSync()
+    })
     ro.observe(document.body)
     const periodicTimer = window.setInterval(syncHudRects, 350)
     window.addEventListener('resize', onResize)
+    syncHostSize()
     scheduleSync()
 
     return () => {

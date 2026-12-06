@@ -100,6 +100,17 @@ describe('current-match mode admission', () => {
     expect(assessChampSelectModeWithFallback({ ...evidence(), phase: 'ChampSelect', queueId: 0, customGame: null }, lobby, 123, now).status).toBe('supported')
     expect(assessChampSelectModeWithFallback(null, { ...lobby!, observedAt: now - 15_001 }, 123, now).status).toBe('unknown')
   })
+  it('allows a caller-specified 60-second cached lobby evidence window', () => {
+    const lobby = parseLobbyMode({ gameConfig: { queueId: 2400, isCustom: false } }, now - 59_000)
+    const incomplete = { ...evidence(), phase: 'ChampSelect', queueId: 0, customGame: null }
+    expect(assessChampSelectModeWithFallback(incomplete, lobby, 123, now, 60_000).status).toBe('supported')
+    expect(assessChampSelectModeWithFallback(incomplete,
+      { ...lobby!, observedAt: now - 60_000 }, 123, now, 60_000).status).toBe('supported')
+    expect(assessChampSelectModeWithFallback(incomplete,
+      { ...lobby!, observedAt: now - 60_001 }, 123, now, 60_000).status).toBe('unknown')
+    expect(assessChampSelectModeWithFallback({ ...evidence(450), phase: 'ChampSelect' }, lobby, 123, now, 60_000)
+      .status).toBe('unsupported')
+  })
   it('accepts queue 2400 when champ-select omits only the custom flag unless lobby conflicts', () => {
     const flow = { ...evidence(), phase: 'ChampSelect', customGame: null }
     const lobby = parseLobbyMode({ gameConfig: { queueId: 2400, isCustom: false } }, now)
@@ -114,6 +125,11 @@ describe('current-match mode admission', () => {
     const lobby = parseLobbyMode({ gameConfig: { queueId: 2400, isCustom: false } }, now)
     expect(assessChampSelectModeWithFallback({ ...evidence(450), phase: 'ChampSelect' }, lobby, 123, now).status).toBe('unsupported')
     expect(assessChampSelectModeWithFallback({ ...evidence(), phase: 'ChampSelect', customGame: true }, lobby, 123, now).status).toBe('unsupported')
+  })
+  it('rejects an explicit non-Mayhem queue even when the custom-game flag is missing', () => {
+    const lobby = parseLobbyMode({ gameConfig: { queueId: 2400, isCustom: false } }, now)
+    const conflictingFlow = { ...evidence(450), phase: 'ChampSelect', customGame: null }
+    expect(assessChampSelectModeWithFallback(conflictingFlow, lobby, 123, now, 60_000).status).toBe('unsupported')
   })
   it.each([undefined, 0, null, '0'])('WIN-P0-3 admits CN champion select with session gameId=%s', gameId => {
     const current = { ...evidence(), phase: 'ChampSelect' }

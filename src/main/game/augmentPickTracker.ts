@@ -136,14 +136,14 @@ export function rememberAutoInferredPick(
 
 export function retractOverlappingAutoPick(
   state: GameLiveState, tracker: PickTrackerState, candidateIds: readonly string[], milestone: number, now: number
-): GameLiveState {
+): { state: GameLiveState; retracted: boolean } {
   const last = tracker.lastAutoInferredPick
   if (!last || last.source === 'user-confirmed' || last.milestone !== milestone || now - last.at > 12_000 ||
-      !candidateIds.some(id => last.candidateIds.includes(id))) return state
+      !candidateIds.some(id => last.candidateIds.includes(id))) return { state, retracted: false }
   const record = state.pickedAugments?.find(row => row.augmentId === last.augmentId)
-  if (record?.source !== 'auto-inferred' || record.milestone !== milestone) return state
-  return { ...state, pickedAugmentIds: state.pickedAugmentIds.filter(id => id !== last.augmentId),
-    pickedAugments: state.pickedAugments?.filter(row => row.augmentId !== last.augmentId) }
+  if (record?.source !== 'auto-inferred' || record.milestone !== milestone) return { state, retracted: false }
+  return { state: { ...state, pickedAugmentIds: state.pickedAugmentIds.filter(id => id !== last.augmentId),
+    pickedAugments: state.pickedAugments?.filter(row => row.augmentId !== last.augmentId) }, retracted: true }
 }
 export function applyTrackedPick(state: GameLiveState, record: PickedAugmentRecord): GameLiveState {
   if (state.pickedAugmentIds.includes(record.augmentId) || state.pickedAugmentIds.length >= 6) return state
