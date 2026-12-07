@@ -12,6 +12,7 @@ import { RateLimiter } from '../src/rateLimiter.ts'
 import { createCnStatsServer } from '../src/server.ts'
 import { matchHash, validateMatch } from '../src/validator.ts'
 import { clientId, fixture } from './fixtures.ts'
+import type { OverlaySummary } from '../src/types.ts'
 
 let directory: string, base: string, service: ReturnType<typeof createCnStatsServer>
 beforeEach(async () => {
@@ -26,8 +27,10 @@ beforeEach(async () => {
 afterEach(async () => { await service.close(); await rm(directory, { recursive: true, force: true }) })
 function post(payload: unknown, ip = '192.0.2.1', client = clientId) {
   return fetch(`${base}/api/v1/matches/ingest`, { method: 'POST', headers: { 'Content-Type': 'application/json',
-    'X-HexBuddy-Client': client, 'X-Real-IP': ip }, body: JSON.stringify(payload) })
+    'X-HexBuddy-Client': client, 'X-Real-IP': ip }, body: JSON.stringify(payload), signal: AbortSignal.timeout(5000) })
 }
+const getStats = (name: string, options: RequestInit = {}) => fetch(`${base}/api/v1/stats/${name}`,
+  { ...options, signal: AbortSignal.timeout(5000) })
 describe('isolated CN stats HTTP, SQLite, quotas and aggregation', () => {
   it('inserts once, returns idempotent duplicates across player perspectives, and persists WAL counts', async () => {
     const match = fixture()
@@ -198,10 +201,79 @@ describe('isolated CN stats HTTP, SQLite, quotas and aggregation', () => {
     await aggregate(service.db, join(directory, 'stats'))
     const previous = await readFile(join(directory, 'stats/latest.json'))
     const compressed = await readFile(join(directory, 'stats/latest.json.gz'))
+    const summary = await readFile(join(directory, 'stats/summary.json'))
+    const summaryGz = await readFile(join(directory, 'stats/summary.json.gz'))
     ingest(service.db, fixture(1), clientId)
     await assert.rejects(aggregate(service.db, join(directory, 'stats'), () => true), /cancelled/)
     assert.deepEqual(await readFile(join(directory, 'stats/latest.json')), previous)
     assert.deepEqual(await readFile(join(directory, 'stats/latest.json.gz')), compressed)
-    assert.deepEqual((await readdir(join(directory, 'stats/16.23'))).sort(), ['cn-overlay.json', 'cn-overlay.json.gz'])
+    assert.deepEqual(await readFile(join(directory, 'stats/summary.json')), summary)
+    assert.deepEqual(await readFile(join(directory, 'stats/summary.json.gz')), summaryGz)
+    assert.deepEqual(await readFile(join(directory, 'stats/16.23/summary.json')), summary)
+    assert.deepEqual((await readdir(join(directory, 'stats/16.23'))).sort(),
+      ['cn-overlay.json', 'cn-overlay.json.gz', 'summary.json', 'summary.json.gz'])
+  })
+  it('publishes exact streaming summary counts at the item=5, pair=20 and stage=30 boundaries', async () => {
+    let inserted = 0
+    for (const count of [4, 5, 19, 20, 29, 30]) {
+      while (inserted < count) ingest(service.db, fixture(inserted++), clientId)
+      await service.runAggregation()
+      const summary: OverlaySummary = JSON.parse(await readFile(join(directory, 'stats/summary.json'), 'utf8'))
+      assert.deepEqual(summary, { schemaVersion: 1, patch: '16.23', generatedAt: summary.generatedAt,
+        matchesCount: count, playerSamples: count * 10, coveredHeroes: 10,
+        qualifiedAugmentStages: count >= 30 ? 40 : 0, qualifiedAugmentCombos: count >= 20 ? 60 : 0,
+        qualifiedAugmentItems: count >= 5 ? 120 : 0 })
+      assert.deepEqual(JSON.parse(await readFile(join(directory, 'stats/16.23/summary.json'), 'utf8')), summary)
+      for (const name of ['summary.json.gz', join('16.23', 'summary.json.gz')]) {
+        assert.deepEqual(JSON.parse(gunzipSync(await readFile(join(directory, 'stats', name))).toString()), summary)
+      }
+    }
+  })
+  it('serves latest and versioned summaries with GET/HEAD, gzip, representation ETags and 304', async () => {
+    for (let i = 0; i < 30; i++) ingest(service.db, fixture(i), clientId)
+    ingest(service.db, fixture(31, '16.22'), clientId)
+    await service.runAggregation()
+    const identity = await getStats('summary.json', { headers: { 'Accept-Encoding': 'identity' } })
+    assert.equal(identity.status, 200)
+    const summary = await identity.json()
+    assert.equal(summary.matchesCount, 30)
+    assert.equal(identity.headers.get('content-encoding'), null)
+    assert.equal(identity.headers.get('cache-control'), 'public, max-age=300')
+    assert.equal(identity.headers.get('content-type'), 'application/json; charset=utf-8')
+    assert.equal(identity.headers.get('x-content-type-options'), 'nosniff')
+    assert.equal(identity.headers.get('vary'), 'Accept-Encoding')
+    const gzip = await getStats('summary.json', { headers: { 'Accept-Encoding': 'gzip' } })
+    assert.equal(gzip.headers.get('content-encoding'), 'gzip')
+    assert.notEqual(gzip.headers.get('etag'), identity.headers.get('etag'))
+    assert.deepEqual(await gzip.json(), summary)
+    console.log('SUMMARY_HTTP_EVIDENCE', JSON.stringify({ summary, headers: Object.fromEntries(
+      ['Content-Type', 'Content-Encoding', 'Cache-Control', 'ETag'].map(key => [key, gzip.headers.get(key)])) }))
+    for (const name of ['summary.json', '16.23/summary.json']) {
+      for (const encoding of ['identity', 'gzip']) {
+        const original = encoding === 'gzip' ? gzip : identity
+        const head = await getStats(name, { method: 'HEAD', headers: { 'Accept-Encoding': encoding } })
+        assert.equal(head.status, 200)
+        assert.equal(await head.text(), '')
+        assert.equal(head.headers.get('content-length'), original.headers.get('content-length'))
+        assert.equal(head.headers.get('etag'), original.headers.get('etag'))
+        const cached = await getStats(name, { headers: { 'Accept-Encoding': encoding,
+          'If-None-Match': `"unrelated", W/${original.headers.get('etag')}` } })
+        assert.equal(cached.status, 304)
+        assert.equal(cached.headers.get('cache-control'), 'public, max-age=300')
+        assert.equal(await cached.text(), '')
+      }
+    }
+    assert.equal((await (await getStats('16.22/summary.json')).json()).matchesCount, 1)
+    assert.equal((await getStats('summary.json', { headers: { 'Accept-Encoding': 'gzip;q=0' } }))
+      .headers.get('content-encoding'), null)
+    const weightedGzip = await getStats('summary.json', { headers: { 'Accept-Encoding': 'br, gzip;q=0.5' } })
+    assert.equal(weightedGzip.headers.get('content-encoding'), 'gzip')
+    assert.deepEqual(await weightedGzip.json(), summary)
+  })
+  it('returns 404 before aggregation and for invalid summary paths, and 405 for writes', async () => {
+    for (const name of ['summary.json', '16.23/summary.json', '16.23.1/summary.json', '16.23/summary.json.gz',
+      '%2e%2e/matches.db', '16.23%5csummary.json']) assert.equal((await getStats(name)).status, 404)
+    assert.equal((await getStats('summary.json', { method: 'HEAD' })).status, 404)
+    assert.equal((await getStats('summary.json', { method: 'POST' })).status, 405)
   })
 })

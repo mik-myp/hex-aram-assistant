@@ -70,6 +70,27 @@ describe('background overlay cache, startup and consent boundaries', () => {
     expect(s.log).toHaveBeenCalledWith('dns')
     expect(JSON.stringify(s.log.mock.calls)).not.toContain('private.example')
   })
+  it('retains the adjacent cached prior below ten new-patch matches, then switches at ten', async () => {
+    await setup()
+    const client = new CnOverlayClient(paths.directory, vi.fn()), previous = cnOverlay('16.23')
+    previous.matchesCount = 100; previous.playerSamples = 1000
+    const incoming = cnOverlay('16.24')
+    incoming.matchesCount = 9; incoming.playerSamples = 90
+    incoming.heroes = {}; incoming.heroAugments = {}; incoming.heroItems = {}; incoming.heroBoots = {}
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(JSON.stringify(previous), { headers: { ETag: '"old"' } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(incoming), { headers: { ETag: '"new-nine"' } }))
+    vi.stubGlobal('fetch', fetcher)
+    expect(await client.refresh('https://stats.example.com', () => true, false, true)).toBe(true)
+    expect(await client.refresh('https://stats.example.com', () => true, false, true)).toBe(false)
+    expect(client.overlay?.patch).toBe('16.23')
+    expect(JSON.parse(await readFile(join(paths.directory, 'cn-overlay.json'), 'utf8')).patch).toBe('16.23')
+    incoming.matchesCount = 10; incoming.playerSamples = 100
+    fetcher.mockResolvedValueOnce(new Response(JSON.stringify(incoming), { headers: { ETag: '"new-ten"' } }))
+    expect(await client.refresh('https://stats.example.com', () => true, false, true)).toBe(true)
+    expect(client.overlay?.patch).toBe('16.24')
+    expect(fetcher.mock.calls[2][1]?.headers).toEqual({ 'If-None-Match': '"old"' })
+    expect(JSON.parse(await readFile(join(paths.directory, 'cn-overlay-meta.json'), 'utf8')).etag).toBe('"new-ten"')
+  })
   it('retries a failed overlay after five minutes instead of applying the normal thirty-minute interval', async () => {
     const s = await setup(), client = new CnOverlayClient(paths.directory, () => {})
     vi.useFakeTimers()

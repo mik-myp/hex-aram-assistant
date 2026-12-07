@@ -11,7 +11,7 @@ import { makeGameState, readSeedBundle } from './helpers/regressionFixtures'
 import { cnOverlay } from './helpers/cnStatsFixtures'
 
 describe('CN empirical Bayes fusion and recommendation consumers', () => {
-  it('returns the identical base on patch mismatch, null, fewer than ten matches, or a different cohort', () => {
+  it('returns the identical base on ineligible policy or a high-dimensional policy with no eligible rows', () => {
     const base = readSeedBundle()
     expect(mergeCnOverlayIntoBundle(base, null)).toBe(base)
     expect(mergeCnOverlayIntoBundle(base, cnOverlay('16.22'))).toBe(base)
@@ -35,7 +35,7 @@ describe('CN empirical Bayes fusion and recommendation consumers', () => {
     expect(bundle.heroAugmentStages?.['22']?.['4']?.some(row => row[0] === '1048')).toBe(false)
     expect(base.heroAugmentStages).toBeUndefined()
   })
-  it.each([[1000, 1000, 2.8], [1000, 0, -2]] as const)('uses CN pairs at 100+ samples and clamps the combo bucket (%i/%i)', (games, wins, expected) => {
+  it.each([[1000, 1000, 2.8], [1000, 0, -2]] as const)('uses CN pairs at 100+ effective samples and clamps the combo bucket (%i/%i)', (games, wins, expected) => {
     const base = readSeedBundle(), overlay = cnOverlay()
     base.heroes['22'] = { ...base.heroes['22'], smoothedWinRate: 0.5 }
     overlay.heroAugmentCombos = { '22': [{ augmentIds: ['1048', '1205'], games, wins }] }
@@ -43,11 +43,11 @@ describe('CN empirical Bayes fusion and recommendation consumers', () => {
     const state = makeGameState({ myHeroId: '22', pickedAugmentIds: ['1048'] }), ctx = analyzeMatchContext(bundle, state, '22')
     const result = scoreFactors(bundle, state, ctx, bundle.augments['1205'], 50, false)
     expect(result.buckets.combo).toBe(expected)
-    expect(result.factors.some(f => f.reason.includes(`国服实测组合（${games}场`))).toBe(true)
-    overlay.heroAugmentCombos['22'][0].games = 99
-    overlay.heroAugmentCombos['22'][0].wins = 50
+    expect(result.factors.some(f => f.reason.includes(`国服融合组合（${games * 2}加权样本`))).toBe(true)
+    overlay.heroAugmentCombos['22'][0].games = 49
+    overlay.heroAugmentCombos['22'][0].wins = 25
     const cold = mergeCnOverlayIntoBundle(base, overlay)
-    expect(scoreFactors(cold, state, ctx, cold.augments['1205'], 50, false).factors.some(f => f.reason.includes('国服实测组合'))).toBe(false)
+    expect(scoreFactors(cold, state, ctx, cold.augments['1205'], 50, false).factors.some(f => f.reason.includes('国服融合组合'))).toBe(false)
   })
   it('fills top-two real boots and every existing build path and labels the planner', () => {
     const base = readSeedBundle(), overlay = cnOverlay()

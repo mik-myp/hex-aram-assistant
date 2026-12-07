@@ -67,13 +67,16 @@ export function createCnStatsServer(config: Config) {
     }
     const name = url.pathname.slice('/api/v1/stats/'.length)
     if (!url.pathname.startsWith('/api/v1/stats/') ||
-      !(name === 'latest.json' || /^\d{2}\.\d{1,2}\/cn-overlay\.json$/.test(name))) throw new HttpError(404)
-    const useGzip = /(?:^|,)\s*gzip(?:\s*;\s*q=(?!0(?:\D|$))[\d.]+)?\s*(?:,|$)/i.test(req.headers['accept-encoding'] ?? '')
+      !(name === 'latest.json' || name === 'summary.json' || /^\d{2}\.\d{1,2}\/(?:cn-overlay|summary)\.json$/.test(name))) throw new HttpError(404)
+    const useGzip = (req.headers['accept-encoding'] ?? '').split(',').some(encoding => {
+      const match = encoding.trim().match(/^gzip(?:\s*;\s*q=(0(?:\.\d{1,3})?|1(?:\.0{1,3})?))?$/i)
+      return Boolean(match && Number(match[1] ?? 1) > 0)
+    })
     let bytes: Buffer
     try { bytes = await readFile(join(config.outDir, `${name}${useGzip ? '.gz' : ''}`)) } catch { throw new HttpError(404) }
     const etag = `"${createHash('sha256').update(bytes).digest('hex')}"`
     res.setHeader('ETag', etag)
-    res.setHeader('Cache-Control', 'public, max-age=1800')
+    res.setHeader('Cache-Control', `public, max-age=${name.endsWith('summary.json') ? 300 : 1800}`)
     res.setHeader('Vary', 'Accept-Encoding')
     res.setHeader('Content-Type', 'application/json; charset=utf-8')
     res.setHeader('X-Content-Type-Options', 'nosniff')

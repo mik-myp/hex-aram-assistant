@@ -1,0 +1,139 @@
+name: Inspect seed data and propose catalog sync
+
+on:
+  schedule:
+    - cron: '0 3 * * 2,5'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: sync-seed-data
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      NPM_CONFIG_REGISTRY: https://registry.npmjs.org/
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Setup Node.js 24 LTS
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - name: Setup pnpm from packageManager
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          cache: true
+
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile --registry=https://registry.npmjs.org
+
+      - name: Fetch seed and synchronize the standalone catalog
+        run: |
+          pnpm fetch-seed
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm sync:cn-catalog
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Detect substantive changes and prepare review body
+        id: changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          git status --porcelain resources/seed-data server/cn-stats/data/item-catalog.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $script = @'
+          import { execFileSync } from 'node:child_process';
+          import { readFileSync, writeFileSync, appendFileSync } from 'node:fs';
+          import { join } from 'node:path';
+          import { isDeepStrictEqual } from 'node:util';
+          const seed = join('resources', 'seed-data', 'seed-bundle.json');
+          const catalog = join('server', 'cn-stats', 'data', 'item-catalog.json');
+          const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).trim();
+          const read = name => JSON.parse(readFileSync(name, 'utf8'));
+          const old = (name, ref = 'HEAD') => {
+            const file = name.replace(/\\/g, '/');
+            return git('ls-tree', ref, '--', file) ? JSON.parse(git('show', ref + ':' + file)) : null;
+          };
+          const comparable = (name, value) => {
+            if (value && name.replace(/\\/g, '/') === 'resources/seed-data/seed-bundle.json') delete value.meta.syncedAt;
+            return value;
+          };
+          const openPr = execFileSync('gh', ['pr', 'list', '--head', 'chore/sync-seed-data', '--base', 'main',
+            '--state', 'open', '--json', 'number', '--jq', '.[0].number'], { encoding: 'utf8' }).trim();
+          if (openPr) git('fetch', 'origin', 'refs/heads/chore/sync-seed-data:refs/remotes/origin/chore/sync-seed-data');
+          const baseline = openPr ? 'origin/chore/sync-seed-data' : 'HEAD';
+          const paths = git('diff', baseline, '--name-only', '--', 'resources/seed-data', catalog).split(/\r?\n/).filter(Boolean);
+          const changed = paths.some(name => !isDeepStrictEqual(comparable(name, old(name, baseline)), comparable(name, read(name))));
+          appendFileSync(process.env.GITHUB_OUTPUT, `changed=${changed}\n`);
+          const before = old(seed), after = read(seed);
+          const line = (label, a, b) => `| ${label} | ${a} | ${b} |`;
+          const body = ['自动巡检发现种子或独立服务端装备目录有实质变更。', '',
+            '| 指标 | main | 巡检结果 |', '| --- | --- | --- |',
+            line('补丁', before.meta.patch, after.meta.patch), line('seq', before.meta.seq, after.meta.seq),
+            ...['heroes', 'augments', 'items'].map(key => line(key, Object.keys(before[key]).length, Object.keys(after[key]).length)),
+            line('服务端鞋子', old(catalog).boots.length, read(catalog).boots.length),
+            line('服务端成装', old(catalog).completedItems.length, read(catalog).completedItems.length), '',
+            '门禁：pnpm check、pnpm build、独立服务端测试以及提交钩子 pnpm check:win。',
+            'GITHUB_TOKEN 创建或更新的 PR 不会自动触发其他工作流；合并前请手动运行 Verify Windows desktop 校验该分支。',
+            '仅更新 chore/sync-seed-data 分支，请人工审核后合并；不发布版本。'];
+          writeFileSync(join(process.env.RUNNER_TEMP, 'sync-seed-pr.md'), body.join('\n'));
+          '@
+          node --input-type=module -e $script
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Architecture, types and all regression tests
+        if: steps.changes.outputs.changed == 'true'
+        run: pnpm check
+
+      - name: Production build
+        if: steps.changes.outputs.changed == 'true'
+        run: pnpm build
+
+      - name: Isolated CN statistics service tests
+        if: steps.changes.outputs.changed == 'true'
+        run: pnpm --dir server/cn-stats test
+
+      - name: Propose or update the fixed review branch
+        if: steps.changes.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $branch = 'chore/sync-seed-data'
+          $remote = git ls-remote --heads origin "refs/heads/$branch"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $expected = if ($remote) { ($remote -split '\s+')[0] } else { '' }
+          git switch -c $branch
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- resources/seed-data server/cn-stats/data/item-catalog.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git commit -m 'chore(sync): refresh seed snapshot and CN item catalog'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git push "--force-with-lease=refs/heads/${branch}:$expected" origin "HEAD:refs/heads/$branch"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $pr = gh pr list --head $branch --base main --state open --json number --jq '.[0].number'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $body = Join-Path $env:RUNNER_TEMP 'sync-seed-pr.md'
+          if ($pr) {
+            gh pr edit $pr --title 'chore(sync): 同步补丁种子与国服装备目录' --body-file $body
+          } else {
+            gh pr create --draft --head $branch --base main --title 'chore(sync): 同步补丁种子与国服装备目录' --body-file $body
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

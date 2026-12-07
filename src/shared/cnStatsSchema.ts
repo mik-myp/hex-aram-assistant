@@ -1,4 +1,4 @@
-import type { CnStatsOverlay, SanitizedMayhemMatch, SanitizedParticipant } from './cnStatsTypes'
+import type { CnStatsOverlay, CnStatsSummary, SanitizedMayhemMatch, SanitizedParticipant } from './cnStatsTypes'
 
 export const cnRecord = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v)
 export const cnId = (v: unknown): v is string => typeof v === 'string' && /^[1-9]\d{0,6}$/.test(v)
@@ -7,6 +7,23 @@ const patch = (v: unknown): v is string => typeof v === 'string' && /^\d{2}\.\d{
 const exact = (v: Record<string, unknown>, keys: string[]) => Object.keys(v).length === keys.length && keys.every(k => Object.hasOwn(v, k))
 const ids = (v: unknown, max: number): v is string[] => Array.isArray(v) && v.length <= max && v.every(cnId)
 const counts = (games: unknown, wins: unknown, max = Number.MAX_SAFE_INTEGER) => uint(games) && uint(wins) && wins <= games && games <= max
+
+/** Exact aggregate-only contract: unknown fields (including PII) fail closed. */
+export function parseCnStatsSummary(v: unknown): CnStatsSummary | null {
+  if (!cnRecord(v) || !exact(v, ['schemaVersion', 'patch', 'generatedAt', 'matchesCount', 'playerSamples',
+    'coveredHeroes', 'qualifiedAugmentStages', 'qualifiedAugmentCombos', 'qualifiedAugmentItems']) ||
+    v.schemaVersion !== 1 || !patch(v.patch) || typeof v.generatedAt !== 'string' ||
+    !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(v.generatedAt) ||
+    !Number.isFinite(Date.parse(v.generatedAt)) || new Date(v.generatedAt).toISOString() !== v.generatedAt ||
+    !uint(v.matchesCount) || v.matchesCount > 100_000_000 || !uint(v.playerSamples) || v.playerSamples !== v.matchesCount * 10 ||
+    !uint(v.coveredHeroes) || v.coveredHeroes > Math.min(1000, v.playerSamples) ||
+    !uint(v.qualifiedAugmentStages) || v.qualifiedAugmentStages > Math.floor(v.playerSamples * 4 / 30) ||
+    !uint(v.qualifiedAugmentCombos) || v.qualifiedAugmentCombos > Math.floor(v.playerSamples * 15 / 20) ||
+    !uint(v.qualifiedAugmentItems) || v.qualifiedAugmentItems > Math.floor(v.playerSamples * 36 / 5)) return null
+  return { schemaVersion: 1, patch: v.patch, generatedAt: v.generatedAt, matchesCount: v.matchesCount,
+    playerSamples: v.playerSamples, coveredHeroes: v.coveredHeroes, qualifiedAugmentStages: v.qualifiedAugmentStages,
+    qualifiedAugmentCombos: v.qualifiedAugmentCombos, qualifiedAugmentItems: v.qualifiedAugmentItems }
+}
 
 export function validCnParticipant(v: unknown): v is SanitizedParticipant {
   return cnRecord(v) && exact(v, ['teamId', 'championId', 'win', 'spells', 'items', 'augments']) &&

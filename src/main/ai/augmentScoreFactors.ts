@@ -24,10 +24,10 @@ export function scoreFactors(bundle: SeedBundle, state: GameLiveState, ctx: Glob
   if (observed) {
     const prior = ctx.myHero?.smoothedWinRate ?? baseline / 100
     const wr = smoothWinRate(observed.wins, observed.games, prior, 200)
-    const label = bundle.componentSources?.[`cn-pair:${ctx.myHero?.id}:${[...observed.augmentIds].sort().join('_')}`]
-      ? '国服实测组合' : '同英雄观测组合'
+    const fused = Boolean(bundle.componentSources?.[`cn-pair:${ctx.myHero?.id}:${[...observed.augmentIds].sort().join('_')}`])
+    const label = fused ? '国服融合组合' : '同英雄观测组合'
     add('combo', clamp((wr - prior) * 45, -2, 2.8),
-      `${label}（${observed.games}场 · ${(wr * 100).toFixed(1)}%胜率）；相关关系不代表选择收益`, '组合观测参考', 88)
+      `${label}（${observed.games}${fused ? '加权样本' : '场'} · ${(wr * 100).toFixed(1)}%胜率）；相关关系不代表选择收益`, '组合观测参考', 88)
     comboName = '已观测组合'
     comboPartnerName = bundle.augments[observed.augmentIds.find(id => id !== meta.id && state.pickedAugmentIds.includes(id)) ?? '']?.name
   } else {

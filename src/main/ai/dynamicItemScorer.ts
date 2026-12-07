@@ -1,6 +1,7 @@
 import type { DynamicBuildStep, EffectiveBuildStyle, GameLiveState, SeedBundle } from '@shared/types'
 import type { GlobalMatchContext } from './matchContext'
-import { AUGMENT_MECHANICS, buildAugmentMechanicsIndex, type AugmentMechanic, type AugmentMechanicsIndex } from './augmentMechanicsIndex'
+import { AUGMENT_MECHANICS, buildAugmentMechanicsIndex,
+  type AugmentMechanic, type AugmentMechanicsIndex } from './augmentMechanicsIndex'
 import { buildItemFeatureIndex, type ItemFeature, type ItemFeatureVector } from './itemFeatureIndex'
 import { itemFitsStyle } from '../data/boundItemSelection'
 import { canRecommendItem, completedItemIds } from './itemConstraints'
@@ -33,7 +34,8 @@ const LINKS: FeatureLinks = {
   abilityHaste: { haste: 0.8, mana: 0.15 }, sheenWeave: { sheen: 1, ad: 0.3, ap: 0.25 },
   resistScale: { armor: 0.55, mr: 0.55, health: 0.25 },
   lethalityBurst: { lethality: 0.7, armorPenPct: 0.55, magicPenPct: 0.2, ad: 0.2 },
-  vampSustain: { lifesteal: 0.7, spellvamp: 0.7 }, statConversion: { ad: 0.45, ap: 0.45, crit: 0.2 }
+  vampSustain: { lifesteal: 0.7, spellvamp: 0.7 }, statConversion: { ad: 0.45, ap: 0.45, crit: 0.2 },
+  apScale: { ap: 0.6, magicPenPct: 0.25 }, adScale: { ad: 0.6, armorPenPct: 0.2 }
 }
 const clamp = (value: number, min: number, max: number): number => Math.max(min, Math.min(max, value))
 
@@ -50,7 +52,7 @@ function augmentWeight(input: DynamicScorerInput, id: string, features: ItemFeat
   let raw = 0
   for (const augmentId of input.state.pickedAugmentIds) {
     const vector = mechanics[augmentId]
-    if (!vector) continue
+    if (!vector || AUGMENT_MECHANICS.every(key => vector[key] === 0)) continue
     for (const mechanic of AUGMENT_MECHANICS) for (const [feature, coefficient] of Object.entries(LINKS[mechanic] ?? {})) {
       raw += vector[mechanic] * (features[feature as ItemFeature] ?? 0) * (coefficient ?? 0) *
         Math.max(0.3, 1 - saturation[feature as ItemFeature] * 0.55)

@@ -104,7 +104,10 @@ export async function aggregate(db: DatabaseSync, outDir: string, cancelled: () 
     await writeOverlay(join(outDir, patch, 'cn-overlay.json'), meta, aggregateHeroes(db, patch, cancelled), cancelled)
     if (!latest) latest = meta
   }
-  if (latest) await publishLatest(join(outDir, latest.patch, 'cn-overlay.json'), join(outDir, 'latest.json'))
+  if (latest) {
+    await publishLatest(join(outDir, latest.patch, 'cn-overlay.json'), join(outDir, 'latest.json'))
+    await publishLatest(join(outDir, latest.patch, 'summary.json'), join(outDir, 'summary.json'))
+  }
   for (const entry of await readdir(outDir, { withFileTypes: true })) {
     if (entry.isDirectory() && /^\d{2}\.\d{1,2}$/.test(entry.name) && !patches.includes(entry.name)) {
       await rm(join(outDir, entry.name), { recursive: true, force: true })

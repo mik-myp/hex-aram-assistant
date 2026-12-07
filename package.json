@@ -12,7 +12,8 @@
   "scripts": {
     "postinstall": "node scripts/ensure-electron.mjs && node scripts/setup-git-hooks.mjs",
     "prepare:hooks": "node scripts/setup-git-hooks.mjs",
-    "fetch-seed": "node --experimental-strip-types scripts/fetch-seed-data.mjs && node scripts/build-icon-fingerprints.mjs",
+    "fetch-seed": "node --experimental-strip-types scripts/fetch-seed-data.mjs && node scripts/build-icon-fingerprints.mjs && pnpm sync:cn-catalog",
+    "sync:cn-catalog": "node scripts/sync-cn-stats-item-catalog.mjs",
     "build:icons": "node scripts/build-icon-fingerprints.mjs",
     "dev": "electron-vite dev",
     "build": "electron-vite build",

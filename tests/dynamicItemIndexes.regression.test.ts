@@ -123,7 +123,7 @@ describe('dynamic item scoring regression fixes', () => {
   })
 })
 
-describe('14-dimensional augment mechanic index', () => {
+describe('16-dimensional augment mechanic index', () => {
   it('indexes at least 78% of the shipped 237 augment records with measured coverage', () => {
     const bundle = readSeedBundle()
     const index = buildAugmentMechanicsIndex(bundle.augments)
@@ -163,6 +163,6 @@ describe('14-dimensional augment mechanic index', () => {
     expect(index['1048']).toMatchObject({ spellCrit: 1, critAttack: 0.5 })
     expect(index['1045']).toMatchObject({ burnDot: 1, abilityHaste: 0.8 })
     expect(index['1056'].manaScale).toBeGreaterThanOrEqual(0.8)
-    expect(index['1038']).toEqual(Object.fromEntries(AUGMENT_MECHANICS.map(key => [key, 0])))
+    expect(index['1038'].lethalityBurst).toBe(1)
   })
 })

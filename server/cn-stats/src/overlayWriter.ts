@@ -1,9 +1,9 @@
 import { createReadStream, createWriteStream } from 'node:fs'
-import { copyFile, mkdtemp, open, rename, rm, type FileHandle } from 'node:fs/promises'
-import { join } from 'node:path'
+import { copyFile, mkdtemp, open, rename, rm, writeFile, type FileHandle } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
-import { createGzip } from 'node:zlib'
-import type { Overlay } from './types.ts'
+import { createGzip, gzipSync } from 'node:zlib'
+import type { Overlay, OverlaySummary } from './types.ts'
 
 export type OverlayMetadata = Pick<Overlay, 'schemaVersion' | 'patch' | 'generatedAt' | 'matchesCount' | 'playerSamples'>
 export type OverlayData = Omit<Overlay, keyof OverlayMetadata>
@@ -13,6 +13,9 @@ const sections: Array<keyof OverlayData> = ['heroes', 'heroAugments', 'heroAugme
 /** Keep a single hero in memory; assemble the wire contract from bounded on-disk fragments. */
 export async function writeOverlay(path: string, meta: OverlayMetadata, chunks: AsyncIterable<OverlayData>,
   cancelled: () => boolean): Promise<void> {
+  const summaryPath = join(dirname(path), 'summary.json')
+  const summary: OverlaySummary = { ...meta, coveredHeroes: 0, qualifiedAugmentStages: 0,
+    qualifiedAugmentCombos: 0, qualifiedAugmentItems: 0 }
   const temporary = await mkdtemp(`${path}.work-`)
   const handles = new Map<keyof OverlayData, FileHandle>()
   const written = new Set<keyof OverlayData>()
@@ -21,6 +24,17 @@ export async function writeOverlay(path: string, meta: OverlayMetadata, chunks: 
     for (const section of sections) handles.set(section, await open(join(temporary, section), 'w', 0o600))
     for await (const chunk of chunks) {
       if (cancelled()) throw new Error('Aggregation cancelled')
+      // Scalar counters only: no cross-hero maps or second materialization of the overlay.
+      for (const [games] of Object.values(chunk.heroes)) if (games > 0) summary.coveredHeroes++
+      for (const stages of Object.values(chunk.heroAugmentStages)) for (const rows of Object.values(stages)) {
+        for (const [, games] of rows) if (games >= 30) summary.qualifiedAugmentStages++
+      }
+      for (const rows of Object.values(chunk.heroAugmentCombos)) {
+        for (const row of rows) if (row.games >= 20) summary.qualifiedAugmentCombos++
+      }
+      for (const augments of Object.values(chunk.heroAugmentItems ?? {})) for (const rows of Object.values(augments)) {
+        for (const [, games] of rows) if (games >= 5) summary.qualifiedAugmentItems++
+      }
       for (const section of sections) for (const [hero, rows] of Object.entries(chunk[section] ?? {})) {
         await handles.get(section)!.writeFile(`${written.has(section) ? ',' : ''}${JSON.stringify(hero)}:${JSON.stringify(rows)}`)
         written.add(section)
@@ -38,14 +52,20 @@ export async function writeOverlay(path: string, meta: OverlayMetadata, chunks: 
     await output.writeFile('}')
     await output.close(); output = null
     await pipeline(createReadStream(`${path}.tmp`), createGzip(), createWriteStream(`${path}.gz.tmp`, { mode: 0o600 }))
+    const summaryBytes = Buffer.from(JSON.stringify(summary))
+    await writeFile(`${summaryPath}.tmp`, summaryBytes, { mode: 0o600 })
+    await writeFile(`${summaryPath}.gz.tmp`, gzipSync(summaryBytes), { mode: 0o600 })
     if (cancelled()) throw new Error('Aggregation cancelled')
     await rename(`${path}.gz.tmp`, `${path}.gz`)
     await rename(`${path}.tmp`, path)
+    await rename(`${summaryPath}.gz.tmp`, `${summaryPath}.gz`)
+    await rename(`${summaryPath}.tmp`, summaryPath)
   } finally {
     await output?.close()
     await Promise.all([...handles.values()].map(handle => handle.close()))
     await rm(temporary, { recursive: true, force: true })
-    await Promise.all([`${path}.tmp`, `${path}.gz.tmp`].map(file => rm(file, { force: true })))
+    await Promise.all([path, summaryPath].flatMap(file => [file + '.tmp', file + '.gz.tmp'])
+      .map(file => rm(file, { force: true })))
   }
 }
 

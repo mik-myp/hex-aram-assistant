@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { parseCnStatsEndpoint } from '@shared/cnStatsEndpoint'
 import { cnRecord, parseCnStatsOverlay } from '@shared/cnStatsSchema'
 import type { CnStatsOverlay } from '@shared/cnStatsTypes'
+import { isAdjacentMinorPatch } from './cnOverlayFusion'
 import { classifyNetworkError } from './networkError'
 
 const MAX_BYTES = 8 * 1024 * 1024
@@ -80,6 +81,9 @@ export class CnOverlayClient {
     } finally { reader.releaseLock() }
     const overlay = parseCnStatsOverlay(JSON.parse(Buffer.concat(chunks).toString('utf-8')))
     if (!overlay || !allowed()) return false
+    // Keep the usable previous-patch prior until the new snapshot reaches its activation threshold.
+    if (overlay.matchesCount < 10 && this.overlay && this.overlay.matchesCount >= 100 &&
+      isAdjacentMinorPatch(this.overlay.patch, overlay.patch)) return false
     const etag = res.headers.get('ETag') ?? ''
     await mkdir(this.directory, { recursive: true })
     await writeFile(join(this.directory, 'cn-overlay.json.tmp'), JSON.stringify(overlay))

@@ -21,6 +21,17 @@ export interface SanitizedMayhemMatch {
 }
 
 export type CnCountRow = [string, number, number]
+export interface CnStatsSummary {
+  schemaVersion: 1
+  patch: string
+  generatedAt: string
+  matchesCount: number
+  playerSamples: number
+  coveredHeroes: number
+  qualifiedAugmentStages: number
+  qualifiedAugmentCombos: number
+  qualifiedAugmentItems: number
+}
 export interface CnStatsOverlay {
   schemaVersion: 1
   patch: string

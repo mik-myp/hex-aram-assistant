@@ -19,6 +19,17 @@ export interface Match {
   participants: Participant[]
 }
 export type Row = [string, number, number]
+export interface OverlaySummary {
+  schemaVersion: 1
+  patch: string
+  generatedAt: string
+  matchesCount: number
+  playerSamples: number
+  coveredHeroes: number
+  qualifiedAugmentStages: number
+  qualifiedAugmentCombos: number
+  qualifiedAugmentItems: number
+}
 export interface Overlay {
   schemaVersion: 1
   patch: string

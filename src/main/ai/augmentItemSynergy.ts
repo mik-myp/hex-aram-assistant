@@ -10,7 +10,7 @@ interface Family {
   items: Partial<Record<EffectiveBuildStyle, string[]>>
 }
 export const AUGMENT_ITEM_FAMILIES: Family[] = [
-  { names: ['尖端发明家', '装备大师'], reason: '装备急速缩短装备内置冷却，让触发收益更频繁', items: {
+  { names: ['尖端发明家'], reason: '装备急速缩短装备内置冷却，让触发收益更频繁', items: {
     TANK: ['3084', '6664', '2502'], AD_CASTER: ['6610', '6692', '3084', '2502'],
     AD_CRIT: ['6692', '6610'], AD_ONHIT: ['6610', '6692'], AP: ['6655', '3157', '3100', '3102'], SUPPORT: ['3107', '3190', '3222'] } },
   { names: ['珠光护手', '易损', '关键暴击', '灵魂虹吸'], reason: '技能暴击机制放大爆发，优先补强暴击或法穿收益', items: {
