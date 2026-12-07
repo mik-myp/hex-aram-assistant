@@ -307,6 +307,7 @@ export type {
   ChampSelectBrief,
   ChaseAugmentPick,
   DiagnosticSummary,
+  PickPerceptionStats,
   DynamicBuildStep,
   EffectiveItemCost,
   FountainShoppingPlan,
@@ -321,6 +322,8 @@ export type {
   SituationalAugmentEval,
   SubItemBuyOption,
   TacticalAdvice,
+  StatAnvilEntry,
+  TeamSwapCallout,
   ThreatRadar
 } from './tacticalTypes'
 

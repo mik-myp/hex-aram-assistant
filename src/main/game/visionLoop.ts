@@ -26,6 +26,7 @@ import {
 } from '../window/windowManager'
 
 import { resolveManualMode } from './manualModeConfirmation'
+import { recordPickPerceptionTransition, resetPickPerceptionStats } from './pickPerceptionStats'
 
 let lastSeenMilestone = 0
 
@@ -84,6 +85,7 @@ export function recomputeRealGameState(): void {
       Boolean(support.gameId && runtime.liveGameId && support.gameId !== runtime.liveGameId)
     const now = Date.now()
     if (enteredNewMatch) {
+      resetPickPerceptionStats()
       runtime.manuallyHiddenHud = false
       if (runtime.wasLiveInGame) flushCompletedMatchHistory()
       runtime.manualModeSignature = ''
@@ -200,7 +202,9 @@ export function recomputeRealGameState(): void {
       ? trackBuildPath(syncService.getBundle(), runtime.gameState, runtime.gameState.myHeroId, runtime.gameState.buildPathId)?.id : undefined
     const inferred = inferredPick(syncService.getBundle(), runtime.gameState, runtime.pickTracker, now)
     if (inferred && inferred.confidence >= 0.82) {
-      runtime.gameState = applyTrackedPick(runtime.gameState, inferred)
+      const previousState = runtime.gameState
+      runtime.gameState = applyTrackedPick(previousState, inferred)
+      recordPickPerceptionTransition(previousState, runtime.gameState, runtime.pickTracker.click?.augmentId)
       runtime.pickTracker = rememberAutoInferredPick(runtime.pickTracker, inferred,
         runtime.pickTracker.offerId, runtime.pickTracker.candidateIds)
     }
@@ -223,6 +227,7 @@ export function recomputeRealGameState(): void {
     runtime.liveGameId = null
     const enteredChampSelect = !runtime.wasInChampSelect
     if (enteredChampSelect) {
+      resetPickPerceptionStats()
       runtime.manuallyHiddenHud = false
       runtime.closedOfferMilestones.clear()
       runtime.closedOfferAt.clear()

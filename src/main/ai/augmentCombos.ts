@@ -1,5 +1,6 @@
 import type { AugmentMeta, HeroMeta } from '@shared/types'
 import type { GlobalMatchContext } from './matchContext'
+import { adviseStatAnvil, type StatAnvilInputs } from './statAnvilAdvisor'
 
 export interface GoldenComboHit {
   comboName: string
@@ -244,78 +245,10 @@ export function evaluateSpecialConflicts(
   return null
 }
 
-/**
- * Recommends Stat Anvil (属性铁砧) priority tailored to live build trajectory & enemy comp.
- */
+/** Legacy one-argument entry point; optional live inputs enrich the same contract. */
 export function computeStatAnvilFocus(
-  ctx: GlobalMatchContext
-): { primary: string; secondary: string; reason: string } {
-  const { threatRadar, effectiveStyle } = ctx
-
-  if (effectiveStyle === 'AD_CASTER') {
-    return { primary: '技能急速 / 攻击力', secondary: '穿甲 / 移速',
-      reason: '技能与大招控制路线优先压缩技能真空期，不按暴击普攻流分配属性' }
-  }
-
-  if (effectiveStyle === 'TANK') {
-    if (threatRadar.mrFocus ?? threatRadar.enemyApRatio >= 0.65) {
-      return {
-        primary: '魔法抗性 / 生命值',
-        secondary: '技能急速 / 韧性',
-        reason: `敌方 ${Math.round(threatRadar.enemyApRatio * 100)}% 法伤，优先补魔抗与血量`
-      }
-    }
-    if ((threatRadar.armorFocus ?? threatRadar.enemyAdRatio >= 0.68) || ctx.enemyCritThreats >= 2) {
-      return {
-        primary: '护甲 / 生命值',
-        secondary: '技能急速 / 韧性',
-        reason: '敌方物理/暴击火力强，铁砧优先护甲与最大生命'
-      }
-    }
-    return {
-      primary: '双抗 / 最大生命',
-      secondary: '技能急速 / 移速',
-      reason: '前排均衡抗伤，配合急速提高控制与留人频率'
-    }
-  }
-
-  if (effectiveStyle === 'AD_ONHIT') {
-    return {
-      primary: ctx.enemyArmorStackers >= 2 ? '护甲穿透 / 攻速' : '攻击速度 / 攻击力',
-      secondary: '全能吸血 / 移速',
-      reason:
-        ctx.enemyArmorStackers >= 2
-          ? `敌方 ${ctx.enemyArmorStackers} 人堆护甲，铁砧优先破甲+攻速`
-          : '特效流攻速收益最高，补吸血与移速拉扯前排'
-    }
-  }
-
-  if (effectiveStyle === 'AD_CRIT') {
-    return {
-      primary: ctx.enemyArmorStackers >= 2 ? '暴击 / 穿甲' : '攻击力 / 暴击',
-      secondary: '攻速 / 移速',
-      reason:
-        ctx.enemyArmorStackers >= 2
-          ? '针对敌方护甲装，暴击配穿甲保证中期打肉效率'
-          : '标准暴击 AD 面板最大化，补移速防突脸'
-    }
-  }
-
-  if (effectiveStyle === 'SUPPORT') {
-    return {
-      primary: '治疗护盾强度 / 技能急速',
-      secondary: '法强 / 移速',
-      reason: '大乱斗辅助护盾回血与短 CD 收益远高于纯输出'
-    }
-  }
-
-  // Default AP
-  return {
-    primary: ctx.enemyMrStackers >= 2 ? '法术穿透 / 法强' : '法术强度 / 技能急速',
-    secondary: ctx.enemyPokeThreat >= 2 ? '移速 / 全能吸血' : '法穿 / 移速',
-    reason:
-      ctx.enemyMrStackers >= 2
-        ? `敌方 ${ctx.enemyMrStackers} 人堆魔抗，法穿铁砧性价比极高`
-        : '高法强配合技能急速，团战多打一套消耗与收割'
-  }
+  ctx: GlobalMatchContext,
+  inputs: StatAnvilInputs = {}
+): ReturnType<typeof adviseStatAnvil> {
+  return adviseStatAnvil(ctx, inputs)
 }

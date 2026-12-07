@@ -28,6 +28,7 @@ import {
   shouldRetainOfferAfterMiss
 } from './midGameRecovery'
 import { logDiag } from '../logger/diagLogger'
+import { recordPickPerceptionTransition } from './pickPerceptionStats'
 import { isTwoCharacterAugmentName } from '@shared/pinyin'
 import { captureScreenAndRecognizeAugments } from '../ocr/augmentOcr'
 import { broadcastGameState, runtime, syncService } from '../state/runtimeStore'
@@ -183,6 +184,7 @@ export function handleCurrentOffer(
   runtime.pickTracker = { ...runtime.pickTracker, dismissedAt: now }
   const tracker = runtime.pickTracker
   const dismissed = closeTrackedOffer(syncService.getBundle(), runtime.gameState, tracker, now)
+  recordPickPerceptionTransition(runtime.gameState, dismissed, tracker.click?.augmentId)
   const inferred = dismissed.pickedAugments?.at(-1)
   if (inferred && inferred.pickedAt === now) {
     runtime.pickTracker = rememberAutoInferredPick(tracker, inferred, tracker.offerId, tracker.candidateIds)

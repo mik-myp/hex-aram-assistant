@@ -5,9 +5,11 @@ import { computeGameAugmentCardBoxesForCount } from '../src/shared/layoutGeometr
 import { HudSpatialBadgesLayer } from '../src/renderer/src/features/hud/components/HudSpatialBadgesLayer'
 import { HudFountainBuyNowRow } from '../src/renderer/src/features/hud/components/HudFountainBuyNowRow'
 import { HudTopControlBar } from '../src/renderer/src/features/hud/components/HudTopControlBar'
+import { HudFountainRoadmap } from '../src/renderer/src/features/hud/components/HudFountainRoadmap'
+import { HudChampSelectBriefCard } from '../src/renderer/src/features/hud/components/HudChampSelectBriefCard'
 import { shopItemSearchLabel } from '../src/shared/shopSearch'
 import type { AugmentMeta, GameLiveState } from '../src/shared/types'
-import type { FountainShoppingPlan, HeroMeta, ItemMeta, TacticalAdvice } from '../src/shared/types'
+import type { BenchSuggestion, ChampSelectBrief, FountainShoppingPlan, HeroMeta, ItemMeta, TacticalAdvice } from '../src/shared/types'
 
 describe('HUD spatial badge positioning', () => {
   it('renders unrecognized-card rescan buttons with pixel units at the card anchor', () => {
@@ -206,4 +208,51 @@ describe('HUD spatial badge positioning', () => {
     }
   })
 
+  it('Phase 5 highlights anvils outside details only when requested, with no duplicate strip', () => {
+    for (const highlightInFountain of [true, false]) {
+      const advice: TacticalAdvice = { shopping: { status: 'ready', reason: '阵亡可买' },
+        route: { id: 'crit', style: 'AD_CRIT', tempo: 'attacks', title: '暴击路线', source: 'hero-default',
+          evidence: [], warning: null, itemIds: [], bootId: '', playstyleTip: '持续输出' },
+        threatRadar: { enemyApRatio: 0.5, enemyAdRatio: 0.5, enemyTankCount: 0, enemyHealThreat: 0,
+          enemyDiveThreat: 0, fedBossHeroId: null, fedBossKills: 0, allyDamageWarning: null },
+        headline: '', recommendedShoe: null, immediateNextItem: null, dynamicBuildPlan: [],
+        situationalCandidates: [], counterItemIds: [], nextAugmentFocus: '', playstyleTips: [],
+        anvilFocus: { primary: '攻击力 / 攻击速度', secondary: '护甲穿透 / 移动速度', reason: '机制规则参考',
+          avoid: '暴击率已近满', highlightInFountain, highlightReason: '已拿属性铁砧海克斯' } }
+      const markup = renderToStaticMarkup(<HudFountainRoadmap advice={advice} gameState={state()} items={{}}
+        augments={{}} opacityMode="glass" maxHeight={400} enterInteractive={() => {}} leaveInteractive={() => {}} />)
+      const details = markup.slice(markup.indexOf('<details'))
+      const main = markup.slice(0, markup.indexOf('<details'))
+      expect((markup.match(/>铁砧优先/g) ?? [])).toHaveLength(1)
+      expect((markup.match(/>避选：/g) ?? [])).toHaveLength(1)
+      expect(highlightInFountain ? main : details).toContain('>铁砧优先')
+      expect(highlightInFountain ? details : main).not.toContain('>铁砧优先')
+      if (highlightInFountain) expect(main).toContain('data-hud-role="stat-anvil-focus"')
+    }
+  })
+
+  it('Phase 5 keeps team callouts in one truncated, noninteractive row and deduplicates personal swaps', () => {
+    const hero: HeroMeta = { id: '22', alias: 'Ashe', name: '艾希', title: '寒冰射手', roles: ['marksman'],
+      damageType: 'AD', avatarUrl: '', games: 1000, wins: 500, winRate: 0.5, smoothedWinRate: 0.5,
+      pickRate: 0, rank: 1, tier: 'T4', pinyinFull: '', pinyinInitials: '' }
+    const swapHero: HeroMeta = { ...hero, id: '32', name: '阿木木' }
+    const bestSwap: BenchSuggestion = { heroId: '32', benchIndex: 0, tier: 'T4', winRate: 0.6, deltaVsCurrent: 0.1,
+      isFavorite: false, matchesPreferredRole: false, isMayhemBonusHero: false, score: 0.6, shortTag: '', reason: '补前排' }
+    const headline = '缺前排开团：替补席【阿木木 / 诺提勒斯】优先换'
+    const brief: ChampSelectBrief = { heroId: '22', heroName: '艾希', heroTier: 'T4', primaryStyleLabel: '暴击',
+      chaseAugments: { prismatic: [], gold: [], silver: [] }, compSummary: { adCount: 3, apCount: 2, tankCount: 0 },
+      teamCallout: { kind: 'frontline', headline, candidateHeroIds: ['32', '111'] } }
+    for (const duplicate of [true, false]) {
+      const markup = renderToStaticMarkup(<HudChampSelectBriefCard brief={{ ...brief,
+        teamCallout: { ...brief.teamCallout!, candidateHeroIds: duplicate ? ['32', '111'] : ['111'] } }}
+        hero={hero} benchList={[bestSwap]} heroes={{ '22': hero, '32': swapHero }}
+        clientEffective={{ x: 0, y: 0, width: 1280, height: 720 }} hudUiScale={0.88} />)
+      expect(markup).toContain('pointer-events-none')
+      expect(markup).toContain('overflow-hidden')
+      expect(markup).toContain(`data-hud-role="team-swap-callout" title="${headline}" class="min-w-0 truncate`)
+      expect((markup.match(/data-hud-role="team-swap-callout"/g) ?? [])).toHaveLength(1)
+      expect(markup.includes('最值得换【阿木木】')).toBe(!duplicate)
+      expect(markup).not.toMatch(/<button|<input/)
+    }
+  })
 })

@@ -1,6 +1,7 @@
-import type { ChampSelectBrief, HeroDetailGuide, SeedBundle } from '@shared/types'
+import type { ChampSelectBrief, GameLiveState, HeroDetailGuide, SeedBundle } from '@shared/types'
 import type { GlobalMatchContext } from './matchContext'
 import { defaultBuildStyle, ROUTE_LABELS } from './buildProfiles'
+import { adviseTeamSwap } from './teamSwapAdvisor'
 
 function orderedSkills(value: string | undefined): string | undefined {
   if (!value) return undefined
@@ -25,7 +26,8 @@ function chasePicks(bundle: SeedBundle, guide: HeroDetailGuide, rarity: 'prismat
 export function buildChampSelectBrief(
   bundle: SeedBundle,
   guide: HeroDetailGuide | null,
-  ctx: GlobalMatchContext
+  ctx: GlobalMatchContext,
+  state?: GameLiveState
 ): ChampSelectBrief | undefined {
   const hero = ctx.myHero
   if (!hero) return undefined
@@ -40,6 +42,7 @@ export function buildChampSelectBrief(
   const warning = ctx.threatRadar.allyDamageWarning ??
     (ctx.allyTankCount === 0 ? '我方偏脆，缺少前排' : undefined)
   return {
+    ...(state?.connectionMode === 'lcu-champ-select' ? { teamCallout: adviseTeamSwap(bundle, state) } : {}),
     heroId: hero.id,
     heroName: hero.name,
     heroTier: hero.tier,

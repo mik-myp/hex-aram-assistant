@@ -3,6 +3,7 @@ import { appendFile, mkdir, readFile, rename, stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { app, screen } from 'electron'
 import type { DiagnosticSummary, GameLiveState } from '@shared/types'
+import { getPickPerceptionStats } from '../game/pickPerceptionStats'
 
 const MAX_LOG_BYTES = 1024 * 1024 // 1 MB hard cap with automatic rotation
 const recentMemLines: string[] = []
@@ -77,6 +78,7 @@ export async function buildDiagnosticSummary(extra: {
   }
 
   const memMb = Math.round(process.memoryUsage().rss / 1024 / 1024)
+  const pickPerceptionStats = getPickPerceptionStats()
   const reportLines = [
     `=== HexBuddy 运行环境诊断摘要 ===`,
     `版本: v${typeof app?.getVersion === 'function' ? app.getVersion() : '0.3.2'} (${
@@ -96,11 +98,13 @@ export async function buildDiagnosticSummary(extra: {
     `OCR状态: ${extra.ocrEngineSummary}`,
     `WinRT后端: ${extra.winrtOcrBackend ?? 'none'}`,
     `数据集: ${extra.datasetSummary}`,
+    `本会话已选感知: 面板核验=${pickPerceptionStats.apiVerified} | 点击推断=${pickPerceptionStats.clickInferred} | 玩家确认=${pickPerceptionStats.userConfirmed} | 待确认兜底生成=${pickPerceptionStats.pendingFallbackShown} | 手动移除=${pickPerceptionStats.manualRemoved}`,
     `--- 最近运行日志 (最新 ${Math.min(30, tailLines.length)} 条) ---`,
     ...tailLines.slice(-30)
   ]
 
   return {
+    pickPerceptionStats,
     isWindows: process.platform === 'win32',
     isSelfElevated: extra.isSelfElevated,
     leagueElevatedMismatch: extra.leagueElevatedMismatch,

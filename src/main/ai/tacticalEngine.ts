@@ -100,7 +100,7 @@ export function computeLocalTacticalAdvice(
     playstyleTips.push('敌方护盾较厚，AD 刺客/战士可考虑巨蛇之牙破盾')
   }
 
-  const anvilFocus = computeStatAnvilFocus(ctx)
+  const anvilFocus = computeStatAnvilFocus(ctx, { bundle, state, pendingItems: dynamicBuildPlan })
 
   return {
     route,
@@ -113,7 +113,7 @@ export function computeLocalTacticalAdvice(
     recommendedShoe,
     immediateNextItem,
     fountainShopping,
-    champSelectBrief: buildChampSelectBrief(bundle, guide, ctx),
+    champSelectBrief: buildChampSelectBrief(bundle, guide, ctx, state),
     dynamicBuildPlan,
     situationalCandidates,
     rerollAdvice,

@@ -32,7 +32,7 @@ export const HudChampSelectBriefCard: React.FC<HudChampSelectBriefCardProps> = (
   return (
     <div data-hud-role="champ-select-brief" aria-label="选人速览卡"
       style={{ left, top, width: briefWidth, transform: `scale(${briefScale})`, transformOrigin: 'top left' }}
-      className="absolute z-30 pointer-events-none w-[296px] rounded-lg border border-[#C8AA6E]/55 bg-[#09101D]/96 p-2.5 shadow-xl text-[#F0E6D2] space-y-1.5">
+      className="absolute z-30 pointer-events-none w-[296px] overflow-hidden rounded-lg border border-[#C8AA6E]/55 bg-[#09101D]/96 p-2.5 shadow-xl text-[#F0E6D2] space-y-1.5">
       <section className="border-b border-white/10 pb-1">
         <div className="flex items-center gap-1.5">
           <strong className="truncate text-[15px] font-bold">{brief?.heroName ?? hero?.name ?? '英雄速览'}</strong>
@@ -73,9 +73,11 @@ export const HudChampSelectBriefCard: React.FC<HudChampSelectBriefCardProps> = (
           <span className="text-emerald-200">坦 {brief?.compSummary.tankCount ?? 0}</span>
         </div>
         {brief?.compSummary.warning && <div className="truncate text-amber-200">⚠ {brief.compSummary.warning}</div>}
-        {swapHero && bestSwap && <div className="truncate font-semibold text-[#5CF2E5]" title={bestSwap.reason}>
+        {swapHero && bestSwap && !brief?.teamCallout?.candidateHeroIds.includes(swapHero.id) && <div className="truncate font-semibold text-[#5CF2E5]" title={bestSwap.reason}>
           最值得换【{swapHero.name}】· {bestSwap.primaryStyleLabel} · {bestSwap.reason}
         </div>}
+        {brief?.teamCallout && <div data-hud-role="team-swap-callout" title={brief.teamCallout.headline}
+          className="min-w-0 truncate text-[11px] font-semibold text-[#E2C992]">{brief.teamCallout.headline}</div>}
       </section>
     </div>
   )

@@ -66,6 +66,7 @@ export interface ChaseAugmentPick {
 }
 
 export interface ChampSelectBrief {
+  teamCallout?: TeamSwapCallout
   heroId: string
   heroName: string
   heroTier: import('./types').HeroMeta['tier']
@@ -86,6 +87,18 @@ export interface ChampSelectBrief {
     warning?: string
   }
   modeModifierNotice?: string
+}
+
+export interface TeamSwapCallout {
+  kind: 'frontline' | 'damage-balance' | 'power-upgrade' | 'balanced'
+  headline: string
+  candidateHeroIds: string[]
+}
+
+export interface StatAnvilEntry {
+  stat: string
+  tier: 'top' | 'good' | 'avoid'
+  reason: string
 }
 
 export interface RecipeNode {
@@ -195,7 +208,15 @@ export interface TacticalAdvice {
   situationalCandidates: SituationalAugmentEval[]
   rerollAdvice?: RerollOfferAdvice | null
   counterItemIds: Array<{ itemId: string; reason: string }>
-  anvilFocus?: { primary: string; secondary: string; reason: string }
+  anvilFocus?: {
+    primary: string
+    secondary: string
+    reason: string
+    avoid?: string
+    rankedStats?: StatAnvilEntry[]
+    highlightInFountain?: boolean
+    highlightReason?: string
+  }
   nextAugmentFocus: string
   playstyleTips: string[]
 }
@@ -253,7 +274,17 @@ export interface LocalMatchHistorySummary {
   wishlistStats: Array<{ augmentId: string; count: number; wins: number; decided: number }>
 }
 
+export interface PickPerceptionStats {
+  apiVerified: number
+  clickInferred: number
+  userConfirmed: number
+  /** Published pending fallbacks; this is not a measured HUD impression. */
+  pendingFallbackShown: number
+  manualRemoved: number
+}
+
 export interface DiagnosticSummary {
+  pickPerceptionStats?: PickPerceptionStats
   winrtOcrBackend?: 'native-helper' | 'powershell' | 'none'
   isWindows: boolean
   isSelfElevated: boolean

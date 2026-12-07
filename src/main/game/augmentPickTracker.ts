@@ -2,6 +2,7 @@ import type { GameLiveState, PickedAugmentRecord, SeedBundle } from '@shared/typ
 import { augmentMilestone, getAugmentSelection } from '@shared/augmentSelection'
 import { augmentEffect } from '../ai/augmentItemRules'
 import { matchUniqueAugmentStatDelta } from './augmentStatDelta'
+import { normalizeCritChance } from '@shared/liveStats'
 
 export interface PickTrackerState {
   offerId: string
@@ -67,11 +68,13 @@ export function inferredPick(
     signals.push({ augmentId: id, milestone: tracker.milestone || augmentMilestone(state.currentLevel), source,
       confidence, evidence, pickedAt: now })
   }
-  if (previous && state.currentLevel === previous.currentLevel &&
+  if (justClosed && previous && state.currentLevel === previous.currentLevel &&
       state.currentItemIds.length === previous.currentItemIds.length &&
       state.currentItemIds.every((id, index) => id === previous.currentItemIds[index])) {
     const statMatch = matchUniqueAugmentStatDelta(bundle, candidates, baseStats, stats)
-    if (statMatch) add(statMatch, 0.89, 'Live Client 面板属性差分唯一吻合', 'api-verified')
+    if (statMatch && !state.pickedAugmentIds.includes(statMatch) && !state.suppressedInferredAugmentIds?.includes(statMatch)) {
+      add(statMatch, 0.89, 'Live Client 面板属性差分唯一吻合', 'api-verified')
+    }
   }
   for (const id of candidates) {
     if (state.pickedAugmentIds.includes(id) || state.suppressedInferredAugmentIds?.includes(id)) continue
@@ -112,7 +115,7 @@ export function inferredPick(
       add(id, 0.86, '只读点击落点与选卡闭合吻合（已排除刷新区）', 'auto-inferred')
     }
     if (justClosed && tracker.residualId === id && tracker.residualFrames >= 2) {
-      const jumped = stats && baseStats && ((stats.critChance ?? 0) - (baseStats.critChance ?? 0) >= 0.25 ||
+      const jumped = stats && baseStats && (normalizeCritChance(stats.critChance ?? 0) - normalizeCritChance(baseStats.critChance ?? 0) >= 0.25 ||
         (stats.abilityHaste ?? 0) - (baseStats.abilityHaste ?? 0) >= 50 ||
         (stats.maxHealth ?? 0) - (baseStats.maxHealth ?? 0) >= 300)
       add(id, jumped ? 0.88 : 0.80, jumped ? '连续单卡残留与面板跃升交叉验证' : '连续两帧单卡残留，待人工确认', 'auto-inferred')

@@ -39,6 +39,13 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
         <span className="text-[#94A3B8]">装备与阵容参考</span>
       </div>
       <HudFountainBuyNowRow advice={advice} items={items} />
+      {advice.anvilFocus?.highlightInFountain && <div data-hud-role="stat-anvil-focus"
+        className="min-w-0 rounded border border-[#C8AA6E]/45 bg-[#332A16]/70 px-2 py-1 text-[10px] text-[#E2C992]">
+        <p className="truncate" title={`铁砧优先：${advice.anvilFocus.primary} · 次选：${advice.anvilFocus.secondary}`}>
+          铁砧优先：{advice.anvilFocus.primary} · 次选：{advice.anvilFocus.secondary}</p>
+        {advice.anvilFocus.avoid && <p className="truncate text-amber-200" title={advice.anvilFocus.avoid}>避选：{advice.anvilFocus.avoid}</p>}
+        <p className="truncate text-[9px] text-[#AEBCD0]" title={advice.anvilFocus.reason}>{advice.anvilFocus.highlightReason}</p>
+      </div>}
       {gameState.pickedAugmentIds.length > 0 && <div className="flex items-center gap-1.5 text-[9px] text-[#94A3B8]">
         <span className="shrink-0">已拿海克斯</span>
         <HudPickedAugmentsStrip gameState={gameState} augments={augments} showNames />
@@ -102,7 +109,10 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
                   className="px-1.5 py-0.5 rounded border border-white/15">{shopItemSearchLabel(items[counter.itemId].name)}</span>)}
             </div>
           )}
-          {advice.anvilFocus && <p>铁砧优先 {advice.anvilFocus.primary} · 次选 {advice.anvilFocus.secondary}</p>}
+          {advice.anvilFocus && !advice.anvilFocus.highlightInFountain && <div>
+            <p title={advice.anvilFocus.reason}>铁砧优先 {advice.anvilFocus.primary} · 次选 {advice.anvilFocus.secondary}</p>
+            {advice.anvilFocus.avoid && <p className="text-amber-200">避选：{advice.anvilFocus.avoid}</p>}
+          </div>}
           {advice.playstyleTips.map((tip) => <p key={tip}>{tip}</p>)}
         </div>
       </details>

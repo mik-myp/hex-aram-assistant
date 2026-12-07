@@ -1,5 +1,6 @@
 import type { HeroMeta, LiveChampionStats, LivePickSignals, AllyPlayerLiveInfo, EnemyPlayerLiveInfo } from '@shared/types'
 import { findLocalPlayer } from './liveIdentity'
+import { normalizeCritChance } from '@shared/liveStats'
 
 export interface RawLivePlayer {
   summonerName?: string
@@ -42,7 +43,7 @@ export function readLiveSignals(data: RawLiveAllGameData, me: RawLivePlayer | un
   for (const key of keys) {
     const value = raw?.[key]
     if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
-      stats[key] = key === 'critChance' && value > 1 ? value / 100 : value
+      stats[key] = key === 'critChance' ? normalizeCritChance(value) : value
     }
   }
   const spells = me?.summonerSpells

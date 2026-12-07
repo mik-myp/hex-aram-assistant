@@ -4,6 +4,7 @@ import { augmentMilestone, getAugmentSelection } from '@shared/augmentSelection'
 import { broadcastGameState, runtime, syncService } from '../state/runtimeStore'
 import { applyTrackedPick, createPickTracker } from './augmentPickTracker'
 import { dismissAugmentOffer } from './augmentSelection'
+import { recordPickPerceptionStat, recordPickPerceptionTransition } from './pickPerceptionStats'
 
 function assertLive(): GameLiveState {
   const state = runtime.gameState
@@ -14,6 +15,7 @@ function validateId(id: string): void {
   if (typeof id !== 'string' || !Object.hasOwn(syncService.getBundle().augments, id)) throw new Error('海克斯不存在')
 }
 function publish(state: GameLiveState): GameLiveState {
+  recordPickPerceptionTransition(runtime.gameState, state)
   runtime.gameState = state
   broadcastGameState()
   return state
@@ -42,6 +44,7 @@ export function confirmLiveAugmentPick(id: string, offerId?: string): GameLiveSt
 }
 export function removeLiveAugmentPick(id: string): GameLiveState {
   const state = assertLive()
+  if (state.pickedAugmentIds.includes(id)) recordPickPerceptionStat('manualRemoved')
   if (runtime.pickTracker.lastAutoInferredPick?.augmentId === id) {
     runtime.pickTracker = { ...runtime.pickTracker, lastAutoInferredPick: undefined }
   }
@@ -53,6 +56,7 @@ export function replaceLiveAugmentPick(oldId: string, newId: string): GameLiveSt
   const state = assertLive()
   validateId(newId)
   if (!state.pickedAugmentIds.includes(oldId) || state.pickedAugmentIds.includes(newId)) throw new Error('记录不存在或重复')
+  recordPickPerceptionStat('manualRemoved')
   const old = state.pickedAugments?.find(row => row.augmentId === oldId)
   return publish({ ...state, suppressedInferredAugmentIds: [...(state.suppressedInferredAugmentIds ?? []), oldId],
     pickedAugmentIds: state.pickedAugmentIds.map(id => id === oldId ? newId : id),
