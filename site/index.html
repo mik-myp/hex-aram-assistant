@@ -1,84 +1,434 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="HexBuddy 海斗军师，英雄联盟海克斯大乱斗的免费开源桌面助手。原位选卡、动态出装、赛后复盘，100% 纯只读。">
-  <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
-  <meta name="theme-color" content="#090f18">
-  <title>HexBuddy 海斗军师 · 海克斯大乱斗桌面助手</title>
-  <link rel="stylesheet" href="/styles.css">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data:; form-action 'none'; base-uri 'none'" />
+  <title>HexBuddy 海斗军师 · 英雄联盟海克斯大乱斗纯只读桌面助手</title>
+  <meta name="description" content="专为英雄联盟海克斯大乱斗（ARAM: Mayhem）打造的全透明原位空间 HUD 与本地攻略词典。100% 纯只读零写入，Windows 免费开源。" />
+  <link rel="stylesheet" href="/styles.css" />
   <script src="/app.js" defer></script>
 </head>
 <body>
-  <a class="skip" href="#main">跳到主要内容</a>
-  <header class="masthead wrap">
-    <a class="brand" href="/" aria-label="HexBuddy 海斗军师首页"><span class="brand-mark" aria-hidden="true">H</span><span>HexBuddy<small>海斗军师</small></span></a>
-    <nav aria-label="主导航"><a href="#moments">对局指南</a><a href="#community">国服进度</a><a href="#faq">常见问题</a><a href="https://github.com/mik-myp/hex-aram-assistant" rel="noreferrer">GitHub 源码 ↗</a></nav>
+  <a class="skip-link" href="#main">跳到主内容</a>
+
+  <div class="abyss-backdrop" aria-hidden="true"></div>
+
+  <header class="top-rail">
+    <div class="shell top-rail-inner">
+      <a class="brand" href="#top" aria-label="HexBuddy 海斗军师">
+        <span class="crest" aria-hidden="true">
+          <svg viewBox="0 0 36 36" fill="none">
+            <polygon points="18,2 32,10 32,26 18,34 4,26 4,10" stroke="currentColor" stroke-width="1.6" />
+            <polygon points="18,7 27,12.2 27,23.8 18,29 9,23.8 9,12.2" fill="currentColor" fill-opacity="0.12" stroke="currentColor" stroke-width="1" />
+            <path d="M18 10.5L21.2 16.2L27 18L21.2 19.8L18 25.5L14.8 19.8L9 18L14.8 16.2Z" fill="#0FD4C4" />
+          </svg>
+        </span>
+        <span class="brand-copy">
+          <strong>HexBuddy</strong>
+          <span>海斗军师</span>
+        </span>
+      </a>
+
+      <nav class="nav-links" aria-label="页面导航">
+        <a href="#stage">局内演示</a>
+        <a href="#architecture">核心引擎</a>
+        <a href="#community">国服数据</a>
+        <a href="#faq">常见问题</a>
+        <a class="nav-ext" href="https://github.com/mik-myp/hex-aram-assistant" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </nav>
+
+      <a class="rail-cta" href="#download">免费下载</a>
+    </div>
   </header>
-  <main id="main" tabindex="-1">
-    <section class="hero wrap" aria-labelledby="hero-title">
-      <div class="hero-copy">
-        <p class="edition">英雄联盟 · 海克斯大乱斗</p>
-        <h1 id="hero-title">随机有奇遇，<br>每一步有军师。</h1>
-        <p class="intro">不熟的英雄，意外的海克斯。<br>从选人到最后一件神装，让下一步更有把握。</p>
-        <ul class="promises" aria-label="产品特点"><li>100% 纯只读</li><li>免费开源 MIT</li><li>Windows 10 / 11 · x64</li></ul>
-        <a class="primary" href="#download">下载海斗军师 <span aria-hidden="true">↓</span></a>
-        <p class="quiet">内置离线种子，无需外部 AI 账号。</p>
-      </div>
-      <div class="tactical" aria-label="海克斯选卡建议界面示意">
-        <div class="tactical-heading"><span class="live-dot" aria-hidden="true"></span> 选卡时刻 <span>三选一 / 四选一</span></div>
-        <div class="augment-row" aria-hidden="true">
-          <div class="augment side"><span class="rune">◇</span><span>承伤与续航</span><small>稳住阵线</small></div>
-          <div class="augment chosen"><b>♛ 首选参考</b><span class="rune">✧</span><strong>让联动发生</strong><small>英雄机制 × 已有装备</small><div class="card-rule"></div><p>先看协同，再定路线</p></div>
-          <div class="augment side"><span class="rune">⌁</span><span>技能与节奏</span><small>另辟新路</small></div>
+
+  <main id="main">
+    <section id="top" class="hero">
+      <div class="shell hero-grid">
+        <div class="hero-copy">
+          <div class="trust-pill">
+            <span class="pulse-dot" aria-hidden="true"></span>
+            <span>英雄联盟 · 海克斯大乱斗（ARAM: Mayhem）专用</span>
+          </div>
+
+          <h1 class="hero-title">
+            每一步奇遇，<br />都有原位军师。
+          </h1>
+
+          <p class="hero-lead">
+            把选人替补贴标、三选一皇冠指令、五维动态出装与满装属性铁砧，直接投影在游戏卡面旁。默认鼠标穿透，100% 纯只读零写入，原生 C++/WinRT 毫秒级识卡。
+          </p>
+
+          <div id="download" class="download-dock" aria-label="Windows 安装包下载">
+            <div class="dock-head">
+              <span class="dock-label">Windows 10 / 11 x64 免费开源</span>
+              <span id="release-status" class="dock-status">正在检查镜像版本…</span>
+            </div>
+
+            <div class="dock-actions">
+              <div class="download-slot download-slot-primary">
+                <a id="setup-link" class="btn-primary" href="https://github.com/mik-myp/hex-aram-assistant/releases/latest">
+                  下载安装版（推荐）
+                </a>
+                <p id="setup-meta" class="slot-meta">自定义安装路径与桌面快捷方式</p>
+                <details id="setup-checksum" class="checksum-box" hidden>
+                  <summary>核对 SHA-256 校验值</summary>
+                  <code id="setup-sha"></code>
+                </details>
+              </div>
+
+              <div class="download-slot">
+                <a id="portable-link" class="btn-secondary" href="https://github.com/mik-myp/hex-aram-assistant/releases/latest">
+                  下载便携版
+                </a>
+                <p id="portable-meta" class="slot-meta">单文件免安装，解压即用</p>
+                <details id="portable-checksum" class="checksum-box" hidden>
+                  <summary>核对 SHA-256 校验值</summary>
+                  <code id="portable-sha"></code>
+                </details>
+              </div>
+            </div>
+
+            <div class="dock-foot">
+              <span>内置离线种子与 237 图标指纹，无需外部 AI 账号。</span>
+              <a href="https://github.com/mik-myp/hex-aram-assistant/releases/latest" target="_blank" rel="noopener noreferrer">查看更新说明与 GitHub 备用源</a>
+            </div>
+            <noscript>
+              <p class="noscript-note">当前已禁用脚本：上方两个按钮可直接前往 GitHub Releases 下载最新版安装包与便携版。</p>
+            </noscript>
+          </div>
         </div>
-        <p class="tactical-note">提示贴在卡面旁，选择始终由你。</p>
-        <small class="illustration">界面示意 · 实际建议依对局变化</small>
+
+        <div id="stage" class="hud-stage" aria-label="局内原位 HUD 交互预览">
+          <div class="stage-frame">
+            <div class="stage-topbar">
+              <span class="stage-capsule">
+                <span class="capsule-gem" aria-hidden="true"></span>
+                <span>原位空间 HUD 示意</span>
+              </span>
+              <span class="stage-note">交互示意 · 非实时对局</span>
+            </div>
+
+            <input class="stage-radio" type="radio" name="hud-stage" id="tab-pick" checked />
+            <input class="stage-radio" type="radio" name="hud-stage" id="tab-champ" />
+            <input class="stage-radio" type="radio" name="hud-stage" id="tab-fountain" />
+            <input class="stage-radio" type="radio" name="hud-stage" id="tab-recap" />
+
+            <div class="stage-tabs" role="tablist" aria-label="切换局内阶段">
+              <label for="tab-pick" class="stage-tab" data-tab="pick">选卡 3 秒</label>
+              <label for="tab-champ" class="stage-tab" data-tab="champ">选人 30 秒</label>
+              <label for="tab-fountain" class="stage-tab" data-tab="fountain">泉水 10 秒</label>
+              <label for="tab-recap" class="stage-tab" data-tab="recap">赛后战绩卡</label>
+            </div>
+
+            <div class="stage-viewport">
+              <div class="scene scene-pick">
+                <div class="scene-banner">
+                  <span class="banner-tag">棱彩三选一</span>
+                  <span>已识别 3/3 槽位 · 推荐锁卡无需重随</span>
+                </div>
+                <div class="aug-board">
+                  <article class="aug-card aug-card-crown">
+                    <div class="aug-badge aug-badge-crown">首选参考</div>
+                    <div class="aug-sigil aug-sigil-prismatic" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" fill="none"><path d="M12 2L15 9L22 12L15 15L12 22L9 15L2 12L9 9Z" stroke="currentColor" stroke-width="1.6" fill="currentColor" fill-opacity="0.18"/></svg>
+                    </div>
+                    <h3>珠光护手</h3>
+                    <p class="aug-tier tier-prismatic">棱彩 · 技能暴击</p>
+                    <p class="aug-directive">连招成型：拿后首件优先影焰 / 无尽</p>
+                  </article>
+
+                  <article class="aug-card">
+                    <div class="aug-badge aug-badge-alt">次选参考</div>
+                    <div class="aug-sigil aug-sigil-cyan" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="7" stroke="currentColor" stroke-width="1.6"/><path d="M12 5V19M5 12H19" stroke="currentColor" stroke-width="1.4"/></svg>
+                    </div>
+                    <h3>炼狱导管</h3>
+                    <p class="aug-tier tier-prismatic">棱彩 · 灼烧减冷却</p>
+                    <p class="aug-directive">灼烧装协同，持续拉扯容错高</p>
+                  </article>
+
+                  <article class="aug-card aug-card-warn">
+                    <div class="aug-badge aug-badge-warn">避坑 · 机制冲突</div>
+                    <div class="aug-sigil aug-sigil-warn" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" fill="none"><path d="M12 4L21 19H3L12 4Z" stroke="currentColor" stroke-width="1.6"/><path d="M12 10V14M12 17H12.01" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                    </div>
+                    <h3>回归基本功</h3>
+                    <p class="aug-tier tier-gold">黄金 · 禁用大招</p>
+                    <p class="aug-directive">与核心大招机制冲突，谨慎避让</p>
+                  </article>
+                </div>
+              </div>
+
+              <div class="scene scene-champ">
+                <div class="bench-strip" aria-label="替补席原位贴标示意">
+                  <div class="bench-chip bench-chip-hot">
+                    <strong>诺提勒斯</strong>
+                    <span>补前排 +4.2%</span>
+                  </div>
+                  <div class="bench-chip">
+                    <strong>阿木木</strong>
+                    <span>先手开团 +3.8%</span>
+                  </div>
+                  <div class="bench-chip">
+                    <strong>布兰德</strong>
+                    <span>海斗强势 +3.1%</span>
+                  </div>
+                  <div class="bench-chip bench-chip-muted">
+                    <strong>劫</strong>
+                    <span>阵容偏脆</span>
+                  </div>
+                </div>
+                <div class="champ-brief-mock">
+                  <div class="brief-top">
+                    <strong>拉克丝</strong>
+                    <span class="tier-chip">T1 · 法系消耗</span>
+                  </div>
+                  <p class="brief-line">召唤师技能：闪现 + 清晰 / 屏障 · 主 E 副 Q</p>
+                  <p class="brief-line">必追天胡：珠光护手 · 炼狱导管 · 加速巫术</p>
+                  <div class="callout-bar">
+                    开黑语音建议：缺前排开团，替补席【诺提勒斯 / 阿木木】优先换
+                  </div>
+                </div>
+              </div>
+
+              <div class="scene scene-fountain">
+                <div class="fountain-head">
+                  <span>当前余款 <strong>1,650 金</strong> · 敌方 3 强回复 2 前排</span>
+                  <span class="fountain-pill">五维动态变阵</span>
+                </div>
+                <div class="build-row">
+                  <div class="item-card item-card-next">
+                    <span class="item-slot">下一件优先</span>
+                    <strong>莫雷洛秘典</strong>
+                    <span class="item-code">商店速搜：mlmd · 补全队重伤</span>
+                  </div>
+                  <div class="item-card">
+                    <span class="item-slot">可买过渡小件</span>
+                    <strong>湮灭宝珠 + 增幅典籍</strong>
+                    <span class="item-code">多重集精确扣减已有散件</span>
+                  </div>
+                </div>
+                <div class="anvil-bar">
+                  <span class="anvil-tag">满装铁砧优先</span>
+                  <strong>暴击几率 / 法术强度</strong>
+                  <span class="anvil-avoid">避选：护甲 · 攻击力</span>
+                </div>
+              </div>
+
+              <div class="scene scene-recap">
+                <div class="recap-mock">
+                  <div class="recap-top">
+                    <span class="recap-win">胜利 · 天胡连招取胜</span>
+                    <span class="recap-kda">12 / 6 / 24 · Lv.18</span>
+                  </div>
+                  <div class="recap-body">
+                    <div class="recap-hero">
+                      <strong>布兰德</strong>
+                      <span>Patch 16.23 · 持续灼烧</span>
+                    </div>
+                    <div class="recap-tags">
+                      <span>黄金连招达成 · 炼狱无限火链</span>
+                      <span>心愿卡实战命中 · 炼狱导管</span>
+                      <span>灼烧机制与兰德里的折磨契合</span>
+                    </div>
+                  </div>
+                  <div class="recap-foot">
+                    <span>1920×1080 暗金战绩图 · 一键复制发群或保存 PNG</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
-    <section class="download wrap" id="download" aria-labelledby="download-title">
-      <div class="section-heading"><div><p class="section-kicker">准备上场</p><h2 id="download-title">把军师带进下一局</h2></div><p id="release-status" role="status">下载清单连接中，可先从 GitHub 获取最新版本。</p></div>
-      <div class="download-grid">
-        <article class="download-option"><div><h3>安装版 <span>推荐</span></h3><p>自定义安装路径，创建桌面快捷方式。</p></div>
-          <a id="setup-link" class="primary" href="https://github.com/mik-myp/hex-aram-assistant/releases/latest" rel="noreferrer">前往 GitHub 下载安装版</a>
-          <p id="setup-meta" class="file-meta">Setup.exe · Windows x64</p><details id="setup-checksum" hidden><summary>查看 SHA-256 校验值</summary><code id="setup-sha"></code></details>
-        </article>
-        <article class="download-option"><div><h3>便携版</h3><p>单文件，放进自己的文件夹，双击即用。</p></div>
-          <a id="portable-link" class="secondary" href="https://github.com/mik-myp/hex-aram-assistant/releases/latest" rel="noreferrer">前往 GitHub 下载便携版</a>
-          <p id="portable-meta" class="file-meta">Portable.exe · Windows x64</p><details id="portable-checksum" hidden><summary>查看 SHA-256 校验值</summary><code id="portable-sha"></code></details>
-        </article>
+
+    <section id="architecture" class="section-band">
+      <div class="shell">
+        <div class="section-head">
+          <h2>为海克斯大乱斗垂直打磨的底层架构</h2>
+          <p>不做大而全的常规峡谷工具。每一行代码只解决海斗对局里最值钱的四次决策。</p>
+        </div>
+
+        <div class="bento-grid">
+          <article class="bento-card bento-wide">
+            <div class="card-kicker">识卡与推演核心</div>
+            <h3>零 PowerShell 原生 C++/WinRT 识卡 + 五维动态出装</h3>
+            <p>
+              Windows 生产包内置零第三方依赖的 C++/WinRT 原生 Helper，直接通过内存管道传输 BGRA 像素，零磁盘临时文件、彻底消除隐藏 PowerShell 引发的杀软误报；配合 237 图标指纹双通道与 16 维海克斯机制索引，结合英雄、已选海克斯、敌方威胁、队友补位与装备槽位实时重算每一件出装和满装属性铁砧。
+            </p>
+            <div class="spec-row">
+              <div>
+                <strong>16 维</strong>
+                <span>海克斯机制索引（97.7% 覆盖）</span>
+              </div>
+              <div>
+                <strong>14 词条</strong>
+                <span>属性铁砧智能排序与溢出避坑</span>
+              </div>
+              <div>
+                <strong>0 外部 AI</strong>
+                <span>纯本地确定性计算，秒级响应</span>
+              </div>
+            </div>
+          </article>
+
+          <article class="bento-card bento-tall">
+            <div class="card-kicker">安全死线</div>
+            <h3>100% 纯只读，每次操作只属于你</h3>
+            <p>
+              只读取本机公开只读状态与屏幕画面，绝不越过辅助工具的安全边界。
+            </p>
+            <ul class="safety-list">
+              <li>
+                <strong>零写操作通信</strong>
+                <span>LCU 仅 GET 查询与只读订阅；对局数据来自官方 Live Client Data API（2999 端口）。</span>
+              </li>
+              <li>
+                <strong>零进程侵入</strong>
+                <span>不读游戏内存、不注入 DLL、不改游戏文件、不模拟键鼠点击或自动抢英雄。</span>
+              </li>
+              <li>
+                <strong>零画面外传</strong>
+                <span>所有图像裁剪、图标比对与文字识别均在本机内存完成，绝不上传截图。</span>
+              </li>
+              <li>
+                <strong>对局免打扰</strong>
+                <span>进入选人与对局后自动挂起版本检查和数据同步，关闭主窗口后休眠驻留托盘。</span>
+              </li>
+            </ul>
+          </article>
+
+          <article class="bento-card">
+            <div class="card-kicker">空间对齐</div>
+            <h3>全比例与混合 DPI 客户区追踪</h3>
+            <p>
+              剥离 Windows 标题栏与 DWM 隐形边框，精准适配 1080p / 2K / 4K、16:10 游戏本与 21:9 带鱼屏，切出游戏自动隐藏 HUD，切回瞬间恢复。
+            </p>
+          </article>
+
+          <article class="bento-card">
+            <div class="card-kicker">赛后沉淀</div>
+            <h3>200 局纯本地复盘台与天胡分享卡</h3>
+            <p>
+              自动归档本局英雄、海克斯组合、成装与阵容对策复盘，统计心愿卡实战胜率；离线也能生成 1920×1080 海克斯暗金战绩图一键发群。
+            </p>
+          </article>
+        </div>
       </div>
-      <p class="download-footnote">安装前可用 PowerShell 的 <code>Get-FileHash .\文件名.exe -Algorithm SHA256</code> 核对摘要。<a href="https://github.com/mik-myp/hex-aram-assistant/releases/latest" rel="noreferrer">更新说明与官方备用下载 ↗</a></p>
-      <noscript><p>JavaScript 已关闭。可直接使用上面的 GitHub 下载链接；聚合看板需要 JavaScript。</p></noscript>
     </section>
-    <section id="moments" class="moments wrap" aria-labelledby="moments-title">
-      <div class="section-heading"><div><p class="section-kicker">从开局到回味</p><h2 id="moments-title">四个时刻，少一点犹豫</h2></div><p>你来操作，军师给参考。</p></div>
-      <div class="moments-grid">
-        <article><span class="moment-time">选人 · 30 秒</span><h3>拿到陌生英雄，也有开局思路</h3><p>10 槽替补席原位贴标，左侧 3 行速览卡。阵容缺什么、英雄怎么玩，抬眼就能看见。</p><span class="moment-detail">英雄定位 / 加点 / 开局路线</span></article>
-        <article><span class="moment-time">选卡 · 3 秒</span><h3>把复杂联动，变成一句行动建议</h3><p>三 / 四选一原位皇冠，16 维机制索引与 16 组黄金连招。必要时用 10 秒确认条补全选择，全程无需打字。</p><span class="moment-detail">协同收益 / 转型代价 / 冲突提醒</span></article>
-        <article><span class="moment-time">泉水 · 10 秒</span><h3>看手上金币，买下一件对的装备</h3><p>五维按槽位动态出装，多重集拆解已持有的小件。卡片旁直接显示拼音首字母速搜码，商店键入即搜。</p><span class="moment-detail">已有装备 / 实时余款 / 下一件</span></article>
-        <article><span class="moment-time">赛后 · 再回味</span><h3>天胡这一局，值得留张纪念</h3><p>最近 200 局只存在本机，回看心愿卡胜率与局势对策。一键生成海克斯暗金风战绩卡，复制图片或保存 PNG。</p><span class="moment-detail">本地复盘 / 心愿卡 / 战绩分享</span></article>
+
+    <section id="community" class="telemetry-band">
+      <div class="shell">
+        <div class="telemetry-shell">
+          <div class="telemetry-head">
+            <div>
+              <div class="card-kicker">国服众包统计 · 透明公开</div>
+              <h2>一局经验，点亮全服参考</h2>
+              <p>
+                客户端内置完整离线种子；开启同补丁国服众包增强（仅只读拉取静态 JSON）可额外获得分轮次海克斯、海克斯×装备条件联动与双卡组合参考。匿名对局贡献严格默认关闭，绝不采集账号、昵称、QQ 或聊天记录。
+              </p>
+            </div>
+            <button id="refresh-stats" class="btn-ghost" type="button">刷新统计进度</button>
+          </div>
+
+          <div class="telemetry-grid" aria-live="polite">
+            <div class="metric-tile metric-accent">
+              <span class="metric-label">当前聚合补丁</span>
+              <strong id="stat-patch" class="metric-value">—</strong>
+            </div>
+            <div class="metric-tile">
+              <span class="metric-label">去重海斗对局</span>
+              <strong id="stat-matches" class="metric-value">—</strong>
+            </div>
+            <div class="metric-tile">
+              <span class="metric-label">已覆盖英雄</span>
+              <strong id="stat-heroes" class="metric-value">—</strong>
+            </div>
+            <div class="metric-tile">
+              <span class="metric-label">达标海克斯×装备联动</span>
+              <strong id="stat-items" class="metric-value">—</strong>
+            </div>
+            <div class="metric-tile">
+              <span class="metric-label">达标双卡组合</span>
+              <strong id="stat-combos" class="metric-value">—</strong>
+            </div>
+          </div>
+
+          <div class="telemetry-foot">
+            <span id="stats-status">正在读取国服聚合快照…</span>
+            <span>服务端每 30 分钟增量聚合，不保留访客访问日志；数量反映统计覆盖，不代表在线用户数。</span>
+          </div>
+        </div>
       </div>
     </section>
-    <section id="community" class="community wrap" aria-labelledby="community-title">
-      <div class="section-heading"><div><p class="section-kicker">一起点亮国服样本</p><h2 id="community-title">一局的经验，成为大家的参考</h2></div><span class="pool-tag">众包默认关闭 · 自愿参与</span></div>
-      <p class="community-copy">看板仅展示当前补丁的去重聚合结果。你的游戏账号、昵称和聊天记录不会出现在这里。</p>
-      <p id="stats-status" role="status">聚合服务连接中 / 可离线使用内置种子</p>
-      <dl class="stats-grid"><div><dt>当前补丁</dt><dd id="stat-patch">—</dd></div><div><dt>去重对局</dt><dd id="stat-matches">—</dd></div><div><dt>覆盖英雄</dt><dd id="stat-heroes">—</dd></div><div><dt>海克斯 × 装备联动</dt><dd id="stat-items">—</dd></div><div><dt>双卡组合</dt><dd id="stat-combos">—</dd></div></dl>
-      <p class="quiet">联动达到 5 样本、双卡组合达到 20 样本才计为达标条目；数量代表统计覆盖，不代表用户数。页面打开时读取一次，可手动刷新。</p>
-      <button id="refresh-stats" class="text-button" type="button">刷新聚合进度</button>
-    </section>
-    <section class="trust wrap" aria-labelledby="trust-title"><div><p class="section-kicker">守住辅助的边界</p><h2 id="trust-title">只做军师，<br>每次操作都属于你。</h2></div><div><p>仅查询本地客户端与官方 Live Client Data API 的公开状态，识别在本机完成。不读写游戏进程内存、不注入 DLL、不修改游戏文件、不模拟键鼠。</p><p>选人和对局期间暂停后台版本检查与数据更新。匿名众包默认关闭，由你在设置中主动开启；官网无 Cookie、无埋点、无第三方字体。</p></div></section>
-    <section id="faq" class="faq wrap" aria-labelledby="faq-title"><h2 id="faq-title">上场前，你可能还想知道</h2>
-      <details><summary>会不会封号？</summary><p>HexBuddy 坚持 100% 纯只读：零游戏写入、零注入、零模拟操作。第三方工具仍受游戏运营方规则约束，这些技术边界不等于运营方授权或零风险承诺。</p></details>
-      <details><summary>为什么建议使用无边框模式？</summary><p>HUD 是独立的透明桌面窗口。无边框或窗口化模式允许它叠加在游戏画面上；独占全屏可能遮住桌面合成层。HUD 空白处可鼠标穿透。</p></details>
-      <details><summary>Windows SmartScreen 提示未知发布者怎么办？</summary><p>签名申请完成前，安装包可能显示未知发布者。请先确认下载域名或 GitHub 仓库归属，并用 Get-FileHash 核对 SHA-256；摘要不符请停止运行。代码签名与 SmartScreen 信誉是不同机制，签名后也可能出现提示。</p></details>
-      <details><summary>会自动上传我的对局吗？</summary><p>国服众包默认关闭，战绩本地归档不等于同意上传。主动开启后仅上传脱敏的模式、英雄、海克斯、装备与胜负等统计字段，不上传账号、昵称、聊天或画面。IP 仅在服务端内存中用于限流，不写入访问日志。</p></details>
-      <details><summary>镜像或统计接口暂时连不上，还能用吗？</summary><p>可以。下载区会保留 GitHub Releases 入口；客户端仍可使用内置种子和本地推荐。聚合看板缺少数据时显示连接提示，不把缺失样本当成零。</p></details>
+
+    <section id="faq" class="section-band">
+      <div class="shell faq-layout">
+        <div class="faq-intro">
+          <h2>上手前，先看清楚</h2>
+          <p>
+            从账号安全、画面模式到国内更新校验，所有边界一次讲透。完整开发文档与开源代码均托管在 GitHub，欢迎审计。
+          </p>
+        </div>
+
+        <div class="faq-list">
+          <details open>
+            <summary>使用海斗军师会有封号风险吗？</summary>
+            <p>
+              HexBuddy 坚持 100% 纯只读技术红线：不读取游戏内存、不注入任何 DLL、不修改游戏文件、不模拟任何键鼠操作，也不提供自动抢选、换人或一键买装。需要诚实说明的是，第三方本地接口并非拳头正式背书，但纯只读设计与开源透明代码最大程度守住了合规边界。
+            </p>
+          </details>
+
+          <details>
+            <summary>为什么需要把游戏画面设为无边框或窗口化？</summary>
+            <p>
+              传统“独占全屏”模式会绕过 Windows 桌面窗口管理器（DWM），导致透明叠加层无法正常显示在游戏之上。保持英雄联盟默认的“无边框（Borderless）”或“窗口化”即可稳定呈现原位 HUD，且几乎无帧率损失。
+            </p>
+          </details>
+
+          <details>
+            <summary>首次下载打开时 Windows SmartScreen 提示“未知发布者”怎么办？</summary>
+            <p>
+              因为开源个人项目尚未完成商业代码签名，Windows SmartScreen 会对新版本可执行文件弹出例行提醒。下载后请先核对本页或 GitHub Release 公布的 SHA-256 摘要（在 PowerShell 中运行 <code>Get-FileHash .\文件名.exe -Algorithm SHA256</code>），核对完全一致后再选择“仍要运行”。应用内自带的在线更新器也会强制校验官方 SHA-256。
+            </p>
+          </details>
+
+          <details>
+            <summary>软件会自动上传我的对局或隐私信息吗？</summary>
+            <p>
+              不会。匿名贡献开关默认关闭，需你手动在设置中开启并可随时预览真实脱敏 JSON 与清空重置；即便开启，也只上传剥离全部账号、昵称、PUUID 与原始对局 ID 后的纯统计字段。本地战绩本（最近 200 局）和生成的分享卡 PNG 均 100% 留在本机。
+            </p>
+          </details>
+
+          <details>
+            <summary>网络波动或统计接口暂时连不上，软件还能用吗？</summary>
+            <p>
+              完全可以。安装包已内置完整的全英雄离线种子包、装备合成配方树与 237 张海克斯图标指纹，离线状态仍可正常查攻略、识卡与动态推荐出装；网络恢复后在非对局空闲时段静默同步最新数据。
+            </p>
+          </details>
+        </div>
+      </div>
     </section>
   </main>
-  <footer class="wrap"><div class="footer-brand">HexBuddy <span>海斗军师</span></div><p>代码 MIT 开源；统计数据遵循 CC BY-NC 4.0。游戏资产版权归 Riot Games 所有。</p><p>本项目与 Riot Games / 腾讯无隶属或背书关系。</p><a href="https://github.com/mik-myp/hex-aram-assistant" rel="noreferrer">查看源码与数据署名 ↗</a></footer>
+
+  <footer class="site-footer">
+    <div class="shell footer-inner">
+      <div class="footer-brand">
+        <strong>HexBuddy 海斗军师</strong>
+        <span>开源免费 · 纯只读海克斯大乱斗桌面助手</span>
+      </div>
+      <div class="footer-meta">
+        <p>源代码基于 MIT License 开源；上游海斗统计数据源自 aramhex-data（CC BY-NC 4.0，仅限非商业使用）；游戏资产版权归 Riot Games 所有，本项目与 Riot Games / 腾讯无隶属或背书关系。</p>
+        <p class="footer-links">
+          <a href="https://github.com/mik-myp/hex-aram-assistant" target="_blank" rel="noopener noreferrer">GitHub 源码</a>
+          <a href="https://github.com/mik-myp/hex-aram-assistant/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer">版本更新日志</a>
+          <a href="https://github.com/mik-myp/hex-aram-assistant/issues" target="_blank" rel="noopener noreferrer">问题反馈</a>
+        </p>
+      </div>
+    </div>
+  </footer>
 </body>
 </html>
