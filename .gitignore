@@ -8,3 +8,6 @@ release/
 .env.*
 coverage/
 .qa/
+resources/native/*.exe
+resources/native/*.obj
+resources/native/*.pdb

@@ -116,10 +116,13 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
       connectionMode: 'live-in-game',
       trackedWindowSummary: 'game 1920x1080 @(0,0)',
       ocrEngineSummary: 'GDI局部抓屏 + 图标指纹(237张)',
+      winrtOcrBackend: 'native-helper',
       datasetSummary: '16.23'
     })
     expect(diag.exclusiveFullscreenSuspected).toBe(true)
     expect(diag.localMatchesRecorded).toBe(3)
+    expect(diag.winrtOcrBackend).toBe('native-helper')
+    expect(diag.formattedReport).toContain('WinRT后端: native-helper')
     expect(diag.formattedReport).toContain('疑似独占全屏')
   })
 

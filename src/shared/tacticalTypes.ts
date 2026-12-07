@@ -254,6 +254,7 @@ export interface LocalMatchHistorySummary {
 }
 
 export interface DiagnosticSummary {
+  winrtOcrBackend?: 'native-helper' | 'powershell' | 'none'
   isWindows: boolean
   isSelfElevated: boolean
   leagueElevatedMismatch: boolean

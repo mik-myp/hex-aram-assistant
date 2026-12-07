@@ -14,6 +14,7 @@ import { checkWindowsElevationParity, relaunchAsWindowsAdmin } from '../game/win
 import { readLocalMatchHistory } from '../data/matchHistoryStore'
 import { buildDiagnosticSummary, getLogDirPath, logDiag } from '../logger/diagLogger'
 import { getOcrDiagnosticStatus } from '../ocr/augmentOcr'
+import { getWinrtOcrBackend } from '../ocr/winrtOcrAdapter'
 import { isExclusiveFullscreenSuspected } from '../ocr/win32ScreenCapture'
 import {
   registerGlobalShortcuts,
@@ -220,6 +221,7 @@ export function registerSystemAndPrefsIpc(): void {
       connectionMode: runtime.gameState.connectionMode,
       trackedWindowSummary: trackedStr,
       ocrEngineSummary: getOcrDiagnosticStatus(runtime.currentPrefs.ocrEngineMode),
+      winrtOcrBackend: getWinrtOcrBackend(),
       datasetSummary: `${meta.patch} (${meta.modeLabel} · seq#${meta.seq} · ${meta.fromSource})`
     })
   })

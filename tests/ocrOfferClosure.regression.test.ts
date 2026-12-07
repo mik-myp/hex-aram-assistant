@@ -30,6 +30,7 @@ vi.mock('../src/main/ocr/win32ScreenCapture', () => ({
 }))
 vi.mock('../src/main/ocr/iconFingerprintStore', () => ({ getIconFingerprintCount: () => 0 }))
 vi.mock('../src/main/ocr/winrtOcrAdapter', () => ({
+  getWinrtOcrBackend: () => 'none',
   getWinNativeOcrSupportState: () => false,
   isWinrtWorkerAlive: () => false,
   terminateWinrtOcrWorker: vi.fn(),

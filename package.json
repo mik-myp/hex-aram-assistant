@@ -18,6 +18,7 @@
     "build:icons": "node scripts/build-icon-fingerprints.mjs",
     "dev": "electron-vite dev",
     "build": "electron-vite build",
+    "build:ocr-native": "node scripts/build-winrt-ocr-helper.mjs",
     "preview": "electron-vite preview",
     "check:arch": "node scripts/check-architecture.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
@@ -72,18 +73,19 @@
       "out/main/**/*",
       "out/preload/**/*",
       "out/renderer/**/*",
-      "resources/**/*"
+      "resources/**/*",
+      "!resources/native/**/*"
     ],
     "asarUnpack": [
       "**/*.node"
     ],
-    "extraResources": [
-      {
-        "from": "resources/seed-data",
-        "to": "seed-data"
-      }
-    ],
     "mac": {
+      "extraResources": [
+        {
+          "from": "resources/seed-data",
+          "to": "seed-data"
+        }
+      ],
       "category": "public.app-category.utilities",
       "identity": "-",
       "hardenedRuntime": false,
@@ -92,6 +94,16 @@
     },
     "win": {
       "icon": "resources/icon.png",
+      "extraResources": [
+        {
+          "from": "resources/seed-data",
+          "to": "seed-data"
+        },
+        {
+          "from": "resources/native/hexbuddy-ocr.exe",
+          "to": "native/hexbuddy-ocr.exe"
+        }
+      ],
       "target": [
         "nsis",
         "portable"

@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({ spawn: vi.fn(), temp: '' }))
 vi.mock('node:child_process', () => ({ spawn: mocks.spawn }))
-vi.mock('electron', () => ({ app: { getPath: () => mocks.temp } }))
+vi.mock('electron', () => ({ app: { isPackaged: false, getPath: () => mocks.temp, getAppPath: () => mocks.temp } }))
 
 class Worker extends EventEmitter {
   stdin = new PassThrough()
@@ -35,6 +35,7 @@ let adapter: typeof import('../src/main/ocr/winrtOcrAdapter')
 let workers: Worker[]
 beforeEach(async () => {
   vi.resetModules()
+  vi.stubEnv('HEXBUDDY_WINRT_BACKEND', 'powershell')
   mocks.spawn.mockReset()
   workers = []
   mocks.spawn.mockImplementation(() => {
@@ -50,13 +51,14 @@ beforeEach(async () => {
 afterEach(async () => {
   await adapter.terminateWinrtOcrWorker()
   vi.useRealTimers()
+  vi.unstubAllEnvs()
   Object.defineProperty(process, 'platform', platform)
   await rm(mocks.temp, { recursive: true, force: true })
 })
 
 const request = () => adapter.tryWindowsNativeOcrOnBuffer(Buffer.from('synthetic PNG bytes'), 900, {})
 
-describe('production WinRT worker request lifecycle', () => {
+describe('development PowerShell WinRT worker request lifecycle', () => {
   it('allows bounded first-request initialization beyond the warm request deadline', async () => {
     const pending = request()
     await vi.waitFor(() => expect(workers[0]?.requests).toHaveLength(1))

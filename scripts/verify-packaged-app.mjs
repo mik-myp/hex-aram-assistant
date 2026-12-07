@@ -5,6 +5,7 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, normalize, resolve } from 'node:path'
 import { PRODUCTION_ENTRIES, verifyPackagedEntries } from './packaged-entries.mjs'
+import { verifyPackagedOcrHelper } from './packaged-ocr-helper.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const require = createRequire(import.meta.url)
@@ -48,6 +49,11 @@ try {
   const packaged = JSON.parse(asar.extractFile(archive, 'package.json').toString())
   assert.equal(packaged.version, source.version)
   checks.push({ name: 'production entries, unpacked native library, offline seed and QA exclusion', status: 'passed' })
+
+  if (process.platform === 'win32') {
+    const helper = await verifyPackagedOcrHelper(resources)
+    checks.push({ name: 'packaged WinRT OCR helper self-test', status: 'passed', ...helper })
+  }
 
   const probePath = join(temporary, 'probe.cjs')
   await writeFile(probePath, `

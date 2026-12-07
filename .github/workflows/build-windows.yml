@@ -55,6 +55,13 @@ jobs:
       - name: Audit all dependencies including the distributed Electron runtime
         run: pnpm audit:deps
 
+      - name: Build native WinRT OCR helper
+        run: node scripts/build-winrt-ocr-helper.mjs --require
+
+      # Runs resources/native/hexbuddy-ocr.exe --self-test and validates exit status and first line.
+      - name: Self-test native WinRT OCR helper
+        run: node scripts/packaged-ocr-helper.mjs resources
+
       - name: Build production main, preload and renderer
         run: pnpm build
 

@@ -53,6 +53,7 @@ export async function buildDiagnosticSummary(extra: {
   connectionMode: GameLiveState['connectionMode']
   trackedWindowSummary: string
   ocrEngineSummary: string
+  winrtOcrBackend?: DiagnosticSummary['winrtOcrBackend']
   datasetSummary: string
 }): Promise<DiagnosticSummary> {
   const displays =
@@ -93,6 +94,7 @@ export async function buildDiagnosticSummary(extra: {
         : '正常(无边框/窗口化)'
     } | 本地战绩记录: ${extra.localMatchesRecorded ?? 0} 局`,
     `OCR状态: ${extra.ocrEngineSummary}`,
+    `WinRT后端: ${extra.winrtOcrBackend ?? 'none'}`,
     `数据集: ${extra.datasetSummary}`,
     `--- 最近运行日志 (最新 ${Math.min(30, tailLines.length)} 条) ---`,
     ...tailLines.slice(-30)
@@ -107,6 +109,7 @@ export async function buildDiagnosticSummary(extra: {
     connectionMode: extra.connectionMode,
     trackedWindowSummary: extra.trackedWindowSummary,
     ocrEngineSummary: extra.ocrEngineSummary,
+    winrtOcrBackend: extra.winrtOcrBackend,
     datasetSummary: extra.datasetSummary,
     memoryRssMb: memMb,
     logDirPath: getLogDirPath(),
