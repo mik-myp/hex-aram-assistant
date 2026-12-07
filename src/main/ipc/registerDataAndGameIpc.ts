@@ -199,6 +199,7 @@ export function registerDataAndGameplayIpc(): void {
     )
   )
 
-  ipcMain.handle('history:get-summary', () => getLocalMatchHistorySummary())
+  ipcMain.handle('history:get-summary', () => getLocalMatchHistorySummary(
+    syncService.getSeedBundle(), runtime.currentPrefs.favoriteAugmentIds))
   ipcMain.handle('history:clear', () => clearLocalMatchHistory())
 }

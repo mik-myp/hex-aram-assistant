@@ -23,6 +23,7 @@ const MainWorkspace: React.FC = () => {
   const ws = useWorkspaceBootstrap()
   const [mainView, setMainView] = useState<MainViewTab>('heroes')
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId>('general')
+  const [focusCnStats, setFocusCnStats] = useState(false)
   const [dexFocus, setDexFocus] = useState<{ id: string; seq: number } | null>(null)
   const [commandOpen, setCommandOpen] = useState(false)
   const jumpToAugment = (aid: string): void => {
@@ -119,7 +120,8 @@ const MainWorkspace: React.FC = () => {
           updateState={ws.updateState}
           syncing={ws.syncing}
           activeSection={settingsSection}
-          onSelectSection={setSettingsSection}
+          focusCnStats={focusCnStats}
+          onSelectSection={section => { setSettingsSection(section); setFocusCnStats(false) }}
           onSwitchDataset={ws.handleSwitchDataset}
           onSyncNow={ws.handleSyncNow}
           onUpdatePrefs={updatePrefs}
@@ -151,6 +153,7 @@ const MainWorkspace: React.FC = () => {
           items={ws.items}
           onJumpToHero={(hid) => { ws.setSelectedHeroId(hid); setMainView('heroes') }}
           onJumpToAugment={jumpToAugment}
+          onOpenCnStats={() => { setFocusCnStats(true); setSettingsSection('data'); setMainView('settings') }}
           onNotify={ws.showNotice}
         />
       ) : mainView === 'augments' ? (

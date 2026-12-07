@@ -20,7 +20,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('electron', () => ({ screen: { getCursorScreenPoint: () => ({ x: 0, y: 0 }) } }))
 vi.mock('../src/main/state/runtimeStore', () => ({
   runtime: mocks.runtime,
-  syncService: { getBundle: mocks.getBundle },
+  syncService: { getBundle: mocks.getBundle, getSeedBundle: mocks.getBundle },
   broadcastGameState: vi.fn()
 }))
 vi.mock('../src/main/ocr/augmentOcr', () => ({

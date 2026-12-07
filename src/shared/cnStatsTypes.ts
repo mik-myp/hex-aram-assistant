@@ -56,5 +56,6 @@ export interface CnStatsStatus {
   totalContributedMatches: number
   overlayPatch: string | null
   overlayMatchesCount: number
+  remoteSummary?: CnStatsSummary | null
   lastPreviewMatch: SanitizedMayhemMatch | null
 }

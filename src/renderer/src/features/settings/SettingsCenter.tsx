@@ -35,6 +35,7 @@ export interface SettingsCenterProps {
   updateState: AppUpdateState | null
   syncing: boolean
   activeSection: SettingsSectionId
+  focusCnStats?: boolean
   onSelectSection: (section: SettingsSectionId) => void
   onSwitchDataset: (path: string, band: 'all' | 'high') => void
   onSyncNow: () => void
@@ -77,6 +78,7 @@ export const SettingsCenter: React.FC<SettingsCenterProps> = ({
   updateState,
   syncing,
   activeSection,
+  focusCnStats,
   onSelectSection,
   onSwitchDataset,
   onSyncNow,
@@ -92,6 +94,13 @@ export const SettingsCenter: React.FC<SettingsCenterProps> = ({
   const [cacheStats, setCacheStats] = useState<CacheStatsInfo | null>(null)
   const [autoSaveFlash, setAutoSaveFlash] = useState(false)
   const saveFlashTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    if (activeSection === 'data' && focusCnStats) {
+      const target = document.getElementById('cn-stats-privacy')
+      target?.scrollIntoView({ block: 'start' }); target?.focus({ preventScroll: true })
+    }
+  }, [activeSection, focusCnStats])
 
   useEffect(() => () => {
     if (saveFlashTimer.current) clearTimeout(saveFlashTimer.current)

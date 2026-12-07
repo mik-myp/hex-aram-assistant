@@ -7,6 +7,7 @@ import { augmentMilestone as currentActiveMilestone, getAugmentSelection } from 
 import { unknownGameMode } from '@shared/gameMode'
 import { unobservedSelection } from './augmentSelection'
 import { appendLocalMatchRecord } from '../data/matchHistoryStore'
+import { matchHistoryContext } from './matchHistoryContext'
 import { logDiag } from '../logger/diagLogger'
 import { observeMidGameProgress, createMidGameRecoveryState } from './midGameRecovery'
 import { resetVisionOfferPollingState, tickSpatialOfferRecognition } from './visionOfferLoop'
@@ -35,7 +36,11 @@ function flushCompletedMatchHistory(): void {
   const wallSec = Math.max(0, Math.round((Date.now() - runtime.matchEnteredAt) / 1000))
   const stats = runtime.lastLiveMatchStats
   const durationSec = stats && stats.gameTimeSec > 0 ? stats.gameTimeSec : wallSec
+  let context = {}
+  try { context = matchHistoryContext(runtime.gameState, syncService.getSeedBundle()) }
+  catch { logDiag('HISTORY', 'Seed context unavailable; archiving base record') }
   appendLocalMatchRecord({
+    ...context,
     durationSec,
     heroId: runtime.gameState.myHeroId,
     finalLevel: runtime.gameState.currentLevel,

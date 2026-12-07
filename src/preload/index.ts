@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webFrame } from 'electron'
 import type { CnStatsFlushResult, CnStatsStatus } from '@shared/cnStatsTypes'
+import type { ShareImageApi } from '@shared/shareTypes'
 import type {
   AppSettings,
   AppUpdateState,
@@ -23,7 +24,7 @@ import type {
   WindowBoundsRect
 } from '@shared/types'
 
-export interface HexBuddyApi {
+export interface HexBuddyApi extends ShareImageApi {
   flushCnStats: () => Promise<CnStatsFlushResult>
   getCnStatsStatus: () => Promise<CnStatsStatus>
   clearCnStatsContribution: () => Promise<CnStatsStatus>
@@ -155,6 +156,9 @@ export interface HexBuddyApi {
 }
 
 const api: HexBuddyApi = {
+  fetchShareAssetDataUrls: urls => ipcRenderer.invoke('share:fetch-asset-data-urls', urls),
+  copyShareImagePng: dataUrl => ipcRenderer.invoke('share:copy-image-png', dataUrl),
+  saveShareImagePng: (dataUrl, suggestedName) => ipcRenderer.invoke('share:save-image-png', dataUrl, suggestedName),
   flushCnStats: () => ipcRenderer.invoke('cn-stats:flush-now'),
   getCnStatsStatus: () => ipcRenderer.invoke('cn-stats:get-status'),
   clearCnStatsContribution: () => ipcRenderer.invoke('cn-stats:clear'),

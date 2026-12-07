@@ -1,4 +1,5 @@
 import type { SeedBundle, UserPreferences } from '@shared/types'
+import type { CnStatsSummary } from '@shared/cnStatsTypes'
 import { CnOverlayClient } from './cnOverlayClient'
 import { mergeCnOverlayIntoBundle } from './cnOverlayFusion'
 
@@ -16,13 +17,15 @@ export class CnOverlayCoordinator {
   private client: CnOverlayClient | null = null
   private options: Options | null = null
   constructor(private onBundle: (bundle: SeedBundle) => void) {}
+  getSeedBundle(): SeedBundle | null { return this.base }
   configure(options: Options): void {
     this.options = options
     this.client = new CnOverlayClient(options.directory, options.log)
   }
-  status(): { overlayPatch: string | null; overlayMatchesCount: number } {
+  status(): { overlayPatch: string | null; overlayMatchesCount: number; remoteSummary: CnStatsSummary | null } {
     const overlay = this.client?.overlay
-    return { overlayPatch: overlay?.patch ?? null, overlayMatchesCount: overlay?.matchesCount ?? 0 }
+    return { overlayPatch: overlay?.patch ?? null, overlayMatchesCount: overlay?.matchesCount ?? 0,
+      remoteSummary: this.options?.preferences().enableCnStatsOverlay === false ? null : this.client?.remoteSummary ?? null }
   }
   suspend(): void { this.client?.cancel() }
   canSync(): boolean { return this.options?.canSync() ?? true }
@@ -55,5 +58,8 @@ export class CnOverlayCoordinator {
       this.onBundle(mergeCnOverlayIntoBundle(this.base, client.overlay))
       options.onUpdated()
     }
+    const allowed = () => options.canSync() && options.preferences().enableCnStatsOverlay !== false &&
+      options.preferences().cnStatsEndpoint === endpoint
+    if (allowed() && await client.refreshSummary(endpoint, allowed, options.development)) options.onUpdated()
   }
 }

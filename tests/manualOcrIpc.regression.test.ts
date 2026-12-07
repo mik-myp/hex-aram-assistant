@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
 }))
 vi.mock('electron', () => ({ ipcMain: { handle: (name: string, handler: (...args: unknown[]) => unknown) => mocks.handlers.set(name, handler) }, screen: {} }))
 vi.mock('../src/main/state/runtimeStore', () => ({ runtime: mocks.runtime, broadcastGameState: mocks.broadcast,
-  syncService: { getBundle: mocks.bundle }, updateService: { getState: vi.fn() } }))
+  syncService: { getBundle: mocks.bundle, getSeedBundle: mocks.bundle }, updateService: { getState: vi.fn() } }))
 vi.mock('../src/main/ocr/augmentOcr', () => ({ captureScreenAndRecognizeAugments: mocks.capture,
   recognizeAugmentsFromDataUrl: mocks.image, resetAutoOcrVisualCache: mocks.reset }))
 vi.mock('../src/main/data/matchHistoryStore', () => ({ clearLocalMatchHistory: vi.fn(), getLocalMatchHistorySummary: vi.fn(), appendLocalMatchRecord: vi.fn() }))

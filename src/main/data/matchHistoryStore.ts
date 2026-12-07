@@ -1,11 +1,12 @@
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { app } from 'electron'
-import type { LocalMatchHistoryRecord, LocalMatchHistorySummary } from '@shared/types'
+import type { LocalMatchHistoryRecord, LocalMatchHistorySummary, SeedBundle } from '@shared/types'
+import { MAX_HISTORY_RECORDS, parseLocalMatchHistory, parseLocalMatchHistoryRecord } from '@shared/matchHistorySchema'
+import { buildMatchRecap } from '../ai/matchRecap'
 import { logDiag } from '../logger/diagLogger'
 
-const MAX_HISTORY_RECORDS = 100
 let historyQueue: Promise<void> = Promise.resolve()
 
 function enqueueHistory<T>(fn: () => Promise<T>): Promise<T> {
@@ -20,7 +21,9 @@ function getHistoryPath(): string | null {
 }
 
 export function summarizeMatchHistoryRecords(
-  records: LocalMatchHistoryRecord[]
+  records: LocalMatchHistoryRecord[],
+  bundle?: SeedBundle | null,
+  favoriteAugmentIds: readonly string[] = []
 ): LocalMatchHistorySummary {
   const heroStats = new Map<string, { count: number; wins: number; decided: number }>()
   const augStats = new Map<string, { count: number; wins: number; decided: number }>()
@@ -41,7 +44,7 @@ export function summarizeMatchHistoryRecords(
       if (isDecided) cur.decided++
       heroStats.set(r.heroId, cur)
     }
-    for (const aid of r.pickedAugmentIds || []) {
+    for (const aid of new Set(r.pickedAugmentIds)) {
       const cur = augStats.get(aid) ?? { count: 0, wins: 0, decided: 0 }
       cur.count++
       if (isWin) cur.wins++
@@ -67,7 +70,14 @@ export function summarizeMatchHistoryRecords(
     decidedMatches: wins + losses,
     records,
     topHeroes,
-    topAugments
+    topAugments,
+    recapsById: Object.fromEntries(records.map(record => [record.id, buildMatchRecap(record, bundle, favoriteAugmentIds)])),
+    availablePatches: [...new Set(records.flatMap(record => record.patch ? [record.patch] : []))]
+      .sort((a, b) => b.localeCompare(a, 'en', { numeric: true })),
+    wishlistStats: [...new Set(favoriteAugmentIds)].flatMap(augmentId => {
+      const stats = augStats.get(augmentId)
+      return stats ? [{ augmentId, ...stats }] : []
+    }).sort((a, b) => b.count - a.count)
   }
 }
 
@@ -75,9 +85,14 @@ async function readHistoryUnlocked(): Promise<LocalMatchHistoryRecord[]> {
   const p = getHistoryPath()
   if (!p || !existsSync(p)) return []
   try {
+    if ((await stat(p)).size > 4 * 1024 * 1024) {
+      logDiag('HISTORY', 'Local history exceeded the size limit; skipped')
+      return []
+    }
     const parsed = JSON.parse(await readFile(p, 'utf-8')) as unknown
-    return Array.isArray(parsed) ? (parsed as LocalMatchHistoryRecord[]) : []
+    return parseLocalMatchHistory(parsed)
   } catch {
+    logDiag('HISTORY', 'Local history unavailable or invalid; using empty history')
     return []
   }
 }
@@ -86,9 +101,11 @@ export function readLocalMatchHistory(): Promise<LocalMatchHistoryRecord[]> {
   return enqueueHistory(() => readHistoryUnlocked())
 }
 
-export async function getLocalMatchHistorySummary(): Promise<LocalMatchHistorySummary> {
+export async function getLocalMatchHistorySummary(
+  bundle?: SeedBundle | null, favoriteAugmentIds: readonly string[] = []
+): Promise<LocalMatchHistorySummary> {
   const records = await readLocalMatchHistory()
-  return summarizeMatchHistoryRecords(records)
+  return summarizeMatchHistoryRecords(records, bundle, favoriteAugmentIds)
 }
 
 export function clearLocalMatchHistory(): Promise<LocalMatchHistorySummary> {
@@ -117,11 +134,12 @@ export function appendLocalMatchRecord(
 
     try {
       const existing = await readHistoryUnlocked()
-      const entry: LocalMatchHistoryRecord = {
+      const entry = parseLocalMatchHistoryRecord({
+        ...record,
         id: `${Date.now()}-${record.heroId}`,
-        endedAt: new Date().toISOString(),
-        ...record
-      }
+        endedAt: new Date().toISOString()
+      })
+      if (!entry) return false
       const next = [entry, ...existing].slice(0, MAX_HISTORY_RECORDS)
       const tmpPath = `${p}.tmp`
       await mkdir(dirname(p), { recursive: true })
@@ -133,6 +151,7 @@ export function appendLocalMatchRecord(
       )
       return true
     } catch {
+      logDiag('HISTORY', 'Failed to persist local match history')
       return false
     }
   })

@@ -5,10 +5,16 @@ import { cnRecord, parseCnStatsOverlay } from '@shared/cnStatsSchema'
 import type { CnStatsOverlay } from '@shared/cnStatsTypes'
 import { isAdjacentMinorPatch } from './cnOverlayFusion'
 import { classifyNetworkError } from './networkError'
+import { CnSummaryClient } from './cnSummaryClient'
 
 const MAX_BYTES = 8 * 1024 * 1024
 export class CnOverlayClient {
   overlay: CnStatsOverlay | null = null
+  private summary = new CnSummaryClient()
+  get remoteSummary() { return this.summary.value }
+  refreshSummary(endpoint: string, canSync: () => boolean, development: boolean, force = false): Promise<boolean> {
+    return this.summary.refresh(endpoint, canSync, development, force)
+  }
   private etag = ''
   private controller: AbortController | null = null
   private endpoint = ''
@@ -18,6 +24,7 @@ export class CnOverlayClient {
   async load(endpoint: string): Promise<void> {
     if (this.endpoint === endpoint) return
     this.cancel()
+    this.summary.clear()
     this.endpoint = endpoint
     this.overlay = null
     this.etag = ''
@@ -33,9 +40,10 @@ export class CnOverlayClient {
       if (this.overlay && typeof meta.etag === 'string' && meta.etag.length < 256) this.etag = meta.etag
     } catch { /* A cache is optional; seed data remains available. */ }
   }
-  cancel(): void { this.controller?.abort(); this.controller = null }
+  cancel(): void { this.controller?.abort(); this.controller = null; this.summary.cancel() }
   async clear(): Promise<void> {
     this.cancel()
+    this.summary.clear()
     await this.inFlight
     this.overlay = null
     this.etag = ''

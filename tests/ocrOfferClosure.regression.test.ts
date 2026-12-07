@@ -15,7 +15,7 @@ vi.mock('electron', () => ({
   nativeImage: { createFromBitmap: vi.fn(() => ({ toPNG: () => Buffer.alloc(0) })) }
 }))
 vi.mock('../src/main/state/runtimeStore', () => ({
-  runtime: mocks.runtime, syncService: { getBundle: mocks.getBundle }, broadcastGameState: vi.fn()
+  runtime: mocks.runtime, syncService: { getBundle: mocks.getBundle, getSeedBundle: mocks.getBundle }, broadcastGameState: vi.fn()
 }))
 vi.mock('../src/main/data/matchHistoryStore', () => ({ appendLocalMatchRecord: vi.fn() }))
 vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: vi.fn() }))

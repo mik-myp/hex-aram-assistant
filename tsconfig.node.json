@@ -28,6 +28,8 @@
     "src/renderer/src/features/hud/components/SpatialCardBadge.tsx",
     "src/renderer/src/components/HeroArchetypeStrip.tsx",
     "src/renderer/src/features/hud/hudPresentation.ts",
+    "src/renderer/src/features/history/historyPresentation.ts",
+    "src/renderer/src/features/history/shareCardCanvas.ts",
     "tests/**/*"
   ],
   "exclude": [

@@ -313,6 +313,8 @@ export type {
   LocalMatchHistoryRecord,
   LocalMatchHistorySummary,
   MatchOutcome,
+  MatchRecapInsight,
+  MatchRecapTag,
   RecipeNode,
   RerollAction,
   RerollOfferAdvice,

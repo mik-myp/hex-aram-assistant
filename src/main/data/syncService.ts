@@ -75,6 +75,8 @@ export class DataSyncService {
     return this.bundle
   }
 
+  getSeedBundle(): SeedBundle { return this.cnStats.getSeedBundle() ?? this.getBundle() }
+
   getMeta(): DatasetMetadata {
     return this.getBundle().meta
   }

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import type { UserPreferences } from '@shared/types'
 import type { CnStatsStatus } from '@shared/cnStatsTypes'
 import { parseCnStatsEndpoint } from '@shared/cnStatsEndpoint'
+import { cnStatsPoolText } from '@shared/cnStatsPresentation'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Switch } from '@/components/ui/switch'
@@ -29,7 +30,7 @@ export const CnStatsPrivacySection: React.FC<Props> = ({ prefs, onPatchPref, onN
     catch { onNotify('国服统计设置保存失败，请重试') }
     finally { setBusy(false) }
   }
-  return <Card>
+  return <Card id="cn-stats-privacy" tabIndex={-1}>
     <CardHeader>
       <CardTitle>国服众包统计与隐私</CardTitle>
       <CardDescription>本机游戏交互始终纯只读；贡献统计需要你主动开启。</CardDescription>
@@ -51,7 +52,10 @@ export const CnStatsPrivacySection: React.FC<Props> = ({ prefs, onPatchPref, onN
         <li>仅上传 10 人英雄、海克斯、装备、技能与胜负，以及版本、时长、五分钟时间桶和匿名去重哈希。</li>
       </ul>
       <p className="text-muted-foreground">匿名随机安装标识仅作配额限制，可关闭并清理重置；不关联账号或硬件。服务器处理请求所需 IP 仅在内存中限流一小时，不写入数据库。</p>
-      <p>已累计贡献 {status?.totalContributedMatches ?? 0} 局 · 当前国服聚合池：{status?.overlayPatch ? `Patch ${status.overlayPatch} · ${status.overlayMatchesCount} 局` : '尚无可用统计'}</p>
+      <p>已累计贡献 {status?.totalContributedMatches ?? 0} 局 · 当前国服聚合池：{cnStatsPoolText(status)}</p>
+      {status?.remoteSummary && <p className="text-muted-foreground">
+        {status.remoteSummary.playerSamples} 份玩家样本 · {status.remoteSummary.qualifiedAugmentStages} 条分阶段海克斯统计。仅展示达到样本门槛的聚合指标。
+      </p>}
       {(!parseCnStatsEndpoint(prefs.cnStatsEndpoint) || new URL(prefs.cnStatsEndpoint!).hostname.endsWith('.invalid')) &&
         <p className="text-muted-foreground">统计服务尚未配置，当前使用本地数据，贡献开关开启后也不会发出上报。</p>}
       <div className="flex gap-2 flex-wrap">
