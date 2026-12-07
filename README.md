@@ -41,11 +41,23 @@
 
 ---
 
-## 🖼️ 界面预览
+## 🖼️ 界面预览（`v1.0.0` 实拍）
 
+### 1. 局内三选一原位皇冠贴标 + 黄金连招与重随参考
 ![局内三选一原位空间 HUD](./docs/screenshots/hud-3pick.png)
+
+### 2. 选人 10 槽替补席原位贴标 + 开局 3 行速览卡
 ![选人替补席 10 槽原位贴标](./docs/screenshots/hud-bench.png)
+
+### 3. 泉水五维动态出装 + 多重集小件拆解 + 属性铁砧专项推荐
+![泉水动态出装与属性铁砧](./docs/screenshots/hud-fountain.png)
+
+### 4. 主窗口高密度静态攻略图鉴（单核启动蓝图 + 三列榜单）
 ![主窗口静态攻略图鉴](./docs/screenshots/main-guide.png)
+
+### 5. 赛后 200 局纯本地复盘台与一键生成「天胡战绩分享卡」
+![赛后海斗复盘台](./docs/screenshots/main-history.png)
+![海克斯暗金风天胡战绩分享卡](./docs/screenshots/share-card.png)
 
 ---
 
