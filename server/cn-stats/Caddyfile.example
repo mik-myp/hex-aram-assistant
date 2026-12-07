@@ -3,9 +3,35 @@
     output discard
   }
 }
-stats.example.com {
+hex.000328.xyz {
+  # Discard access logs as well as the global runtime/error log above.
+  log {
+    output discard
+  }
   encode zstd gzip
-  reverse_proxy cn-stats:8787 {
-    header_up X-Real-IP {remote_host}
+  header X-Content-Type-Options nosniff
+  handle /api/v1/* {
+    reverse_proxy cn-stats:8787 {
+      header_up X-Real-IP {remote_host}
+      header_up X-Forwarded-For {remote_host}
+    }
+  }
+  handle_path /downloads/* {
+    root * /srv/hexbuddy/downloads
+    @latest path /latest.json
+    header @latest Cache-Control "public, max-age=60" {
+      match status 200 304
+    }
+    @exe path *.exe
+    header @exe Cache-Control "public, max-age=31536000, immutable" {
+      match status 200 206 304
+    }
+    # No browse or SPA fallback: absent downloads return a real 404.
+    file_server
+  }
+  handle {
+    root * /srv/hexbuddy/site
+    header Cache-Control "no-cache"
+    file_server
   }
 }

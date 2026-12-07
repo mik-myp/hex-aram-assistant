@@ -1,0 +1,145 @@
+import { readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { runInNewContext } from 'node:vm'
+import { describe, expect, it, vi } from 'vitest'
+
+const directory = join(import.meta.dirname, '..', 'site')
+const html = readFileSync(join(directory, 'index.html'), 'utf8')
+const script = readFileSync(join(directory, 'app.js'), 'utf8')
+const css = readFileSync(join(directory, 'styles.css'), 'utf8')
+const github = 'https://github.com/mik-myp/hex-aram-assistant/releases/latest'
+const sha256 = 'ab'.repeat(32)
+const manifest = () => ({ schemaVersion: 1, version: '0.9.4', tag: 'v0.9.4', publishedAt: null,
+  assets: ['Setup', 'Portable'].map(kind => ({ name: `HexBuddy-${kind}-0.9.4.exe`, size: 1024, sha256 })) })
+const summary = () => ({ schemaVersion: 1, patch: '16.23', generatedAt: '2026-12-07T00:00:00.000Z',
+  matchesCount: 30, playerSamples: 300, coveredHeroes: 10, qualifiedAugmentStages: 40,
+  qualifiedAugmentCombos: 60, qualifiedAugmentItems: 120 })
+
+interface SiteElement {
+  textContent: string
+  href: string
+  hidden: boolean
+  disabled: boolean
+  listeners: Map<string, () => void>
+  addEventListener: (event: string, callback: () => void) => void
+}
+
+function render(fetcher: (url: string, options?: RequestInit) => Promise<Response>) {
+  const elements = new Map<string, SiteElement>()
+  for (const match of html.matchAll(/<[^>]+\bid="([^"]+)"[^>]*>/g)) {
+    const listeners = new Map<string, () => void>()
+    const node: SiteElement = { textContent: '', href: match[0].match(/href="([^"]+)"/)?.[1] ?? '',
+      hidden: /\bhidden\b/.test(match[0]), disabled: false, listeners,
+      addEventListener: (event, callback) => { listeners.set(event, callback) } }
+    for (const property of ['innerHTML', 'outerHTML']) Object.defineProperty(node, property, {
+      set: () => { throw new Error(`Unsafe DOM write: ${property}`) }
+    })
+    elements.set(match[1], node)
+  }
+  const fetch = vi.fn(fetcher), timeout = vi.fn(() => AbortSignal.timeout(8000))
+  runInNewContext(script, { document: { getElementById: (id: string) => {
+    if (!elements.has(id)) throw new Error(`Missing HTML element: ${id}`)
+    return elements.get(id)
+  } }, fetch, AbortSignal: { timeout }, TextDecoder, console })
+  const node = (id: string) => elements.get(id)!
+  const settled = async () => { await vi.waitFor(() => {
+    expect(node('release-status').textContent).not.toBe('')
+    expect(node('stats-status').textContent).not.toBe('')
+    expect(node('refresh-stats').disabled).toBe(false)
+  }) }
+  return { node, fetch, timeout, settled }
+}
+
+describe('standalone site security and contract rendering', () => {
+  it('contains only the four standalone files and local resource dependencies', () => {
+    expect(readdirSync(directory).sort()).toEqual(['README.md', 'app.js', 'index.html', 'styles.css'])
+    expect([...html.matchAll(/<(?:script|link)\b[^>]*(?:src|href)="([^"]+)"/g)].map(match => match[1]))
+      .toEqual(['/styles.css', '/app.js'])
+    expect(html).not.toMatch(/\bon\w+\s*=|<iframe\b/i)
+    expect([...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].every(match => !match[1].trim())).toBe(true)
+    expect(css).not.toMatch(/@import|url\s*\(/i)
+    expect(script).not.toMatch(/\b(?:import|require)\s*\(|\b(?:localStorage|sessionStorage|sendBeacon)\b|document\.cookie/)
+    expect(html + script + css).not.toMatch(/googletagmanager|google-analytics|plausible|umami|cdn\./i)
+    expect(script).not.toMatch(/\.\s*(?:innerHTML|outerHTML)\b|insertAdjacentHTML|document\.write\s*\(|\beval\s*\(/)
+    expect(script).toContain('textContent')
+    expect(html).toContain("connect-src 'self'")
+    expect(html).toContain('noscript')
+  })
+  it('renders complete same-origin downloads, SHA-256 and aggregate progress', async () => {
+    const view = render(async url => Response.json(url.includes('downloads') ? manifest() : summary()))
+    await view.settled()
+    expect(view.node('setup-link').href).toBe('/downloads/HexBuddy-Setup-0.9.4.exe')
+    expect(view.node('portable-link').href).toBe('/downloads/HexBuddy-Portable-0.9.4.exe')
+    expect(view.node('setup-sha').textContent).toBe(sha256)
+    expect(view.node('setup-checksum').hidden).toBe(false)
+    expect(view.node('release-status').textContent).toContain('v0.9.4')
+    for (const [id, value] of Object.entries({ patch: '16.23', matches: '30', heroes: '10', items: '120', combos: '60' })) {
+      expect(view.node(`stat-${id}`).textContent).toBe(value)
+    }
+    expect(view.fetch.mock.calls.map(([url]) => url)).toEqual(['/downloads/latest.json', '/api/v1/stats/summary.json'])
+    for (const [, options] of view.fetch.mock.calls) expect(options).toMatchObject({ method: 'GET', credentials: 'omit', redirect: 'error' })
+    expect(view.timeout.mock.calls).toEqual([[8000], [8000]])
+  })
+  it.each(['404', 'network', 'invalid-json'])('preserves GitHub fallback and unavailable counts on %s', async failure => {
+    const view = render(async () => {
+      if (failure === 'network') throw new TypeError('network unavailable')
+      return failure === '404' ? new Response(null, { status: 404 }) : new Response('{invalid')
+    })
+    await view.settled()
+    expect(view.node('setup-link').href).toBe(github)
+    expect(view.node('portable-link').href).toBe(github)
+    expect(view.node('setup-checksum').hidden).toBe(true)
+    expect(view.node('release-status').textContent).toContain('GitHub Releases')
+    expect(view.node('stat-matches').textContent).toBe('—')
+    expect(view.node('stats-status').textContent).toBe('聚合服务连接中 / 可离线使用内置种子')
+  })
+  it('keeps requests independent when only one API is available', async () => {
+    const view = render(async url => url.includes('downloads') ? Response.json(manifest()) : new Response(null, { status: 404 }))
+    await view.settled()
+    expect(view.node('setup-link').href).toContain('/downloads/')
+    expect(view.node('stat-matches').textContent).toBe('—')
+  })
+  it('rejects injected text, unsafe names, incomplete assets, wrong digest and inconsistent summary', async () => {
+    const injected = '<img src=x onerror=alert(1)>'
+    const good = manifest()
+    for (const raw of [{ ...good, version: injected }, { ...good, assets: good.assets.slice(0, 1) },
+      { ...good, assets: [{ ...good.assets[0], name: '../Setup.exe' }, good.assets[1]] },
+      { ...good, assets: [{ ...good.assets[0], sha256: injected }, good.assets[1]] }]) {
+      const view = render(async url => Response.json(url.includes('downloads') ? raw : { ...summary(), playerSamples: 301, patch: injected }))
+      await view.settled()
+      expect(view.node('setup-link').href).toBe(github)
+      expect(view.node('stat-patch').textContent).toBe('—')
+      expect(view.node('setup-sha').textContent).toBe('')
+    }
+  })
+  it('ignores supplied executable URLs and unrelated fields', async () => {
+    const raw = manifest()
+    const view = render(async url => Response.json(url.includes('downloads')
+      ? { ...raw, assets: raw.assets.map(asset => ({ ...asset, url: 'javascript:alert(1)' })), releaseNotes: '<script>bad</script>' }
+      : summary()))
+    await view.settled()
+    expect(view.node('setup-link').href).toBe('/downloads/HexBuddy-Setup-0.9.4.exe')
+  })
+  it.each(['header', 'stream'])('rejects oversized %s payloads before rendering', async kind => {
+    const view = render(async () => new Response(' '.repeat(65537), { headers: kind === 'header' ? { 'content-length': '65537' } : {} }))
+    await view.settled()
+    expect(view.node('setup-link').href).toBe(github)
+    expect(view.node('stat-matches').textContent).toBe('—')
+  })
+  it('locks manual refresh, then clears stale counts when a later snapshot fails', async () => {
+    let resolveRefresh: (response: Response) => void = () => {}
+    let statsReads = 0
+    const view = render(async url => {
+      if (url.includes('downloads')) return Response.json(manifest())
+      return ++statsReads === 1 ? Response.json(summary()) : new Promise<Response>(resolve => { resolveRefresh = resolve })
+    })
+    await view.settled()
+    const refresh = view.node('refresh-stats').listeners.get('click')!
+    refresh(); refresh()
+    expect(view.node('refresh-stats').disabled).toBe(true)
+    expect(statsReads).toBe(2)
+    resolveRefresh(new Response(null, { status: 404 }))
+    await vi.waitFor(() => expect(view.node('refresh-stats').disabled).toBe(false))
+    expect(view.node('stat-matches').textContent).toBe('—')
+  })
+})

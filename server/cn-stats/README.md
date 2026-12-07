@@ -7,13 +7,13 @@
 ## 腾讯云南京部署
 
 1. 准备已完成备案的大陆域名，并将 A 记录指向服务器；未备案时可在香港或境外部署同一服务。防火墙仅开放 22、80、443，不开放 8787。
-2. 将本目录复制到 `/opt/hexbuddy-cn-stats`，安装 Docker Engine 与 Compose 插件。
+2. 将本目录复制到 `/opt/hexbuddy-cn-stats`，安装 Docker Engine 与 Compose 插件。另将仓库 `site/` 中的三个运行文件复制到 `/srv/hexbuddy/site`，创建 `/srv/hexbuddy/downloads` 存放发布产物。服务本身依旧独立运行，不需要客户端源码。
 3. 执行：
 
 ```sh
 cd /opt/hexbuddy-cn-stats
 cp Caddyfile.example Caddyfile
-# 将 Caddyfile 中的 stats.example.com 改为实际域名
+# 示例使用 hex.000328.xyz；自行部署时替换为自己的域名
 docker compose up -d --build
 curl --fail https://实际域名/api/v1/health
 ```
@@ -21,6 +21,30 @@ curl --fail https://实际域名/api/v1/health
 Compose 不将 8787 发布到宿主机。API 只在私有 Docker 网络内监听 `0.0.0.0`，Caddy 负责 HTTPS 并覆盖 `X-Real-IP`，应用进行精确的每 IP 30 次/小时滑动窗口限流。Caddy 不开启访问日志，并丢弃默认运行日志，避免反代异常时将 IP 或安装标识写入错误日志。通过应用健康接口和容器状态监控服务，不要在应用外再启用会收集这些信息的访问日志。每日配额在 SQLite 中按 UTC 日期限制为 40 局/安装标识，重复对局不消耗该配额，但仍消耗 IP 请求额度。
 
 SQLite、聚合 JSON 和证书分别存放在独立命名卷。重建镜像不丢失这些数据；不要执行 `docker compose down -v`。镜像以非 root 用户运行。生产环境应记录已验证镜像 digest，并在安全更新后重跑测试。
+
+### 同域名官网、下载镜像与统计 API
+
+两份配置示例都使用下面的路由，官网和下载文件不进入统计服务进程：
+
+| 路径 | 来源 | 缓存与缺失行为 |
+| --- | --- | --- |
+| `/`、`/styles.css`、`/app.js` | `/srv/hexbuddy/site` | `no-cache`，浏览器重新验证；未知路径不回退首页 |
+| `/downloads/latest.json` | `/srv/hexbuddy/downloads/latest.json` | 成功响应缓存 60 秒，缺失返回 404 |
+| `/downloads/HexBuddy-Setup-<ver>.exe`、`Portable` 对应文件 | `/srv/hexbuddy/downloads` | 成功响应长期不可变缓存，缺失返回 404 |
+| `/api/v1/*` | Docker 的 `cn-stats:8787` 或裸机 `127.0.0.1:8787` | 保留完整 API 路径与服务端缓存头 |
+
+Compose 已将宿主机 `/srv/hexbuddy/site` 和 `/srv/hexbuddy/downloads` 只读挂入 Caddy，启动前先准备目录与文件。Web 根目录只能包含公开文件，不得指向仓库根目录、SQLite 卷、配额数据或私钥目录；不要放符号链接，不启用目录列表。Nginx 示例只公开清单和匹配命名的 EXE；Caddy 下载根目录也只能存放准备公开的产物。
+
+在可信发布机完成最终签名及 Windows 安装验证后，从仓库根目录运行：
+
+```sh
+pnpm manifest:release
+# 可选：pnpm manifest:release --dir release --version 1.0.0 --published-at 2026-12-07T00:00:00.000Z
+```
+
+该命令读取当前包版本与对应更新说明，缺少任一 EXE 或版本不符时退出非零。先把清单中的两份 EXE 上传到下载目录，核对大小、SHA-256 与 GitHub Release 最终文件一致，再将清单上传为同目录临时文件并用 rename 原子替换 `latest.json`。不要在生成清单后继续签名或重打包；不要覆盖带旧版本号的 EXE。`latest.json` 与 electron-builder 的 `latest.yml` 是不同协议，不能互相替代。签名流程和核销表见 [v1.0.0 发版清单](../../docs/release-checklist-v1.0.0.md)。
+
+部署后检查 `/`、两份静态资源、`/downloads/latest.json`、两份 EXE 的响应头与 `/api/v1/stats/summary.json`；确认不存在的 EXE 返回 404，且错误响应不带长期缓存。未产生聚合时摘要返回 404 属正常冷启动状态。Caddy 可先运行 `docker compose run --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile`；Nginx 用 `nginx -t` 验证后 reload。外层 CDN、负载均衡和系统日志采集也必须关闭请求访问记录；HTTPS 签发/更新仍需保持可用。
 
 ## 已有 Nginx 的裸机部署
 
@@ -47,7 +71,9 @@ sudo systemctl enable --now hexbuddy-cn-stats
 
 ## 客户端配置与协议
 
-当前仓库没有确认的生产域名。客户端的 `DEFAULT_CN_STATS_ENDPOINT` 使用 RFC 保留的 `.invalid` 地址，并在发请求前跳过，启动与推荐仍使用本地种子。部署健康检查成功后，将客户端偏好 `cnStatsEndpoint` 配置为真实 `https://实际域名`，或由维护者修改默认常量后重新构建。仅未打包开发环境允许 `http://127.0.0.1:8787`。端点禁止用户名、密码、路径、查询参数或片段。
+客户端的 `DEFAULT_CN_STATS_ENDPOINT` 为 `https://hex.000328.xyz`。匿名众包上传默认关闭，必须由用户在设置中主动开启；读取聚合摘要、下载清单或更新包不代表同意贡献对局。部署健康检查成功后，可将客户端偏好 `cnStatsEndpoint` 配置为自己信任的 `https://实际域名`。仅未打包开发环境的统计服务允许 `http://127.0.0.1:8787`；更新器只接受 HTTPS、无端口的合格来源，跳过 `.invalid`。端点禁止用户名、密码、路径、查询参数或片段。
+
+这个偏好也控制可执行更新镜像：客户端先查 GitHub Releases API；失败才读该域名的 `/downloads/latest.json`，随后才尝试 GitHub HTML。只有取得可信 SHA-256 才启用镜像下载，并对每个来源都校验精确大小与摘要。自定义域名持有者在 API 不可用时能够提供版本、摘要和 EXE，因此配置它等同于信任该发布者；SHA-256 不能防御清单和文件同时被篡改。默认镜像下载优先，失败后依次回退 GitHub、`ghfast.top` 与 `gh-proxy.com`。
 
 `POST /api/v1/matches/ingest` 接收单条匿名 JSON，必须携带 UUIDv4 `X-HexBuddy-Client`。请求体上限 16384 字节；不接受压缩上传。所有未知字段都被拒绝，包含参与者内多余的账号字段。服务端重算 SHA-256，而非仅检查哈希长度。
 

@@ -1,14 +1,16 @@
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
-import { join, resolve, sep } from 'node:path'
+import { isAbsolute, join, relative, resolve } from 'node:path'
 import { app, shell } from 'electron'
 import type { AppUpdateState } from '@shared/types'
 import { isValidUpdateAsset, publishedSha256 } from './updateIntegrity'
 import { downloadVerifiedFile } from './updateDownload'
+import { DEFAULT_CN_STATS_ENDPOINT } from '@shared/cnStatsEndpoint'
+import { buildMirrorDownloadUrls } from './updateMirror'
+import { fetchLatestRelease, RELEASES_PAGE_URL } from './updateRelease'
 import {
   compareSemver,
-  fetchFallbackChangelogSection,
   isSafeReleaseAssetName,
   normalizeVersion,
   sanitizeReleasePageUrl,
@@ -18,29 +20,12 @@ import {
 
 export { compareSemver, normalizeVersion, selectMatchingReleaseAsset }
 
-const GITHUB_REPO = 'mik-myp/hex-aram-assistant'
-const RELEASE_API_URL = `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`
-const RELEASES_PAGE_URL = `https://github.com/${GITHUB_REPO}/releases/latest`
-
-const DOWNLOAD_MIRROR_PREFIXES = [
-  '',
-  'https://ghfast.top/',
-  'https://gh-proxy.com/'
-]
-
-interface GithubLatestRelease {
-  tag_name: string
-  html_url: string
-  body?: string | null
-  published_at?: string | null
-  assets?: GithubReleaseAsset[]
-}
-
 function resolveUpdateAssetPath(updateDir: string, assetName: string): string | null {
   if (!isSafeReleaseAssetName(assetName)) return null
   const base = resolve(updateDir)
   const target = resolve(base, assetName)
-  return target.startsWith(`${base}${sep}`) ? target : null
+  const rel = relative(base, target).replace(/\\/g, '/')
+  return rel && rel !== '..' && !rel.startsWith('../') && !isAbsolute(rel) ? target : null
 }
 
 const PORTABLE_UPDATE_PS1 = [
@@ -65,7 +50,7 @@ export class AppUpdateService {
   private activeAbort: AbortController | null = null
   private installing = false
 
-  constructor() {
+  constructor(private readonly getMirrorEndpoint: () => string = () => DEFAULT_CN_STATS_ENDPOINT) {
     this.state = {
       phase: 'idle',
       currentVersion: typeof app?.getVersion === 'function' ? app.getVersion() : '0.0.0',
@@ -113,53 +98,7 @@ export class AppUpdateService {
     })
 
     try {
-      let data: GithubLatestRelease | null = null
-      const res = await fetch(RELEASE_API_URL, {
-        headers: {
-          Accept: 'application/vnd.github+json',
-          'User-Agent': `HexBuddy/${this.state.currentVersion}`
-        },
-        signal: AbortSignal.timeout(10000)
-      })
-
-      if (res.ok) {
-        data = (await res.json()) as GithubLatestRelease
-      } else {
-        const htmlRes = await fetch(RELEASES_PAGE_URL, {
-          method: 'HEAD',
-          signal: AbortSignal.timeout(10000),
-          redirect: 'follow',
-          headers: { 'User-Agent': `HexBuddy/${this.state.currentVersion}` }
-        })
-        const tagMatch = htmlRes.url.match(/\/releases\/tag\/([^/?#]+)/)
-        if (!tagMatch) {
-          throw new Error(`GitHub Release 接口响应异常 (HTTP ${res.status})`)
-        }
-        const tag = decodeURIComponent(tagMatch[1])
-        const ver = normalizeVersion(tag)
-        const dlBase = `https://github.com/${GITHUB_REPO}/releases/download/${tag}`
-        const fallbackNotes = await fetchFallbackChangelogSection(GITHUB_REPO, tag, ver)
-        data = {
-          tag_name: tag,
-          html_url: `https://github.com/${GITHUB_REPO}/releases/tag/${tag}`,
-          body: fallbackNotes,
-          published_at: null,
-          assets: [
-            {
-              name: `HexBuddy-Setup-${ver}.exe`,
-              size: 0,
-              digest: null,
-              browser_download_url: `${dlBase}/HexBuddy-Setup-${ver}.exe`
-            },
-            {
-              name: `HexBuddy-Portable-${ver}.exe`,
-              size: 0,
-              digest: null,
-              browser_download_url: `${dlBase}/HexBuddy-Portable-${ver}.exe`
-            }
-          ]
-        }
-      }
+      const data = await fetchLatestRelease(this.getMirrorEndpoint(), `HexBuddy/${this.state.currentVersion}`)
 
       const latestVer = normalizeVersion(data.tag_name || '')
       if (!latestVer) {
@@ -245,10 +184,7 @@ export class AppUpdateService {
 
     let lastErr: Error | null = null
 
-    for (const prefix of DOWNLOAD_MIRROR_PREFIXES) {
-      const targetUrl = prefix
-        ? `${prefix}${asset.browser_download_url}`
-        : asset.browser_download_url
+    for (const targetUrl of buildMirrorDownloadUrls(asset, asset.browser_download_url, this.getMirrorEndpoint())) {
       try {
         await rm(partPath, { force: true }).catch(() => {})
         this.activeAbort = new AbortController()

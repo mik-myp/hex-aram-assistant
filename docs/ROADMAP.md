@@ -20,8 +20,8 @@
 | :--- | :--- | :--- | :--- | :---: |
 | **Phase 1** | **`v0.9.5`** | 运维自动化与推演底座增强 | 补丁自动巡检 PR 工作流、海克斯机制索引精准补齐、高分段/过渡期众包融合增强、服务端 `summary.json` 摘要接口 | ✅ 已审核通过（[`v0.9.5-dev-spec.md`](./specs/v0.9.5-dev-spec.md)） |
 | **Phase 2** | **`v0.9.6`** | 赛后复盘与社交裂变 | `MatchHistoryView` 升级为单局复盘台、一键生成暗金风「海斗天胡战绩分享卡」PNG、透明可视化众包贡献反馈 | ✅ 已审核通过（[`v0.9.6-dev-spec.md`](./specs/v0.9.6-dev-spec.md)） |
-| **Phase 3** | **`v1.0.0`** | 正式版交付与国内分发闭环 | 刷新 `README.md`、自有域名静态官网与优先镜像更新源、生成发布校验清单、Windows 实机验收清单与 SignPath 签名方案 | 🚧 规范已出（[`v1.0.0-dev-spec.md`](./specs/v1.0.0-dev-spec.md)） |
-| **Phase 4** | **`v1.1.0`** | 底层原生 WinRT OCR 重构 | 以原生 Rust/C++ WinRT OCR Helper 替代 PowerShell 守护进程（内存直传 BGRA、冷启动 `<100ms`、消除杀软启发式告警） | ⏳ 待规划 |
+| **Phase 3** | **`v1.0.0`** | 正式版交付与国内分发闭环 | 刷新 `README.md`、自有域名静态官网与优先镜像更新源、生成发布校验清单、Windows 实机验收清单与 SignPath 签名方案 | ✅ 已审核通过（[`v1.0.0-dev-spec.md`](./specs/v1.0.0-dev-spec.md)） |
+| **Phase 4** | **`v1.1.0`** | 底层原生 WinRT OCR 重构 | 以零依赖 C++/WinRT 原生 Helper（`hexbuddy-ocr.exe`）替代 PowerShell 守护进程（内存直传 BGRA、冷启动 `<100ms`、零临时文件、消除杀软告警） | 🚧 规范已出（[`v1.1.0-dev-spec.md`](./specs/v1.1.0-dev-spec.md)） |
 | **Phase 5** | **`v1.2.0`** | 垂直深水区护城河 | 属性铁砧与特殊活动回合专项策略、选人团队语音换人建议、长尾纯功能海克斯感知持续优化 | ⏳ 待规划 |
 
 ---

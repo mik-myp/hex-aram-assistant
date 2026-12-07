@@ -4,6 +4,7 @@ import { cnStatsPoolText } from '@shared/cnStatsPresentation'
 import type { LocalMatchHistoryRecord } from '@shared/types'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { HistoryOverview } from './HistoryOverview'
 import { MatchRecordCard } from './MatchRecordCard'
 import { MatchShareCardDialog } from './MatchShareCardDialog'
@@ -44,16 +45,20 @@ export const MatchHistoryView: React.FC<Props> = ({ heroes, augments, items, onJ
       </div>
       {summary && <HistoryOverview summary={summary} {...catalog} {...navigation} />}
       {!!summary?.totalMatches && <div className="flex items-center gap-4 flex-wrap text-xs">
-        <label className="flex items-center gap-2 text-muted-foreground">补丁版本
-          <select aria-label="补丁版本" value={patch} onChange={e => setPatch(e.target.value)} className="bg-[#10192b] text-foreground border border-border rounded px-2 py-1.5">
-            <option value="all">全部补丁</option>{summary.availablePatches.map(value => <option key={value} value={value}>{value}</option>)}
-          </select>
-        </label>
-        <label className="flex items-center gap-2 text-muted-foreground">对局结果
-          <select aria-label="对局结果" value={outcome} onChange={e => setOutcome(e.target.value)} className="bg-[#10192b] text-foreground border border-border rounded px-2 py-1.5">
-            <option value="all">全部结果</option><option value="win">胜利</option><option value="loss">失败</option>
-          </select>
-        </label>
+        <div className="flex items-center gap-2 text-muted-foreground"><span id="history-patch-label">补丁版本</span>
+          <Select value={patch} onValueChange={value => setPatch(value ?? 'all')} items={[{ value: 'all', label: '全部补丁' }, ...summary.availablePatches.map(value => ({ value, label: value }))]}>
+            <SelectTrigger aria-labelledby="history-patch-label" className="w-36"><SelectValue /></SelectTrigger>
+            <SelectContent><SelectItem value="all">全部补丁</SelectItem>
+              {summary.availablePatches.map(value => <SelectItem key={value} value={value}>{value}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="flex items-center gap-2 text-muted-foreground"><span id="history-outcome-label">对局结果</span>
+          <Select value={outcome} onValueChange={value => setOutcome(value ?? 'all')} items={[{ value: 'all', label: '全部结果' }, { value: 'win', label: '胜利' }, { value: 'loss', label: '失败' }]}>
+            <SelectTrigger aria-labelledby="history-outcome-label" className="w-36"><SelectValue /></SelectTrigger>
+            <SelectContent><SelectItem value="all">全部结果</SelectItem><SelectItem value="win">胜利</SelectItem><SelectItem value="loss">失败</SelectItem></SelectContent>
+          </Select>
+        </div>
         <span className="text-muted-foreground">{records.length} 条战绩</span>
       </div>}
       <div className="flex flex-col gap-3">

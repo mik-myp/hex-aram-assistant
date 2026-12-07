@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { app, type BrowserWindow, session, type Tray } from 'electron'
+import { DEFAULT_CN_STATS_ENDPOINT } from '@shared/cnStatsEndpoint'
 import {
   DEFAULT_APP_SETTINGS,
   DEFAULT_USER_PREFERENCES,
@@ -32,7 +33,7 @@ import { AppUpdateService } from '../updater/updateService'
 import { createPickTracker } from '../game/augmentPickTracker'
 
 export const syncService = new DataSyncService()
-export const updateService = new AppUpdateService()
+export const updateService = new AppUpdateService(() => runtime.currentPrefs.cnStatsEndpoint ?? DEFAULT_CN_STATS_ENDPOINT)
 
 export const runtime = {
   mainWindow: null as BrowserWindow | null,

@@ -1,158 +1,116 @@
 # HexBuddy（海斗军师）
 
 <p>
-  <a href="https://github.com/mik-myp/hex-aram-assistant/releases/latest"><img src="./docs/badges/release.svg" alt="Stable v0.6.2" /></a>
-  <img src="./docs/badges/safety.svg" alt="100% Read-Only Safe" />
+  <a href="https://github.com/mik-myp/hex-aram-assistant/releases/latest"><img src="./docs/badges/release.svg" alt="Version v0.9.4" /></a>
+  <img src="./docs/badges/safety.svg" alt="100% Read-Only" />
   <img src="./docs/badges/platform.svg" alt="Windows 10/11" />
-  <img src="./docs/badges/license.svg" alt="CC BY-NC 4.0" />
+  <img src="./docs/badges/license.svg" alt="统计数据 CC BY-NC 4.0；源代码 MIT" />
 </p>
 
-面向《英雄联盟》端游 **海克斯大乱斗（ARAM: Mayhem）** 玩家的 **全透明原位空间 HUD + 静态攻略查阅词典** 桌面助手。
+**面向《英雄联盟》端游海克斯大乱斗（ARAM: Mayhem）的免费开源桌面军师。** 从选人 30 秒、选卡 3 秒、泉水 10 秒，到赛后复盘，结合英雄、海克斯、已有装备与敌我阵容，给出下一步参考。
 
-专为**熟悉常规 LOL/大乱斗，但对海克斯强化联动、装备路线或冷门随机英雄不够熟悉**的玩家打造：主窗口提供赛前／赛后攻略速查；通过目标模式检查后，原位 HUD 结合敌我阵容、已有装备和候选海克斯提供参考。HUD 空白区域穿透，按钮和出装面板可交互。
+原位透明 HUD 把建议放在游戏卡面旁，空白处鼠标穿透；主窗口提供英雄、海克斯、装备词典与本地战绩。推荐在本机运行，无需外部 AI 账号。
 
----
+仓库当前版本为 **`0.9.4`**，正在完成 `v1.0.0` 准备期收口，尚不代表 `v1.0.0` 已发布。Windows 实机核销、签名和正式发布步骤见 [v1.0.0 验收清单](./docs/release-checklist-v1.0.0.md)。
 
-## 📥 下载安装（Windows）
+## 下载与开始使用
 
-前往 [**GitHub Releases**](https://github.com/mik-myp/hex-aram-assistant/releases/latest) 下载最新版本：
+前往 [官网与国内镜像入口](https://hex.000328.xyz/) 或 [GitHub Releases 最新页](https://github.com/mik-myp/hex-aram-assistant/releases/latest)，选择 **Windows 10 / 11 x64** 产物：
 
-当前稳定版为 [`v0.6.2`](https://github.com/mik-myp/hex-aram-assistant/releases/tag/v0.6.2)，Windows 安装包与便携版均可下载。自动化构建、原生检查和安装升级门禁已通过；真实游戏模式样本、多屏高 DPI、游戏内输入穿透和在线更新交互仍待实机验收，详见[发版执行记录](docs/research/release-execution-2026-12-01.md)。
+- **安装版** `HexBuddy-Setup-<ver>.exe`：支持自定义安装路径与桌面快捷方式。
+- **便携版** `HexBuddy-Portable-<ver>.exe`：单文件，放在自己的文件夹中双击运行。
 
-- **安装版（推荐）**：`HexBuddy-Setup-x.y.z.exe`（支持自定义安装路径与桌面快捷方式）
-- **免安装便携版**：`HexBuddy-Portable-x.y.z.exe`（单文件双击即用）
+官网静态页随本仓库提供；镜像清单未部署或暂不可用时，下载按钮回退到 GitHub Releases。用 PowerShell 的 `Get-FileHash .\文件名.exe -Algorithm SHA256` 对照官网清单核验摘要；摘要不符请停止运行。签名申请完成前可能出现 SmartScreen 未知发布者提示，代码签名也不保证免除信誉提示。
 
-> 每个版本的新增功能、体验优化与问题修复详见 [**CHANGELOG.md**](./CHANGELOG.md)；应用内「助手设置 → 版本更新与环境自检」也会以卡片形式展示更新说明。
+游戏画面建议设为 **无边框或窗口化**，以便透明 HUD 叠加；独占全屏可能遮住桌面窗口。首次启动按环境自检完成定位与识别设置。每版变更见 [CHANGELOG.md](./CHANGELOG.md)，应用内「助手设置 → 版本更新与环境自检」也会显示更新说明。
 
-> **画面模式提示**：为使透明原位 HUD 正常叠加在游戏画面上方，请将英雄联盟画面设置保持默认的 **无边框（Borderless）** 或 **窗口化（Windowed）** 模式（传统独占全屏会屏蔽桌面合成层）。
+## 对局中的四个时刻
 
----
+| 时刻 | 军师提供的参考 |
+| --- | --- |
+| **选人 30 秒** | 10 槽替补席原位贴标，提示英雄强度、阵容缺口与本命偏好；左侧开局 3 行速览卡帮助确定定位、加点和装备方向。 |
+| **选卡 3 秒** | 三 / 四选一原位皇冠、协同与冲突提醒、简短行动指令，以及 16 组黄金连招参考。识别不完整时提供 10 秒无打字兜底确认条；未知的已选卡不会凭悬停或候选消失擅自补全。 |
+| **泉水 10 秒** | 五维按槽位动态出装，先看下一件与后续一件，完整路线可展开。按多重集拆解已持有小件，保留重复数量并计算实时余款；装备旁直接显示拼音首字母速搜码，在游戏商店手动键入即搜。 |
+| **赛后回味** | 海斗复盘台保留最近 200 局纯本地记录，回看海克斯组合、心愿卡实战胜率与局势对策；一键生成海克斯暗金风「天胡战绩分享卡」，复制图片或保存 PNG。 |
 
-## 🖼️ 界面预览
+动态出装分别考虑**英雄适配、海克斯协同、敌方对策、队友补位、当前装备槽位**。全量海克斯目录建立 **16 维机制索引**，覆盖装备急速、技能暴击、攻速特效、灼烧、法力/生命成长、治疗护盾、双抗、吸血、属性转换与 AP/AD 成长等方向；随机奖励等无明确装备方向的卡保持中立。已有装备会影响转型成本，玩家也可以锁定路线。
 
-### 1. 局内三选一原位皇冠贴标 + 防自读窄带标题校准
+“推荐分”是规则排序，不是当前对局胜率或联合胜率。界面另列观测胜率、平滑估计和低样本提示；多卡联动与重随建议属于有边界的启发式参考，不承诺抽取概率或严格数学期望。
+
+## 界面预览
+
+现有截图用于展示原位 HUD 和攻略词典；最新四卡布局、复盘与战绩卡以当前代码及实机核销为准。
+
 ![局内三选一原位空间 HUD](./docs/screenshots/hud-3pick.png)
-
-### 2. 选人阶段 10 槽替补席原位贴标 + 阵容体检
 ![选人替补席 10 槽原位贴标](./docs/screenshots/hud-bench.png)
+![主窗口攻略图鉴](./docs/screenshots/main-guide.png)
 
-### 3. 主窗口高密度静态攻略查阅词典（英雄三列榜单 & 海克斯反查）
-![主窗口静态攻略图鉴](./docs/screenshots/main-guide.png)
+## 攻略速查与个性化
 
----
+主窗口提供英雄榜单、加点、鞋子、核心套装与分品阶海克斯反查，支持中文、外号、拼音与首字母搜索；海克斯百科可查看适配英雄并收藏心愿卡。
 
-## ✨ 核心设计：双形态职责分离
+「助手设置」可调整 HUD 缩放、透明度、信息详略、阶段提示、字号、快捷键、统计口径与装备路线偏好，也可导入/导出配置、清理本地缓存和自检识别环境。数据包保留内置离线种子，按空闲时段同步；进入选人或实时对局后暂停后台版本检查和数据热更。
 
-| 形态 | 角色定位 | 核心能力 |
-| :--- | :--- | :--- |
-| **局内原位空间 HUD**<br>*(游戏途中绝对主角)* | 全屏透明、默认 **100% 鼠标点击穿透**，关闭主窗口后真休眠驻留托盘（待机仅 `~60MB`） | • **选人备战席 10 槽原位贴标**：在客户端顶部 10 个替补席头像正下方逐槽标注胜率差、海斗战神/本命与缺前排/补AP提示，绝不遮挡点击换人<br>• **局内三选一原位皇冠贴标**：在屏幕中央三张海克斯卡正上方/正下方直接标注 `👑首选 / 备选 / 避坑`、协同联动与冲突警告<br>• **自动跟随选卡与刷新**：自动识别候选并更新建议，卡片关闭后恢复出装参考；无需确认选择或手动补录，不根据悬停猜测实际选择<br>• **阵亡泉水动态出装条**：默认在阵亡时显示 **下一件与后续一件参考**，完整路线、鞋子与铁砧收进可展开区域；手动收起后不因后续死亡重开，选卡期间主动避让，装备卡片旁展示拼音首字母速搜提示 |
-| **主窗口攻略图鉴**<br>*(赛前/赛后静态词典)* | 高信息密度、零弹窗干扰的纯查阅工具 | • **170+ 英雄单屏速查**：左侧 `240px` 单行拼音/外号秒搜（支持 `mft` / `石头人`）+ 顶部单行加点/鞋子/核心三件套 + 下方 `棱彩 | 黄金 | 白银` 三列单行胜率榜（悬停查看详情与绑定神装）<br>• **230+ 海克斯百科反查**：按品阶/机制标签/拼音检索任意海克斯，一键反查最适配该卡的 **Top 10 绝配英雄** 与 **避坑陷阱英雄** |
+| 默认快捷键 | 作用 |
+| --- | --- |
+| `Alt + H` | 显示 / 隐藏原位 HUD |
+| `Alt + S` | 手动识别当前海克斯卡片 |
+| `Ctrl + K` | 主窗口内快速查找英雄、海克斯、装备与设置 |
 
----
+快捷键均可修改、停用或重置。HUD 依据 Windows 游戏客户区和显示器 DPI 定位，提供多分辨率、21:9 与真实截图叠底演练；演练不能替代混合 DPI、切屏及真实游戏输入穿透验收。
 
-## 🎛️ 个性化设置
+## 只读边界与隐私
 
-主窗口的 **「助手设置」** 页集中管理所有选项，修改后立即生效：
+- **游戏通信只读**：LCU 仅 `GET` 查询和只读事件订阅；对局状态来自官方 Live Client Data API 的 `GET https://127.0.0.1:2999/liveclientdata/allgamedata`。不自动选人、换人、接受对局、改天赋或购买装备。
+- **不介入游戏进程**：不读写进程内存、不注入 DLL、不修改游戏文件、不模拟键鼠。视觉识别在本机执行，不上传画面到外部 AI。
+- **识别有准入和降级**：LCU 不是 Riot 正式支持的第三方接口；模式或字段无法可靠识别时暂停相关推荐。100% 纯只读是技术约束，不代表运营方授权或零风险承诺。
+- **战绩本地保存**：最近 200 局本地归档和手动分享图片，不等于同意上传对局。
 
-- **HUD 外观**：调节局内 HUD 的缩放比例（`80% ~ 130%`）、背景透明度与信息详略程度，可分别开关选人阶段和选卡阶段的提示，调整时可实时预览效果。
-- **快捷键**：点击后直接按下组合键即可绑定，并提示与常用软件的热键冲突。
-- **阅读舒适度**：主界面提供三档字号，适合长时间查阅。
-- **攻略偏好**：设置默认决策倾向与统计数据口径；复制装备名后可在 10 秒后自动还原剪贴板。
-- **本地推荐**：依据统计、英雄机制、已有装备与阵容提供路线参考；候选展示条件玩法，实战尚无可靠已选海克斯自动来源，无需外部大模型接口。
-- **配置管理**：导出 / 导入个人偏好与快捷键、恢复默认设置、查看与清理本地缓存；兼容旧备份并丢弃已移除的模型配置。
-- **环境自检与更新**：检查画面模式、管理员权限、数据源与 OCR 是否就绪，并支持在线检查新版本。
+国服匿名众包统计 **默认关闭，需在设置中主动开启**。默认端点为 [`https://hex.000328.xyz`](https://hex.000328.xyz/)，仅接收脱敏的模式、英雄、技能、海克斯、装备与胜负等统计字段；不上传账号、昵称、聊天、原始游戏 ID 或画面。IP 只在服务端短时内存限流，示例部署关闭访问日志。此处对自有统计服务的可选上传与只读游戏接口是不同通信边界。
 
-此外，主窗口任意位置按 `Ctrl + K` 即可通过中文或拼音首字母快速搜索英雄、海克斯、装备与设置项；首次启动会显示简短的环境提示，进入对局后自动暂停更新提醒等弹窗。
+[官网聚合进度](https://hex.000328.xyz/#community) 只读展示当前补丁去重对局、覆盖英雄、海克斯×装备联动和双卡组合；[摘要接口](https://hex.000328.xyz/api/v1/stats/summary.json) 每 30 分钟聚合，缓存最多 5 分钟，页面打开或手动刷新时读取。数量代表统计覆盖，不代表用户数；没有合格快照时继续使用内置种子。
 
----
+更新器先从 GitHub Releases API 获取权威版本及 SHA-256；API 失败才尝试自有镜像清单，再回退 GitHub HTML。取得可信摘要后，下载顺序为自有域名镜像 → GitHub → `ghfast.top` → `gh-proxy.com`，每条通道均校验文件名、精确大小与 SHA-256，安装前再次校验；没有摘要时停用自动安装。自定义 `cnStatsEndpoint` 同时改变更新镜像信任来源，请只配置自己信任的发布者。
 
-## 🎭 同一英雄的多玩法参考
+## 开发与验证
 
-玩法节奏与装备属性分别判断：普攻、大招控制、基础技能循环、承伤和辅助续航不直接等同于 AD、AP 或坦克。候选海克斯给出“若选此卡”的条件路线，已有成装用于提示转型成本；玩家也可按需锁定装备路线。
+本项目只交付 Windows x64 安装版与便携版。建议 Node.js 24 LTS，完整兼容范围见 `package.json.engines`，pnpm 版本见 `packageManager`；客户端使用 Electron、React 19、TypeScript、Tailwind CSS v4 与基于 Base UI 的 shadcn/ui 暗金主题。`site/` 为独立静态站，统计服务仅用 Node 原生接口，三者生产源码互不导入。
 
-推荐综合样本统计、英雄机制、阵容与装备，不再提供旧版五种心情切换。机制规则和多张海克斯联动属于启发式判断，不是联合胜率；实战未知的已选信息不会由候选消失或悬停补全。
-
----
-
-## 🖥️ 窗口大小、多分辨率与带鱼屏适配
-
-1. **剥离标题栏与隐形边框（Windows 客户区精准追踪）**
-   - 后台单进程常驻调用 `SetProcessDpiAwareness(2)` + `FindWindowW("RiotWindowClass" / "RCLIENT")` + `GetClientRect` + `ClientToScreen`，彻底剥离窗口化模式下 Windows 顶部 `~32px` 标题栏与 `8px` DWM 隐形阴影边框。
-2. **100% ~ 225% 系统 DPI 缩放与多屏混合缩放兼容**
-   - 物理像素通过 Electron `screen.screenToDipRect` 实时换算为对应显示器的逻辑 DIP 坐标，笔记本 `150%` 缩放外接 `100%` 显示器同样 `1:1` 对齐。
-   - 内置无边框全屏 `1px` 底边防闪烁保护（避免触发 Windows DWM DirectFlip 黑屏闪屏），并支持 **`Alt + Tab` 切出游戏自动隐藏 HUD、切回自动恢复**。
-3. **全比例自适应（`16:9` / `16:10` / `21:9` 超宽带鱼屏 / `4K`）**
-   - 客户端备战席严格按 `16:9` 左对齐 10 槽网格缩放，10 槽全满亦零重叠；
-   - 局内三选一海克斯严格按**游戏客户区高度 `H` 围绕中心 `W/2` 定位**（`cx = W/2 + (i - 1) × 0.3417 × H`），在 `3440×1440 (21:9)` 带鱼屏与 `2560×1600 (16:10)` 游戏本上均精准锁死卡面；
-   - **零自读窄带标题 OCR**：仅裁剪 `0.372H ~ 0.448H` 标题带（`720P` 小窗自动超分放大），与 HUD 自身贴标区域物理隔离，刷新重扫绝不自读干扰。
-4. **内置多分辨率与真实截图叠底校准台（macOS / 离线可验证）**
-   - 点击右上角 **原位 HUD 演练**，即可在底部校准台一键切换 `1280×720`、`1600×900`、`1920×1080`、`2560×1440 (2K)`、`2560×1600 (16:10)`、`3440×1440 (21:9)` 画布、开启 `1:1` 标准坐标框线、测试 10 槽满席压力，或直接 **导入任意真实游戏截图叠底 + 跑真实 OCR** 直观验证对齐效果，并支持 `±8%` X/Y 微调补偿。
-
----
-
-## ⌨️ 默认全局快捷键
-
-| 快捷键 | 功能说明 |
-| :--- | :--- |
-| `Alt + H`（macOS: `Option + H`） | 显示 / 隐藏局内原位空间 HUD（可在设置中自定义） |
-| `Alt + S`（macOS: `Option + S`） | 手动触发一次当前屏幕三选一海克斯 OCR 识别（可在设置中自定义） |
-| `Ctrl + K`（macOS: `Cmd + K`，主窗口内） | 全局拼音速查：英雄、海克斯、装备与设置项一键直达 |
-
-> 三项快捷键均可在主窗口 **「助手设置 → 快捷键与识别」** 中修改、删除停用与单项重置，并检测冲突。命令搜索只在主窗口生效。
-
----
-
-## 🛡️ 100% 纯只读安全声明
-
-- **本地客户端（LCU API）**：仅执行选人会话、当前 gameflow 等 `GET` 查询与只读 WebSocket 事件订阅。LCU 不是 Riot 正式支持的第三方接口，字段缺失时暂停相关推荐。**零 `POST / PUT / PATCH`**，不提供自动抢选、换人、改天赋或接受对局功能。
-- **对局阶段（Live Client Data API）**：仅读取拳头官方开放的本地只读接口 `GET https://127.0.0.1:2999/liveclientdata/allgamedata` 获取公开阵容、等级、金币与出装。
-- **视觉识别**：模式准入通过后，在选卡扫描窗口使用本地图标指纹与窄带 OCR；Windows 优先 WinRT，按设置和可用性使用 Tesseract。不向外部 AI 服务上传游戏画面。
-- **绝不读写游戏进程内存、绝不注入任何 DLL 或修改任何游戏文件。**
-
----
-
-## 🛠️ 本地开发与构建
-
-```bash
-# 1. 安装依赖（建议 Node.js 24 LTS；完整范围见 package.json engines，pnpm 版本见 packageManager）
-pnpm install
-
-# 2. 拉取最新国服海克斯大乱斗统计数据、加点鞋子与装备详情生成离线种子包
-pnpm fetch-seed
-
-# 3. 启动桌面热更新开发环境
+```sh
+pnpm install                    # 安装锁定依赖并激活提交钩子
+pnpm fetch-seed                 # 刷新种子、图标指纹与服务端装备目录
 pnpm dev
-
-# 4. 一键质量门禁：架构边界 / 文件行数检查 + TypeScript 类型检查 + Vitest 单元测试
-pnpm check
-
-# 5. 构建生产产物 / 打包 Windows 安装包与便携版
-pnpm build
-pnpm dist:win
-
-# 6. 构建后跑真实 Electron 冒烟与全依赖审计；打包后检查包内原生依赖
-pnpm test:native
-pnpm audit:deps
-# 先在本机执行 pnpm pack:mac 或 pnpm dist:win，再运行：
-pnpm test:package
+pnpm check:win                  # 架构 → 双端类型 → 强制 Win32 全量测试 → 生产构建
+pnpm --dir server/cn-stats test
+node server/cn-stats/scripts/build.mjs
+node scripts/sync-cn-stats-item-catalog.mjs --check
 ```
 
-在 macOS 上执行 `pnpm dist:mac` 可单独生成 `.dmg`。Apple Silicon 上的产物为 `release/HexBuddy-<版本>-mac-arm64.dmg`。打开磁盘映像后将 `HexBuddy.app` 拖到「应用程序」即可安装。此流程使用临时签名（ad hoc），适合本机测试。公开分发时需另配 Developer ID 签名和公证。
+Windows 构建与原生验收：
 
-macOS（13 或以上）可使用攻略图鉴和 HUD 演练。游戏窗口边界追踪及切出游戏时自动隐藏 HUD 依赖 Win32，macOS 版没有这些功能。Windows 构建以 x64 为当前验收目标，不支持 ia32。
+```sh
+pnpm audit:deps
+pnpm build
+pnpm test:native
+pnpm dist:win
+pnpm test:package
+# pnpm test:install 仅在隔离 Windows GitHub runner 执行
+pnpm manifest:release           # 对最终签名的两份 EXE 生成 release/latest.json
+```
 
-**技术栈**：Electron + React 19 + TypeScript + Tailwind CSS v4 + [shadcn/ui](https://ui.shadcn.com)（基于 [Base UI](https://base-ui.com) 原语，映射为海克斯暗金主题 Token）。
+贡献前必读 [AGENTS.md](./AGENTS.md) 和 [CONTRIBUTING.md](./CONTRIBUTING.md)。架构门禁强制分层、行数预算和零显式 `any`；每次提交前必须通过 `pnpm check:win`，禁止跳过提交钩子。本地 Win32 模拟测试及构建不能替代真正的 Windows 打包、安装或实机游戏验收。
 
-> **参与贡献**：提交代码前请阅读 [**CONTRIBUTING.md**](./CONTRIBUTING.md)，其中约定了主进程 / 预加载 / 渲染层的架构边界、组件封装与单文件行数上限、Conventional Commits 提交规范及版本发布流程。`pnpm check:arch` 会自动拦截越层引用与超长文件。
+[Verify Windows desktop (no release)](.github/workflows/verify-desktop.yml) 在 PR/main 与手动触发时只使用 `windows-latest`，检查架构、类型、回归、依赖审计、构建、原生模块、安装包和升级流程。[Build Windows (.exe)](.github/workflows/build-windows.yml) 在匹配应用版本的 `v*` 标签触发后执行发布门禁，使用已提交种子及 `CHANGELOG.md` 对应说明。
 
-> **CI/CD 说明**：[非发布桌面验证](.github/workflows/verify-desktop.yml) 在 PR／main 推送时执行 Windows／macOS 检查及打包，保留 QA 报告与 Windows 候选安装包，不发布 Release。[正式发布工作流](.github/workflows/build-windows.yml) 只在 `v*` 标签推送时发布 Windows 安装包，正文取自 `CHANGELOG.md` 对应版本段落。CI 结果与真实游戏、安装更新验收分别记录，见[本轮执行记录](docs/research/release-execution-2026-12-01.md)。
+**两步发版**：先将功能推入 `main` 并等待 Windows CI 全绿，再准备版本、徽章和更新说明；版本准备提交同样核对 `main` CI，最后才推对应标签。不得把未经 Windows CI 验证的新功能和发布标签一起推送。具体操作与待核销项见 [发版清单](./docs/release-checklist-v1.0.0.md)。
 
----
+[sync-seed-data.yml](.github/workflows/sync-seed-data.yml) 每周二、周五 03:00 UTC（北京时间 11:00）巡检种子及独立服务端装备目录；有实质变化才运行门禁，并创建或更新固定审核分支的草稿 PR，人工检查合并，不自动发布。由 `GITHUB_TOKEN` 创建的 PR 不会自动触发其他工作流，合并前需手动运行 Windows 验证。
 
-## 📜 数据来源与开源协议
+官网复制部署见 [site/README.md](./site/README.md)，同域名 HTTPS、下载镜像、无访问日志及独立统计服务部署见 [server/cn-stats/README.md](./server/cn-stats/README.md)。
 
-- **代码开源协议**：本项目源代码基于 **MIT License** 开源。
-- **推荐数值说明**：局内“推荐分”用于机制、阵容、装备与偏好的规则排序，不是百分比或当前对局胜率；另列原始观测胜率、平滑估计与低样本提示。重随提示只比较同阶已收录参考卡，不代表完整可抽取池、抽取概率或严格数学期望。
-- **统计数据署名声明**：国服海克斯大乱斗对局胜率与出装统计数据源自 [czgreat/aramhex-data](https://github.com/czgreat/aramhex-data)，遵循 [**CC BY-NC 4.0（署名-非商业性使用 4.0 国际）**](https://creativecommons.org/licenses/by-nc/4.0/deed.zh-hans) 协议（客户端内置离线快照并支持启动静默增量热更与分段口径切换）。本项目完全免费开源，严禁用于任何商业售卖或收费引流用途。
-- **静态图鉴资源**：英雄、装备、海克斯中文描述及图标源自腾讯官方公开图鉴接口与 CommunityDragon，游戏资产版权归 Riot Games 所有。
-- **工程审计与发版记录**：各阶段缺陷审计、数据核验与发版执行记录归档于 [`docs/research/`](./docs/research/)。
+## 数据与许可
+
+- **源代码**：[MIT License](./LICENSE)。
+- **上游统计**：来自 [czgreat/aramhex-data](https://github.com/czgreat/aramhex-data)，遵循 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/deed.zh-hans)，须署名且非商业使用；源代码 MIT 不会改变这些数据的许可。
+- **游戏图鉴与图标**：腾讯公开图鉴与 CommunityDragon；游戏资产版权归 Riot Games 所有。项目与 Riot Games / 腾讯无隶属、授权或背书关系。
+- **审计记录**：阶段核验材料归档在 [docs/research/](./docs/research/)，当前发布准备范围以 [v1.0.0 规格](./docs/specs/v1.0.0-dev-spec.md) 和验收清单为准。
