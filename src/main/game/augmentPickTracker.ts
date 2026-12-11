@@ -4,6 +4,9 @@ import { augmentEffect } from '../ai/augmentItemRules'
 import { matchUniqueAugmentStatDelta } from './augmentStatDelta'
 import { normalizeCritChance } from '@shared/liveStats'
 
+const SHAPESHIFT_OR_DISGUISE_HERO_IDS = new Set(['60', '76', '126', '150', '518'])
+export const REROLL_STALE_SLOT_WINDOW_MS = 5000
+
 export interface PickTrackerState {
   offerId: string
   candidateIds: string[]
@@ -14,6 +17,9 @@ export interface PickTrackerState {
   dismissedAt: number
   click?: { augmentId: string; at: number }
   lastRerollClickAt: number
+  rerolledSlots?: Partial<Record<number, { oldAugmentId: string; at: number }>>
+  meleeRangeSince?: number
+  meleeRangeSamples?: number
   lastAutoInferredPick?: { augmentId: string; milestone: number; offerId: string; candidateIds: string[];
     at: number; source: PickedAugmentRecord['source'] }
   residualId?: string
@@ -21,19 +27,46 @@ export interface PickTrackerState {
 }
 export function createPickTracker(): PickTrackerState {
   return { offerId: '', candidateIds: [], milestone: 3, baseline: null,
-    preDismissBaseline: null, firstMissingAt: 0, dismissedAt: 0, residualFrames: 0, lastRerollClickAt: 0 }
+    preDismissBaseline: null, firstMissingAt: 0, dismissedAt: 0, residualFrames: 0,
+    lastRerollClickAt: 0, rerolledSlots: {}, meleeRangeSamples: 0 }
+}
+export function observeLiveRangeStability(tracker: PickTrackerState, state: GameLiveState, now: number): PickTrackerState {
+  const range = state.liveStats?.stats.attackRange
+  return !state.isDead && range !== undefined && range >= 100 && range < 300
+    ? { ...tracker, meleeRangeSince: tracker.meleeRangeSince ?? now, meleeRangeSamples: (tracker.meleeRangeSamples ?? 0) + 1 }
+    : { ...tracker, meleeRangeSince: undefined, meleeRangeSamples: 0 }
+}
+export function needsMeleeRangeConfirmation(
+  bundle: SeedBundle, state: GameLiveState, tracker: PickTrackerState, now: number
+): boolean {
+  const heroId = state.myHeroId
+  const baseRange = heroId ? bundle.heroCombatProfiles?.[heroId]?.attackRange : undefined
+  if (!heroId || baseRange === undefined || baseRange < 300 || SHAPESHIFT_OR_DISGUISE_HERO_IDS.has(heroId)) return false
+  if (!tracker.meleeRangeSince || state.isDead) return false
+  const hasUnpickedMeleeAugment = Object.keys(bundle.augments).some(id =>
+    !state.pickedAugmentIds.includes(id) && !state.suppressedInferredAugmentIds?.includes(id) &&
+    augmentEffect(bundle, id).rangeChange === 'melee')
+  return hasUnpickedMeleeAugment && ((tracker.meleeRangeSamples ?? 0) < 3 || now - tracker.meleeRangeSince < 3000)
 }
 function snapshot(state: GameLiveState): GameLiveState {
   return { ...state, currentItemIds: [...state.currentItemIds], liveStats: state.liveStats
     ? { ...state.liveStats, stats: { ...state.liveStats.stats }, summonerSpells: [...state.liveStats.summonerSpells] }
     : undefined }
 }
-export function trackOffer(tracker: PickTrackerState, state: GameLiveState): PickTrackerState {
+export function trackOffer(tracker: PickTrackerState, state: GameLiveState, now = Date.now()): PickTrackerState {
   const selection = getAugmentSelection(state)
-  if (selection.offerId === tracker.offerId) return tracker
+  const rerolledSlots: PickTrackerState['rerolledSlots'] = {}
+  for (const [index, stale] of Object.entries(tracker.rerolledSlots ?? {})) {
+    const slot = state.cardSlots.find(card => card.slotIndex === Number(index))
+    if (stale && now >= stale.at && now - stale.at <= REROLL_STALE_SLOT_WINDOW_MS && slot?.augmentId === stale.oldAugmentId) {
+      rerolledSlots[Number(index)] = stale
+    }
+  }
+  if (selection.offerId === tracker.offerId) return { ...tracker, rerolledSlots }
   const baseline = snapshot(state)
   return { ...createPickTracker(), offerId: selection.offerId, candidateIds: [...selection.candidateIds],
     milestone: selection.milestone, baseline, preDismissBaseline: baseline,
+    rerolledSlots, meleeRangeSince: tracker.meleeRangeSince, meleeRangeSamples: tracker.meleeRangeSamples,
     lastRerollClickAt: tracker.lastRerollClickAt, lastAutoInferredPick: tracker.lastAutoInferredPick }
 }
 export function refreshPreDismissBaseline(tracker: PickTrackerState, state: GameLiveState): PickTrackerState {
@@ -80,7 +113,12 @@ export function inferredPick(
     if (state.pickedAugmentIds.includes(id) || state.suppressedInferredAugmentIds?.includes(id)) continue
     const effect = augmentEffect(bundle, id)
     if (effect.rangeChange === 'melee' && baseRange !== undefined && baseRange >= 300 &&
-        stats?.attackRange !== undefined && stats.attackRange < 300) add(id, 0.99, '实时射程变为近战', 'api-verified')
+        (!state.myHeroId || !SHAPESHIFT_OR_DISGUISE_HERO_IDS.has(state.myHeroId)) &&
+        stats?.attackRange !== undefined && stats.attackRange >= 100 && stats.attackRange < 300 &&
+        (justClosed || !state.isDead && (tracker.meleeRangeSamples ?? 0) >= 3 &&
+          tracker.meleeRangeSince !== undefined && now - tracker.meleeRangeSince >= 3000)) {
+      add(id, 0.99, '实时射程变为近战', 'api-verified')
+    }
     const rangeBonus = baseRange !== undefined && baseRange < 300 ? effect.rangeBonusMelee ?? effect.rangeBonus : effect.rangeBonus
     if (justClosed && rangeBonus && stats?.attackRange !== undefined && baseStats?.attackRange !== undefined &&
         Math.abs(stats.attackRange - baseStats.attackRange - rangeBonus) <= 5) add(id, 0.99, '实时射程增量吻合', 'api-verified')
@@ -105,7 +143,10 @@ export function inferredPick(
             Math.abs(adjustedGold - effect.grantsGold) <= tolerance
         })()) add(id, 0.86, '无击杀/助攻的赠金增量吻合', 'auto-inferred')
     const clickBlockedByReroll = tracker.lastRerollClickAt > 0 && now >= tracker.lastRerollClickAt &&
-      now - tracker.lastRerollClickAt <= 2000 && (!tracker.click || tracker.click.at <= tracker.lastRerollClickAt)
+      now - tracker.lastRerollClickAt <= 2000 && (!tracker.click || tracker.click.at <= tracker.lastRerollClickAt) ||
+      Object.values(tracker.rerolledSlots ?? {}).some(stale => stale && tracker.click &&
+        now >= stale.at && tracker.click.augmentId === stale.oldAugmentId &&
+        tracker.click.at >= stale.at && tracker.click.at - stale.at <= REROLL_STALE_SLOT_WINDOW_MS)
     const clickClosedQuickly = !clickBlockedByReroll && tracker.click && tracker.firstMissingAt >= tracker.click.at
       ? tracker.firstMissingAt - tracker.click.at <= 3500
       : tracker.click && tracker.firstMissingAt === 0

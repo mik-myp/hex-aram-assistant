@@ -28,6 +28,8 @@ export function parseLocalMatchHistoryRecord(v: unknown): LocalMatchHistoryRecor
     durationSec, finalLevel: Math.max(1, finalLevel), pickedAugmentIds, finalItemIds,
     result: v.result === 'win' || v.result === 'loss' ? v.result : 'unknown'
   }
+  if (typeof v.gameId === 'string' && /^[1-9]\d{0,19}$/.test(v.gameId)) record.gameId = v.gameId
+  if (typeof v.verifiedByLcu === 'boolean') record.verifiedByLcu = v.verifiedByLcu
   if (text(v.playstyleMode, 64)) record.playstyleMode = text(v.playstyleMode, 64)
   if (typeof v.patch === 'string' && /^\d{1,3}\.\d{1,3}(?:\.\d{1,8})?$/.test(v.patch)) record.patch = v.patch
   if (typeof v.buildStyle === 'string' && styles.includes(v.buildStyle)) record.buildStyle = v.buildStyle as EffectiveBuildStyle

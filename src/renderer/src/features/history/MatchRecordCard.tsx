@@ -33,7 +33,8 @@ export const MatchRecordCard: React.FC<Props> = ({ record, recap, heroes, augmen
           </span>
         </button>
         <div className="flex items-center gap-3">
-          <span className="text-right text-[11px] text-muted-foreground tabular-nums">{formatDate(record.endedAt)}<span className="block">Patch {record.patch ?? '未记录'}</span></span>
+          <span className="text-right text-[11px] text-muted-foreground tabular-nums">{formatDate(record.endedAt)}<span className="block">Patch {record.patch ?? '未记录'}
+            {record.verifiedByLcu === true && <span title="已按客户端结算数据核对"> · 已核对</span>}</span></span>
           <Button variant="outline" size="sm" onClick={onShare}><ImageIcon />战绩卡</Button>
         </div>
       </div>

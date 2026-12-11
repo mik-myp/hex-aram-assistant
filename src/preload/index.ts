@@ -136,6 +136,7 @@ export interface HexBuddyApi extends ShareImageApi {
   relaunchAsAdmin: () => Promise<boolean>
   getMatchHistorySummary: () => Promise<LocalMatchHistorySummary>
   clearMatchHistory: () => Promise<LocalMatchHistorySummary>
+  onHistoryUpdated: (cb: () => void) => () => void
   getUpdateState: () => Promise<AppUpdateState>
   checkForUpdates: () => Promise<AppUpdateState>
   downloadUpdate: () => Promise<AppUpdateState>
@@ -216,6 +217,11 @@ const api: HexBuddyApi = {
   relaunchAsAdmin: () => ipcRenderer.invoke('system:relaunch-admin'),
   getMatchHistorySummary: () => ipcRenderer.invoke('history:get-summary'),
   clearMatchHistory: () => ipcRenderer.invoke('history:clear'),
+  onHistoryUpdated: (cb) => {
+    const handler = (): void => cb()
+    ipcRenderer.on('history:updated', handler)
+    return () => ipcRenderer.removeListener('history:updated', handler)
+  },
   getUpdateState: () => ipcRenderer.invoke('updater:get-state'),
   checkForUpdates: () => ipcRenderer.invoke('updater:check'),
   downloadUpdate: () => ipcRenderer.invoke('updater:download'),

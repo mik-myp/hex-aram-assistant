@@ -4,8 +4,26 @@ import { dirname, join } from 'node:path'
 import { app } from 'electron'
 import type { LocalMatchHistoryRecord, LocalMatchHistorySummary, SeedBundle } from '@shared/types'
 import { MAX_HISTORY_RECORDS, parseLocalMatchHistory, parseLocalMatchHistoryRecord } from '@shared/matchHistorySchema'
-import { buildMatchRecap } from '../ai/matchRecap'
+import { buildMatchRecap, matchGoldenComboNames } from '../ai/matchRecap'
 import { logDiag } from '../logger/diagLogger'
+
+/** Local gameplay whitelist. Player identity never enters persistence or IPC. */
+export interface LcuAuthoritativeMatchSnapshot {
+  gameId: string
+  heroId: string
+  gameCreationMs: number
+  durationSec: number
+  patch?: string
+  finalLevel?: number
+  pickedAugmentIds: string[]
+  finalItemIds: string[]
+  kills?: number
+  deaths?: number
+  assists?: number
+  result: 'win' | 'loss' | 'unknown'
+  allyHeroIds?: string[]
+  enemyHeroIds?: string[]
+}
 
 let historyQueue: Promise<void> = Promise.resolve()
 
@@ -118,6 +136,87 @@ export function clearLocalMatchHistory(): Promise<LocalMatchHistorySummary> {
   })
 }
 
+const validId = (id: unknown): id is string => typeof id === 'string' && /^[1-9]\d{0,6}$/.test(id)
+const validNumber = (value: unknown, min: number, max: number): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max
+
+/** Resolve all exact matches before consuming any legacy time-window candidates. */
+export function reconcileMatchHistoryRecords(
+  records: readonly LocalMatchHistoryRecord[], snapshots: readonly LcuAuthoritativeMatchSnapshot[], bundle?: SeedBundle | null
+): { records: LocalMatchHistoryRecord[]; updatedCount: number } {
+  const safe = snapshots.filter(s => typeof s.gameId === 'string' && /^[1-9]\d{0,19}$/.test(s.gameId) &&
+    validId(s.heroId) && validNumber(s.gameCreationMs, 1, 8_640_000_000_000_000) && validNumber(s.durationSec, 1, 21_600))
+  const matches = new Map<number, LcuAuthoritativeMatchSnapshot>(), used = new Set<string>()
+  for (const [index, record] of records.entries()) {
+    if (record.verifiedByLcu || !record.gameId) continue
+    const hit = safe.find(s => !used.has(s.gameId) && s.gameId === record.gameId && (!record.heroId || record.heroId === s.heroId))
+    if (hit) { matches.set(index, hit); used.add(hit.gameId) }
+  }
+  const candidates = safe.flatMap(s => used.has(s.gameId) ? [] : records.flatMap((r, index) => {
+    if (r.verifiedByLcu || r.gameId || r.heroId !== s.heroId) return []
+    const delta = Math.abs(Date.parse(r.endedAt) - (s.gameCreationMs + s.durationSec * 1000))
+    return delta <= 180_000 ? [{ index, snapshot: s, delta }] : []
+  })).sort((a, b) => a.delta - b.delta)
+  for (const candidate of candidates) {
+    if (matches.has(candidate.index) || used.has(candidate.snapshot.gameId)) continue
+    matches.set(candidate.index, candidate.snapshot); used.add(candidate.snapshot.gameId)
+  }
+  const next = records.map((record, index) => {
+    const s = matches.get(index)
+    if (!s) return record
+    const picked = [...new Set(s.pickedAugmentIds.filter(validId))].slice(0, 6)
+    const items = s.finalItemIds.filter(validId).slice(0, 6)
+    const changedPicks = picked.length > 0 && JSON.stringify(picked) !== JSON.stringify(record.pickedAugmentIds)
+    const updated = { ...record, gameId: s.gameId, verifiedByLcu: true }
+    if (picked.length) updated.pickedAugmentIds = picked
+    if (items.length) updated.finalItemIds = items
+    if (s.result === 'win' || s.result === 'loss') updated.result = s.result
+    for (const key of ['kills', 'deaths', 'assists'] as const) {
+      if (validNumber(s[key], 0, 1000)) updated[key] = s[key]
+    }
+    if (validNumber(s.finalLevel, 1, 30)) updated.finalLevel = s.finalLevel
+    updated.durationSec = s.durationSec
+    if (typeof s.patch === 'string' && /^\d{2}\.\d{1,2}$/.test(s.patch)) updated.patch = s.patch
+    for (const key of ['allyHeroIds', 'enemyHeroIds'] as const) {
+      if (!record[key]?.length && s[key]?.length === 5 && s[key].every(validId)) updated[key] = [...s[key]]
+    }
+    if (changedPicks && bundle) updated.goldenComboNames = matchGoldenComboNames(picked, bundle)
+    return parseLocalMatchHistoryRecord(updated) ?? record
+  })
+  return { records: next, updatedCount: next.filter((record, index) => record !== records[index]).length }
+}
+
+async function writeHistoryUnlocked(
+  path: string, records: readonly LocalMatchHistoryRecord[], shouldApply: () => boolean = () => true
+): Promise<boolean> {
+  const temporary = `${path}.tmp`
+  await mkdir(dirname(path), { recursive: true })
+  if (!shouldApply()) return false
+  await writeFile(temporary, JSON.stringify(records, null, 2), 'utf-8')
+  if (!shouldApply()) { await rm(temporary, { force: true }); return false }
+  await rename(temporary, path)
+  return true
+}
+
+export function reconcileLocalMatchHistory(
+  snapshots: readonly LcuAuthoritativeMatchSnapshot[], bundle?: SeedBundle | null, shouldApply: () => boolean = () => true
+): Promise<number> {
+  return enqueueHistory(async () => {
+    const path = getHistoryPath()
+    if (!path || !shouldApply()) return 0
+    try {
+      const existing = await readHistoryUnlocked()
+      if (!shouldApply()) return 0
+      const result = reconcileMatchHistoryRecords(existing, snapshots, bundle)
+      return result.updatedCount && shouldApply() && await writeHistoryUnlocked(path, result.records, shouldApply)
+        ? result.updatedCount : 0
+    } catch {
+      logDiag('HISTORY', 'Failed to reconcile local match history')
+      return 0
+    }
+  })
+}
+
 export function appendLocalMatchRecord(
   record: Omit<LocalMatchHistoryRecord, 'id' | 'endedAt'>
 ): Promise<boolean> {
@@ -141,10 +240,7 @@ export function appendLocalMatchRecord(
       })
       if (!entry) return false
       const next = [entry, ...existing].slice(0, MAX_HISTORY_RECORDS)
-      const tmpPath = `${p}.tmp`
-      await mkdir(dirname(p), { recursive: true })
-      await writeFile(tmpPath, JSON.stringify(next, null, 2), 'utf-8')
-      await rename(tmpPath, p)
+      await writeHistoryUnlocked(p, next)
       logDiag(
         'HISTORY',
         `Recorded local match: hero=${entry.heroId}, lv=${entry.finalLevel}, augs=${entry.pickedAugmentIds.length}, dur=${entry.durationSec}s`

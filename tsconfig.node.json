@@ -33,6 +33,7 @@
     "tests/**/*"
   ],
   "exclude": [
+    "tests/historySession.v103.test.ts",
     "tests/hudSession.v102.test.ts",
     "tests/v102Presentation.render.regression.test.tsx",
     "tests/hudSpatialPosition.render.regression.test.tsx",

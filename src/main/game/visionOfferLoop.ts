@@ -89,7 +89,7 @@ function publishOffer(
     offerTotalSlots: totalSlots,
     unrecognizedCardSlots: findMissingOfferSlots(totalSlots, slots)
   }
-  runtime.pickTracker = trackOffer(runtime.pickTracker, runtime.gameState)
+  runtime.pickTracker = trackOffer(runtime.pickTracker, runtime.gameState, Date.now())
   runtime.closedOfferMilestones.delete(getAugmentSelection(runtime.gameState).milestone)
   runtime.closedOfferAt.delete(getAugmentSelection(runtime.gameState).milestone)
   syncAugmentClickObserver()

@@ -233,6 +233,8 @@ export type MatchOutcome = 'win' | 'loss' | 'unknown'
 
 export interface LocalMatchHistoryRecord {
   id: string
+  gameId?: string
+  verifiedByLcu?: boolean
   endedAt: string
   durationSec: number
   heroId: string

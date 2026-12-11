@@ -2,6 +2,7 @@ import { getWin32 } from './win32Native'
 import { runtime } from '../state/runtimeStore'
 import { getActiveLeagueWindow } from './windowTracker'
 import { buildAugmentClickRegions, containsPoint } from './augmentClickGeometry'
+import { REROLL_STALE_SLOT_WINDOW_MS } from './augmentPickTracker'
 
 let timer: NodeJS.Timeout | null = null
 let wasDown = false
@@ -41,13 +42,22 @@ export function syncAugmentClickObserver(): void {
     const count = runtime.gameState.offerTotalSlots ?? runtime.gameState.cardSlots[0]?.totalSlots ?? 3
     const regions = buildAugmentClickRegions(bounds.width, bounds.height, runtime.gameState.cardSlots, count)
     const reroll = regions.find(region => containsPoint(region.reroll, x, y))
+    const now = Date.now()
     if (reroll) {
-      runtime.pickTracker = { ...runtime.pickTracker, click: undefined, lastRerollClickAt: Date.now() }
+      const slotCard = runtime.gameState.cardSlots.find(slot => slot.slotIndex === reroll.slotIndex)
+      runtime.pickTracker = { ...runtime.pickTracker, click: undefined, lastRerollClickAt: now,
+        rerolledSlots: { ...runtime.pickTracker.rerolledSlots,
+          ...(slotCard ? { [reroll.slotIndex]: { oldAugmentId: slotCard.augmentId, at: now } } : {}) } }
       return
     }
     const region = regions.find(entry => containsPoint(entry.card, x, y))
     const card = runtime.gameState.cardSlots.find(slot => slot.slotIndex === region?.slotIndex)
-    if (card) runtime.pickTracker = { ...runtime.pickTracker, click: { augmentId: card.augmentId, at: Date.now() } }
+    if (card) {
+      const stale = runtime.pickTracker.rerolledSlots?.[card.slotIndex]
+      const blocked = stale && stale.oldAugmentId === card.augmentId && now >= stale.at &&
+        now - stale.at <= REROLL_STALE_SLOT_WINDOW_MS
+      runtime.pickTracker = { ...runtime.pickTracker, click: blocked ? undefined : { augmentId: card.augmentId, at: now } }
+    }
   }, 25)
   timer.unref()
 }

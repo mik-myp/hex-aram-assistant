@@ -14,6 +14,7 @@ import { MiniOverlay } from '../src/renderer/src/features/hud/MiniOverlay'
 import { OnboardingBanner } from '../src/renderer/src/components/OnboardingBanner'
 import { SimulatorBar } from '../src/renderer/src/components/SimulatorBar'
 import { ipcErrorMessage } from '../src/renderer/src/lib/ipcError'
+import { MatchRecordCard } from '../src/renderer/src/features/history/MatchRecordCard'
 
 beforeEach(() => vi.clearAllMocks())
 afterEach(() => vi.unstubAllGlobals())
@@ -78,5 +79,19 @@ describe('IPC error presentation', () => {
     for (const value of [null, {}, { message: 'untrusted' }, new Error('  '), '']) {
       expect(ipcErrorMessage(value, '无法开启演练，请稍后重试')).toBe('无法开启演练，请稍后重试')
     }
+  })
+})
+
+describe('v1.0.3 local history verification badge', () => {
+  it.each([true, false, undefined])('shows the client verification badge only for verified records (%s)', verifiedByLcu => {
+    const html = renderToStaticMarkup(<MatchRecordCard record={{ id: 'fixture', endedAt: '2026-12-11T00:00:00Z',
+      heroId: '22', finalLevel: 18, durationSec: 1200, pickedAugmentIds: ['1329'], finalItemIds: [],
+      result: 'win', patch: '16.23', verifiedByLcu }} heroes={{}} augments={{}} items={{}}
+      onJumpToHero={() => {}} onJumpToAugment={() => {}} onShare={() => {}} />)
+    expect(html).toContain('Patch 16.23')
+    if (verifiedByLcu) {
+      expect(html).toContain('title="已按客户端结算数据核对"')
+      expect(html).toContain('· 已核对')
+    } else { expect(html).not.toContain('已核对'); expect(html).not.toContain('未核对') }
   })
 })

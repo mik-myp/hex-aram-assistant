@@ -3,7 +3,7 @@ import { trackBuildPath } from '../ai/buildPathTracker'
 import { updateItemAcquisitionOrder } from './itemAcquisitionTracker'
 import { syncAugmentClickObserver } from './augmentClickObserver'
 import { createPickTracker, inferredPick, applyTrackedPick, refreshPreDismissBaseline,
-  rememberAutoInferredPick } from './augmentPickTracker'
+  rememberAutoInferredPick, observeLiveRangeStability, needsMeleeRangeConfirmation } from './augmentPickTracker'
 import { augmentMilestone as currentActiveMilestone, getAugmentSelection } from '@shared/augmentSelection'
 import { unknownGameMode } from '@shared/gameMode'
 import { unobservedSelection } from './augmentSelection'
@@ -43,6 +43,7 @@ function flushCompletedMatchHistory(): void {
   catch { logDiag('HISTORY', 'Seed context unavailable; archiving base record') }
   appendLocalMatchRecord({
     ...context,
+    gameId: runtime.liveGameId ?? undefined,
     durationSec,
     heroId: runtime.gameState.myHeroId,
     finalLevel: runtime.gameState.currentLevel,
@@ -58,6 +59,12 @@ function flushCompletedMatchHistory(): void {
 }
 
 export { triggerManualHudOcr } from './manualHudOcr'
+
+export function shouldTrackPreciseLiveStats(now = Date.now()): boolean {
+  return runtime.gameState.cardSlots.length > 0 || runtime.gameState.candidateAugmentIds.length > 0 ||
+    runtime.pickTracker.dismissedAt > 0 && now - runtime.pickTracker.dismissedAt <= 6000 ||
+    needsMeleeRangeConfirmation(syncService.getBundle(), runtime.gameState, runtime.pickTracker, now)
+}
 
 export async function tickSpatialVisionAndCursor(): Promise<void> {
   syncHudBoundsToLeagueWindow()
@@ -171,6 +178,7 @@ export function recomputeRealGameState(): void {
           : (runtime.lastLiveMatchStats?.result ?? 'unknown')
     }
 
+    const newRangeObservation = enteredNewMatch || runtime.gameState.liveStats !== runtime.latestLive.liveStats
     runtime.gameState = {
       ...runtime.gameState,
       connectionMode: 'live-in-game',
@@ -203,6 +211,7 @@ export function recomputeRealGameState(): void {
       currentItemIds: runtime.latestLive.currentItemIds
     }
     runtime.pickTracker = refreshPreDismissBaseline(runtime.pickTracker, runtime.gameState)
+    if (newRangeObservation) runtime.pickTracker = observeLiveRangeStability(runtime.pickTracker, runtime.gameState, now)
     runtime.gameState.resistanceFocus = analyzeTeamComposition(syncService.getBundle(), runtime.gameState).resistanceFocus
     runtime.gameState.buildPathId = runtime.gameState.myHeroId
       ? trackBuildPath(syncService.getBundle(), runtime.gameState, runtime.gameState.myHeroId, runtime.gameState.buildPathId)?.id : undefined

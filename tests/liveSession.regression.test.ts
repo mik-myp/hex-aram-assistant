@@ -46,7 +46,7 @@ vi.mock('../src/main/game/windowTracker', () => ({
 }))
 vi.mock('node:https', () => ({ default: { Agent: class {}, request: mocks.request } }))
 
-import { recomputeRealGameState, tickSpatialVisionAndCursor, triggerManualHudOcr } from '../src/main/game/visionLoop'
+import { recomputeRealGameState, shouldTrackPreciseLiveStats, tickSpatialVisionAndCursor, triggerManualHudOcr } from '../src/main/game/visionLoop'
 import { ReadOnlyLiveWatcher } from '../src/main/game/liveWatcher'
 import { pickSimulatorAugment, selectBuildArchetype, updateSimulatorState } from '../src/main/game/gameplayActions'
 import { observeAugmentOffer } from '../src/main/game/augmentSelection'
@@ -203,6 +203,52 @@ describe('OCR confirmation and live session regressions', () => {
     expect(mocks.runtime.gameState.pickedAugmentIds).toEqual([])
     expect(mocks.runtime.gameState.selectedArchetypeId).toBeNull()
     expect(mocks.runtime.liveGameId).toBe('124')
+    expect(mocks.appendRecord).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ gameId: '123', pickedAugmentIds: ['1205'] }))
+  })
+
+  it('archives the local game ID before clearing the completed session and does not duplicate history', () => {
+    mocks.runtime.latestLive = liveSnapshot('22'); recomputeRealGameState()
+    mocks.runtime.gameState.pickedAugmentIds = ['1134']
+    mocks.runtime.latestLive = null; recomputeRealGameState(); recomputeRealGameState()
+    expect(mocks.appendRecord).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      gameId: '123', heroId: '22', durationSec: 300, pickedAugmentIds: ['1134'] }))
+    expect(mocks.runtime.liveGameId).toBeNull()
+  })
+
+  it('counts three distinct stable Live samples over three seconds, without counting LCU recomputations', async () => {
+    const data = { ...liveDataFixture(), activePlayer: { summonerName: 'player', level: 7,
+      championStats: { attackRange: 125 } } }
+    data.allPlayers[0].championName = readSeedBundle().heroes['22'].alias
+    mockLiveEndpoint(() => data)
+    const onUpdate = vi.fn((snapshot: LiveMatchSnapshot | null) => {
+      mocks.runtime.latestLive = snapshot; recomputeRealGameState()
+    })
+    const mode = async () => parseGameflowMode({ phase: 'InProgress', gameClient: { running: true },
+      gameData: { gameId: 123, queue: { id: 2400 }, isCustomGame: false,
+        playerChampionSelections: liveHeroIds.map((id, i) => ({ championId: Number(i === 0 ? '22' : id) })) } })
+    const watcher = new ReadOnlyLiveWatcher(() => readSeedBundle().heroes, onUpdate, mode, shouldTrackPreciseLiveStats)
+    try {
+      watcher.start(); await vi.advanceTimersByTimeAsync(0)
+      expect(mocks.runtime.gameState.myHeroId).toBe('22')
+      expect(mocks.runtime.gameState.modeSupport?.status).toBe('supported')
+      expect(mocks.runtime.pickTracker.meleeRangeSamples).toBe(1)
+      recomputeRealGameState(); recomputeRealGameState()
+      expect(mocks.runtime.pickTracker.meleeRangeSamples).toBe(1)
+      expect(mocks.runtime.gameState.pickedAugmentIds).not.toContain('1134')
+      data.gameData.gameTime += 1.5; await vi.advanceTimersByTimeAsync(1500)
+      expect(mocks.runtime.pickTracker.meleeRangeSamples).toBe(2)
+      expect(mocks.runtime.gameState.pickedAugmentIds).not.toContain('1134')
+      data.gameData.gameTime += 1.5; await vi.advanceTimersByTimeAsync(1500)
+      expect(onUpdate).toHaveBeenCalledTimes(3)
+      expect(mocks.runtime.pickTracker.meleeRangeSamples).toBe(3)
+      expect(mocks.runtime.gameState.pickedAugmentIds).toContain('1134')
+      expect(shouldTrackPreciseLiveStats()).toBe(false)
+      data.gameData.gameTime += 1.5; await vi.advanceTimersByTimeAsync(1500)
+      const settledCalls = onUpdate.mock.calls.length
+      data.gameData.gameTime += 1.5; await vi.advanceTimersByTimeAsync(1500)
+      data.gameData.gameTime += 1.5; await vi.advanceTimersByTimeAsync(1500)
+      expect(onUpdate).toHaveBeenCalledTimes(settledCalls)
+    } finally { watcher.stop() }
   })
 
   it('does not add non-Mayhem games to local Mayhem history', () => {

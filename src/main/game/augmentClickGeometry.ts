@@ -14,10 +14,10 @@ export function buildAugmentClickRegions(
       ? slot.xRatio * width : box.centerX
     const cardWidth = Number.isFinite(slot.cardWidthRatio) && (slot.cardWidthRatio ?? 0) > 0 &&
       (slot.cardWidthRatio ?? 0) < 1 ? (slot.cardWidthRatio ?? 0) * width : box.cardFrame.width
-    const rerollWidth = box.rerollRect.width * 1.2
+    const rerollWidth = box.rerollRect.width * 1.35
     const rerollHeight = box.rerollRect.height * 1.2
     return [{ slotIndex: slot.slotIndex,
-      card: { x: centerX - cardWidth / 2, y: height * 0.21, width: cardWidth, height: height * 0.54 },
+      card: { x: centerX - cardWidth / 2, y: height * 0.21, width: cardWidth, height: height * 0.44 },
       reroll: { x: centerX - rerollWidth / 2, y: box.rerollRect.y - box.rerollRect.height * 0.1,
         width: rerollWidth, height: rerollHeight } }]
   })

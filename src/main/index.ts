@@ -1,9 +1,11 @@
 import { app, globalShortcut, Menu, session } from 'electron'
 import { ReadOnlyLcuWatcher } from './game/lcuWatcher'
 import { ReadOnlyLiveWatcher } from './game/liveWatcher'
+import { matchHistoryReconciler } from './data/matchHistoryReconcilerRuntime'
 import { readGameflowMode } from './game/modeProbe'
 import {
   recomputeRealGameState,
+  shouldTrackPreciseLiveStats,
   tickSpatialVisionAndCursor,
   triggerManualHudOcr
 } from './game/visionLoop'
@@ -113,6 +115,7 @@ if (!gotSingleInstanceLock) {
       runtime.latestLcu = snap
       recomputeRealGameState()
     }, (phase, credentials) => {
+      matchHistoryReconciler.onPhase(phase, credentials)
       cnStatsCollector.onPhase(phase, credentials)
       if (cnStatsCollector.canSync()) void syncService.refreshCnStats()
       else syncService.suspendCnStats()
@@ -120,13 +123,12 @@ if (!gotSingleInstanceLock) {
     runtime.liveWatcher = new ReadOnlyLiveWatcher(
       () => syncService.getBundle().heroes,
       (snap) => {
-        if (snap?.inGame) { cnStatsCollector.suspend(); syncService.suspendCnStats() }
+        if (snap?.inGame) { matchHistoryReconciler.suspend(); cnStatsCollector.suspend(); syncService.suspendCnStats() }
         runtime.latestLive = snap
         recomputeRealGameState()
       },
       readGameflowMode,
-      () => runtime.gameState.cardSlots.length > 0 || runtime.gameState.candidateAugmentIds.length > 0 ||
-        runtime.pickTracker.dismissedAt > 0 && Date.now() - runtime.pickTracker.dismissedAt <= 6000
+      shouldTrackPreciseLiveStats
     )
 
     startLeagueWindowTracker()
@@ -189,6 +191,7 @@ app.on('will-quit', (event) => {
   stopLeagueWindowTracker()
   runtime.lcuWatcher?.stop()
   cnStatsCollector.stop()
+  matchHistoryReconciler.stop()
   syncService.suspendCnStats()
   runtime.liveWatcher?.stop()
   runtime.tray?.destroy()
