@@ -33,6 +33,8 @@
     "tests/**/*"
   ],
   "exclude": [
+    "tests/hudSession.v102.test.ts",
+    "tests/v102Presentation.render.regression.test.tsx",
     "tests/hudSpatialPosition.render.regression.test.tsx",
     "tests/hudPickedAugmentsStrip.render.regression.test.tsx"
   ]

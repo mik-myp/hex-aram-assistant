@@ -6,6 +6,7 @@ import { DEFAULT_CN_STATS_ENDPOINT } from '@shared/cnStatsEndpoint'
 import {
   DEFAULT_APP_SETTINGS,
   DEFAULT_USER_PREFERENCES,
+  hasOlderConfigSchema,
   sanitizeAppSettings,
   sanitizeUserPreferences
 } from '@shared/configSchema'
@@ -63,6 +64,7 @@ export const runtime = {
 
   wasLiveInGame: false,
   manualModeSignature: '',
+  manualChampModeSignature: '',
   liveGameId: null as string | null,
   eligibleMatchForHistory: false,
   wasInChampSelect: false,
@@ -152,7 +154,13 @@ export async function loadSettingsAndPrefs(): Promise<void> {
   const pp = getPrefsPath()
   if (existsSync(pp)) {
     try {
-      runtime.currentPrefs = sanitizeUserPreferences(JSON.parse(await readFile(pp, 'utf-8')))
+      const saved: unknown = JSON.parse(await readFile(pp, 'utf-8'))
+      runtime.currentPrefs = sanitizeUserPreferences(saved)
+      if (hasOlderConfigSchema(saved)) {
+        await writeConfigAtomically(pp, runtime.currentPrefs).catch(() => {
+          logDiag('PREFS', 'Could not persist migrated preferences; sanitized v4 preferences remain active')
+        })
+      }
     } catch {
       runtime.currentPrefs = { ...DEFAULT_USER_PREFERENCES }
     }

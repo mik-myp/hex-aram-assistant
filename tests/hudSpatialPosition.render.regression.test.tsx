@@ -185,6 +185,12 @@ describe('HUD spatial badge positioning', () => {
       expect(markup).toContain('data-hud-role="top-capsule" data-hud-capture-mask="1"')
     }
   })
+  it('hides camera recognition during both real and simulated champion selection', () => {
+    for (const isSimulator of [false, true]) {
+      expect(renderTop({ isChampSelect: true, isSimulator })).not.toContain('aria-label="重新识别卡片"')
+      expect(renderTop({ isChampSelect: false, isSimulator })).toContain('aria-label="重新识别卡片"')
+    }
+  })
   it('WIN-P1-2 keeps pinyin search labels on noninteractive equipment cards without clipboard feedback', () => {
     expect(shopItemSearchLabel('暴风之剑')).toBe('暴风之剑 · bfzj')
     const markup = renderTop()

@@ -1,18 +1,30 @@
-import { describe, it, expect, vi } from 'vitest'
+import { beforeEach, describe, it, expect, vi } from 'vitest'
 import { makeGameState } from './helpers/regressionFixtures'
 import type { LiveMatchSnapshot } from '../src/main/game/liveWatcher'
+import type { LcuChampSelectSnapshot } from '../src/main/game/lcuWatcher'
 import { unknownGameMode } from '../src/shared/gameMode'
 import { createMidGameRecoveryState } from '../src/main/game/midGameRecovery'
 const mocks = vi.hoisted(() => ({
   runtime: {} as typeof import('../src/main/state/runtimeStore').runtime,
-  prewarm: vi.fn(), toggleHud: vi.fn(), syncBounds: vi.fn()
+  prewarm: vi.fn(), toggleHud: vi.fn(), syncBounds: vi.fn(), broadcast: vi.fn()
 }))
-vi.mock('../src/main/state/runtimeStore', () => ({ runtime: mocks.runtime, broadcastGameState: vi.fn() }))
+vi.mock('../src/main/state/runtimeStore', () => ({ runtime: mocks.runtime, broadcastGameState: mocks.broadcast }))
 vi.mock('../src/main/ocr/ocrEngineRouter', () => ({ prewarmWindowsNativeOcr: mocks.prewarm }))
 vi.mock('../src/main/window/windowManager', () => ({
   syncHudBoundsToLeagueWindow: mocks.syncBounds, toggleSpatialHud: mocks.toggleHud
 }))
-import { confirmCurrentMayhemMode, resolveManualMode } from '../src/main/game/manualModeConfirmation'
+import { champSelectSignature, confirmCurrentMayhemMode, resolveManualChampSelectMode, resolveManualMode } from '../src/main/game/manualModeConfirmation'
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  Object.assign(mocks.runtime, { latestLive: null, latestLcu: null, simulatorActive: false,
+    manualModeSignature: '', manualChampModeSignature: '', gameState: makeGameState() })
+})
+
+const champ = (overrides: Partial<LcuChampSelectSnapshot> = {}): LcuChampSelectSnapshot => ({
+  inChampSelect: true, gameId: '123', myHeroId: '22', allyHeroIds: ['22', '99'], benchHeroIds: [],
+  modeSupport: unknownGameMode(), ...overrides
+})
 
 describe('temporary human mode confirmation', () => {
   it('binds manual permission to the current roster and rejects an explicit unsupported queue', () => {
@@ -45,5 +57,57 @@ describe('temporary human mode confirmation', () => {
     expect(confirmCurrentMayhemMode().modeSupport?.manualConfirmed).toBe(true)
     live.playerCount = 9
     expect(() => confirmCurrentMayhemMode()).toThrow('模式未知')
+  })
+})
+
+describe('temporary champ-select confirmation', () => {
+  it.each([unknownGameMode(), undefined])('confirms an unknown selection, opens the HUD and never prewarms OCR (%s)', modeSupport => {
+    const lcu = champ({ modeSupport })
+    mocks.runtime.latestLcu = lcu
+    expect(confirmCurrentMayhemMode()).toMatchObject({ connectionMode: 'lcu-champ-select',
+      modeSupport: { status: 'supported', manualConfirmed: true } })
+    expect(mocks.runtime.manualChampModeSignature).toBe(champSelectSignature(lcu))
+    expect(mocks.runtime.manualModeSignature).toBe('')
+    expect(mocks.toggleHud).toHaveBeenCalledWith(true, false)
+    expect(mocks.syncBounds).toHaveBeenCalledWith(true)
+    expect(mocks.broadcast).toHaveBeenCalledOnce()
+    expect(mocks.prewarm).not.toHaveBeenCalled()
+  })
+  it.each(['supported', 'unsupported'] as const)('never manually overrides verified %s evidence', status => {
+    const lcu = champ({ modeSupport: { ...unknownGameMode(), status, queueId: 450 } })
+    mocks.runtime.latestLcu = lcu
+    mocks.runtime.manualChampModeSignature = champSelectSignature(lcu)
+    expect(() => confirmCurrentMayhemMode()).toThrow('模式未知')
+    expect(resolveManualChampSelectMode(lcu, lcu.modeSupport!)).toBe(lcu.modeSupport)
+    expect(mocks.runtime.manualChampModeSignature).toBe('')
+    expect(mocks.toggleHud).not.toHaveBeenCalled()
+  })
+  it('keeps permission through hero swaps with the same game ID, but invalidates it on a new ID', () => {
+    const lcu = champ()
+    mocks.runtime.latestLcu = lcu
+    confirmCurrentMayhemMode()
+    expect(resolveManualChampSelectMode(champ({ myHeroId: '99' }), unknownGameMode()).manualConfirmed).toBe(true)
+    expect(resolveManualChampSelectMode(champ({ gameId: '124' }), unknownGameMode()).status).toBe('unknown')
+    expect(mocks.runtime.manualChampModeSignature).toBe('')
+    expect(resolveManualChampSelectMode(lcu, unknownGameMode()).status).toBe('unknown')
+  })
+  it('uses a sorted roster only without an ID and invalidates permission when that roster changes', () => {
+    const lcu = champ({ gameId: null })
+    mocks.runtime.latestLcu = lcu
+    confirmCurrentMayhemMode()
+    expect(resolveManualChampSelectMode({ ...lcu, allyHeroIds: ['99', '22'] }, unknownGameMode()).manualConfirmed).toBe(true)
+    expect(resolveManualChampSelectMode({ ...lcu, myHeroId: '12' }, unknownGameMode()).status).toBe('unknown')
+    expect(champSelectSignature(champ({ gameId: null, modeSupport: { ...unknownGameMode(), gameId: '456' } })))
+      .toBe('champ:id:456')
+  })
+  it('rejects simulation and invalidates permission when selection ends', () => {
+    const lcu = champ()
+    mocks.runtime.latestLcu = lcu
+    mocks.runtime.simulatorActive = true
+    expect(() => confirmCurrentMayhemMode()).toThrow('模式未知')
+    mocks.runtime.simulatorActive = false
+    confirmCurrentMayhemMode()
+    expect(resolveManualChampSelectMode({ ...lcu, inChampSelect: false }, unknownGameMode()).status).toBe('unknown')
+    expect(mocks.runtime.manualChampModeSignature).toBe('')
   })
 })

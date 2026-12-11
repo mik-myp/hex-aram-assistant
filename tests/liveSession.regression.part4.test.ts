@@ -54,6 +54,8 @@ import { computeLocalTacticalAdvice } from '../src/main/ai/tacticalEngine'
 import { getAugmentSelection, shoppingAvailability } from '../src/shared/augmentSelection'
 import { createSimulatorScene } from '../src/main/game/mockSimulator'
 import { parseGameflowMode } from '../src/main/game/gameflowMode'
+import { confirmCurrentMayhemMode } from '../src/main/game/manualModeConfirmation'
+import { unknownGameMode } from '../src/shared/gameMode'
 
 const liveHeroIds = ['222', '1', '12', '22', '32', '40', '53', '54', '63', '99']
 function readModeFixture() {
@@ -149,5 +151,51 @@ describe('OCR confirmation and live session regressions', () => {
     mocks.runtime.latestLcu = { inChampSelect: true, myHeroId: '22', allyHeroIds: [], benchHeroIds: [] }
     recomputeRealGameState()
     expect(mocks.runtime.manuallyHiddenHud).toBe(false)
+  })
+  it('retains manual selection permission across recomputations and clears it on session change', () => {
+    mocks.runtime.latestLcu = { inChampSelect: true, gameId: '123', myHeroId: '22', allyHeroIds: ['22'],
+      benchHeroIds: [], modeSupport: unknownGameMode() }
+    recomputeRealGameState()
+    expect(mocks.runtime.gameState.modeSupport?.status).toBe('unknown')
+    confirmCurrentMayhemMode()
+    for (let i = 0; i < 3; i++) {
+      recomputeRealGameState()
+      expect(mocks.runtime.gameState.modeSupport?.manualConfirmed).toBe(true)
+    }
+    mocks.runtime.latestLcu = { ...mocks.runtime.latestLcu, gameId: '124' }
+    recomputeRealGameState()
+    expect(mocks.runtime.gameState.modeSupport?.status).toBe('unknown')
+    expect(mocks.runtime.manualChampModeSignature).toBe('')
+    expect(mocks.runtime.manualModeSignature).toBe('')
+  })
+  it.each(['disconnect', 'live', 'simulation'] as const)('clears selection permission when entering %s and does not reuse it later', target => {
+    const lcu = { inChampSelect: true, gameId: '123', myHeroId: '22', allyHeroIds: ['22'],
+      benchHeroIds: [], modeSupport: unknownGameMode() }
+    mocks.runtime.latestLcu = lcu
+    recomputeRealGameState()
+    confirmCurrentMayhemMode()
+    mocks.runtime.latestLcu = null
+    if (target === 'live') mocks.runtime.latestLive = { ...liveSnapshot(), modeSupport: unknownGameMode() }
+    if (target === 'simulation') mocks.runtime.simulatorActive = true
+    recomputeRealGameState()
+    expect(mocks.runtime.manualChampModeSignature).toBe('')
+    if (target === 'live') expect(mocks.runtime.gameState.modeSupport?.status).toBe('unknown')
+    mocks.runtime.latestLive = null
+    mocks.runtime.simulatorActive = false
+    mocks.runtime.latestLcu = lcu
+    recomputeRealGameState()
+    expect(mocks.runtime.gameState.modeSupport?.status).toBe('unknown')
+  })
+  it('revokes manual selection permission and hides the HUD on explicit unsupported evidence', () => {
+    mocks.runtime.latestLcu = { inChampSelect: true, gameId: '123', myHeroId: '22', allyHeroIds: ['22'],
+      benchHeroIds: [], modeSupport: unknownGameMode() }
+    recomputeRealGameState()
+    confirmCurrentMayhemMode()
+    mocks.runtime.latestLcu.modeSupport = { ...unknownGameMode(), status: 'unsupported', queueId: 450 }
+    recomputeRealGameState()
+    expect(mocks.runtime.gameState.modeSupport?.status).toBe('unsupported')
+    expect(mocks.runtime.manualChampModeSignature).toBe('')
+    expect(mocks.toggleHud).toHaveBeenLastCalledWith(false, false)
+    expect(() => confirmCurrentMayhemMode()).toThrow('模式未知')
   })
 })

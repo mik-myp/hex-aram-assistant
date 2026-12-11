@@ -11,6 +11,7 @@ import { SettingsCenter } from './features/settings/SettingsCenter'
 import { useWorkspaceBootstrap } from './hooks/useWorkspaceBootstrap'
 import type { MainViewTab, SettingsSectionId } from '@shared/types'
 import { matchesShortcut } from '@shared/shortcutKeys'
+import { ipcErrorMessage } from './lib/ipcError'
 
 export const App: React.FC = () => {
   if (window.location.hash === '#mini') {
@@ -52,7 +53,7 @@ const MainWorkspace: React.FC = () => {
   ): void => {
     window.hexbuddy.setSimulator(scene).then(() => {
       if (scene !== 'off') ws.showNotice('已开启演练，点击「出装」查看简要建议与可选路线')
-    }).catch(() => ws.showNotice('无法开启演练：请在对局外重试'))
+    }).catch((error: unknown) => ws.showNotice(ipcErrorMessage(error, '无法开启演练，请稍后重试')))
   }
 
   if (!ws.meta || !ws.gameState || !ws.settings || !ws.prefs) {
@@ -98,6 +99,8 @@ const MainWorkspace: React.FC = () => {
       {!ws.prefs.onboardingDismissed && (
         <OnboardingBanner
           onStartSimDemo={() => handleLaunchSimDemo('level-7-pick')}
+          enableCnStatsContribution={ws.prefs.enableCnStatsContribution !== false}
+          onOpenCnStats={() => { setFocusCnStats(true); setSettingsSection('data'); setMainView('settings') }}
           onDismiss={async () => {
             const updated = await window.hexbuddy.savePrefs({ onboardingDismissed: true })
             ws.setPrefs(updated)

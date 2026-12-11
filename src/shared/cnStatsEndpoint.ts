@@ -1,4 +1,4 @@
-// Operator-owned production endpoint; contribution still requires explicit opt-in.
+// Operator-owned production endpoint; anonymous contribution defaults on and can be disabled in settings.
 export const DEFAULT_CN_STATS_ENDPOINT = 'https://hex.000328.xyz'
 
 export function parseCnStatsEndpoint(value: unknown, development = false): string | null {

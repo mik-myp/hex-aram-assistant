@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { win32 } from 'node:path'
 import { promisify } from 'node:util'
 import { findLeagueClientUxProcessInfo } from './windowTracker'
 import {
@@ -113,24 +113,27 @@ export async function detectLcuCredentials(): Promise<LcuCredentials | null> {
   }
 }
 
-function getLockfileCandidates(exePath: string): string[] {
+export function getLockfileCandidates(exePath: string): string[] {
   const candidates: string[] = []
   if (exePath) {
-    let folder = dirname(exePath)
+    let folder = win32.dirname(exePath)
     for (let depth = 0; depth < 5; depth++) {
-      candidates.push(join(folder, 'lockfile'))
-      const parent = dirname(folder)
+      candidates.push(win32.join(folder, 'lockfile'))
+      const parent = win32.dirname(folder)
       if (parent === folder) break
       folder = parent
     }
   }
   const localAppData = process.env.LOCALAPPDATA
   if (localAppData) {
-    candidates.push(join(localAppData, 'Riot Games', 'League of Legends', 'lockfile'))
-    candidates.push(join(localAppData, 'Riot Games', 'Riot Client', 'lockfile'))
+    candidates.push(win32.join(localAppData, 'Riot Games', 'League of Legends', 'lockfile'))
+    candidates.push(win32.join(localAppData, 'Riot Games', 'Riot Client', 'lockfile'))
   }
-  for (const drive of ['C', 'D', 'E']) {
-    candidates.push(`${drive}:\\WeGameApps\\英雄联盟\\LeagueClient\\lockfile`)
+  for (const drive of ['C', 'D', 'E', 'F', 'G', 'H']) {
+    for (const folder of ['WeGameApps', win32.join('Program Files', 'WeGameApps'),
+      win32.join('Program Files (x86)', 'WeGameApps'), '']) {
+      candidates.push(win32.join(`${drive}:\\`, folder, '英雄联盟', 'LeagueClient', 'lockfile'))
+    }
   }
   return [...new Set(candidates)]
 }

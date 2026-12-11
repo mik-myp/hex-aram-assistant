@@ -8,7 +8,7 @@ import { rawCnMatch } from './helpers/cnStatsFixtures'
 
 const cleanups: Array<() => Promise<void>> = []
 afterEach(async () => { vi.useRealTimers(); for (const cleanup of cleanups.splice(0)) await cleanup() })
-async function setup(enabled = false) {
+async function setup(enabled = DEFAULT_USER_PREFERENCES.enableCnStatsContribution) {
   const directory = await mkdtemp(join(tmpdir(), 'cn-collector-'))
   const prefs = { ...DEFAULT_USER_PREFERENCES, enableCnStatsContribution: enabled, cnStatsEndpoint: 'https://stats.example.com' }
   const read = vi.fn(async (_credentials: unknown, path: string): Promise<unknown> => path.includes('current-summoner') ?
@@ -22,23 +22,28 @@ async function setup(enabled = false) {
   return { collector, prefs, read, fetcher, log, directory }
 }
 const credentials = { port: '12345', token: 'PRIVATE-LCU-TOKEN' }
-describe('opt-in collection, game-phase silence and cancellation', () => {
-  it('defaults to zero fetch calls and zero match-history reads', async () => {
-    const { collector, fetcher, read } = await setup()
+describe('anonymous collection, game-phase silence and cancellation', () => {
+  it('respects explicit opt-out with zero fetch calls and zero match-history reads', async () => {
+    const { collector, fetcher, read } = await setup(false)
     collector.onPhase('Lobby', credentials)
     await collector.flush()
-    expect(DEFAULT_USER_PREFERENCES.enableCnStatsContribution).toBe(false)
+    expect(DEFAULT_USER_PREFERENCES.enableCnStatsContribution).toBe(true)
     expect(fetcher).not.toHaveBeenCalled()
     expect(read).not.toHaveBeenCalled()
     expect(collector.state.value.installId).toBe('')
   })
   it('backfills ten, persists only sanitized preview, and deduplicates across restarts', async () => {
-    const s = await setup(true)
+    const s = await setup()
     s.collector.onPhase('Lobby', credentials)
     await s.collector.flush()
     expect(s.read.mock.calls[0][1]).toContain('endIndex=10')
     expect(s.fetcher).toHaveBeenCalledTimes(1)
     expect(s.fetcher.mock.calls[0][1]?.method).toBe('POST')
+    const upload = String(s.fetcher.mock.calls[0][1]?.body)
+    expect(upload).not.toMatch(/PRIVATE|summonerName|riotId|accountId|puuid|gameId|"gameCreation"|220013/i)
+    expect(JSON.parse(upload).gameCreationBucket).toBe(Math.floor(rawCnMatch().gameCreation / 300_000))
+    expect(upload).not.toContain(String(rawCnMatch().gameCreation))
+    expect(upload).not.toContain(String(rawCnMatch().gameId))
     const stored = await readFile(join(s.directory, 'cn-stats-state.json'), 'utf8')
     expect(stored).not.toMatch(/PRIVATE|puuid|gameId|220013/)
     expect(s.collector.state.value.lastPreviewMatch?.participants).toHaveLength(10)
@@ -64,6 +69,23 @@ describe('opt-in collection, game-phase silence and cancellation', () => {
     await s.collector.flush()
     expect(s.read.mock.calls[0][1]).toContain('endIndex=10')
   })
+  it.each(['ChampSelect', 'InProgress', 'Reconnect'])('pauses default-enabled reads and uploads during %s', async phase => {
+    const s = await setup()
+    s.collector.onPhase(phase, credentials)
+    await s.collector.flush()
+    expect(s.read).not.toHaveBeenCalled()
+    expect(s.fetcher).not.toHaveBeenCalled()
+  })
+  it.each(['', 'http://stats.example.com', 'https://stats.example.invalid', 'file:///private'])
+    ('never reads history or uploads with an invalid endpoint (%s) even when enabled by default', async endpoint => {
+      const s = await setup()
+      s.prefs.cnStatsEndpoint = endpoint
+      s.collector.onPhase('Lobby', credentials)
+      await s.collector.flush()
+      expect(s.read).not.toHaveBeenCalled()
+      expect(s.fetcher).not.toHaveBeenCalled()
+      expect(s.collector.state.value.installId).toBe('')
+    })
   it.each(['opt-out', 'InProgress'])('cancels an awaited history read before an upload on %s', async action => {
     const s = await setup(true)
     let resolveHistory!: (value: unknown) => void

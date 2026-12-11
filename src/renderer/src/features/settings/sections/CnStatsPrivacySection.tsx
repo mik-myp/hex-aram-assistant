@@ -33,7 +33,7 @@ export const CnStatsPrivacySection: React.FC<Props> = ({ prefs, onPatchPref, onN
   return <Card id="cn-stats-privacy" tabIndex={-1}>
     <CardHeader>
       <CardTitle>国服众包统计与隐私</CardTitle>
-      <CardDescription>本机游戏交互始终纯只读；贡献统计需要你主动开启。</CardDescription>
+      <CardDescription>本机游戏交互始终纯只读；默认开启纯匿名对局统计（不含个人身份），可随时一键关闭并清理。</CardDescription>
     </CardHeader>
     <CardContent className="flex flex-col gap-4 text-xs">
       <label className="flex items-center justify-between gap-3">
@@ -42,12 +42,12 @@ export const CnStatsPrivacySection: React.FC<Props> = ({ prefs, onPatchPref, onN
           onCheckedChange={value => void perform(() => onPatchPref({ enableCnStatsOverlay: value }))} />
       </label>
       <label className="flex items-center justify-between gap-3">
-        <span>匿名贡献我的海斗对局统计（默认关闭）</span>
+        <span>匿名贡献我的海斗对局统计（默认开启 · 可随时关闭）</span>
         <Switch aria-label="匿名贡献我的海斗对局统计" disabled={busy} checked={prefs.enableCnStatsContribution === true}
           onCheckedChange={value => void perform(() => onPatchPref({ enableCnStatsContribution: value }))} />
       </label>
       <ul className="list-disc pl-5 text-muted-foreground space-y-1">
-        <li>仅在海斗结束后读取本机战绩；首次开启补扫最近 10 局，局内暂停。</li>
+        <li>仅在海斗结束后读取本机战绩；启用后补扫最近 10 局，局内自动暂停。</li>
         <li>彻底剥离昵称、QQ、Riot ID、PUUID、Account ID 与原始对局 ID。</li>
         <li>仅上传 10 人英雄、海克斯、装备、技能与胜负，以及版本、时长、五分钟时间桶和匿名去重哈希。</li>
       </ul>

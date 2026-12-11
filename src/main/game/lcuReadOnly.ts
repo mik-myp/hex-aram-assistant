@@ -61,7 +61,7 @@ export function lcuReadOnlyGet<T>(creds: LcuCredentials, path: string, timeoutMs
 }
 
 export interface RawChampSelectSession {
-  gameId?: number
+  gameId?: number | string
   localPlayerCellId?: number
   myTeam?: Array<{ cellId: number; championId: number }>
   benchEnabled?: boolean
@@ -90,6 +90,8 @@ export function parseSession(session: RawChampSelectSession | null): LcuChampSel
 
   return {
     inChampSelect: true,
+    gameId: (typeof session.gameId === 'number' && Number.isSafeInteger(session.gameId) && session.gameId > 0 ||
+      typeof session.gameId === 'string' && /^[1-9]\d{0,19}$/.test(session.gameId)) ? String(session.gameId) : null,
     myHeroId,
     allyHeroIds,
     benchHeroIds

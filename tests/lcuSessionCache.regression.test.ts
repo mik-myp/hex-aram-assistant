@@ -14,23 +14,27 @@ vi.mock('ws', () => ({ default: class extends EventEmitter {
   constructor() { super(); mocks.sockets.push(this) }
 } }))
 import { lcuReadOnlyGet, ReadOnlyLcuWatcher } from '../src/main/game/lcuWatcher'
+import { parseSession } from '../src/main/game/lcuReadOnly'
 const creds = { port: '12345', token: 'private' }
 const session = (hero = 22, id = 123) => ({ gameId: id, localPlayerCellId: 1,
   myTeam: [{ cellId: 1, championId: hero }], benchChampions: [{ championId: 99 }] })
 let flow: unknown, lobby: unknown, current: ReturnType<typeof session> | null, phase: string, updates: Array<LcuChampSelectSnapshot | null>
 let watcher: ReadOnlyLcuWatcher
+let pollTimes: number[]
 const send = (data: unknown, eventType = 'Update') => mocks.sockets.at(-1)!.emit('message',
   Buffer.from(JSON.stringify([8, 'OnJsonApiEvent_lol-champ-select_v1_session', {
     uri: '/lol-champ-select/v1/session', eventType, data }])))
 beforeEach(() => {
   vi.useFakeTimers()
+  vi.clearAllMocks()
   vi.setSystemTime(100000)
   mocks.sockets.length = 0
   mocks.credentials.mockResolvedValue(creds)
-  phase = 'ChampSelect'; current = session(); updates = []
+  phase = 'ChampSelect'; current = session(); updates = []; pollTimes = []
   flow = { phase, gameData: { gameId: 123, queue: { id: 2400 }, isCustomGame: false } }
   lobby = null
   mocks.request.mockImplementation((options: { path: string }, callback: (res: EventEmitter) => void) => {
+    if (options.path.endsWith('gameflow-phase')) pollTimes.push(Date.now())
     const request = Object.assign(new EventEmitter(), { destroy: vi.fn(), end: () => {
       const res = Object.assign(new EventEmitter(), { statusCode: 200, resume: vi.fn() })
       callback(res)
@@ -41,6 +45,71 @@ beforeEach(() => {
     return request
   })
   watcher = new ReadOnlyLcuWatcher(snap => updates.push(snap))
+})
+
+describe('bounded unknown champ-select retries', () => {
+  it('probes at 800/1600/2500ms intervals only three times, preserving the regular poll', async () => {
+    flow = null
+    watcher.start(); await vi.advanceTimersByTimeAsync(0)
+    expect(updates.at(-1)).toMatchObject({ gameId: '123', modeSupport: { status: 'unknown' } })
+    await vi.advanceTimersByTimeAsync(799)
+    expect(pollTimes).toEqual([100000])
+    await vi.advanceTimersByTimeAsync(9701)
+    expect(pollTimes.map(time => time - 100000)).toEqual([0, 800, 2400, 3500, 4900, 7000, 10500])
+  })
+  it.each(['supported', 'unsupported'] as const)('cancels pending retries on %s evidence and resets the budget', async status => {
+    flow = null
+    watcher.start(); await vi.advanceTimersByTimeAsync(0)
+    flow = { phase, gameData: { gameId: 123, queue: { id: status === 'supported' ? 2400 : 450 }, isCustomGame: false } }
+    await vi.advanceTimersByTimeAsync(800)
+    expect(updates.at(-1)?.modeSupport?.status).toBe(status)
+    await vi.advanceTimersByTimeAsync(1600)
+    expect(pollTimes).toHaveLength(2) // The pending 1600ms retry was cancelled.
+    flow = null
+    vi.setSystemTime(Date.now() + 120001) // Expire mode evidence for the same selection.
+    await vi.advanceTimersByTimeAsync(1100)
+    expect(updates.at(-1)?.modeSupport?.status).toBe('unknown')
+    const count = pollTimes.length
+    await vi.advanceTimersByTimeAsync(799)
+    expect(pollTimes).toHaveLength(count)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(pollTimes).toHaveLength(count + 1)
+  })
+  it.each(['phase-leave', 'delete', 'stop', 'credentials-lost'] as const)('cleans up the pending timer on %s', async reason => {
+    flow = null
+    watcher.start(); await vi.advanceTimersByTimeAsync(0)
+    if (reason === 'phase-leave') {
+      phase = 'InProgress'
+      mocks.sockets.at(-1)!.emit('message', Buffer.from(JSON.stringify([8, '', {
+        uri: '/lol-gameflow/v1/gameflow-phase', data: phase }])))
+    } else if (reason === 'delete') { current = null; send(null, 'Delete') }
+    else if (reason === 'stop') watcher.stop()
+    else mocks.credentials.mockResolvedValue(null)
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(pollTimes).toHaveLength(1)
+    expect(updates.at(-1)?.modeSupport?.manualConfirmed).not.toBe(true)
+  })
+  it('resets a spent budget for a new ID even when the roster is identical', async () => {
+    flow = null
+    watcher.start(); await vi.advanceTimersByTimeAsync(5000)
+    const previousCount = updates.length
+    current = session(22, 124)
+    send(current)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(updates).toHaveLength(previousCount + 1)
+    expect(updates.at(-1)).toMatchObject({ gameId: '124', myHeroId: '22', modeSupport: { status: 'unknown' } })
+    const count = pollTimes.length
+    await vi.advanceTimersByTimeAsync(800)
+    expect(pollTimes).toHaveLength(count + 1)
+  })
+  it('exposes only validated selection IDs and hero fields', () => {
+    expect(parseSession({ ...session(), summonerName: 'PRIVATE' } as ReturnType<typeof session>))
+      .toEqual({ inChampSelect: true, gameId: '123', myHeroId: '22', allyHeroIds: ['22'], benchHeroIds: ['99'] })
+    for (const id of [0, -1, 1.2, Number.MAX_SAFE_INTEGER + 1, '0', 'PII', '1'.repeat(21)]) {
+      expect(parseSession({ ...session(), gameId: id }).gameId).toBeNull()
+    }
+    expect(parseSession({ ...session(), gameId: '12345678901234567890' }).gameId).toBe('12345678901234567890')
+  })
 })
 afterEach(() => { watcher.stop(); vi.useRealTimers() })
 

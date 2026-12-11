@@ -11,6 +11,7 @@ import type {
 } from '@shared/types'
 import { TEN_BENCH_TEST_IDS } from './hudConstants'
 import { adviceContextKey, hudSessionReducer, INITIAL_HUD_SESSION, reconcileBenchSuggestions } from './hudPresentation'
+import { ipcErrorMessage } from '@/lib/ipcError'
 
 export interface CustomScreenshotState {
   url: string
@@ -32,8 +33,11 @@ export function useHudSession() {
   const [ocrBusy, setOcrBusy] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
   const actionErrorTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const hudMounted = useRef(true)
   const lastAdviceContext = useRef('')
   const ocrInFlight = useRef(false)
+  const modeConfirmInFlight = useRef(false)
+  const [modeConfirmBusy, setModeConfirmBusy] = useState(false)
   const [hoveredBar, setHoveredBar] = useState(false)
   const lastGameStateTs = useRef(0)
 
@@ -159,6 +163,7 @@ export function useHudSession() {
       ].join('|')
     : ''
   const showActionError = (message: string | null): void => {
+    if (!hudMounted.current) return
     if (actionErrorTimer.current) {
       clearTimeout(actionErrorTimer.current)
       actionErrorTimer.current = null
@@ -172,8 +177,12 @@ export function useHudSession() {
     }
   }
 
-  useEffect(() => () => {
-    if (actionErrorTimer.current) clearTimeout(actionErrorTimer.current)
+  useEffect(() => {
+    hudMounted.current = true
+    return () => {
+      hudMounted.current = false
+      if (actionErrorTimer.current) clearTimeout(actionErrorTimer.current)
+    }
   }, [])
 
   const contextKey = adviceContextKey(gameState, heroId)
@@ -189,7 +198,8 @@ export function useHudSession() {
       setAdvice(null)
     }
     window.hexbuddy.getTacticalAdvice(heroId).then((next) => { if (current) setAdvice(next) })
-      .catch(() => { if (current) showActionError('推荐读取失败，可重新识别后重试') })
+      .catch(() => { if (current) showActionError(gameState?.connectionMode === 'lcu-champ-select'
+        ? '选人推荐读取失败，请稍候自动刷新' : '推荐读取失败，可重新识别后重试') })
     return () => { current = false }
   }, [tacticalFingerprint, contextKey, heroId, heroes])
 
@@ -219,15 +229,25 @@ export function useHudSession() {
   }
 
   const handleManualOcr = async (): Promise<void> => {
-    if (ocrInFlight.current) return
+    if (!hudMounted.current || ocrInFlight.current) return
     ocrInFlight.current = true
     setOcrBusy(true)
     showActionError(null)
     try {
       const result = await window.hexbuddy.captureScreenOcr()
       if (!result.matchedAugmentIds.length) showActionError(result.error || '未识别到海克斯卡片，请确认选卡界面完全显示后重试')
-    } catch (error) { showActionError(error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '').slice(0, 120) : '识屏异常，请稍后重试') }
-    finally { ocrInFlight.current = false; setOcrBusy(false) }
+    } catch (error: unknown) { showActionError(ipcErrorMessage(error, '识屏异常，请稍后重试')) }
+    finally { ocrInFlight.current = false; if (hudMounted.current) setOcrBusy(false) }
+  }
+
+  const handleConfirmMayhemMode = async (): Promise<void> => {
+    if (!hudMounted.current || modeConfirmInFlight.current) return
+    modeConfirmInFlight.current = true
+    setModeConfirmBusy(true)
+    showActionError(null)
+    try { await window.hexbuddy.confirmCurrentMayhemMode() }
+    catch (error: unknown) { showActionError(ipcErrorMessage(error, '本局模式确认失败，请稍后重试')) }
+    finally { modeConfirmInFlight.current = false; if (hudMounted.current) setModeConfirmBusy(false) }
   }
 
   return {
@@ -245,6 +265,8 @@ export function useHudSession() {
     ocrBusy,
     actionError,
     handleManualOcr,
+    handleConfirmMayhemMode,
+    modeConfirmBusy,
     setOcrBusy,
     hoveredBar,
     drawerPreference,

@@ -26,7 +26,8 @@ const result = { success: true, matchedAugmentIds: ['1205', '1030'], cardSlots: 
 beforeEach(() => {
   vi.clearAllMocks()
   Object.assign(mocks.runtime, { pickTracker: createPickTracker(), gameState: makeGameState({ connectionMode: 'live-in-game', myHeroId: '22', modeSupport: verifiedMayhemMode() }),
-    ocrBusy: false, simulatorActive: false, emptyOfferScans: 1, currentPrefs: {}, mainWindow: null, hudWindow: null })
+    latestLive: null, latestLcu: null, ocrBusy: false, simulatorActive: false,
+    emptyOfferScans: 1, currentPrefs: {}, mainWindow: null, hudWindow: null })
   mocks.bundle.mockReturnValue(readSeedBundle())
   mocks.capture.mockResolvedValue(result)
   mocks.image.mockResolvedValue(result)
@@ -63,6 +64,24 @@ describe('manual OCR IPC boundaries', () => {
 })
 
 afterEach(() => vi.useRealTimers())
+
+describe('scene-specific simulator admission', () => {
+  it.each(['champ-select', 'level-7-pick', 'fountain-buy'])('explains real champ-select HUD access when rejecting %s', scene => {
+    mocks.runtime.latestLcu = { inChampSelect: true, myHeroId: '22', allyHeroIds: [], benchHeroIds: [] }
+    const previous = mocks.runtime.gameState
+    expect(() => mocks.handlers.get('game:set-simulator')!(undefined, scene))
+      .toThrow('当前已进入选人界面，无需开启演练，请点击「开关原位 HUD」查看真实选人贴标')
+    expect(mocks.runtime.gameState).toBe(previous)
+    expect(mocks.runtime.simulatorActive).toBe(false)
+    expect(mocks.broadcast).not.toHaveBeenCalled()
+  })
+  it('explains that simulation is unavailable during a live match', () => {
+    mocks.runtime.latestLive = { inGame: true } as typeof mocks.runtime.latestLive
+    expect(() => mocks.handlers.get('game:set-simulator')!(undefined, 'level-7-pick'))
+      .toThrow('当前已在实时对局中，演练仅在对局外可用')
+    expect(mocks.runtime.simulatorActive).toBe(false)
+  })
+})
 
 describe('queued manual OCR', () => {
   it('waits for the background frame instead of throwing on contention', async () => {

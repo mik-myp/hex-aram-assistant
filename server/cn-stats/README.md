@@ -71,7 +71,7 @@ sudo systemctl enable --now hexbuddy-cn-stats
 
 ## 客户端配置与协议
 
-客户端的 `DEFAULT_CN_STATS_ENDPOINT` 为 `https://hex.000328.xyz`。匿名众包上传默认关闭，必须由用户在设置中主动开启；读取聚合摘要、下载清单或更新包不代表同意贡献对局。部署健康检查成功后，可将客户端偏好 `cnStatsEndpoint` 配置为自己信任的 `https://实际域名`。仅未打包开发环境的统计服务允许 `http://127.0.0.1:8787`；更新器只接受 HTTPS、无端口的合格来源，跳过 `.invalid`。端点禁止用户名、密码、路径、查询参数或片段。
+客户端的 `DEFAULT_CN_STATS_ENDPOINT` 为 `https://hex.000328.xyz`。桌面端新安装与旧版配置升级均默认开启纯匿名众包贡献；升级后在设置中手动关闭会持续保留，支持预览脱敏 JSON、一键关闭与清理本地匿名标识。上传前彻底剥离账号、昵称、QQ、Riot ID、PUUID、Account ID、原始对局 ID、精确时间与聊天记录，局内自动暂停；关闭贡献仍可只读使用静态聚合，离线使用本地缓存与种子。部署健康检查成功后，可将客户端偏好 `cnStatsEndpoint` 配置为自己信任的 `https://实际域名`。仅未打包开发环境的统计服务允许 `http://127.0.0.1:8787`；更新器只接受 HTTPS、无端口的合格来源，跳过 `.invalid`。端点禁止用户名、密码、路径、查询参数或片段。
 
 这个偏好也控制可执行更新镜像：客户端先查 GitHub Releases API；失败才读该域名的 `/downloads/latest.json`，随后才尝试 GitHub HTML。只有取得可信 SHA-256 才启用镜像下载，并对每个来源都校验精确大小与摘要。自定义域名持有者在 API 不可用时能够提供版本、摘要和 EXE，因此配置它等同于信任该发布者；SHA-256 不能防御清单和文件同时被篡改。默认镜像下载优先，失败后依次回退 GitHub、`ghfast.top` 与 `gh-proxy.com`。
 

@@ -52,6 +52,14 @@ function render(fetcher: (url: string, options?: RequestInit) => Promise<Respons
 }
 
 describe('standalone site security and contract rendering', () => {
+  it('discloses default anonymous contribution consistently with opt-out, preview and local clearing', () => {
+    expect(html).not.toContain('默认关闭')
+    expect(html.match(/默认开启纯匿名(?:海斗)?统计/g)).toHaveLength(2)
+    expect(html).toContain('预览脱敏 JSON')
+    expect(html).toContain('一键关闭')
+    expect(html).toContain('清理重置')
+    for (const field of ['账号', '昵称', 'QQ', 'PUUID', '原始对局 ID']) expect(html).toContain(field)
+  })
   it('contains only the four standalone files and local resource dependencies', () => {
     expect(readdirSync(directory).sort()).toEqual(['README.md', 'app.js', 'index.html', 'styles.css'])
     expect([...html.matchAll(/<(?:script|link)\b[^>]*(?:src|href)="([^"]+)"/g)].map(match => match[1]))

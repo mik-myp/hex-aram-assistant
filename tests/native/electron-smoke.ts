@@ -77,14 +77,19 @@ async function run(): Promise<void> {
     assert.ok(info.heroes > 0)
     assert.equal(info.requireType, 'undefined')
   })
-  await check('CN stats privacy UI defaults, opt-in, preview and local-record clearing through real IPC', async () => {
+  await check('CN stats privacy UI defaults, opt-out, preview and local-record clearing through real IPC', async () => {
     await evaluate(main, "Array.from(document.querySelectorAll('[role=tab]')).find(el=>el.textContent.includes('助手设置')).click()")
     await waitFor(main, "document.body.innerText.includes('助手设置中心')")
     await evaluate(main, "Array.from(document.querySelectorAll('button')).find(el=>el.textContent.includes('攻略偏好与数据口径')).click()")
     const selector = "[role=switch][aria-label='匿名贡献我的海斗对局统计']"
     await waitFor(main, `document.querySelector(${JSON.stringify(selector)})`)
-    assert.equal(await evaluate(main, `document.querySelector(${JSON.stringify(selector)}).getAttribute('aria-checked')`), 'false')
+    assert.equal(await evaluate(main, `document.querySelector(${JSON.stringify(selector)}).getAttribute('aria-checked')`), 'true')
     assert.equal(await evaluate(main, "document.querySelector('[role=switch][aria-label=使用国服海斗众包统计增强]').getAttribute('aria-checked')"), 'true')
+    await evaluate(main, `document.querySelector(${JSON.stringify(selector)}).click()`)
+    await waitFor(main, `document.querySelector(${JSON.stringify(selector)}).getAttribute('aria-checked') === 'false'`)
+    assert.equal(runtime.currentPrefs.enableCnStatsContribution, false)
+    assert.equal(runtime.currentPrefs.schemaVersion, 4)
+    await waitFor(main, `!document.querySelector(${JSON.stringify(selector)}).disabled`)
     await evaluate(main, `document.querySelector(${JSON.stringify(selector)}).click()`)
     await waitFor(main, `document.querySelector(${JSON.stringify(selector)}).getAttribute('aria-checked') === 'true'`)
     assert.equal(runtime.currentPrefs.enableCnStatsContribution, true)

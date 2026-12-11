@@ -26,7 +26,7 @@ import {
   updateElevationMismatchWarning
 } from '../window/windowManager'
 
-import { resolveManualMode } from './manualModeConfirmation'
+import { resolveManualChampSelectMode, resolveManualMode } from './manualModeConfirmation'
 import { recordPickPerceptionTransition, resetPickPerceptionStats } from './pickPerceptionStats'
 
 let lastSeenMilestone = 0
@@ -65,6 +65,9 @@ export async function tickSpatialVisionAndCursor(): Promise<void> {
 }
 
 export function recomputeRealGameState(): void {
+  if (!runtime.latestLcu?.inChampSelect || runtime.latestLive?.inGame || runtime.simulatorActive) {
+    runtime.manualChampModeSignature = ''
+  }
   if (runtime.simulatorActive) {
     if (!runtime.latestLive?.inGame && !runtime.latestLcu?.inChampSelect) return
     runtime.simulatorActive = false
@@ -242,7 +245,7 @@ export function recomputeRealGameState(): void {
     runtime.wasInChampSelect = true
     clearHudIdleDestroyTimer()
     runtime.userPinnedHudWhileDisconnected = false
-    const champSupport = runtime.latestLcu.modeSupport || unknownGameMode()
+    const champSupport = resolveManualChampSelectMode(runtime.latestLcu, runtime.latestLcu.modeSupport || unknownGameMode())
     const champBecameSupported = champSupport.status === 'supported' && runtime.gameState.modeSupport?.status !== 'supported'
     if (enteredChampSelect || champSupport.status !== runtime.gameState.modeSupport?.status) {
       logDiag('LCU', `ChampSelect mode=${champSupport.status}, queue=${champSupport.queueId ?? 'unknown'}, gameId=${champSupport.gameId ? 'present' : 'missing'}`)
@@ -256,7 +259,7 @@ export function recomputeRealGameState(): void {
     runtime.gameState = {
       ...runtime.gameState,
       connectionMode: 'lcu-champ-select',
-      modeSupport: runtime.latestLcu.modeSupport || unknownGameMode(),
+      modeSupport: champSupport,
       simulatorScene: undefined,
       selectedArchetypeId: null,
       augmentSelection: undefined,

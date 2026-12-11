@@ -121,8 +121,11 @@ export function registerDataAndGameplayIpc(): void {
         recomputeRealGameState()
         return runtime.gameState
       }
-      if (runtime.latestLive?.inGame || runtime.latestLcu?.inChampSelect) {
-        throw new Error('演练仅在对局外可用')
+      if (runtime.latestLcu?.inChampSelect) {
+        throw new Error('当前已进入选人界面，无需开启演练，请点击「开关原位 HUD」查看真实选人贴标')
+      }
+      if (runtime.latestLive?.inGame) {
+        throw new Error('当前已在实时对局中，演练仅在对局外可用')
       }
       runtime.simulatorActive = true
       runtime.manuallyHiddenHud = false

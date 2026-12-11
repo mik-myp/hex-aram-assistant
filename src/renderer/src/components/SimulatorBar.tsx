@@ -179,6 +179,11 @@ export const SimulatorBar: React.FC<SimulatorBarProps> = ({
                 onMouseLeave={() => setShowDemoMenu(false)}
                 className="absolute right-0 mt-1.5 w-56 rounded-lg bg-popover border border-primary/40 shadow-2xl py-1 z-50 text-xs"
               >
+                {(gameState.connectionMode === 'lcu-champ-select' || gameState.connectionMode === 'live-in-game') && (
+                  <p role="status" className="px-3 py-2 text-amber-200 border-b border-primary/20">
+                    已检测到真实{gameState.connectionMode === 'lcu-champ-select' ? '选人' : '对局'}，请直接点击右侧「开关原位 HUD」
+                  </p>
+                )}
                 {(
                   [
                     { key: 'champ-select', label: '① 预览：选人替补席头像贴标' },

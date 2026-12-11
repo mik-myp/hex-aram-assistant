@@ -1,21 +1,33 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { join } from 'node:path'
 import { DEFAULT_APP_SETTINGS, DEFAULT_USER_PREFERENCES } from '../src/shared/configSchema'
 
-const mocks = vi.hoisted(() => ({ write: vi.fn(), rename: vi.fn(), mkdir: vi.fn() }))
+const mocks = vi.hoisted(() => ({ write: vi.fn(), rename: vi.fn(), mkdir: vi.fn(),
+  exists: vi.fn(), read: vi.fn(), log: vi.fn() }))
 vi.mock('electron', () => ({ app: { getPath: () => '/tmp/hexbuddy-config-test', isPackaged: false } }))
+vi.mock('node:fs', async (original) => ({
+  ...await original<typeof import('node:fs')>(), existsSync: mocks.exists
+}))
 vi.mock('node:fs/promises', async (original) => ({
   ...await original<typeof import('node:fs/promises')>(),
-  writeFile: mocks.write, rename: mocks.rename, mkdir: mocks.mkdir
+  writeFile: mocks.write, rename: mocks.rename, mkdir: mocks.mkdir, readFile: mocks.read
 }))
 vi.mock('../src/main/data/syncService', () => ({ DataSyncService: class {} }))
 vi.mock('../src/main/updater/updateService', () => ({ AppUpdateService: class {} }))
-vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: vi.fn(), getLogDirPath: vi.fn() }))
-import { runtime, savePrefsToDisk, saveSettingsToDisk } from '../src/main/state/runtimeStore'
+vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: mocks.log, getLogDirPath: vi.fn() }))
+import { loadSettingsAndPrefs, runtime, savePrefsToDisk, saveSettingsToDisk } from '../src/main/state/runtimeStore'
+
+const prefsPath = join('/tmp/hexbuddy-config-test', 'hexbuddy-prefs-v3.json')
+function diskPrefs(raw: unknown): void {
+  mocks.exists.mockImplementation(path => path === prefsPath)
+  mocks.read.mockResolvedValue(JSON.stringify(raw))
+}
 
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.write.mockResolvedValue(undefined)
   mocks.rename.mockResolvedValue(undefined)
+  mocks.exists.mockReturnValue(false)
   runtime.currentSettings = { ...DEFAULT_APP_SETTINGS }
   runtime.currentPrefs = { ...DEFAULT_USER_PREFERENCES }
 })
@@ -47,5 +59,42 @@ describe('configuration persistence', () => {
     expect(mocks.rename).toHaveBeenCalledTimes(2)
     const final = JSON.parse(mocks.write.mock.calls.at(-1)![1])
     expect(final).toEqual(runtime.currentSettings)
+  })
+  it('atomically writes an older schema back to the existing preferences path as v4', async () => {
+    diskPrefs({ schemaVersion: 3, enableCnStatsContribution: false, hudScale: 1.2 })
+    await loadSettingsAndPrefs()
+    expect(runtime.currentPrefs).toMatchObject({ schemaVersion: 4, enableCnStatsContribution: true, hudScale: 1.2 })
+    expect(mocks.write).toHaveBeenCalledWith(`${prefsPath}.tmp`, JSON.stringify(runtime.currentPrefs, null, 2), 'utf-8')
+    expect(mocks.rename).toHaveBeenCalledWith(`${prefsPath}.tmp`, prefsPath)
+    expect(mocks.write.mock.invocationCallOrder[0]).toBeLessThan(mocks.rename.mock.invocationCallOrder[0])
+  })
+  it('persists a manual opt-out after migration and respects it on subsequent startup', async () => {
+    diskPrefs({ schemaVersion: 3, enableCnStatsContribution: false })
+    await loadSettingsAndPrefs()
+    await savePrefsToDisk({ enableCnStatsContribution: false })
+    const stored: unknown = JSON.parse(mocks.write.mock.calls.at(-1)![1])
+    expect(stored).toMatchObject({ schemaVersion: 4, enableCnStatsContribution: false })
+    diskPrefs(stored)
+    mocks.write.mockClear(); mocks.rename.mockClear()
+    await loadSettingsAndPrefs()
+    expect(runtime.currentPrefs.enableCnStatsContribution).toBe(false)
+    expect(mocks.write).not.toHaveBeenCalled()
+    expect(mocks.rename).not.toHaveBeenCalled()
+  })
+  it.each(['write', 'rename'] as const)('keeps migrated preferences active and logs a bounded failure on %s errors', stage => {
+    diskPrefs({ schemaVersion: 3, enableCnStatsContribution: false, hudScale: 1.2 })
+    mocks[stage].mockRejectedValueOnce(new Error('PRIVATE filesystem details'))
+    return expect(loadSettingsAndPrefs()).resolves.toBeUndefined().then(() => {
+      expect(runtime.currentPrefs).toMatchObject({ schemaVersion: 4, enableCnStatsContribution: true, hudScale: 1.2 })
+      expect(mocks.log).toHaveBeenCalledWith('PREFS', expect.stringContaining('sanitized v4 preferences remain active'))
+      expect(JSON.stringify(mocks.log.mock.calls)).not.toContain('PRIVATE')
+    })
+  })
+  it('uses v4 defaults for malformed JSON without attempting migration writes', async () => {
+    diskPrefs({})
+    mocks.read.mockResolvedValue('{broken')
+    await loadSettingsAndPrefs()
+    expect(runtime.currentPrefs).toEqual(DEFAULT_USER_PREFERENCES)
+    expect(mocks.write).not.toHaveBeenCalled()
   })
 })

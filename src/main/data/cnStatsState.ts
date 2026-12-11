@@ -27,7 +27,7 @@ export class CnStatsState {
         lastPreviewMatch: parseSanitizedMatch(raw.lastPreviewMatch),
         totalContributedMatches: typeof raw.totalContributedMatches === 'number' && Number.isSafeInteger(raw.totalContributedMatches) &&
           raw.totalContributedMatches >= 0 ? raw.totalContributedMatches : 0 }
-    } catch { /* Missing or invalid local state is an empty opt-in history. */ }
+    } catch { /* Missing or invalid local state is an empty contribution history. */ }
   }
   ensureInstallId(): void { if (!this.value.installId) this.value.installId = randomUUID() }
   save(): Promise<void> {

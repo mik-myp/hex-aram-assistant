@@ -9,7 +9,7 @@ import type {
 } from './types'
 import { DEFAULT_CN_STATS_ENDPOINT, parseCnStatsEndpoint } from './cnStatsEndpoint'
 
-export const CURRENT_CONFIG_SCHEMA_VERSION = 3
+export const CURRENT_CONFIG_SCHEMA_VERSION = 4
 
 const VALID_ROLES = new Set<HeroRole>(['mage', 'marksman', 'tank', 'fighter', 'assassin', 'support'])
 const VALID_OPACITY = new Set<OverlayOpacityMode>(['solid', 'glass', 'clear'])
@@ -32,7 +32,7 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   enableThreePickBadges: true,
   enableFountainStrip: true,
   autoSyncDataOnBoot: true,
-  enableCnStatsContribution: false,
+  enableCnStatsContribution: true,
   enableCnStatsOverlay: true,
   cnStatsEndpoint: DEFAULT_CN_STATS_ENDPOINT,
   ocrEngineMode: 'auto',
@@ -71,12 +71,19 @@ function asBool(val: unknown, fallback: boolean): boolean {
   return typeof val === 'boolean' ? val : fallback
 }
 
+export function hasOlderConfigSchema(raw: unknown): boolean {
+  if (!isPlainObject(raw)) return false
+  return typeof raw.schemaVersion === 'number' && Number.isFinite(raw.schemaVersion) &&
+    raw.schemaVersion < CURRENT_CONFIG_SCHEMA_VERSION
+}
+
 /**
  * Schema-safe sanitizer & migrator for `UserPreferences`.
  * Guarantees upgrades from v0.2/v0.3 or malformed JSON never crash the renderer or main process.
  */
 export function sanitizeUserPreferences(raw: unknown): UserPreferences {
   const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  const hasOlderSchema = hasOlderConfigSchema(raw)
 
   const preferredRoles = Array.isArray(src.preferredRoles)
     ? Array.from(
@@ -178,7 +185,7 @@ export function sanitizeUserPreferences(raw: unknown): UserPreferences {
       DEFAULT_USER_PREFERENCES.enableFountainStrip
     ),
     autoSyncDataOnBoot: asBool(src.autoSyncDataOnBoot, DEFAULT_USER_PREFERENCES.autoSyncDataOnBoot),
-    enableCnStatsContribution: asBool(src.enableCnStatsContribution, false),
+    enableCnStatsContribution: hasOlderSchema ? true : asBool(src.enableCnStatsContribution, true),
     enableCnStatsOverlay: asBool(src.enableCnStatsOverlay, true),
     cnStatsEndpoint: src.cnStatsEndpoint === 'https://cn-stats.hexbuddy.invalid'
       ? DEFAULT_CN_STATS_ENDPOINT : parseCnStatsEndpoint(src.cnStatsEndpoint, true) ?? DEFAULT_CN_STATS_ENDPOINT,

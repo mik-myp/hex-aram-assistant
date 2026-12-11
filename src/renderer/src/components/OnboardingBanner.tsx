@@ -7,11 +7,15 @@ import { Button } from '@/components/ui/button'
 interface OnboardingBannerProps {
   onStartSimDemo: () => void
   onDismiss: () => void
+  enableCnStatsContribution: boolean
+  onOpenCnStats: () => void
 }
 
 export const OnboardingBanner: React.FC<OnboardingBannerProps> = ({
   onStartSimDemo,
-  onDismiss
+  onDismiss,
+  enableCnStatsContribution,
+  onOpenCnStats
 }) => {
   const [diag, setDiag] = useState<DiagnosticSummary | null>(null)
 
@@ -53,6 +57,15 @@ export const OnboardingBanner: React.FC<OnboardingBannerProps> = ({
             <span>② 进入海克斯大乱斗自动唤醒 HUD，打完自动休眠</span>
           </span>
         )}
+        <span className="text-white/20">|</span>
+        <span className="inline-flex items-center gap-1.5 text-[#c8c1b2]">
+          <span>{enableCnStatsContribution
+            ? '③ 默认开启纯匿名海斗统计（零账号/昵称/QQ/PUUID/原始对局 ID），可随时'
+            : '③ 已关闭匿名对局贡献'}</span>
+          <Button variant="ghost" size="xs" onClick={onOpenCnStats}>
+            {enableCnStatsContribution ? '前往关闭/查看' : '前往查看'}
+          </Button>
+        </span>
       </div>
 
       <div className="flex items-center gap-2 shrink-0">

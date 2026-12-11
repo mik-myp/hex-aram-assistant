@@ -90,10 +90,10 @@ export const HudTopControlBar: React.FC<HudTopControlBarProps> = ({
             className="px-1.5 py-0.5 rounded-full hover:bg-white/15 text-[#CBD5E1] flex items-center gap-0.5 cursor-pointer">
             {showShoppingDrawer ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}出装
           </button>}
-          <button type="button" onClick={onManualOcr} disabled={ocrBusy} title="重新识别卡片" aria-label="重新识别卡片"
+          {!isChampSelect && <button type="button" onClick={onManualOcr} disabled={ocrBusy} title="重新识别卡片" aria-label="重新识别卡片"
             className="p-1 rounded-full hover:bg-white/10 text-[#0AC8B9] cursor-pointer disabled:opacity-50">
             {ocrBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Camera className="w-3.5 h-3.5" />}
-          </button>
+          </button>}
           <button type="button" onClick={() => window.hexbuddy.showMainWindow()} title="打开完整攻略与设置" aria-label="打开完整攻略与设置"
             className="p-1 rounded-full hover:bg-white/10 text-[#C8C1B2] cursor-pointer"><BookOpen className="w-3.5 h-3.5" /></button>
           <button type="button" onClick={() => { leaveInteractive(); void window.hexbuddy.toggleMiniOverlay(false) }} title="隐藏 HUD" aria-label="隐藏 HUD"

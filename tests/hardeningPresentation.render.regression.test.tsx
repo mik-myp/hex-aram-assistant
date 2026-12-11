@@ -23,10 +23,11 @@ describe('stable champ select and single-starter presentation', () => {
       .toEqual([{ heroId: '22', benchIndex: 0 }, { heroId: '99', benchIndex: 2 }])
     expect(reconcileBenchSuggestions(previous, [])).toEqual([])
   })
-  it('migrates only the legacy invalid endpoint and never enables contribution', () => {
-    expect(DEFAULT_USER_PREFERENCES.enableCnStatsContribution).toBe(false)
+  it('migrates the legacy invalid endpoint and defaults contribution on while respecting an explicit opt-out', () => {
+    expect(DEFAULT_USER_PREFERENCES.enableCnStatsContribution).toBe(true)
     expect(sanitizeUserPreferences({ cnStatsEndpoint: 'https://cn-stats.hexbuddy.invalid' }))
-      .toMatchObject({ cnStatsEndpoint: 'https://hex.000328.xyz', enableCnStatsContribution: false })
+      .toMatchObject({ cnStatsEndpoint: 'https://hex.000328.xyz', enableCnStatsContribution: true })
+    expect(sanitizeUserPreferences({ enableCnStatsContribution: false }).enableCnStatsContribution).toBe(false)
     expect(sanitizeUserPreferences({ cnStatsEndpoint: 'https://example.org' }).cnStatsEndpoint).toBe('https://example.org')
   })
   it('supports one observed starter and shows flexible tags and a fallback in the guide', () => {
