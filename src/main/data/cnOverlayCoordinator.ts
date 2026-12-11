@@ -1,5 +1,5 @@
 import type { SeedBundle, UserPreferences } from '@shared/types'
-import type { CnStatsSummary } from '@shared/cnStatsTypes'
+import type { CnStatsIndex, CnStatsSummary } from '@shared/cnStatsTypes'
 import { CnOverlayClient } from './cnOverlayClient'
 import { mergeCnOverlayIntoBundle } from './cnOverlayFusion'
 
@@ -22,10 +22,11 @@ export class CnOverlayCoordinator {
     this.options = options
     this.client = new CnOverlayClient(options.directory, options.log)
   }
-  status(): { overlayPatch: string | null; overlayMatchesCount: number; remoteSummary: CnStatsSummary | null } {
+  status(): { overlayPatch: string | null; overlayMatchesCount: number; remoteSummary: CnStatsSummary | null; remoteIndex: CnStatsIndex | null } {
     const overlay = this.client?.overlay
     return { overlayPatch: overlay?.patch ?? null, overlayMatchesCount: overlay?.matchesCount ?? 0,
-      remoteSummary: this.options?.preferences().enableCnStatsOverlay === false ? null : this.client?.remoteSummary ?? null }
+      remoteSummary: this.options?.preferences().enableCnStatsOverlay === false ? null : this.client?.remoteSummary ?? null,
+      remoteIndex: this.options?.preferences().enableCnStatsOverlay === false ? null : this.client?.remoteIndex ?? null }
   }
   suspend(): void { this.client?.cancel() }
   canSync(): boolean { return this.options?.canSync() ?? true }
@@ -43,23 +44,24 @@ export class CnOverlayCoordinator {
     const options = this.options, client = this.client
     if (!options || !client || options.preferences().enableCnStatsOverlay === false) return
     const endpoint = options.preferences().cnStatsEndpoint ?? ''
-    await client.load(endpoint)
+    await client.load(endpoint, base.meta.patch)
     if (this.base !== base || options.preferences().enableCnStatsOverlay === false || options.preferences().cnStatsEndpoint !== endpoint) return
-    this.onBundle(mergeCnOverlayIntoBundle(base, client.overlay))
+    this.onBundle(mergeCnOverlayIntoBundle(base, client.overlay, client.fallbackOverlay))
     void this.refresh()
   }
   async refresh(): Promise<void> {
     const options = this.options, client = this.client
     if (!options || !client || !this.base || options.preferences().enableCnStatsOverlay === false) return
     const endpoint = options.preferences().cnStatsEndpoint ?? ''
-    const changed = await client.refresh(endpoint, options.canSync, options.development)
+    const base = this.base
+    const changed = await client.refresh(endpoint, options.canSync, options.development, false, base.meta.patch)
     if (changed && options.canSync() && options.preferences().enableCnStatsOverlay !== false &&
-      options.preferences().cnStatsEndpoint === endpoint && this.base) {
-      this.onBundle(mergeCnOverlayIntoBundle(this.base, client.overlay))
+      options.preferences().cnStatsEndpoint === endpoint && this.base === base) {
+      this.onBundle(mergeCnOverlayIntoBundle(base, client.overlay, client.fallbackOverlay))
       options.onUpdated()
     }
     const allowed = () => options.canSync() && options.preferences().enableCnStatsOverlay !== false &&
-      options.preferences().cnStatsEndpoint === endpoint
+      options.preferences().cnStatsEndpoint === endpoint && this.base === base
     if (allowed() && await client.refreshSummary(endpoint, allowed, options.development)) options.onUpdated()
   }
 }

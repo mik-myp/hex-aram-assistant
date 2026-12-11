@@ -1,5 +1,5 @@
 import { buildHeroDetailGuide } from '../data/synergyEngine'
-import type { ArchetypeCard, GameLiveState, HeroDetailGuide, SeedBundle, SituationalAugmentEval, ThreatRadar } from '@shared/types'
+import type { ArchetypeCard, AugmentPreferenceMode, GameLiveState, HeroDetailGuide, SeedBundle, SituationalAugmentEval, ThreatRadar } from '@shared/types'
 import { analyzeMatchContext, type GlobalMatchContext } from './matchContext'
 import { inferBuildRoute } from './playstyleEngine'
 import { selectBoundFirstItem } from '../data/boundItemSelection'
@@ -8,6 +8,7 @@ import { scoreFactors } from './augmentScoreFactors'
 import { buildAugmentActionDirective } from './augmentActionDirective'
 
 export interface AugmentScoringOptions {
+  augmentPreferenceMode?: AugmentPreferenceMode
   activeArchetype?: ArchetypeCard | null
   favoriteAugmentIds?: string[]
   blacklistedAugmentIds?: string[]
@@ -19,6 +20,9 @@ export function evaluateSituationalAugments(bundle: SeedBundle, state: GameLiveS
   const guide = precomputedGuide ?? buildHeroDetailGuide(bundle, heroId)
   if (!guide) return []
   const ctx = precomputedCtx ?? analyzeMatchContext(bundle, state, heroId)
+  // Manual shopping choices must never alter augment ranking or team-rule inputs.
+  const scoringCtx = state.selectedArchetypeId
+    ? analyzeMatchContext(bundle, { ...state, selectedArchetypeId: null }, heroId) : ctx
   const statMap = new Map(guide.augments.map(s => [s.augmentId, s]))
   const slotMap = new Map(state.cardSlots.map(slot => [slot.augmentId, slot.slotIndex]))
   const maxSample = Math.max(0, ...candidateIds.map(id => statMap.get(id)?.games ?? 0))
@@ -30,18 +34,19 @@ export function evaluateSituationalAugments(bundle: SeedBundle, state: GameLiveS
     const { baseline, hasStage, rarityRank } = scoringBaseline(bundle, state, heroId, id, guide, stat)
     const preference = options?.blacklistedAugmentIds?.includes(id) ? 'blacklisted'
       : options?.favoriteAugmentIds?.includes(id) ? 'favorite' : undefined
-    const result = scoreFactors(bundle, state, ctx, meta, baseline, hasStage, options?.activeArchetype, preference)
-    const lowSampleRelative = (stat?.games ?? 0) < 1000 && (stat?.games ?? 0) < maxSample * 0.1
+    const result = scoreFactors(bundle, state, scoringCtx, meta, baseline, hasStage, undefined, preference, options?.augmentPreferenceMode)
+    const lowSampleRelative = (stat?.games ?? 0) < 200 || ((stat?.games ?? 0) < 500 && (stat?.games ?? 0) < maxSample * 0.08)
     const reasons = excluded ? ['任务替换卡·无可靠结算统计，不参与评分与首选']
       : result.factors.map(f => f.reason)
     if (!stat && !excluded) reasons.unshift('暂无有效单卡统计，仅供机制参考')
-    if (lowSampleRelative) reasons.unshift('样本过少，谨防虚高（不足同屏最大样本的十分之一）')
+    if (lowSampleRelative) reasons.unshift('样本偏少，谨防虚高（低于200场或相对同屏样本偏少）')
     const preview = options?.includeRoutePreview === false || excluded ? null : inferBuildRoute(bundle, {
       ...state, pickedAugmentIds: [...new Set([...state.pickedAugmentIds, id])]
     }, guide.hero)
     const topBound = preview && selectBoundFirstItem(stat?.boundItems, preview.style, bundle)
     return [{ augmentId: id, slotIndex: slotMap.get(id), excluded, lowSampleRelative, rarityRank,
-      isRecommendedPick: false, referenceOnly: (stat?.games ?? 0) < 1000,
+      isRecommendedPick: false, referenceOnly: (stat?.games ?? 0) < 200,
+      funSignal: result.funSignal, routeFitTag: result.routeFitTag,
       hasConflict: result.hasConflict, comboName: result.comboName, userPreference: preference,
       comboPartnerName: result.comboPartnerName,
       statistics: stat ? { games: stat.games, wins: stat.wins, observedWinRate: stat.rawWinRate,
@@ -57,7 +62,7 @@ export function evaluateSituationalAugments(bundle: SeedBundle, state: GameLiveS
         style: preview.style } : undefined,
       pivotItem: topBound ? { itemId: topBound.itemId, name: topBound.name, winRate: topBound.winRate } : undefined }]
   })
-  const reliable = raw.filter(ev => !ev.excluded && !ev.hasConflict && ev.userPreference !== 'blacklisted' && (ev.statistics?.games ?? 0) >= 1000)
+  const reliable = raw.filter(ev => !ev.excluded && !ev.hasConflict && ev.userPreference !== 'blacklisted' && (ev.statistics?.games ?? 0) >= 200)
     .sort((a, b) => b.rankingScore - a.rankingScore)
   return raw.map(ev => {
     const evaluated = { ...ev, isRecommendedPick: raw.length >= 2 && ev.augmentId === reliable[0]?.augmentId }

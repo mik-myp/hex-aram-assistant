@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
-import { aggregate } from './aggregator.ts'
+import { aggregate, CATALOG_PATCH, selectActivePatch } from './aggregator.ts'
 import { loadConfig, type Config } from './config.ts'
 import { ingest, latestPatches, openDatabase, pruneOldMatches } from './db.ts'
 import { RateLimiter, requestIp } from './rateLimiter.ts'
@@ -60,14 +60,17 @@ export function createCnStatsServer(config: Config) {
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405)
     if (url.pathname === '/api/v1/health') {
-      const patch = latestPatches(db)[0] ?? null
-      const count = patch ? Number(db.prepare('SELECT count(*) AS n FROM matches WHERE patch=?').get(patch)?.n ?? 0) : 0
-      json(res, 200, { ok: true, schemaVersion: 1, patch, matchesCount: count })
+      const patches = latestPatches(db).map(patch => ({ patch,
+        matchesCount: Number(db.prepare('SELECT count(*) AS n FROM matches WHERE patch=?').get(patch)?.n ?? 0) }))
+      const active = selectActivePatch(patches, config.minLatestMatches)
+      json(res, 200, { ok: true, schemaVersion: 1, patch: active?.patch ?? null, matchesCount: active?.matchesCount ?? 0,
+        activePatch: active?.patch ?? null, latestPatch: patches[0]?.patch ?? null, catalogPatch: CATALOG_PATCH,
+        totalMatchesCount: patches.reduce((total, row) => total + row.matchesCount, 0), patches })
       return
     }
     const name = url.pathname.slice('/api/v1/stats/'.length)
     if (!url.pathname.startsWith('/api/v1/stats/') ||
-      !(name === 'latest.json' || name === 'summary.json' || /^\d{2}\.\d{1,2}\/(?:cn-overlay|summary)\.json$/.test(name))) throw new HttpError(404)
+      !(name === 'latest.json' || name === 'summary.json' || name === 'index.json' || /^\d{2}\.\d{1,2}\/(?:cn-overlay|summary)\.json$/.test(name))) throw new HttpError(404)
     const useGzip = (req.headers['accept-encoding'] ?? '').split(',').some(encoding => {
       const match = encoding.trim().match(/^gzip(?:\s*;\s*q=(0(?:\.\d{1,3})?|1(?:\.0{1,3})?))?$/i)
       return Boolean(match && Number(match[1] ?? 1) > 0)
@@ -76,7 +79,7 @@ export function createCnStatsServer(config: Config) {
     try { bytes = await readFile(join(config.outDir, `${name}${useGzip ? '.gz' : ''}`)) } catch { throw new HttpError(404) }
     const etag = `"${createHash('sha256').update(bytes).digest('hex')}"`
     res.setHeader('ETag', etag)
-    res.setHeader('Cache-Control', `public, max-age=${name.endsWith('summary.json') ? 300 : 1800}`)
+    res.setHeader('Cache-Control', `public, max-age=${name.endsWith('summary.json') || name === 'index.json' ? 300 : 1800}`)
     res.setHeader('Vary', 'Accept-Encoding')
     res.setHeader('Content-Type', 'application/json; charset=utf-8')
     res.setHeader('X-Content-Type-Options', 'nosniff')
@@ -94,7 +97,7 @@ export function createCnStatsServer(config: Config) {
       const reader = new DatabaseSync(config.dbPath, { readOnly: true })
       reader.exec('PRAGMA busy_timeout=3000; PRAGMA cache_size=-512; PRAGMA temp_store=FILE; BEGIN')
       reader.prepare('SELECT 1 FROM matches LIMIT 1').get()
-      try { await aggregate(reader, config.outDir, () => stopping) }
+      try { await aggregate(reader, config.outDir, () => stopping, config.minLatestMatches) }
       finally { reader.exec('ROLLBACK'); reader.close() }
       // Recompute retention from the writer: newer patches can arrive while the reader yields.
       if (!stopping) pruneOldMatches(db)

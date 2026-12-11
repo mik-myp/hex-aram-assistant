@@ -1,3 +1,4 @@
+import { stubLegacyCnFetch } from './helpers/legacyCnServer'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -19,7 +20,7 @@ describe('v0.9.6 optional summary client', () => {
     const timeout = vi.spyOn(AbortSignal, 'timeout'), c = client()
     const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(JSON.stringify(cnSummary()), { headers: { ETag: '"s1"' } }))
       .mockResolvedValueOnce(new Response(null, { status: 304 }))
-    vi.stubGlobal('fetch', fetcher)
+    stubLegacyCnFetch( fetcher)
     expect(await c.refreshSummary(endpoint, () => true, false, true)).toBe(true)
     expect(c.remoteSummary).toEqual(cnSummary())
     expect(await c.refreshSummary(endpoint, () => true, false, true)).toBe(false)
@@ -32,7 +33,7 @@ describe('v0.9.6 optional summary client', () => {
   })
   it('starts no network when canSync is false or endpoint is invalid', async () => {
     const c = client(), fetcher = vi.fn()
-    vi.stubGlobal('fetch', fetcher)
+    stubLegacyCnFetch( fetcher)
     for (const url of [endpoint, 'http://example.com', 'https://user:secret@example.com', 'https://placeholder.invalid']) {
       expect(await c.refreshSummary(url, () => false, false, true)).toBe(false)
     }
@@ -47,9 +48,10 @@ describe('v0.9.6 optional summary client', () => {
     const fetcher = vi.fn<typeof fetch>((_url, init) => new Promise((_resolve, reject) => {
       init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true })
     }))
-    vi.stubGlobal('fetch', fetcher)
+    stubLegacyCnFetch( fetcher)
     const first = c.refreshSummary(endpoint, () => allowed, false, true)
     expect(c.refreshSummary(endpoint, () => allowed, false, true)).toBe(first)
+    await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1))
     allowed = false; c.cancel()
     expect(await first).toBe(false)
     expect(fetcher).toHaveBeenCalledTimes(1)
@@ -61,7 +63,7 @@ describe('v0.9.6 optional summary client', () => {
       .mockRejectedValueOnce(new Error('offline'))
       .mockResolvedValueOnce(new Response(null, { status: 404 }))
       .mockResolvedValueOnce(new Response(JSON.stringify(cnSummary())))
-    vi.stubGlobal('fetch', fetcher)
+    stubLegacyCnFetch( fetcher)
     await c.refreshSummary(endpoint, () => true, false, true)
     await c.refreshSummary(endpoint, () => true, false, true)
     expect(c.remoteSummary?.matchesCount).toBe(30)
@@ -75,7 +77,7 @@ describe('v0.9.6 optional summary client', () => {
     c.overlay = cnOverlay()
     const body = kind === 'stream' ? ' '.repeat(16 * 1024 + 1) : kind === 'invalid' ? JSON.stringify({ ...cnSummary(), matchesCount: -1 })
       : kind === 'extra-field' ? JSON.stringify({ ...cnSummary(), nickname: 'private' }) : kind === 'malformed' ? '{ broken' : JSON.stringify(cnSummary())
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { headers: kind === 'header' ? { 'Content-Length': '16385' } : {} })))
+    stubLegacyCnFetch( vi.fn(async () => new Response(body, { headers: kind === 'header' ? { 'Content-Length': '16385' } : {} })))
     expect(await c.refreshSummary(endpoint, () => true, false, true)).toBe(false)
     expect(c.remoteSummary).toBeNull()
     expect(c.overlay?.matchesCount).toBe(cnOverlay().matchesCount)
@@ -87,7 +89,7 @@ describe('v0.9.6 optional summary client', () => {
       preferences: () => ({ ...DEFAULT_USER_PREFERENCES, cnStatsEndpoint: endpoint }) })
     const fetcher = vi.fn<typeof fetch>(async url => String(url).endsWith('summary.json') ? new Response(null, { status: 404 })
       : new Response(JSON.stringify(cnOverlay())))
-    vi.stubGlobal('fetch', fetcher)
+    stubLegacyCnFetch( fetcher)
     await coordinator.applyBase(readSeedBundle())
     await coordinator.refresh()
     expect(coordinator.status()).toMatchObject({ overlayPatch: '16.23', remoteSummary: null })

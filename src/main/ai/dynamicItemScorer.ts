@@ -5,7 +5,8 @@ import { AUGMENT_MECHANICS, buildAugmentMechanicsIndex,
 import { buildItemFeatureIndex, type ItemFeature, type ItemFeatureVector } from './itemFeatureIndex'
 import { itemFitsStyle } from '../data/boundItemSelection'
 import { canRecommendItem, completedItemIds } from './itemConstraints'
-import { heroItemScore } from './heroItemPool'
+import { hasConfidentHeroItem, heroItemScore } from './heroItemPool'
+import { CLOSE_COMBAT_RANGED_IDS } from './teamCompAnalyzer'
 
 export interface UtilityWeights { hero: number; augment: number; matchup: number; ally: number; slot: number }
 export interface ScoredItem { itemId: string; score: number; weights: UtilityWeights; sourceTag: DynamicBuildStep['sourceTag']; reason: string }
@@ -43,7 +44,7 @@ function heroWeight(bundle: SeedBundle, heroId: string, id: string, coreIds: rea
   const item = bundle.items[id]
   if (!item) return 0
   const observed = (bundle.heroItems[heroId] ?? []).some(row => row[0] === id)
-  return clamp(heroItemScore(bundle, heroId, id) * 30 + (coreIds.includes(id) ? 8 : 0) +
+  return clamp(heroItemScore(bundle, heroId, id) * 30 + (coreIds.includes(id) ? 10 : 0) +
     (id === baselineId ? 6 : 0) + (observed ? 3 : 0), 0, 30)
 }
 
@@ -58,7 +59,7 @@ function augmentWeight(input: DynamicScorerInput, id: string, features: ItemFeat
         Math.max(0.3, 1 - saturation[feature as ItemFeature] * 0.55)
     }
   }
-  const coreSynergy = input.preferredIds?.includes(id) ? 20 : 0
+  const coreSynergy = input.preferredIds?.includes(id) ? 12 : 0
   const heroId = input.context.myHero?.id ?? input.state.myHeroId ?? ''
   const conditional = (input.bundle.heroAugmentItems[heroId] ?? {})
   const empirical = input.state.pickedAugmentIds.flatMap(aid => conditional[aid] ?? [])
@@ -68,10 +69,11 @@ function augmentWeight(input: DynamicScorerInput, id: string, features: ItemFeat
   return clamp(raw * 7 + coreSynergy + empirical, 0, 38)
 }
 
-function matchupWeight(input: DynamicScorerInput, f: ItemFeatureVector): number {
+function matchupWeight(input: DynamicScorerInput, f: ItemFeatureVector, id: string): number {
   const { threatRadar: radar, team } = input.context
   let score = 0
-  if (radar.enemyTankCount >= 2 || (input.context.enemyArmorStackers + input.context.enemyMrStackers) >= 2) {
+  if (radar.enemyTankCount >= 2 || (radar.enemyHeartsteelCount ?? 0) >= 2 || (radar.enemyHealthStackers ?? 0) >= 2 ||
+    (input.context.enemyArmorStackers + input.context.enemyMrStackers) >= 2) {
     score += f.maxHpDamage * 9 + f.armorPenPct * 8 + f.magicPenPct * 8 + f.onHit * 2
   } else if (radar.enemyTankCount === 0) score += f.lethality * 8 + f.crit * 4 - f.maxHpDamage * 5
   if (radar.enemyHealThreat >= 2 && team.allyAntiHealNames.length === 0) score += f.antiHeal * (radar.enemyHealThreat >= 3 ? 22 : 14)
@@ -84,6 +86,17 @@ function matchupWeight(input: DynamicScorerInput, f: ItemFeatureVector): number 
     const bossDamageType = input.context.fedBossHero?.damageType
     score += bossDamageType === 'AP' ? f.mr * 5 : bossDamageType === 'AD' ? f.armor * 5
       : f.armor * 2.5 + f.mr * 2.5
+  }
+  const heroId = input.context.myHero?.id ?? input.state.myHeroId ?? ''
+  const hpStackBrawler = input.style === 'TANK' ||
+    input.context.myHero?.roles.some(role => ['tank', 'fighter'].includes(role)) ||
+    CLOSE_COMBAT_RANGED_IDS.has(heroId) ||
+    hasConfidentHeroItem(input.bundle, heroId, '3084')
+  if (input.context.meleeBrawlLobby && input.context.selfHpStackEligible && hpStackBrawler &&
+    ['3084', '3748', '2501', '2502'].includes(id)) score += id === '3084' ? 8 : 6
+  if (input.context.heavyPokeLobby && (input.style === 'TANK' || input.context.selfShortRange)) {
+    if (id === '3084') score -= 6
+    if (id === '3083') score += 7
   }
   return clamp(score, -6, 26)
 }
@@ -168,29 +181,24 @@ export function scoreDynamicItemPool(input: DynamicScorerInput): ScoredItem[] {
       if (slot === 0 && owned.length < 2 && lateMultiplier && !hasCoreAugmentOverride) return false
       const styleOverride = required.includes(id) || input.preferredIds?.includes(id) ||
         input.contextualIds?.includes(id) || input.priorityIds?.includes(id) || context.route.itemIds.includes(id)
-      return styleOverride || itemFitsStyle(bundle, id, style, true)
+      return styleOverride || hasConfidentHeroItem(bundle, heroId, id) || itemFitsStyle(bundle, id, style, true)
     })
     if (!legal.length) break
     const requiredId = required.find(id => legal.includes(id))
-    const preferredId = index < 2 ? input.preferredIds?.find(id => legal.includes(id)) : undefined
-    const manualRouteId = context.route.source === 'manual'
-      ? context.route.itemIds.find(id => legal.includes(id)) : undefined
-    const priorityId = input.priorityIds?.find(id => legal.includes(id))
     const ranked = legal.map(id => {
       const vector = features[id]
       const saturation = Object.fromEntries(Object.keys(vector).map(key => [key,
         Math.max(0, ...used.map(old => features[old]?.[key as ItemFeature] ?? 0))])) as ItemFeatureVector
       const weights: UtilityWeights = {
-        hero: heroWeight(bundle, heroId, id, context.route.itemIds,
-          index === 0 && owned.length === 0 ? input.baselineIds?.[0] : undefined),
-        augment: augmentWeight(input, id, vector, saturation, mechanics), matchup: matchupWeight(input, vector),
+        hero: heroWeight(bundle, heroId, id, [...new Set([...context.route.itemIds, ...input.baselineIds ?? []])],
+          index === 0 && owned.length === 0 ? input.baselineIds?.[0] : undefined) - (itemFitsStyle(bundle, id, style, true) ? 0 : 4),
+        augment: augmentWeight(input, id, vector, saturation, mechanics),
+        matchup: matchupWeight(input, vector, id) + (input.priorityIds?.includes(id) ? 6 : 0),
         ally: allyWeight(input, vector), slot: slotWeight(slot, vector)
       }
       return { id, weights, score: Object.values(weights).reduce((sum, value) => sum + value, 0) }
-    }).sort((a, b) => (b.score + Number(Boolean(input.preferredIds?.includes(b.id))) * 18) -
-      (a.score + Number(Boolean(input.preferredIds?.includes(a.id))) * 18))
-    const chosenId = requiredId ?? preferredId ?? manualRouteId ?? priorityId
-    const chosen = chosenId ? ranked.find(row => row.id === chosenId)! : ranked[0]
+    }).sort((a, b) => b.score - a.score || a.id.localeCompare(b.id))
+    const chosen = requiredId ? ranked.find(row => row.id === requiredId)! : ranked[0]
     used.push(chosen.id)
     const reason = explanation(chosen.weights, input, chosen.id)
     results.push({ itemId: chosen.id, score: Math.round(chosen.score * 100) / 100, weights: chosen.weights, ...reason })

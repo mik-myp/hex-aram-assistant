@@ -89,9 +89,12 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
     const winner = advice.situationalCandidates.find((c) => c.isRecommendedPick)
     expect(winner?.augmentId).toBe('1002')
     expect(advice.immediateNextItem).toBeNull()
-    expect(advice.dynamicBuildPlan[0].itemId).toBe('3075')
+    expect(advice.dynamicBuildPlan[0].itemId).toBe('3084')
     expect(advice.dynamicBuildPlan[0].affordableNow).toBe(false)
-    expect(advice.dynamicBuildPlan[0].goldRemaining).toBe(0)
+    expect(advice.dynamicBuildPlan[0].goldRemaining).toBe(100)
+    expect(advice.dynamicBuildPlan.find(row => row.itemId === '3075')).toMatchObject({
+      sourceTag: '防秒抗性', goldRemaining: 0, affordableNow: false
+    })
 
     // 2. Once Malphite owns 1 item against 12-kill AD assassin Zed, Randuin's ('3143') triggers as anti-boss counter!
     const midGameAdvice = computeLocalTacticalAdvice(

@@ -1,5 +1,6 @@
 import { analyzeTeamComposition } from '../ai/teamCompAnalyzer'
 import { trackBuildPath } from '../ai/buildPathTracker'
+import { updateItemAcquisitionOrder } from './itemAcquisitionTracker'
 import { syncAugmentClickObserver } from './augmentClickObserver'
 import { createPickTracker, inferredPick, applyTrackedPick, refreshPreDismissBaseline,
   rememberAutoInferredPick } from './augmentPickTracker'
@@ -194,6 +195,8 @@ export function recomputeRealGameState(): void {
       isDead: runtime.latestLive.isDead,
       isAugmentMilestone: runtime.latestLive.isAugmentMilestone,
       liveStats: runtime.latestLive.liveStats,
+      itemAcquisitionOrder: updateItemAcquisitionOrder(enteredNewMatch ? undefined : runtime.gameState.itemAcquisitionOrder,
+        runtime.gameState.currentItemIds, runtime.latestLive.currentItemIds),
       currentItemIds: runtime.latestLive.currentItemIds
     }
     runtime.pickTracker = refreshPreDismissBaseline(runtime.pickTracker, runtime.gameState)
@@ -266,7 +269,7 @@ export function recomputeRealGameState(): void {
       currentGold: 1400,
       isDead: false,
       isAugmentMilestone: false,
-      currentItemIds: [],
+      currentItemIds: [], itemAcquisitionOrder: undefined,
       pickedAugmentIds: [],
       pickedAugments: [], suppressedInferredAugmentIds: [], pendingAugmentConfirmation: undefined,
       candidateAugmentIds: [],
@@ -290,7 +293,7 @@ export function recomputeRealGameState(): void {
       ...runtime.gameState,
       connectionMode: 'disconnected',
       enemyPlayers: [], allyPlayers: [], lastKillerHeroId: null, liveStats: undefined, resistanceFocus: undefined, buildPathId: undefined,
-      myHeroId: null, allyHeroIds: [], enemyHeroIds: [], currentItemIds: [],
+      myHeroId: null, allyHeroIds: [], enemyHeroIds: [], currentItemIds: [], itemAcquisitionOrder: undefined,
       modeSupport: undefined,
       simulatorScene: undefined,
       benchHeroIds: [],

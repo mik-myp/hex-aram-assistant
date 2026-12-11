@@ -1,5 +1,6 @@
 import type {
   AugmentRarity,
+  AugmentPreferenceMode,
   RerollAction,
   RerollOfferAdvice,
   SeedBundle,
@@ -23,7 +24,8 @@ export function evaluateRerollAdvice(
   bundle: SeedBundle,
   pickedAugmentIds: string[],
   candidates: SituationalAugmentEval[],
-  referenceCandidates: SituationalAugmentEval[]
+  referenceCandidates: SituationalAugmentEval[],
+  mode: AugmentPreferenceMode = 'balanced'
 ): {
   annotatedCandidates: SituationalAugmentEval[]
   rerollAdvice: RerollOfferAdvice | null
@@ -58,17 +60,28 @@ export function evaluateRerollAdvice(
 
     if (ev.excluded || ev.hasConflict || ev.userPreference === 'blacklisted') {
       rerollAction = 'reroll'
-      rerollReason = ev.excluded ? '结算口径失真，无可靠统计；请按实际机制自行判断' : ev.hasConflict ? '机制冲突，建议优先刷掉' : '个人避坑名单，建议优先刷掉'
+      rerollReason = ev.excluded ? '结算口径失真，无可靠统计；请按实际机制自行判断'
+        : ev.hasConflict ? '机制冲突，建议优先刷掉' : '个人避坑名单，建议优先刷掉'
     } else if (ev.referenceOnly || ev.lowSampleRelative) {
-      rerollReason = '样本不足，仅供参考，不据此强推保留或刷新'
-    } else if (ev.comboName || ev.userPreference === 'favorite') {
+      if (ev.funSignal?.level === 'high' && (mode === 'fun' || ev.comboName)) {
+        rerollAction = 'keep'
+        rerollReason = `${ev.funSignal.label}：${ev.funSignal.reason}；小样本机制提示，非联合胜率`
+      } else {
+        rerollReason = '样本不足，仅供参考，不据此强推保留或刷新'
+      }
+    } else if (ev.comboName || ev.userPreference === 'favorite' || (mode === 'fun' && ev.funSignal?.level === 'high')) {
       rerollAction = 'keep'
-      rerollReason = ev.comboName ? '机制组合匹配，优先保留；未验证组合胜率' : '符合心愿单偏好，优先保留'
+      rerollReason = ev.comboName ? '机制组合匹配，优先保留；未验证组合胜率'
+        : ev.userPreference === 'favorite' ? '符合心愿单偏好，优先保留'
+          : `${ev.funSignal!.label}：${ev.funSignal!.reason}；机制提示，非联合胜率`
     } else if (reference.scores.length < 4 || reference.average === null || reference.upperQuartile === null) {
       rerollReason = '同阶参考不足，不能据此判断刷新收益'
     } else if (ev.rankingScore >= Math.max(reference.upperQuartile, reference.average + 1.8)) {
       rerollAction = 'keep'
       rerollReason = '推荐分位于同阶参考前列，可优先保留'
+    } else if (ev.funSignal?.level === 'high' || (mode === 'fun' && ev.funSignal?.level === 'medium')) {
+      rerollAction = 'consider'
+      rerollReason = `${ev.funSignal.label}：${ev.funSignal.reason}；机制提示，非联合胜率`
     } else if (ev.rankingScore < reference.average - 0.4 && higherCount >= 4) {
       rerollAction = 'reroll'
       rerollReason = `推荐分低于同阶参考均分${reference.average.toFixed(1)}分，可考虑刷新`
@@ -95,7 +108,8 @@ export function evaluateRerollAdvice(
   } else if (shouldReroll && reference.average !== null) {
     summary = `建议刷新：本轮均低于同阶均分，优先刷【${weakestName}】`
   } else if (best.rerollAction === 'keep') {
-    const shortKeepReason = best.comboName ? '连招已成型' : best.userPreference === 'favorite' ? '符合个人偏好' : '同阶推荐分靠前'
+    const shortKeepReason = best.comboName ? '连招已成型' : best.funSignal?.level === 'high' ? best.funSignal.label
+      : best.userPreference === 'favorite' ? '符合个人偏好' : '同阶推荐分靠前'
     summary = `直接锁【${bestName}】 · ${shortKeepReason}`
   } else if (reference.scores.length < 4) {
     summary = `参考不足，按机制考虑【${bestName}】`

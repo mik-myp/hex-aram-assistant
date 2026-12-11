@@ -89,7 +89,10 @@ export function deriveHeroArchetypes(
     const starters = compatibleStarters(bundle, state, topAugments, recommendedItems)
     const augmentNames = starters.map(row => bundle.augments[row.augmentId]?.name ?? row.augmentId)
     const itemNames = recommendedItems.map(id => bundle.items[id].name)
+    const measuredPath = paths.find(path => path.games >= 500 &&
+      recommendedItems.slice(0, 3).every(id => path.coreItems.includes(id)))
     cards.push({
+      buildPathId: measuredPath?.id, buildPathGames: measuredPath?.games,
       id: `${hero.id}-${template.tag}`, title: template.title, badge: template.badge,
       starterAugmentIds: starters.map(row => row.augmentId),
       flexTagPool: flexTags(augments, bundle, template.tag),

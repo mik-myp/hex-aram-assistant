@@ -6,6 +6,7 @@ export interface Config {
   outDir: string
   aggregateIntervalMs: number
   trustProxy: boolean
+  minLatestMatches?: number
 }
 function integer(raw: string | undefined, fallback: number, min: number, max: number): number {
   const value = raw === undefined ? fallback : Number(raw)
@@ -15,5 +16,6 @@ function integer(raw: string | undefined, fallback: number, min: number, max: nu
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   return { host: env.HOST ?? '127.0.0.1', port: integer(env.PORT, 8787, 0, 65535),
     dbPath: resolve(env.DB_PATH ?? 'data/matches.db'), outDir: resolve(env.OUT_DIR ?? 'public/stats'),
-    aggregateIntervalMs: integer(env.AGGREGATE_INTERVAL_MS, 1_800_000, 1000, 86_400_000), trustProxy: env.TRUST_PROXY === '1' }
+    aggregateIntervalMs: integer(env.AGGREGATE_INTERVAL_MS, 1_800_000, 1000, 86_400_000), trustProxy: env.TRUST_PROXY === '1',
+    minLatestMatches: integer(env.MIN_LATEST_MATCHES, 30, 1, 100_000_000) }
 }

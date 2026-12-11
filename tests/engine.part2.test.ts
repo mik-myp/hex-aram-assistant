@@ -86,7 +86,9 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
 
     bundle.heroItems['54'] = [['4645', 2000, 1100]] // Observed hero pool, never a universal AP template.
     const steadyAdvice = computeLocalTacticalAdvice(bundle, apMalphiteState, '54')
-    expect(steadyAdvice.dynamicBuildPlan[0].itemId).toBe('4645')
+    expect(steadyAdvice.dynamicBuildPlan[0]).toMatchObject({ itemId: '3118', owned: true })
+    expect(steadyAdvice.dynamicBuildPlan.find(row => !row.owned)?.itemId).toBe('4645')
+    expect(steadyAdvice.dynamicBuildPlan.filter(row => !row.owned).length).toBeLessThanOrEqual(4)
     const winner = steadyAdvice.situationalCandidates.find((c) => c.isRecommendedPick)
     expect(winner?.augmentId).toBe('1003')
     const fragile = steadyAdvice.situationalCandidates.find((c) => c.augmentId === '1006')

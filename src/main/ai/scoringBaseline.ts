@@ -6,7 +6,7 @@ export function scoringBaseline(bundle: SeedBundle, state: GameLiveState, heroId
   const stage = String(state.currentLevel >= 15 ? 4 : state.currentLevel >= 11 ? 3 : state.currentLevel >= 7 ? 2 : 1) as '1' | '2' | '3' | '4'
   const row = bundle.heroAugmentStages?.[heroId]?.[stage]?.find(row => row[0] === id && row[1] >= 30)
   const all = stat?.smoothedWinRate ?? guide.hero.smoothedWinRate
-  const weight = row ? row[1] / (row[1] + 1000) : 0
+  const weight = row ? row[1] / (row[1] + 300) : 0
   const rate = row ? all * (1 - weight) + smoothWinRate(row[2], row[1], all) * weight : all
   const peers = guide.augments.filter(peer => !bundle.excludedAugmentIds?.includes(peer.augmentId) &&
     bundle.augments[peer.augmentId]?.rarity === bundle.augments[id]?.rarity)

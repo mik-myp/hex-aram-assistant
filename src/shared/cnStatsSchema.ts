@@ -1,4 +1,4 @@
-import type { CnStatsOverlay, CnStatsSummary, SanitizedMayhemMatch, SanitizedParticipant } from './cnStatsTypes'
+import type { CnStatsIndex, CnStatsOverlay, CnStatsSummary, SanitizedMayhemMatch, SanitizedParticipant } from './cnStatsTypes'
 
 export const cnRecord = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v)
 export const cnId = (v: unknown): v is string => typeof v === 'string' && /^[1-9]\d{0,6}$/.test(v)
@@ -7,14 +7,14 @@ const patch = (v: unknown): v is string => typeof v === 'string' && /^\d{2}\.\d{
 const exact = (v: Record<string, unknown>, keys: string[]) => Object.keys(v).length === keys.length && keys.every(k => Object.hasOwn(v, k))
 const ids = (v: unknown, max: number): v is string[] => Array.isArray(v) && v.length <= max && v.every(cnId)
 const counts = (games: unknown, wins: unknown, max = Number.MAX_SAFE_INTEGER) => uint(games) && uint(wins) && wins <= games && games <= max
+const timestamp = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(v) &&
+  Number.isFinite(Date.parse(v)) && new Date(v).toISOString() === v
 
 /** Exact aggregate-only contract: unknown fields (including PII) fail closed. */
 export function parseCnStatsSummary(v: unknown): CnStatsSummary | null {
   if (!cnRecord(v) || !exact(v, ['schemaVersion', 'patch', 'generatedAt', 'matchesCount', 'playerSamples',
     'coveredHeroes', 'qualifiedAugmentStages', 'qualifiedAugmentCombos', 'qualifiedAugmentItems']) ||
-    v.schemaVersion !== 1 || !patch(v.patch) || typeof v.generatedAt !== 'string' ||
-    !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(v.generatedAt) ||
-    !Number.isFinite(Date.parse(v.generatedAt)) || new Date(v.generatedAt).toISOString() !== v.generatedAt ||
+    v.schemaVersion !== 1 || !patch(v.patch) || !timestamp(v.generatedAt) ||
     !uint(v.matchesCount) || v.matchesCount > 100_000_000 || !uint(v.playerSamples) || v.playerSamples !== v.matchesCount * 10 ||
     !uint(v.coveredHeroes) || v.coveredHeroes > Math.min(1000, v.playerSamples) ||
     !uint(v.qualifiedAugmentStages) || v.qualifiedAugmentStages > Math.floor(v.playerSamples * 4 / 30) ||
@@ -23,6 +23,30 @@ export function parseCnStatsSummary(v: unknown): CnStatsSummary | null {
   return { schemaVersion: 1, patch: v.patch, generatedAt: v.generatedAt, matchesCount: v.matchesCount,
     playerSamples: v.playerSamples, coveredHeroes: v.coveredHeroes, qualifiedAugmentStages: v.qualifiedAugmentStages,
     qualifiedAugmentCombos: v.qualifiedAugmentCombos, qualifiedAugmentItems: v.qualifiedAugmentItems }
+}
+
+/** No raw match fields, duplicate patches, unbounded counts or unknown fields cross this boundary. */
+export function parseCnStatsIndex(v: unknown): CnStatsIndex | null {
+  if (!cnRecord(v) || !exact(v, ['schemaVersion', 'generatedAt', 'activePatch', 'latestPatch', 'totalMatchesCount', 'patches']) ||
+    v.schemaVersion !== 1 || !timestamp(v.generatedAt) || !patch(v.activePatch) || !patch(v.latestPatch) ||
+    !uint(v.totalMatchesCount) || !Array.isArray(v.patches) || !v.patches.length || v.patches.length > 3) return null
+  const patches: CnStatsIndex['patches'] = []
+  let previous = Infinity
+  for (const row of v.patches) {
+    if (!cnRecord(row) || !exact(row, ['patch', 'generatedAt', 'matchesCount', 'playerSamples', 'coveredHeroes',
+      'qualifiedAugmentStages', 'qualifiedAugmentCombos', 'qualifiedAugmentItems'])) return null
+    const parsed = parseCnStatsSummary({ ...row, schemaVersion: 1 })
+    if (!parsed) return null
+    const [major, minor] = parsed.patch.split('.').map(Number), order = major * 100 + minor
+    if (order >= previous) return null
+    previous = order
+    const { schemaVersion: _version, ...summary } = parsed
+    patches.push(summary)
+  }
+  if (patches[0].patch !== v.latestPatch || !patches.some(row => row.patch === v.activePatch) ||
+    patches.reduce((total, row) => total + row.matchesCount, 0) !== v.totalMatchesCount) return null
+  return { schemaVersion: 1, generatedAt: v.generatedAt, activePatch: v.activePatch, latestPatch: v.latestPatch,
+    totalMatchesCount: v.totalMatchesCount, patches }
 }
 
 export function validCnParticipant(v: unknown): v is SanitizedParticipant {
@@ -56,7 +80,10 @@ export function cnMatchFingerprintInput(match: Omit<SanitizedMayhemMatch, 'match
 }
 
 export function parseCnStatsOverlay(v: unknown): CnStatsOverlay | null {
-  if (!cnRecord(v) || v.schemaVersion !== 1 || !patch(v.patch) || typeof v.generatedAt !== 'string' ||
+  if (!cnRecord(v) || !exact(v, ['schemaVersion', 'patch', 'generatedAt', 'matchesCount', 'playerSamples',
+    'heroes', 'heroAugments', 'heroAugmentStages', 'heroAugmentCombos', 'heroBoots', 'heroItems', 'heroSpells', 'coreBuilds',
+    ...(Object.hasOwn(v, 'heroAugmentItems') ? ['heroAugmentItems'] : [])]) ||
+    v.schemaVersion !== 1 || !patch(v.patch) || typeof v.generatedAt !== 'string' ||
     !/^\d{4}-\d\d-\d\dT/.test(v.generatedAt) || !Number.isFinite(Date.parse(v.generatedAt)) ||
     !uint(v.matchesCount) || v.matchesCount > 100_000_000 || v.playerSamples !== v.matchesCount * 10) return null
   const max = v.matchesCount * 2 // The same champion may appear on both teams.
@@ -71,9 +98,10 @@ export function parseCnStatsOverlay(v: unknown): CnStatsOverlay | null {
     (v.heroAugmentItems !== undefined && !map(v.heroAugmentItems, row => map(row, triples))) ||
     !map(v.heroItems, row => triples(row)) || !map(v.heroSpells, row => triples(row, true)) ||
     !map(v.heroAugmentStages, row => cnRecord(row) && Object.entries(row).every(([stage, rows]) => /^[1-4]$/.test(stage) && triples(rows))) ||
-    !map(v.heroAugmentCombos, row => list(row, r => cnRecord(r) && ids(r.augmentIds, 2) && r.augmentIds.length === 2 &&
+    !map(v.heroAugmentCombos, row => list(row, r => cnRecord(r) && exact(r, ['augmentIds', 'games', 'wins']) &&
+      ids(r.augmentIds, 2) && r.augmentIds.length === 2 &&
       new Set(r.augmentIds).size === 2 && counts(r.games, r.wins, max))) ||
-    !map(v.coreBuilds, row => list(row, r => cnRecord(r) && ids(r.items, 3) && r.items.length === 3 &&
+    !map(v.coreBuilds, row => list(row, r => cnRecord(r) && exact(r, ['items', 'games', 'wins']) && ids(r.items, 3) && r.items.length === 3 &&
       new Set(r.items).size === 3 && counts(r.games, r.wins, max)))) return null
   return v as unknown as CnStatsOverlay
 }

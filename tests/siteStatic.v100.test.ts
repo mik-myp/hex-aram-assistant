@@ -24,7 +24,7 @@ interface SiteElement {
   addEventListener: (event: string, callback: () => void) => void
 }
 
-function render(fetcher: (url: string, options?: RequestInit) => Promise<Response>) {
+function render(fetcher: (url: string, options?: RequestInit) => Promise<Response>, withIndex = false) {
   const elements = new Map<string, SiteElement>()
   for (const match of html.matchAll(/<[^>]+\bid="([^"]+)"[^>]*>/g)) {
     const listeners = new Map<string, () => void>()
@@ -36,7 +36,8 @@ function render(fetcher: (url: string, options?: RequestInit) => Promise<Respons
     })
     elements.set(match[1], node)
   }
-  const fetch = vi.fn(fetcher), timeout = vi.fn(() => AbortSignal.timeout(8000))
+  const fetch = vi.fn((url: string, options?: RequestInit) => !withIndex && url.endsWith('/stats/index.json')
+    ? Promise.resolve(new Response(null, { status: 404 })) : fetcher(url, options)), timeout = vi.fn(() => AbortSignal.timeout(8000))
   runInNewContext(script, { document: { getElementById: (id: string) => {
     if (!elements.has(id)) throw new Error(`Missing HTML element: ${id}`)
     return elements.get(id)
@@ -76,9 +77,9 @@ describe('standalone site security and contract rendering', () => {
     for (const [id, value] of Object.entries({ patch: '16.23', matches: '30', heroes: '10', items: '120', combos: '60' })) {
       expect(view.node(`stat-${id}`).textContent).toBe(value)
     }
-    expect(view.fetch.mock.calls.map(([url]) => url)).toEqual(['/downloads/latest.json', '/api/v1/stats/summary.json'])
+    expect(view.fetch.mock.calls.map(([url]) => url)).toEqual(['/downloads/latest.json', '/api/v1/stats/index.json', '/api/v1/stats/summary.json'])
     for (const [, options] of view.fetch.mock.calls) expect(options).toMatchObject({ method: 'GET', credentials: 'omit', redirect: 'error' })
-    expect(view.timeout.mock.calls).toEqual([[8000], [8000]])
+    expect(view.timeout.mock.calls).toEqual([[8000], [8000], [8000]])
   })
   it.each(['404', 'network', 'invalid-json'])('preserves GitHub fallback and unavailable counts on %s', async failure => {
     const view = render(async () => {
@@ -137,9 +138,30 @@ describe('standalone site security and contract rendering', () => {
     const refresh = view.node('refresh-stats').listeners.get('click')!
     refresh(); refresh()
     expect(view.node('refresh-stats').disabled).toBe(true)
-    expect(statsReads).toBe(2)
+    await vi.waitFor(() => expect(statsReads).toBe(2))
     resolveRefresh(new Response(null, { status: 404 }))
     await vi.waitFor(() => expect(view.node('refresh-stats').disabled).toBe(false))
     expect(view.node('stat-matches').textContent).toBe('—')
   })
+  it('prefers the index and renders the active patch plus new-patch accumulation without reading legacy summary', async () => {
+    const { schemaVersion: _version, ...active } = summary()
+    const latest = { ...active, patch: '16.24', matchesCount: 4, playerSamples: 40, qualifiedAugmentStages: 0,
+      qualifiedAugmentCombos: 0, qualifiedAugmentItems: 0 }
+    const index = { schemaVersion: 1, generatedAt: active.generatedAt, activePatch: '16.23', latestPatch: '16.24',
+      totalMatchesCount: 34, patches: [latest, active] }
+    const view = render(async url => Response.json(url.includes('downloads') ? manifest() : index), true)
+    await view.settled()
+    expect(view.node('stat-patch').textContent).toBe('16.23')
+    expect(view.node('stat-matches').textContent).toBe('30')
+    expect(view.node('stats-status').textContent).toContain('16.24 积累中 4 局 · 近3版本共 34 局')
+    expect(view.fetch.mock.calls.map(([url]) => url)).not.toContain('/api/v1/stats/summary.json')
+    for (const invalid of [{ ...index, totalMatchesCount: 35 }, { ...index, participant: 'private' },
+      { ...index, patches: [active, latest] }, { ...index, patches: [latest, { ...active, nickname: 'private' }] }]) {
+      const bad = render(async url => Response.json(url.includes('downloads') ? manifest() : invalid), true)
+      await bad.settled()
+      expect(bad.node('stat-matches').textContent).toBe('—')
+      expect(bad.fetch.mock.calls.map(([url]) => url)).not.toContain('/api/v1/stats/summary.json')
+    }
+  })
+
 })

@@ -15,7 +15,7 @@ export function trackBuildPath(bundle: SeedBundle, state: GameLiveState, heroId:
       logWeight += Math.log(owned.length <= 3 ? 0.003 : (later ? (later.games + 1) / (path.games + 2) : 0.003))
     }
     for (const aid of state.pickedAugmentIds) {
-      if (augmentEffect(bundle, aid).shiftsStyleTo === path.style) logWeight += Math.log(owned.length < 2 ? 2000 : 4)
+      if (augmentEffect(bundle, aid).shiftsStyleTo === path.style) logWeight += Math.log(owned.length < 2 ? 2000 : 80)
       const conditional = bundle.heroAugmentItems[heroId]?.[aid] ?? []
       if (conditional.some(row => path.coreItems.includes(row[0]) && row[2] >= 500)) logWeight += Math.log(3)
     }

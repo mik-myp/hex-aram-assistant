@@ -13,6 +13,11 @@ export interface ThreatRadar {
   allyHasNoEngage?: boolean
   allyFedCarryName?: string | null
   enemyHealthStackers?: number
+  enemyShortRangeCount?: number
+  totalShortRangeCount?: number
+  enemyHeartsteelCount?: number
+  meleeBrawlLobby?: boolean
+  heavyPokeLobby?: boolean
   enemyCcThreat?: number
   armorFocus?: boolean
   mrFocus?: boolean
@@ -135,6 +140,8 @@ export interface FountainShoppingPlan {
 }
 
 export interface SituationalAugmentEval {
+  funSignal?: { level: 'high' | 'medium'; label: string; reason: string }
+  routeFitTag?: string
   augmentId: string
   slotIndex?: AugmentOfferSlotIndex
   isRecommendedPick: boolean
@@ -143,7 +150,7 @@ export interface SituationalAugmentEval {
   referenceOnly?: boolean
   rarityRank?: { rank: number; total: number; label: string }
   baselineScore?: number
-  adjustmentBuckets?: { combo: number; route: number; team: number; timing: number; conflict: number }
+  adjustmentBuckets?: { combo: number; route: number; team: number; timing: number; conflict: number; fun?: number; cap?: number }
   hasConflict: boolean
   statistics: {
     games: number
@@ -192,6 +199,7 @@ export interface DynamicBuildStep {
 }
 
 export interface TacticalAdvice {
+  augmentPreferenceMode?: import('./types').AugmentPreferenceMode
   dataScopeNotice?: string
   route: BuildRouteDecision
   shopping: ShoppingAvailability

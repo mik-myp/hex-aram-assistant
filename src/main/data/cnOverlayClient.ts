@@ -1,107 +1,128 @@
-import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
 import { parseCnStatsEndpoint } from '@shared/cnStatsEndpoint'
-import { cnRecord, parseCnStatsOverlay } from '@shared/cnStatsSchema'
+import { parseCnStatsIndex, parseCnStatsOverlay } from '@shared/cnStatsSchema'
 import type { CnStatsOverlay } from '@shared/cnStatsTypes'
 import { isAdjacentMinorPatch } from './cnOverlayFusion'
+import { CnOverlayCache, CN_OVERLAY_MAX_BYTES, type CnSnapshot, type SnapshotSlot } from './cnOverlayCache'
+import { fetchCnJson } from './cnStatsHttp'
 import { classifyNetworkError } from './networkError'
 import { CnSummaryClient } from './cnSummaryClient'
 
-const MAX_BYTES = 8 * 1024 * 1024
 export class CnOverlayClient {
   overlay: CnStatsOverlay | null = null
+  fallbackOverlay: CnStatsOverlay | null = null
   private summary = new CnSummaryClient()
   get remoteSummary() { return this.summary.value }
+  get remoteIndex() { return this.summary.index }
   refreshSummary(endpoint: string, canSync: () => boolean, development: boolean, force = false): Promise<boolean> {
     return this.summary.refresh(endpoint, canSync, development, force)
   }
-  private etag = ''
   private controller: AbortController | null = null
   private endpoint = ''
+  private targetPatch = ''
   private inFlight: Promise<boolean> | null = null
+  private requestKey = ''
   private lastAttempt = 0
-  constructor(private directory: string, private log: (reason: string) => void) {}
-  async load(endpoint: string): Promise<void> {
-    if (this.endpoint === endpoint) return
+  private snapshots: Partial<Record<SnapshotSlot, CnSnapshot>> = {}
+  private cache: CnOverlayCache
+  constructor(directory: string, private log: (reason: string) => void) { this.cache = new CnOverlayCache(directory) }
+  async load(endpoint: string, targetPatch = ''): Promise<void> {
+    if (this.endpoint === endpoint && this.targetPatch === targetPatch) return
     this.cancel()
     this.summary.clear()
-    this.endpoint = endpoint
-    this.overlay = null
-    this.etag = ''
-    this.lastAttempt = 0
-    try {
-      const meta: unknown = JSON.parse(await readFile(join(this.directory, 'cn-overlay-meta.json'), 'utf-8'))
-      if (!cnRecord(meta) || meta.endpoint !== endpoint) return
-      const path = join(this.directory, 'cn-overlay.json')
-      if ((await stat(path)).size > MAX_BYTES) return
-      const overlay = parseCnStatsOverlay(JSON.parse(await readFile(path, 'utf-8')))
-      if (this.endpoint !== endpoint) return
-      this.overlay = overlay
-      if (this.overlay && typeof meta.etag === 'string' && meta.etag.length < 256) this.etag = meta.etag
-    } catch { /* A cache is optional; seed data remains available. */ }
+    this.endpoint = endpoint; this.targetPatch = targetPatch
+    this.overlay = null; this.fallbackOverlay = null; this.snapshots = {}; this.lastAttempt = 0
+    const cached = await Promise.all((['legacy', 'primary', 'fallback'] as const)
+      .map(async slot => [slot, await this.cache.load(slot, endpoint, targetPatch)] as const))
+    if (this.endpoint !== endpoint || this.targetPatch !== targetPatch) return
+    for (const [slot, snapshot] of cached) if (snapshot) this.snapshots[slot] = snapshot
+    const primary = this.snapshots.primary?.overlay, fallback = this.snapshots.fallback?.overlay
+    const legacy = this.snapshots.legacy?.overlay
+    this.overlay = targetPatch ? primary?.patch === targetPatch && primary.matchesCount >= 10 ? primary
+      : legacy && (legacy.patch === targetPatch || isAdjacentMinorPatch(legacy.patch, targetPatch)) ? legacy : null : legacy ?? null
+    this.fallbackOverlay = targetPatch && fallback && isAdjacentMinorPatch(fallback.patch, targetPatch) &&
+      fallback.matchesCount >= 50 ? fallback : null
   }
   cancel(): void { this.controller?.abort(); this.controller = null; this.summary.cancel() }
   async clear(): Promise<void> {
-    this.cancel()
-    this.summary.clear()
+    this.cancel(); this.summary.clear()
     await this.inFlight
-    this.overlay = null
-    this.etag = ''
-    this.endpoint = ''
-    await Promise.all(['cn-overlay.json', 'cn-overlay-meta.json'].flatMap(name => [name, `${name}.tmp`])
-      .map(name => rm(join(this.directory, name), { force: true })))
+    this.overlay = null; this.fallbackOverlay = null; this.snapshots = {}; this.endpoint = ''; this.targetPatch = ''
+    this.lastAttempt = 0
+    await this.cache.clear()
   }
-  refresh(endpoint: string, canSync: () => boolean, development: boolean, force = false): Promise<boolean> {
-    if (this.inFlight) return this.inFlight
-    if (!canSync() || (!force && Date.now() - this.lastAttempt < 1_800_000)) return Promise.resolve(false)
+  refresh(endpoint: string, canSync: () => boolean, development: boolean, force = false, targetPatch = ''): Promise<boolean> {
     const origin = parseCnStatsEndpoint(endpoint, development)
-    if (!origin || new URL(origin).hostname.endsWith('.invalid')) return Promise.resolve(false)
-    this.lastAttempt = Date.now()
-    this.inFlight = this.download(origin, canSync).catch((error: unknown) => {
+    if (!origin || new URL(origin).hostname.endsWith('.invalid') || !canSync()) return Promise.resolve(false)
+    if (this.inFlight) {
+      if (this.requestKey === `${origin}|${targetPatch}`) return this.inFlight
+      this.cancel()
+      return this.inFlight.then(() => this.refresh(origin, canSync, development, force, targetPatch))
+    }
+    if (this.endpoint === origin && this.targetPatch === targetPatch && !force && Date.now() - this.lastAttempt < 1_800_000) return Promise.resolve(false)
+    this.requestKey = `${origin}|${targetPatch}`
+    const work = this.download(origin, targetPatch, canSync).catch((error: unknown) => {
       this.lastAttempt = Date.now() - 1_500_000
-      if (canSync()) this.log(classifyNetworkError(error))
+      if (canSync() && this.endpoint === origin && this.targetPatch === targetPatch) this.log(classifyNetworkError(error))
       return false
-    }).finally(() => { this.inFlight = null })
-    return this.inFlight
+    }).finally(() => { if (this.inFlight === work) this.inFlight = null })
+    this.inFlight = work
+    return work
   }
-  private async download(endpoint: string, canSync: () => boolean): Promise<boolean> {
-    await this.load(endpoint)
-    if (!canSync()) return false
+  private async download(endpoint: string, targetPatch: string, canSync: () => boolean): Promise<boolean> {
+    await this.load(endpoint, targetPatch)
+    this.lastAttempt = Date.now()
+    if (!canSync() || this.endpoint !== endpoint || this.targetPatch !== targetPatch) return false
     const controller = this.controller = new AbortController()
-    const allowed = () => !controller.signal.aborted && canSync() && this.endpoint === endpoint
-    const res = await fetch(`${endpoint}/api/v1/stats/latest.json`, { headers: this.etag ? { 'If-None-Match': this.etag } : {},
-      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]), redirect: 'error' })
-    if (!allowed() || res.status === 304) return false
-    if (!res.ok) throw Object.assign(new Error('Overlay unavailable'), { status: res.status })
-    if (Number(res.headers.get('Content-Length') ?? 0) > MAX_BYTES) throw new Error('Overlay too large')
-    const reader = res.body?.getReader()
-    if (!reader) return false
-    const chunks: Uint8Array[] = []
-    let bytes = 0
-    try {
-      for (;;) {
-        const { done, value } = await reader.read()
-        if (done) break
-        bytes += value.byteLength
-        if (bytes > MAX_BYTES || !allowed()) { await reader.cancel(); return false }
-        chunks.push(value)
+    const allowed = () => !controller.signal.aborted && this.controller === controller && canSync() &&
+      this.endpoint === endpoint && this.targetPatch === targetPatch
+    const request = (path: string, max: number, etag = '') => fetchCnJson(`${endpoint}/api/v1/stats/${path}`, max,
+      AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]), allowed, etag)
+    const snapshot = async (slot: SnapshotSlot, path: string, expectedPatch?: string): Promise<CnStatsOverlay | null> => {
+      const prior = this.snapshots[slot]
+      const response = await request(path, CN_OVERLAY_MAX_BYTES, prior?.path === path ? prior.etag : '')
+      if (response.status === 304) {
+        if (!prior || prior.path !== path) throw new Error('Unexpected overlay 304')
+        return prior.overlay
       }
-    } finally { reader.releaseLock() }
-    const overlay = parseCnStatsOverlay(JSON.parse(Buffer.concat(chunks).toString('utf-8')))
-    if (!overlay || !allowed()) return false
-    // Keep the usable previous-patch prior until the new snapshot reaches its activation threshold.
-    if (overlay.matchesCount < 10 && this.overlay && this.overlay.matchesCount >= 100 &&
-      isAdjacentMinorPatch(this.overlay.patch, overlay.patch)) return false
-    const etag = res.headers.get('ETag') ?? ''
-    await mkdir(this.directory, { recursive: true })
-    await writeFile(join(this.directory, 'cn-overlay.json.tmp'), JSON.stringify(overlay))
+      if (response.status === 404) return null
+      const overlay = parseCnStatsOverlay(response.raw)
+      if (!overlay || (expectedPatch && overlay.patch !== expectedPatch)) throw new Error('Invalid overlay schema or patch')
+      if (slot === 'legacy' && overlay.matchesCount < 10 && this.overlay && this.overlay.matchesCount >= 100 &&
+        isAdjacentMinorPatch(this.overlay.patch, overlay.patch)) return this.overlay
+      const next = { overlay, path, etag: response.etag }
+      await this.cache.save(slot, endpoint, targetPatch, next, allowed)
+      if (!allowed()) return null
+      this.snapshots[slot] = next
+      return overlay
+    }
+    const response = await request('index.json', 16 * 1024)
+    let primary: CnStatsOverlay | null, fallback: CnStatsOverlay | null = null
+    if (response.status === 404) primary = await snapshot('legacy', 'latest.json')
+    else {
+      const index = parseCnStatsIndex(response.raw)
+      if (!index) throw new Error('Invalid stats index')
+      const patch = targetPatch || index.activePatch
+      const current = index.patches.find(row => row.patch === patch)
+      const previous = index.patches.find(row => isAdjacentMinorPatch(row.patch, patch))
+      primary = current && current.matchesCount >= 10 ? await snapshot('primary', `${patch}/cn-overlay.json`, patch) : null
+      if (previous && previous.matchesCount >= 50 && (current?.matchesCount ?? 0) < 300) {
+        fallback = await snapshot('fallback', `${previous.patch}/cn-overlay.json`, previous.patch)
+      }
+    }
     if (!allowed()) return false
-    await rename(join(this.directory, 'cn-overlay.json.tmp'), join(this.directory, 'cn-overlay.json'))
-    await writeFile(join(this.directory, 'cn-overlay-meta.json.tmp'), JSON.stringify({ endpoint, etag }))
-    if (!allowed()) return false
-    await rename(join(this.directory, 'cn-overlay-meta.json.tmp'), join(this.directory, 'cn-overlay-meta.json'))
-    this.overlay = overlay
-    this.etag = etag
-    return true
+    // Retired snapshots must also retire on disk, so a restart cannot resurrect their old ETags.
+    const retired: SnapshotSlot[] = response.status === 404 ? ['primary', 'fallback'] : ['legacy']
+    if (response.status !== 404) {
+      if (!primary) retired.push('primary')
+      if (!fallback) retired.push('fallback')
+    }
+    for (const slot of retired) {
+      await this.cache.remove(slot)
+      if (!allowed()) return false
+      delete this.snapshots[slot]
+    }
+    const changed = JSON.stringify([this.overlay, this.fallbackOverlay]) !== JSON.stringify([primary, fallback])
+    this.overlay = primary; this.fallbackOverlay = fallback
+    return changed
   }
 }

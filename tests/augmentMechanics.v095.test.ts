@@ -90,9 +90,9 @@ describe('v0.9.5 restrained item mechanic scores', () => {
   it('preserves explicit preferences and independent empirical evidence for zero-vector cards', () => {
     const augments = readSeedBundle().augments
     for (const augment of Object.values(augments).filter(row => NEUTRAL_MECHANIC_AUGMENT_NAMES.has(row.name))) {
-      expect(score([augment.id], '3031', true).weights.augment, augment.name).toBe(20)
+      expect(score([augment.id], '3031', true).weights.augment, augment.name).toBe(12)
     }
-    expect(score([], '3031', true).weights.augment).toBe(20)
+    expect(score([], '3031', true).weights.augment).toBe(12)
     expect(score(['1390', '3081'], '3031', false, '3081').weights.augment).toBeGreaterThan(0)
     // Missing textual mechanics do not suppress independently observed actionable item evidence.
     expect(score(['2136'], '3031', false, '2136').weights.augment).toBeGreaterThan(0)

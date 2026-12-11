@@ -9,6 +9,8 @@ export type { GameModeSupport } from './gameMode'
 export type { AugmentSelectionState, BoundItemRecommendation, BoundItemRow, BuildRouteDecision,
   EffectiveBuildStyle, ShoppingAvailability } from './buildTypes'
 
+export type AugmentPreferenceMode = 'balanced' | 'fun' | 'winrate'
+
 export type AugmentRarity = 'silver' | 'gold' | 'prismatic'
 
 export type TierGrade = 'T0' | 'T1' | 'T2' | 'T3' | 'T4'
@@ -101,6 +103,8 @@ export interface CoreBuild {
 }
 
 export interface ArchetypeCard {
+  buildPathId?: string
+  buildPathGames?: number
   id: string
   title: string
   badge: string
@@ -189,6 +193,7 @@ export interface SeedBundle extends SeedBundleV2Extensions {
 
 export interface UserPreferences {
   schemaVersion: number
+  augmentPreferenceMode?: AugmentPreferenceMode
   uiFontScale: UiFontScale
   preferredRoles: HeroRole[]
   favoriteHeroIds: string[]
@@ -277,6 +282,8 @@ export interface GameLiveState {
   isDead: boolean
   isAugmentMilestone: boolean
   currentItemIds: string[]
+  /** Observed acquisitions still owned, in time order. Undefined before the first live snapshot. */
+  itemAcquisitionOrder?: string[]
   suppressedInferredAugmentIds?: string[]
   pickedAugments?: PickedAugmentRecord[]
   pendingAugmentConfirmation?: PendingAugmentConfirmation

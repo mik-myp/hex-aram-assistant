@@ -179,13 +179,17 @@ describe('live correction and dynamic build integration', () => {
     expect(mocks.runtime.gameState.pickedAugmentIds).not.toContain('1205')
     expect(mocks.runtime.pickTracker.lastAutoInferredPick).toBeUndefined()
   })
-  it('keeps a one-item conversion responsive but respects two completed items and explicit routes', () => {
+  it('keeps conversion responsive after two completed items while respecting explicit routes', () => {
     const { bundle, state } = setup([])
     const picked = applyTrackedPick(state, { augmentId: '1205', milestone: 7, source: 'user-confirmed', confidence: 1, evidence: 'test', pickedAt: now })
     picked.currentItemIds = ['3031']
     expect(computeLocalTacticalAdvice(bundle, picked, '22').route.style).toBe('AP')
     picked.currentItemIds = ['3031', '3094']
-    expect(computeLocalTacticalAdvice(bundle, picked, '22').route.style).toBe('AD_CRIT')
+    const advice = computeLocalTacticalAdvice(bundle, picked, '22')
+    expect(advice.route).toMatchObject({ style: 'AP', source: 'transformation' })
+    expect(advice.dynamicBuildPlan.filter(row => row.owned).map(row => row.itemId)).toEqual(['3031', '3094'])
+    expect(advice.dynamicBuildPlan.filter(row => !row.owned)).toHaveLength(3)
+    expect(computeLocalTacticalAdvice(bundle, { ...picked, selectedArchetypeId: '22-route-ad-crit' }, '22').route.source).toBe('manual')
   })
   it('keeps skip side-effect free and rejects recording outside a supported live match', () => {
     const { bundle, state, tracker } = setup(['1318'])

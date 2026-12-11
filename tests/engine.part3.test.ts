@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { verifiedMayhemMode } from './helpers/regressionFixtures'
+import { makeGameState, verifiedMayhemMode } from './helpers/regressionFixtures'
 import {
   buildResolutionAwareCardSlots,
   CLIENT_BENCH_MAX_SLOTS,
@@ -226,8 +226,11 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
       .filter((a) => realBundle.augments[a.augmentId]?.rarity === 'prismatic' && a.games >= 1000)
       .sort((a, b) => a.smoothedWinRate - b.smoothedWinRate)
 
-    // Weak offer: pick the 3 lowest win-rate prismatic cards for Annie -> should recommend rerolling!
-    const weakOfferIds = prismaticStats.slice(0, 3).map((a) => a.augmentId)
+    // A low baseline alone cannot discard a high mechanism signal. Isolate an ordinary weak offer.
+    const evaluated = computeLocalTacticalAdvice(realBundle, makeGameState({ myHeroId: '1', currentLevel: 7,
+      candidateAugmentIds: prismaticStats.map(row => row.augmentId) }), '1').situationalCandidates
+    const highSignals = new Set(evaluated.filter(row => row.funSignal?.level === 'high').map(row => row.augmentId))
+    const weakOfferIds = prismaticStats.filter(row => !highSignals.has(row.augmentId)).slice(0, 3).map(row => row.augmentId)
     const weakAdvice = computeLocalTacticalAdvice(
       realBundle,
       {

@@ -32,6 +32,14 @@ export interface CnStatsSummary {
   qualifiedAugmentCombos: number
   qualifiedAugmentItems: number
 }
+export interface CnStatsIndex {
+  schemaVersion: 1
+  generatedAt: string
+  activePatch: string
+  latestPatch: string
+  totalMatchesCount: number
+  patches: Array<Omit<CnStatsSummary, 'schemaVersion'>>
+}
 export interface CnStatsOverlay {
   schemaVersion: 1
   patch: string
@@ -57,5 +65,6 @@ export interface CnStatsStatus {
   overlayPatch: string | null
   overlayMatchesCount: number
   remoteSummary?: CnStatsSummary | null
+  remoteIndex?: CnStatsIndex | null
   lastPreviewMatch: SanitizedMayhemMatch | null
 }

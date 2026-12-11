@@ -6,7 +6,8 @@ import { shoppingAvailability } from '@shared/augmentSelection'
 import { itemFitsStyle, selectBoundFirstItem } from '../data/boundItemSelection'
 import { canRecommendItem, ownsItemOrEvolution, completedItemIds } from './itemConstraints'
 import { pickedItemRequirements } from './augmentItemRules'
-import { buildLegalItemPool, selectPrimaryBuildPath } from './heroItemPool'
+import { buildLegalItemPool, hasConfidentHeroItem, selectPrimaryBuildPath } from './heroItemPool'
+import { CLOSE_COMBAT_RANGED_IDS } from './teamCompAnalyzer'
 import { scoreDynamicItemPool } from './dynamicItemScorer'
 import { computeEffectiveItemCost, planFountainSubItems } from './subItemPlanner'
 const BOOT_IDS = new Set(['3020', '3111', '3047', '3158', '3006', '3009', '3008'])
@@ -107,7 +108,7 @@ export function planDynamicItems(bundle: SeedBundle, state: GameLiveState, guide
   const counters = counterSuggestions(bundle, state, ctx)
   const counterItemIds: Array<{ itemId: string; reason: string }> = counters.map(({ itemId, reason }) => ({ itemId, reason }))
 
-  // When the player explicitly picks a build archetype, lead directly with its 4 distinct core items!
+  // Archetype equipment enters the pool with ordinary scoring, never as a task requirement.
   if (activeArchetype) {
     for (const itemId of activeArchetype.recommendedItems.slice(0, 4)) {
       if (itemFitsStyle(bundle, itemId, route.style)) pushStep(itemId, '流派定制', `流派【${activeArchetype.title}】机制参考`)
@@ -160,12 +161,20 @@ export function planDynamicItems(bundle: SeedBundle, state: GameLiveState, guide
   }
 
   if (recommendedShoe && !canRecommendItem(bundle, state, recommendedShoe.itemId)) recommendedShoe = null
-  const requiredIds = [...requirements.required.map(row => row.itemId),
-    ...(activeArchetype?.recommendedItems.slice(0, 4) ?? [])]
+  const requiredIds = requirements.required.map(row => row.itemId)
   const urgentCounterIds = counters.filter(row => !row.defer &&
     (ctx.fedBoss !== null || ctx.threatRadar.enemyHealThreat >= 3 || ctx.threatRadar.enemyTankCount >= 3 ||
       ctx.enemyShieldThreat >= 3)).map(row => row.itemId)
   const contextualIds: string[] = []
+  const heroId = myHero?.id ?? state.myHeroId ?? ''
+  if (ctx.meleeBrawlLobby && ctx.selfHpStackEligible && (route.style === 'TANK' ||
+    myHero?.roles.some(role => ['tank', 'fighter'].includes(role)) || CLOSE_COMBAT_RANGED_IDS.has(heroId) ||
+    hasConfidentHeroItem(bundle, heroId, '3084'))) contextualIds.push('3084', '3748', '2501', '2502')
+  if (ctx.heavyPokeLobby && (route.style === 'TANK' || ctx.selfShortRange)) contextualIds.push('3083')
+  if ((threatRadar.enemyHeartsteelCount ?? 0) >= 2 || (threatRadar.enemyHealthStackers ?? 0) >= 2) {
+    if (route.style.startsWith('AD_')) contextualIds.push('3153')
+    if (route.style === 'AP') contextualIds.push('6653')
+  }
   if (route.style === 'TANK' && ctx.enemyCritThreats >= 2) {
     contextualIds.push('3143')
     urgentCounterIds.unshift('3143')
@@ -180,7 +189,9 @@ export function planDynamicItems(bundle: SeedBundle, state: GameLiveState, guide
   const legalPool = buildLegalItemPool(bundle, state, route.style,
     [...requiredIds, ...augmentSynergy.map(row => row.itemId)], contextualIds)
   const previousPlan = new Map(planMap)
-  const ownedSteps = [...previousPlan.values()].filter(step => step.owned).slice(0, 5)
+  const ownedCompleted = completedItemIds(bundle, state.currentItemIds)
+  const ownedSteps: DynamicBuildStep[] = ownedCompleted.map(itemId => ({ itemId, owned: true,
+    affordableNow: false, goldRemaining: 0, sourceTag: '常规核心', reason: '已拥有成装，占用装备栏；转型时保留' }))
   planMap.clear()
   for (const step of ownedSteps) planMap.set(step.itemId, step)
   const scored = scoreDynamicItemPool({ bundle, state, context: ctx, style: route.style,
@@ -188,7 +199,7 @@ export function planDynamicItems(bundle: SeedBundle, state: GameLiveState, guide
     preferredIds: augmentSynergy.map(row => row.itemId), contextualIds,
     priorityIds: urgentCounterIds,
     baselineIds: baseCore,
-    take: Math.max(0, 5 - ownedSteps.length) })
+    take: Math.max(0, 5 - ownedCompleted.length) })
   for (const row of scored) {
     const existing = previousPlan.get(row.itemId)
     const archetypeItem = activeArchetype?.recommendedItems.includes(row.itemId) ?? false
@@ -208,7 +219,7 @@ export function planDynamicItems(bundle: SeedBundle, state: GameLiveState, guide
     }
     pushStep(row.itemId, row.sourceTag, row.reason)
   }
-  const dynamicBuildPlan = [...planMap.values()].slice(0, 5)
+  const dynamicBuildPlan = [...ownedSteps, ...[...planMap.values()].filter(step => !step.owned)]
   const immediateNextItem = shopping.status === 'ready'
     ? dynamicBuildPlan.find((s) => !s.owned) || null : null
   const shoppingTarget = shopping.status === 'blocked' ? null :

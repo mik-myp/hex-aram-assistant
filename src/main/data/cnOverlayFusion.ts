@@ -2,20 +2,12 @@ import type { CnCountRow, CnStatsOverlay } from '@shared/cnStatsTypes'
 import { parseCnStatsOverlay } from '@shared/cnStatsSchema'
 import type { SeedBundle } from '@shared/types'
 import { smoothWinRate } from './synergyEngine'
+import { allowCnFallback, cnFusionPolicy, currentPairCounts, type CnFusionPolicy } from './cnOverlayPolicy'
+export { isAdjacentMinorPatch } from './cnOverlayPolicy'
 
 export const CN_SAMPLE_WEIGHT = 2
 const MAX = Number.MAX_SAFE_INTEGER
 const unfusedPriors = new WeakMap<SeedBundle, SeedBundle>()
-interface FusionPolicy { full: boolean; weight: number; itemMinimum: number; stageMinimum: number; comboMinimum: number; scope: string }
-
-export function isAdjacentMinorPatch(overlayPatch: string, basePatch: string): boolean {
-  const format = /^\d{2}\.\d{1,2}$/
-  if (!format.test(overlayPatch) || !format.test(basePatch)) return false
-  const [oldMajor, oldMinor] = overlayPatch.split('.').map(Number)
-  const [newMajor, newMinor] = basePatch.split('.').map(Number)
-  return oldMajor === newMajor && newMinor - oldMinor === 1
-}
-
 /** Preserve safe integer counts, with CN evidence capped at three times an existing prior. */
 export function fuseCnCounts(baseGames: number, baseWins: number, games: number, wins: number,
   weight = CN_SAMPLE_WEIGHT): [number, number] {
@@ -35,22 +27,8 @@ function mergeRows(base: CnCountRow[], cn: CnCountRow[], valid: (id: string) => 
   return [...rows.values()]
 }
 
-function policyFor(base: SeedBundle, overlay: CnStatsOverlay): FusionPolicy | null {
-  if (base.meta.mode !== 'normal') return null
-  if (overlay.patch === base.meta.patch && overlay.matchesCount >= 10) {
-    const full = base.meta.activeBand === 'all'
-    return { full, weight: full ? CN_SAMPLE_WEIGHT : 1, itemMinimum: 5, stageMinimum: 30, comboMinimum: 20,
-      scope: full ? 'cn-stats/normal/all' : 'cn-stats/normal/high-band-highdim-only' }
-  }
-  if (isAdjacentMinorPatch(overlay.patch, base.meta.patch) && overlay.matchesCount >= 100) {
-    return { full: false, weight: 0.5, itemMinimum: 40, stageMinimum: 40, comboMinimum: 40,
-      scope: 'cn-stats/normal/adjacent-minor-highdim-only' }
-  }
-  return null
-}
-
 function mergeHighDimensions(base: SeedBundle, next: SeedBundle, overlay: CnStatsOverlay,
-  heroId: string, policy: FusionPolicy, provenance: string): boolean {
+  heroId: string, policy: CnFusionPolicy, provenance: string, primary: CnStatsOverlay | null): boolean {
   const adjacent = overlay.patch !== base.meta.patch
   let changed = false
   // The previous snapshot's emitted hero/augment/item tables witness membership there;
@@ -68,7 +46,9 @@ function mergeHighDimensions(base: SeedBundle, next: SeedBundle, overlay: CnStat
   for (const [augmentId, rows] of Object.entries(overlay.heroAugmentItems?.[heroId] ?? {})) {
     if (!hasAugment(augmentId)) continue
     for (const [itemId, games, wins] of rows) {
-      if (games < policy.itemMinimum || !hasItem(itemId)) continue
+      const observed = primary?.heroAugmentItems?.[heroId]?.[augmentId]?.find(row => row[0] === itemId)
+      if (games < policy.itemMinimum || !hasItem(itemId) || (adjacent &&
+        !allowCnFallback(observed ? [observed[1], observed[2]] : undefined, games, wins))) continue
       const target = (next.heroAugmentItems[heroId] ??= {})[augmentId] ??= []
       const index = target.findIndex(row => row[0] === itemId), old = target[index]
       const [total, won] = fuseCnCounts(old?.[2] ?? 0, old?.[3] ?? 0, games, wins, policy.weight)
@@ -82,7 +62,11 @@ function mergeHighDimensions(base: SeedBundle, next: SeedBundle, overlay: CnStat
   }
   for (const stage of ['1', '2', '3', '4'] as const) {
     const rows = (overlay.heroAugmentStages[heroId]?.[stage] ?? [])
-      .filter(([id, games]) => hasAugment(id) && games >= policy.stageMinimum)
+      .filter(([id, games, wins]) => {
+        const observed = primary?.heroAugmentStages[heroId]?.[stage]?.find(row => row[0] === id)
+        return hasAugment(id) && games >= policy.stageMinimum && (!adjacent ||
+          allowCnFallback(observed ? [observed[1], observed[2]] : undefined, games, wins))
+      })
     if (!rows.length) continue
     const stages = next.heroAugmentStages![heroId] ??= {}
     stages[stage] = mergeRows(stages[stage] ?? [], rows, hasAugment, policy.weight)
@@ -92,7 +76,8 @@ function mergeHighDimensions(base: SeedBundle, next: SeedBundle, overlay: CnStat
   const pairs = new Map((next.heroAugmentCombos![heroId] ?? []).map(row => [[...row.augmentIds].sort().join('_'), row]))
   const seen = new Set<string>()
   for (const row of overlay.heroAugmentCombos[heroId] ?? []) {
-    if (row.games < policy.comboMinimum || !row.augmentIds.every(hasAugment)) continue
+    if (row.games < policy.comboMinimum || !row.augmentIds.every(hasAugment) || (adjacent &&
+      !allowCnFallback(currentPairCounts(primary, heroId, row.augmentIds), row.games, row.wins))) continue
     const key = [...row.augmentIds].sort().join('_'), old = pairs.get(key)
     if (seen.has(key)) continue
     seen.add(key)
@@ -105,12 +90,8 @@ function mergeHighDimensions(base: SeedBundle, next: SeedBundle, overlay: CnStat
   return changed
 }
 
-/** Recover the original prior even if a caller passes a result of an earlier fusion. */
-export function mergeCnOverlayIntoBundle(input: SeedBundle, overlay: CnStatsOverlay | null): SeedBundle {
-  const base = unfusedPriors.get(input) ?? input
-  if (!overlay || !parseCnStatsOverlay(overlay)) return base
-  const policy = policyFor(base, overlay)
-  if (!policy) return base
+function mergeSingleOverlay(base: SeedBundle, overlay: CnStatsOverlay, policy: CnFusionPolicy,
+  primary: CnStatsOverlay | null): SeedBundle {
   const next: SeedBundle = { ...base, heroAugmentItems: structuredClone(base.heroAugmentItems),
     heroAugmentStages: structuredClone(base.heroAugmentStages ?? {}), heroAugmentCombos: structuredClone(base.heroAugmentCombos ?? {}),
     componentSources: { ...base.componentSources } }
@@ -124,7 +105,7 @@ export function mergeCnOverlayIntoBundle(input: SeedBundle, overlay: CnStatsOver
   const hasItem = (id: string) => Boolean(base.items[id])
   let highDimensionsChanged = false
   for (const [heroId, prior] of Object.entries(base.heroes)) {
-    highDimensionsChanged = mergeHighDimensions(base, next, overlay, heroId, policy, provenance) || highDimensionsChanged
+    highDimensionsChanged = mergeHighDimensions(base, next, overlay, heroId, policy, provenance, primary) || highDimensionsChanged
     if (!policy.full) continue
     const hero = next.heroes[heroId] = { ...prior }
     const observedHero = overlay.heroes[heroId]
@@ -159,6 +140,28 @@ export function mergeCnOverlayIntoBundle(input: SeedBundle, overlay: CnStatsOver
   next.extensionSources = [...base.extensionSources ?? [], { source:
     `HexBuddy CN 匿名众包统计（${overlay.matchesCount} 局去重样本）${transition} · weight=${policy.weight}`,
     version: overlay.patch, scope: policy.scope, license: 'CC BY-NC 4.0' }]
-  unfusedPriors.set(next, base)
+  return next
+}
+
+/** Recover the unfused base on every call; a previous result can never compound observations. */
+export function mergeCnOverlayIntoBundle(input: SeedBundle, primary: CnStatsOverlay | null,
+  fallback: CnStatsOverlay | null = null): SeedBundle {
+  const base = unfusedPriors.get(input) ?? input
+  const valid = (overlay: CnStatsOverlay | null) => overlay && parseCnStatsOverlay(overlay)
+  const current = valid(primary)
+  const same = current?.patch === base.meta.patch ? current : null
+  // A legacy two-argument call containing the preceding patch is still a transition prior.
+  const previous = valid(fallback) ?? (current?.patch !== base.meta.patch ? current : null)
+  const matches = same?.matchesCount ?? 0
+  let next = base
+  if (same) {
+    const policy = cnFusionPolicy(base, same, matches)
+    if (policy) next = mergeSingleOverlay(next, same, policy, null)
+  }
+  if (previous && previous.patch !== base.meta.patch) {
+    const policy = cnFusionPolicy(base, previous, matches)
+    if (policy) next = mergeSingleOverlay(next, previous, policy, same)
+  }
+  if (next !== base) unfusedPriors.set(next, base)
   return next
 }

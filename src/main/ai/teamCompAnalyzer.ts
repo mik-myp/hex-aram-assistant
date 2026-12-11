@@ -10,6 +10,7 @@ const ENGAGE = new Set(['12', '32', '54', '57', '59', '89', '111', '113', '154',
 const HEALERS = new Set(['8', '16', '19', '36', '37', '50', '154', '266', '267', '350', '517'])
 const POKE = new Set(['101', '115', '99', '126', '76', '110', '96', '81', '161', '142', '45', '143', '63'])
 const SHIELDERS = new Set(['40', '43', '117', '147', '497', '98', '223', '89', '111', '61'])
+export const CLOSE_COMBAT_RANGED_IDS = new Set(['6', '8', '50', '104', '412', '497'])
 
 export interface PlayerCombatProfile {
   heroId: string
@@ -21,6 +22,9 @@ export interface PlayerCombatProfile {
   armorStacker: boolean
   mrStacker: boolean
   healthStacker: boolean
+  attackRange: number
+  isShortRange: boolean
+  hasHeartsteel: boolean
   hasAntiHeal: boolean
   hasAntiShield: boolean
   isFed: boolean
@@ -39,10 +43,14 @@ export function playerCombatProfile(bundle: SeedBundle, hero: HeroMeta, player?:
   let apGold = 0; let adGold = 0; let tankGold = 0; let supportGold = 0
   let armorStacker = false; let mrStacker = false; let healthStacker = false
   let hasAntiHeal = false; let hasAntiShield = false; let isCrit = false
+  let totalBonusHp = 0
+  const hasHeartsteel = player?.itemIds.includes('3084') === true
+  const attackRange = profile?.attackRange ?? (hero.roles.some(role => ['tank', 'fighter', 'assassin'].includes(role)) ? 175 : 550)
   for (const id of player?.itemIds ?? []) {
     const item = bundle.items[id]
     if (!item) continue
     const c = itemConstraint(bundle, id)
+    totalBonusHp += c.hp ?? 0
     hasAntiHeal ||= c.hasAntiHeal === true || ANTI_HEAL.has(id)
     hasAntiShield ||= ANTI_SHIELD.has(id)
     if (item.types.includes('Boots')) continue
@@ -74,7 +82,8 @@ export function playerCombatProfile(bundle: SeedBundle, hero: HeroMeta, player?:
   } else if (ENCHANTERS.has(hero.id)) style = 'SUPPORT'
   return { heroId: hero.id, name: hero.name, style, magicShare,
     physicalWeight: physicalWeight * (isFed ? 1.5 : 1), magicWeight: magicWeight * (isFed ? 1.5 : 1),
-    armorStacker, mrStacker, healthStacker, hasAntiHeal, hasAntiShield, isFed,
+    armorStacker, mrStacker, healthStacker: healthStacker || hasHeartsteel || totalBonusHp >= 800,
+    attackRange, isShortRange: hero.id !== '10' && attackRange <= 350, hasHeartsteel, hasAntiHeal, hasAntiShield, isFed,
     hasEngage: ENGAGE.has(hero.id) && (style === 'TANK' || style === 'AD' || style === 'MIXED'),
     isHealer: profile?.isHeavyHealer === true || HEALERS.has(hero.id),
     isShielder: profile?.isHeavyShielder === true || SHIELDERS.has(hero.id),

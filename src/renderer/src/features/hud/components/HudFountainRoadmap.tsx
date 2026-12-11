@@ -3,6 +3,7 @@ import type { AugmentMeta, GameLiveState, ItemMeta, OverlayOpacityMode, Tactical
 import { resolveFountainSurface } from '../hudConstants'
 import { HudFountainBuyNowRow } from './HudFountainBuyNowRow'
 import { HudPickedAugmentsStrip } from './HudPickedAugmentsStrip'
+import { HudAugmentModeButtons } from './HudAugmentModeButtons'
 import { shopItemSearchLabel } from '@shared/shopSearch'
 
 interface HudFountainRoadmapProps {
@@ -38,6 +39,13 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
         <span className="font-semibold text-[#5CF2E5]">{advice.route.title}</span>
         <span className="text-[#94A3B8]">装备与阵容参考</span>
       </div>
+      <HudAugmentModeButtons mode={advice.augmentPreferenceMode ?? 'balanced'} />
+      {advice.route.pivotSuggestion && <div className="text-[10px] text-amber-200">
+        <button type="button" disabled={changingRoute} title={advice.route.pivotSuggestion.reason}
+          className="rounded border border-amber-300/50 px-2 py-1 cursor-pointer"
+          onClick={() => void setRoute(advice.route.pivotSuggestion!.routeId)}>{advice.route.pivotSuggestion.title}</button>
+        {routeError && <span role="alert">{routeError}</span>}
+      </div>}
       <HudFountainBuyNowRow advice={advice} items={items} />
       {advice.anvilFocus?.highlightInFountain && <div data-hud-role="stat-anvil-focus"
         className="min-w-0 rounded border border-[#C8AA6E]/45 bg-[#332A16]/70 px-2 py-1 text-[10px] text-[#E2C992]">
@@ -60,6 +68,9 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
       </div>}
       <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-[9px] text-[#AEBCD0]" title={advice.threatRadar.damageEstimateBasis}>
         <span>敌方 {Math.round(advice.threatRadar.enemyApRatio * 100)}% 法伤估计 · {advice.threatRadar.enemyTankCount}前排</span>
+        {advice.threatRadar.meleeBrawlLobby && <span className="text-amber-200">短手肉搏局</span>}
+        {advice.threatRadar.heavyPokeLobby && <span className="text-sky-200">长手消耗局</span>}
+        {(advice.threatRadar.enemyHeartsteelCount ?? 0) > 0 && <span>敌{advice.threatRadar.enemyHeartsteelCount}心之钢</span>}
         {(advice.threatRadar.enemyArmorStackers ?? 0) > 0 && <span>{advice.threatRadar.enemyArmorStackers}堆甲</span>}
         {(advice.threatRadar.enemyMrStackers ?? 0) > 0 && <span>{advice.threatRadar.enemyMrStackers}堆魔抗</span>}
         {(advice.threatRadar.enemyHealthStackers ?? 0) > 0 && <span>{advice.threatRadar.enemyHealthStackers}堆血</span>}

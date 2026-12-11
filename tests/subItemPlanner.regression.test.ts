@@ -10,7 +10,7 @@ function addItem(bundle: SeedBundle, id: string, name: string, totalGold: number
   bundle.items[id] = { id, name, iconUrl: '', category: 'other', types: [], totalGold, brief: '', fullDesc: '' }
 }
 
-function recipeBundle(): SeedBundle {
+function recipeBundle(onlyTarget?: string): SeedBundle {
   const bundle = readSeedBundle()
   const fixtureItems: Array<[string, string, number]> = [
     ['1058', '无用大棒', 1200], ['3089', '灭世者死亡之帽', 3500],
@@ -25,6 +25,13 @@ function recipeBundle(): SeedBundle {
     '3031': { from: ['1038', '1037', '1018', '1018'], totalGold: 3400, baseGold: 25 },
     '3044': { from: ['1036', '1028'], totalGold: 1100, baseGold: 350 },
     '3078': { from: ['3044', '3053'], totalGold: 3000, baseGold: 1000 }
+  }
+  // Recipe/availability integration tests isolate their target from global equipment ranking.
+  if (onlyTarget) {
+    bundle.items = Object.fromEntries(Object.entries(bundle.items).filter(([id, item]) => id === onlyTarget || item.totalGold < 2000))
+    bundle.heroBuildPaths = {}
+    bundle.heroItems['22'] = [[onlyTarget, 1000, 500]]
+    bundle.coreBuilds['22'] = []
   }
   return bundle
 }
@@ -129,7 +136,7 @@ describe('pure multiset item recipe planning', () => {
     { gold: 1450, remaining: 1075, canComplete: false, components: [['1038', 1300]] },
     { gold: 2700, remaining: 0, canComplete: true, components: [] }
   ])('keeps alive shopping preview correct at $gold gold without a purchase-ready target', ({ gold, remaining, canComplete, components }) => {
-    const bundle = recipeBundle()
+    const bundle = recipeBundle('3031')
     const state = makeGameState({ connectionMode: 'live-in-game', myHeroId: '22', isDead: false,
       currentItemIds: ['1037'], currentGold: gold })
     const guide = {
@@ -153,7 +160,7 @@ describe('pure multiset item recipe planning', () => {
   })
 
   it.each([false, true])('suppresses shopping previews during augment selection when isDead=%s', (isDead) => {
-    const bundle = recipeBundle()
+    const bundle = recipeBundle('3031')
     const state = makeGameState({ connectionMode: 'live-in-game', myHeroId: '22', isDead,
       currentItemIds: ['1037'], currentGold: 1450,
       augmentSelection: { phase: 'offered', milestone: 3, offerId: 'review-selection', candidateIds: ['1048'] }

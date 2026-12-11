@@ -2,8 +2,7 @@ import { planDynamicItems } from './dynamicItemPlanner'
 import { buildHeroDetailGuide } from '../data/synergyEngine'
 import { shoppingAvailability } from '@shared/augmentSelection'
 import { modeRestriction } from '@shared/gameMode'
-import { itemFitsStyle, selectBoundFirstItem } from '../data/boundItemSelection'
-import { availableBuildStyles, routeId, ROUTE_LABELS } from './buildProfiles'
+import { buildRouteOptions } from './buildRouteOptions'
 import type {
   DynamicBuildStep,
   GameLiveState,
@@ -23,7 +22,7 @@ export function computeLocalTacticalAdvice(
   bundle: SeedBundle,
   state: GameLiveState,
   selectedHeroId: string | null,
-  prefs?: Pick<UserPreferences, 'favoriteAugmentIds' | 'blacklistedAugmentIds'>
+  prefs?: Pick<UserPreferences, 'favoriteAugmentIds' | 'blacklistedAugmentIds' | 'augmentPreferenceMode'>
 ): TacticalAdvice {
   const heroId = selectedHeroId || state.myHeroId || Object.keys(bundle.heroes)[0]
   const guide = buildHeroDetailGuide(bundle, heroId)
@@ -38,21 +37,13 @@ export function computeLocalTacticalAdvice(
     immediateNextItem: null, dynamicBuildPlan: [], situationalCandidates: [], rerollAdvice: null,
     counterItemIds: [], nextAugmentFocus: restriction, playstyleTips: [restriction]
   }
-  const availableArchetypes = [...(myHero ? availableBuildStyles(myHero, bundle).map((style) => ({
-    id: routeId(myHero.id, style), title: ROUTE_LABELS[style], badge: '机制路线',
-    itemPivotTip: '手动锁定后统一装备、鞋子、铁砧与海克斯适配；未验证组合胜率'
-  })) : []), ...(guide?.archetypes || []).map((a) => ({
-    id: a.id,
-    title: a.title,
-    badge: a.badge,
-    itemPivotTip: a.itemPivotTip
-  }))]
+  const availableArchetypes = buildRouteOptions(bundle, myHero, guide)
   const activeArchetype =
     guide?.archetypes.find((a) => a.id === state.selectedArchetypeId) || null
 
   const { recommendedShoe, dynamicBuildPlan, immediateNextItem, fountainShopping, counterItemIds } = planDynamicItems(bundle, state, guide, ctx)
 
-  const scoringOptions = { activeArchetype,
+  const scoringOptions = { augmentPreferenceMode: prefs?.augmentPreferenceMode,
     favoriteAugmentIds: prefs?.favoriteAugmentIds,
     blacklistedAugmentIds: prefs?.blacklistedAugmentIds }
   const rawSituationalCandidates = evaluateSituationalAugments(
@@ -76,7 +67,8 @@ export function computeLocalTacticalAdvice(
     bundle,
     state.pickedAugmentIds,
     rawSituationalCandidates,
-    referenceCandidates
+    referenceCandidates,
+    prefs?.augmentPreferenceMode
   )
 
   const headline = activeArchetype
@@ -86,7 +78,7 @@ export function computeLocalTacticalAdvice(
       : fedBossHero
         ? `综合全局 · 留意敌方 ${fedBoss!.kills} 杀【${fedBossHero.name}】威胁`
         : ctx.inferredFromItems && ctx.effectiveStyle === 'AP' && myHero?.damageType === 'TANK'
-          ? '综合全局 · 已识别法强变阵，联动出装与海克斯推荐'
+          ? '综合全局 · 已识别法强变阵，后续装备按法术方向补齐'
           : state.pickedAugmentIds.length > 0
             ? '综合全局 · 联动已出装备、海克斯与敌我阵容动态推演'
             : '综合全局 · 联动已出装备与敌我阵容动态推演'
@@ -103,6 +95,7 @@ export function computeLocalTacticalAdvice(
   const anvilFocus = computeStatAnvilFocus(ctx, { bundle, state, pendingItems: dynamicBuildPlan })
 
   return {
+    augmentPreferenceMode: prefs?.augmentPreferenceMode ?? 'balanced',
     route,
     shopping,
     headline,

@@ -77,13 +77,15 @@ describe('dynamic item scoring regression fixes', () => {
       const context = analyzeMatchContext(bundle, state, '22')
       context.route = { ...context.route, source: 'hero-default', itemIds: [] }
       context.effectiveStyle = 'AD_CRIT'
+      context.threatRadar.enemyTankCount = 1 // Neutral matchup: isolate mechanism utility from anti-squishy crit bonuses.
       return scoreDynamicItemPool({ bundle, state, context, style: 'AD_CRIT',
-        candidateIds: [baselineId, mechanicItemId], baselineIds: [baselineId], take: 2 })
+        candidateIds: [baselineId, mechanicItemId], baselineIds: [baselineId, mechanicItemId], take: 2 })
     }
     expect(itemFitsStyle(bundle, baselineId, 'AD_CRIT', true)).toBe(true)
     expect(itemFitsStyle(bundle, mechanicItemId, 'AD_CRIT', true)).toBe(true)
     expect(scoreFirst([])[0]?.itemId).toBe(baselineId)
     expect(scoreFirst([augment.id])[0]?.itemId).toBe(mechanicItemId)
+    expect(scoreFirst([augment.id]).find(row => row.itemId === mechanicItemId)?.weights.augment).toBeGreaterThan(0)
   })
 
   it('forces quest/prismatic items out even when stored seed constraints claim they are purchasable', () => {

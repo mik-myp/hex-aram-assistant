@@ -55,7 +55,7 @@ describe('v0.9.5 CN fusion policy matrix', () => {
       expect(parseSeedBundle(next)).not.toBeNull()
     })
   it('enforces raw row thresholds before weighting and minimum matches before activating', () => {
-    for (const [patch, minimums, minimumMatches] of [['16.23', [5, 30, 20], 10], ['16.22', [40, 40, 40], 100]] as const) {
+    for (const [patch, minimums, minimumMatches] of [['16.23', [5, 30, 20], 10], ['16.22', [40, 40, 40], 50]] as const) {
       const { base, overlay } = scenario(patch, 'high')
       base.heroAugmentItems = {}; base.heroAugmentStages = {}; base.heroAugmentCombos = {}
       overlay.matchesCount = minimumMatches; overlay.playerSamples = minimumMatches * 10
@@ -114,7 +114,7 @@ describe('v0.9.5 CN fusion policy matrix', () => {
       expect(mergeCnOverlayIntoBundle(base, overlay)).toBe(base)
     }
     const { base, overlay } = scenario('16.22')
-    overlay.matchesCount = 99; overlay.playerSamples = 990
+    overlay.matchesCount = 49; overlay.playerSamples = 490
     expect(mergeCnOverlayIntoBundle(base, overlay)).toBe(base)
     const chaos = { ...base, meta: { ...base.meta, mode: 'chaos' } }
     expect(mergeCnOverlayIntoBundle(chaos, scenario().overlay)).toBe(chaos)

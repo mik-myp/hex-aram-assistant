@@ -12,7 +12,7 @@ const sections: Array<keyof OverlayData> = ['heroes', 'heroAugments', 'heroAugme
 
 /** Keep a single hero in memory; assemble the wire contract from bounded on-disk fragments. */
 export async function writeOverlay(path: string, meta: OverlayMetadata, chunks: AsyncIterable<OverlayData>,
-  cancelled: () => boolean): Promise<void> {
+  cancelled: () => boolean): Promise<OverlaySummary> {
   const summaryPath = join(dirname(path), 'summary.json')
   const summary: OverlaySummary = { ...meta, coveredHeroes: 0, qualifiedAugmentStages: 0,
     qualifiedAugmentCombos: 0, qualifiedAugmentItems: 0 }
@@ -60,12 +60,28 @@ export async function writeOverlay(path: string, meta: OverlayMetadata, chunks: 
     await rename(`${path}.tmp`, path)
     await rename(`${summaryPath}.gz.tmp`, `${summaryPath}.gz`)
     await rename(`${summaryPath}.tmp`, summaryPath)
+    return summary
   } finally {
     await output?.close()
     await Promise.all([...handles.values()].map(handle => handle.close()))
     await rm(temporary, { recursive: true, force: true })
     await Promise.all([path, summaryPath].flatMap(file => [file + '.tmp', file + '.gz.tmp'])
       .map(file => rm(file, { force: true })))
+  }
+}
+
+export async function writeIndex(path: string, index: { schemaVersion: 1; generatedAt: string; activePatch: string;
+  latestPatch: string; totalMatchesCount: number; patches: Array<Omit<OverlaySummary, 'schemaVersion'>> },
+  cancelled: () => boolean): Promise<void> {
+  const bytes = Buffer.from(JSON.stringify(index))
+  try {
+    await writeFile(`${path}.tmp`, bytes, { mode: 0o600 })
+    await writeFile(`${path}.gz.tmp`, gzipSync(bytes), { mode: 0o600 })
+    if (cancelled()) throw new Error('Aggregation cancelled')
+    await rename(`${path}.gz.tmp`, `${path}.gz`)
+    await rename(`${path}.tmp`, path)
+  } finally {
+    await Promise.all(['.tmp', '.gz.tmp'].map(suffix => rm(`${path}${suffix}`, { force: true })))
   }
 }
 

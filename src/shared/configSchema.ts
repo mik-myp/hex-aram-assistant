@@ -19,6 +19,7 @@ const VALID_OCR_MODE = new Set<OcrEngineMode>(['auto', 'tesseract'])
 
 export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   schemaVersion: CURRENT_CONFIG_SCHEMA_VERSION,
+  augmentPreferenceMode: 'balanced',
   uiFontScale: 'comfortable',
   preferredRoles: [],
   favoriteHeroIds: [],
@@ -158,6 +159,8 @@ export function sanitizeUserPreferences(raw: unknown): UserPreferences {
   return {
     schemaVersion: CURRENT_CONFIG_SCHEMA_VERSION,
     uiFontScale,
+    augmentPreferenceMode: src.augmentPreferenceMode === 'fun' || src.augmentPreferenceMode === 'winrate'
+      ? src.augmentPreferenceMode : 'balanced',
     preferredRoles,
     favoriteHeroIds,
     favoriteAugmentIds,

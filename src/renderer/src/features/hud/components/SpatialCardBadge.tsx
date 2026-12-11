@@ -124,6 +124,11 @@ export const SpatialCardBadge: React.FC<SpatialCardBadgeProps> = ({
         </div>
       </div>
 
+      {ev.funSignal && <div title={ev.funSignal.reason}
+        className="truncate rounded bg-amber-500/15 px-1 text-[11px] font-semibold text-amber-300">{ev.funSignal.label}</div>}
+      {ev.routeFitTag && <div className="truncate text-[10px] text-[#AEBCD0]">{ev.routeFitTag} · 机制提示</div>}
+      {!ev.excluded && ev.baselineScore !== undefined && Math.abs(ev.rankingScore - ev.baselineScore) >= 0.8 &&
+        <div className="text-[10px] text-[#AEBCD0] tabular-nums">基准{ev.baselineScore.toFixed(1)} · 局势{ev.ruleAdjustment >= 0 ? '+' : ''}{ev.ruleAdjustment.toFixed(1)}</div>}
       {ev.actionDirective && <div className={`truncate text-[11px] font-semibold ${isTrap ? 'text-rose-200' : 'text-[#5CF2E5]'}`}>
         {ev.actionDirective}
       </div>}

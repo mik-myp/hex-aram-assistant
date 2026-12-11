@@ -34,9 +34,9 @@ describe('calibrated scoring and crown gates', () => {
     expect(rows.find(row => row.isRecommendedPick)?.augmentId).toBe('1048')
     expect(rows.find(row => row.augmentId === '1048')?.rarityRank?.total).toBeGreaterThan(0)
   })
-  it('uses reference-only semantics when the whole offer has fewer than 1000 observations', () => {
+  it('uses reference-only semantics when the whole offer has fewer than 200 observations', () => {
     const { bundle, evaluate } = setup()
-    bundle.heroAugments['22'] = [['1048', 900, 540, 1], ['1205', 500, 300, 1]]
+    bundle.heroAugments['22'] = [['1048', 199, 119, 1], ['1205', 100, 60, 1]]
     expect(evaluate(['1048', '1205']).every(row => !row.isRecommendedPick && row.referenceOnly)).toBe(true)
   })
   it('clamps orthogonal rules and fixes hard conflicts at exactly minus twenty', () => {
@@ -45,7 +45,7 @@ describe('calibrated scoring and crown gates', () => {
     state.currentItemIds = ['3089']
     state.currentLevel = 3
     for (const row of evaluate()) {
-      expect(row.ruleAdjustment).toBeLessThanOrEqual(4.5)
+      expect(row.ruleAdjustment).toBeLessThanOrEqual(2.6)
       expect(row.ruleAdjustment).toBeGreaterThanOrEqual(-6)
       expect(row.adjustmentBuckets?.combo ?? 0).toBeLessThanOrEqual(2.8)
       expect(row.adjustmentBuckets?.route ?? 0).toBeLessThanOrEqual(1.8)

@@ -1,3 +1,4 @@
+import { stubLegacyCnFetch } from './helpers/legacyCnServer'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -23,7 +24,7 @@ async function setup() {
 describe('background overlay cache, startup and consent boundaries', () => {
   it('starts from seeds and silently tolerates unreachable and timed-out overlays', async () => {
     const s = await setup()
-    vi.stubGlobal('fetch', vi.fn(async () => { throw new DOMException('Timed out', 'TimeoutError') }))
+    stubLegacyCnFetch( vi.fn(async () => { throw new DOMException('Timed out', 'TimeoutError') }))
     const bundle = await s.service.init()
     await s.service.refreshCnStats()
     expect(Object.keys(bundle.heroes).length).toBeGreaterThan(100)
@@ -35,7 +36,7 @@ describe('background overlay cache, startup and consent boundaries', () => {
     overlay.heroAugments = { '22': [['1048', 100, 80]] }
     await writeFile(join(paths.directory, 'cn-overlay.json'), JSON.stringify(overlay))
     await writeFile(join(paths.directory, 'cn-overlay-meta.json'), JSON.stringify({ endpoint: s.prefs.cnStatsEndpoint, etag: '"cached"' }))
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 304 })))
+    stubLegacyCnFetch( vi.fn(async () => new Response(null, { status: 304 })))
     const bundle = await s.service.init(), counts = structuredClone(bundle.heroAugments['22'])
     await s.service.refreshCnStats()
     await s.service.cnPreferencesChanged()
@@ -50,7 +51,7 @@ describe('background overlay cache, startup and consent boundaries', () => {
     const client = new CnOverlayClient(paths.directory, vi.fn()), fetcher = vi.fn<typeof fetch>()
     fetcher.mockResolvedValueOnce(new Response(JSON.stringify(cnOverlay()), { headers: { ETag: '"first"' } }))
     fetcher.mockResolvedValueOnce(new Response(null, { status: 304 }))
-    vi.stubGlobal('fetch', fetcher)
+    stubLegacyCnFetch( fetcher)
     expect(await client.refresh('https://stats.example.com', () => true, false, true)).toBe(true)
     expect(await client.refresh('https://stats.example.com', () => true, false, true)).toBe(false)
     expect(fetcher.mock.calls[1][1]?.headers).toEqual({ 'If-None-Match': '"first"' })
@@ -65,7 +66,7 @@ describe('background overlay cache, startup and consent boundaries', () => {
   })
   it('classifies DNS failures without logging host or other request details', async () => {
     const s = await setup(), client = new CnOverlayClient(paths.directory, reason => s.log(reason))
-    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('getaddrinfo ENOTFOUND private.example') }))
+    stubLegacyCnFetch( vi.fn(async () => { throw new Error('getaddrinfo ENOTFOUND private.example') }))
     expect(await client.refresh(s.prefs.cnStatsEndpoint, () => true, false, true)).toBe(false)
     expect(s.log).toHaveBeenCalledWith('dns')
     expect(JSON.stringify(s.log.mock.calls)).not.toContain('private.example')
@@ -79,7 +80,7 @@ describe('background overlay cache, startup and consent boundaries', () => {
     incoming.heroes = {}; incoming.heroAugments = {}; incoming.heroItems = {}; incoming.heroBoots = {}
     const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(JSON.stringify(previous), { headers: { ETag: '"old"' } }))
       .mockResolvedValueOnce(new Response(JSON.stringify(incoming), { headers: { ETag: '"new-nine"' } }))
-    vi.stubGlobal('fetch', fetcher)
+    stubLegacyCnFetch( fetcher)
     expect(await client.refresh('https://stats.example.com', () => true, false, true)).toBe(true)
     expect(await client.refresh('https://stats.example.com', () => true, false, true)).toBe(false)
     expect(client.overlay?.patch).toBe('16.23')
@@ -97,7 +98,7 @@ describe('background overlay cache, startup and consent boundaries', () => {
     vi.setSystemTime(new Date('2026-12-05T00:00:00Z'))
     const fetcher = vi.fn<typeof fetch>().mockRejectedValueOnce(new Error('temporary failure'))
       .mockResolvedValueOnce(new Response(null, { status: 304 }))
-    vi.stubGlobal('fetch', fetcher)
+    stubLegacyCnFetch( fetcher)
     expect(await client.refresh(s.prefs.cnStatsEndpoint, () => true, false)).toBe(false)
     await vi.advanceTimersByTimeAsync(299_999)
     expect(await client.refresh(s.prefs.cnStatsEndpoint, () => true, false)).toBe(false)
@@ -120,7 +121,7 @@ describe('background overlay cache, startup and consent boundaries', () => {
     const fetcher = vi.fn<typeof fetch>((_input, init) => new Promise((_resolve, reject) => {
       init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true })
     }))
-    vi.stubGlobal('fetch', fetcher)
+    stubLegacyCnFetch( fetcher)
     const sync = s.service.checkAndSync()
     await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1))
     s.block()

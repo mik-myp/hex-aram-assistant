@@ -3,6 +3,11 @@ import { smoothWinRate } from '@shared/statistics'
 import { itemFitsStyle } from '../data/boundItemSelection'
 import { canRecommendItem, type ItemRecommendationState } from './itemConstraints'
 
+export function hasConfidentHeroItem(bundle: SeedBundle, heroId: string, itemId: string): boolean {
+  const row = bundle.heroItems[heroId]?.find(row => row[0] === itemId)
+  return Boolean(row && row[1] > 0 && (row[1] >= 300 || row[1] >= (bundle.heroes[heroId]?.games ?? Infinity) * 0.04))
+}
+
 export function selectPrimaryBuildPath(bundle: SeedBundle, hero: { id: string }, style: EffectiveBuildStyle) {
   const state = { myHeroId: hero.id, currentItemIds: [], pickedAugmentIds: [] }
   return [...(bundle.heroBuildPaths?.[hero.id] ?? [])].filter(path => path.style === style &&
@@ -27,7 +32,8 @@ export function buildLegalItemPool(
     !item.types.includes('Boots') && itemFitsStyle(bundle, item.id, style, true)).map(item => item.id)
   const candidates = [...new Set([...requiredItemIds, ...contextualItemIds, ...observed, ...shop])]
   return candidates.filter(id => canRecommendItem(bundle, state, id) &&
-    (requiredItemIds.includes(id) || contextualItemIds.includes(id) || itemFitsStyle(bundle, id, style, true)))
+    (requiredItemIds.includes(id) || contextualItemIds.includes(id) ||
+      heroId && hasConfidentHeroItem(bundle, heroId, id) || itemFitsStyle(bundle, id, style, true)))
 }
 
 /** Shared ranking for independent hero-item observations, not a joint build win rate. */

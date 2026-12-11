@@ -1,20 +1,22 @@
-import type { ArchetypeCard, AugmentMeta, GameLiveState, SeedBundle } from '@shared/types'
+import type { ArchetypeCard, AugmentPreferenceMode, AugmentMeta, GameLiveState, SeedBundle } from '@shared/types'
 import { evaluateSpecialConflicts, findGoldenAugmentCombo } from './augmentCombos'
 import type { GlobalMatchContext } from './matchContext'
-import { completedItemIds } from './itemConstraints'
+import { evaluateAugmentFunSignal } from './augmentFunSignals'
 import { smoothWinRate } from '../data/synergyEngine'
 import { classifyCardTraits, type ScoreBucket, type ScoreFactor } from './augmentTraits'
 const clamp = (n: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, n))
 
 export function scoreFactors(bundle: SeedBundle, state: GameLiveState, ctx: GlobalMatchContext, meta: AugmentMeta,
-  baseline: number, hasStage: boolean, activeArchetype?: ArchetypeCard | null, preference?: 'favorite' | 'blacklisted') {
+  baseline: number, hasStage: boolean, _activeArchetype?: ArchetypeCard | null, preference?: 'favorite' | 'blacklisted',
+  mode: AugmentPreferenceMode = 'balanced') {
   const tags = [...new Set([...meta.tags, ...bundle.augmentEffects?.[meta.id]?.synergyTags ?? []])]
   const traits = classifyCardTraits(meta, tags)
   const factors: ScoreFactor[] = []
   const add = (bucket: ScoreBucket, deltaPoints: number, reason: string, tag?: string, priority = 50): void => {
     factors.push({ bucket, deltaPoints, reason, tag, priority })
   }
-  const conflict = ctx.myHero && evaluateSpecialConflicts(ctx.pickedMetas, meta, ctx.myHero, ctx.isManalessHero)
+  const hasHardCc = ctx.myHero ? bundle.heroCombatProfiles?.[ctx.myHero.id]?.hasHardCc : undefined
+  const conflict = ctx.myHero && evaluateSpecialConflicts(ctx.pickedMetas, meta, ctx.myHero, ctx.isManalessHero, hasHardCc)
   if (conflict) add(conflict.hardConflict ? 'conflict' : 'conflict', conflict.penaltyPoints, conflict.reason, conflict.tag, 100)
   let comboName: string | undefined
   let comboPartnerName: string | undefined
@@ -35,27 +37,25 @@ export function scoreFactors(bundle: SeedBundle, state: GameLiveState, ctx: Glob
     if (golden) {
       comboName = golden.comboName
       comboPartnerName = golden.partnerName
-      add('combo', golden.bonusPoints, `${golden.reason}；机制推断，非联合胜率`, `⚡ ${comboName}`, 80)
-    } else if (ctx.pickedMetas.some(p => p.tags.some(tag => tag !== 'general' && tags.includes(tag)))) {
-      add('combo', 1, '与已选海克斯同机制标签，尚无联合观测', '同系机制联动', 45)
     }
   }
-  const fits = ctx.effectiveStyle === 'TANK' ? traits.isTankCard : ctx.effectiveStyle === 'AP' ? traits.isApFriendly
-    : ctx.effectiveStyle === 'SUPPORT' ? tags.some(tag => ['heal', 'shield', 'haste'].includes(tag))
-      : ctx.effectiveStyle === 'AD_CASTER' ? tags.includes('haste') : traits.isAdFriendly
-  if (completedItemIds(bundle, state.currentItemIds).length > 0 || ctx.route.source === 'augments' || ctx.route.source === 'manual') {
-    if (fits) add('route', 1.6, `贴合【${ctx.route.title}】与当前投入（机制规则）`, '契合当前路线', 59)
-    if (ctx.builtTankCount >= 2 && traits.isFragilePenalty) add('route', -2.5, '减生命机制背离已有坦克投入', '与肉装背离', 65)
-    if (activeArchetype?.coreAugmentIds.includes(meta.id)) add('route', 1.2, `所选流派【${activeArchetype.title}】核心机制`, '契合所选流派', 60)
+  const fun = evaluateAugmentFunSignal(bundle, state, ctx, meta)
+  if (ctx.builtTankCount >= 2 && traits.isFragilePenalty) {
+    add('route', -1.2, '减生命机制背离已有坦克投入', '与肉装背离', 65)
   }
   if (preference === 'favorite') add('route', 0.8, '个人心愿单偏好', undefined, 30)
   if (preference === 'blacklisted') add('route', -2.5, '个人避坑名单', '⊘ 个人避坑名单', 90)
   if (!hasStage && traits.isScalingQuest) {
     if (state.currentLevel < 7) add('timing', 1.2, '早期有更多时间完成成长或任务；机制参考', '前期成长空间', 48)
-    if (state.currentLevel >= 15) add('timing', -1.5, '本轮剩余成长时间有限；机制参考', '后期慢热风险', 58)
+    if (state.currentLevel >= 14) add('timing', -1.5, '本轮剩余成长时间有限；机制参考', '后期慢热风险', 58)
   }
   const radar = ctx.threatRadar
-  if (radar.enemyTankCount >= 2 && traits.isTankBuster) add('team', 1.5, `针对敌方 ${radar.enemyTankCount} 名前排`, '🎯 敌方前排·融前排', 68)
+  if ((radar.enemyTankCount >= 2 || (radar.enemyHealthStackers ?? 0) >= 2) && traits.isTankBuster) {
+    const reason = radar.enemyTankCount >= 2
+      ? `针对敌方 ${radar.enemyTankCount} 名前排`
+      : `针对敌方 ${radar.enemyHealthStackers} 名高血量目标`
+    add('team', 1.5, reason, '🎯 敌方前排·融血牛', 68)
+  }
   if (radar.enemyDiveThreat >= 2) {
     if (traits.isFragilePenalty) add('team', -2, `敌 ${radar.enemyDiveThreat} 名突进，减血加剧生存风险`, `⚠️ 敌${radar.enemyDiveThreat}突脸慎选`, 85)
     else if (traits.isAntiDive) add('team', 1.2, `防敌方 ${radar.enemyDiveThreat} 名突进`, '防突脸容错', 65)
@@ -92,9 +92,21 @@ export function scoreFactors(bundle: SeedBundle, state: GameLiveState, ctx: Glob
   for (const factor of factors) buckets[factor.bucket] += factor.deltaPoints
   buckets.combo = clamp(buckets.combo, -2, 2.8)
   buckets.route = clamp(buckets.route, -2.5, 1.8)
-  buckets.team = clamp(buckets.team, -2, 2)
-  buckets.timing = clamp(buckets.timing, -1.5, 1.2)
+  buckets.team = clamp(buckets.team, -1.2, 1.2)
+  buckets.timing = clamp(buckets.timing, -1.2, 1)
   buckets.conflict = clamp(buckets.conflict, -6, 0)
-  return { hasConflict: Boolean(conflict?.hardConflict), comboName, comboPartnerName, factors: factors.sort((a, b) => b.priority - a.priority), buckets,
-    adjustment: conflict?.hardConflict ? -20 : clamp(Object.values(buckets).reduce((a, b) => a + b, 0), -6, 4.5) }
+  const funBonus = mode === 'fun' ? fun.signal?.bonusPoints ?? 0 : mode === 'balanced' ? fun.balancedBonus : 0
+  const contextual = mode === 'winrate' ? (buckets.team + buckets.timing) * 0.2 : buckets.team + buckets.timing
+  const nonConflict = clamp(buckets.combo + (mode === 'winrate' ? 0 : buckets.route) + contextual + funBonus,
+    mode === 'winrate' ? -1.8 : -2.5, mode === 'fun' ? 3.8 : mode === 'winrate' ? 2 : 2.6)
+  // Publish actual contributions, including the global cap, so their sum is the displayed delta.
+  const contributions = conflict?.hardConflict
+    ? { combo: 0, route: 0, team: 0, timing: 0, conflict: -20, fun: 0, cap: 0 }
+    : { ...buckets, route: mode === 'winrate' ? 0 : buckets.route,
+      team: buckets.team * (mode === 'winrate' ? 0.2 : 1), timing: buckets.timing * (mode === 'winrate' ? 0.2 : 1),
+      fun: funBonus, cap: nonConflict - buckets.combo - (mode === 'winrate' ? 0 : buckets.route) - contextual - funBonus }
+  return { hasConflict: Boolean(conflict?.hardConflict), comboName, comboPartnerName,
+    funSignal: fun.signal, routeFitTag: fun.routeFitTag,
+    factors: factors.sort((a, b) => b.priority - a.priority), buckets: contributions,
+    adjustment: conflict?.hardConflict ? -20 : buckets.conflict + nonConflict }
 }

@@ -188,7 +188,8 @@ export function evaluateSpecialConflicts(
   pickedMetas: AugmentMeta[],
   candidateMeta: AugmentMeta,
   hero: HeroMeta,
-  isManalessHero: boolean
+  isManalessHero: boolean,
+  hasHardCc?: boolean
 ): SpecialConflictHit | null {
   const text = `${candidateMeta.name} ${candidateMeta.desc}`
   const hasBackToBasics = pickedMetas.some((m) => m.name.includes('回归基本功'))
@@ -239,6 +240,15 @@ export function evaluateSpecialConflicts(
       penaltyPoints: -5,
       tag: '⚠️ 无蓝条词条浪费',
       reason: `${hero.name}无蓝条，法力类海克斯收益极低`
+    }
+  }
+
+  if (hasHardCc === false && /巨像的勇气|冰川增幅/.test(candidateMeta.name)) {
+    return {
+      hardConflict: false,
+      penaltyPoints: -3.5,
+      tag: '⚠️ 缺少硬控难触发',
+      reason: `${hero.name}缺少硬控，定身触发类海克斯收益极低`
     }
   }
 

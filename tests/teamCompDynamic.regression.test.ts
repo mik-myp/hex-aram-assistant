@@ -22,7 +22,7 @@ describe('live ten-player context and dynamic counter planner', () => {
     const softConflict = scoreFactors(bundle, state, { ...ctx, isManalessHero: true,
       effectiveStyle: 'AD_CRIT', route: { ...ctx.route, source: 'manual' } },
       candidate('法力回复', ['onhit'], '获得法力回复'), 50, false)
-    expect(softConflict.buckets).toMatchObject({ conflict: -5, route: 1.6 })
+    expect(softConflict.buckets).toMatchObject({ conflict: -5, route: 0 })
 
     const teamCases: Array<{ card: AugmentMeta; configure: (context: GlobalMatchContext) => void; tag: string; points: number }> = [
       { card: candidate('护盾续航', ['shield']), configure: context => { context.team.allyHasStrongEnchanter = true }, tag: '🤝 联动软辅续航', points: 0.8 },
@@ -42,8 +42,8 @@ describe('live ten-player context and dynamic counter planner', () => {
       row.configure(context)
       const result = scoreFactors(bundle, state, context, row.card, 50, false)
       expect(result.factors.find(factor => factor.tag === row.tag)?.deltaPoints).toBe(row.points)
-      expect(result.buckets.team).toBeLessThanOrEqual(2)
-      expect(result.buckets.team).toBeGreaterThanOrEqual(-2)
+      expect(result.buckets.team).toBeLessThanOrEqual(1.2)
+      expect(result.buckets.team).toBeGreaterThanOrEqual(-1.2)
     }
   })
 

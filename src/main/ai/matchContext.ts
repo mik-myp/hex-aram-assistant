@@ -1,5 +1,6 @@
 import { analyzeTeamComposition } from './teamCompAnalyzer'
 import { inferBuildRoute, inferItemCommitment } from './playstyleEngine'
+import { analyzeLobbyTempo } from './lobbyTempoAnalyzer'
 import type { BuildRouteDecision, EffectiveBuildStyle } from '@shared/types'
 import type {
   AugmentMeta,
@@ -40,6 +41,10 @@ export type GamePhase = 'early' | 'mid' | 'late'
 
 export interface GlobalMatchContext {
   team: ReturnType<typeof analyzeTeamComposition>
+  selfShortRange: boolean
+  selfHpStackEligible: boolean
+  meleeBrawlLobby: boolean
+  heavyPokeLobby: boolean
   myHero: HeroMeta | undefined
   allies: HeroMeta[]
   otherAllies: HeroMeta[]
@@ -99,6 +104,7 @@ export function analyzeMatchContext(
 
   const route = inferBuildRoute(bundle, state, myHero || Object.values(bundle.heroes)[0])
   const team = analyzeTeamComposition(bundle, state, heroId, route.style)
+  const tempo = analyzeLobbyTempo(bundle, state, myHero, team.allies, team.enemies)
   const { allyApCount, allyAdCount, allyTankCount, allyHasNoTank } = team
   const enemyPokeThreat = team.enemies.filter(p => p.isPoke).length
   const enemyShieldThreat = team.enemies.filter(p => p.isShielder).length
@@ -111,6 +117,9 @@ export function analyzeMatchContext(
   const allyDamageWarning = team.allies.length < 4 ? null : allyApCount >= 4 ? '我方 4+ AP 偏法伤'
     : allyAdCount >= 4 ? '我方纯物理菜刀队' : allyTankCount === 0 ? '我方无坦克前排' : null
   const threatRadar: ThreatRadar = {
+    enemyShortRangeCount: tempo.enemyShortRangeCount, totalShortRangeCount: tempo.totalShortRangeCount,
+    enemyHeartsteelCount: tempo.enemyHeartsteelCount, meleeBrawlLobby: tempo.meleeBrawlLobby,
+    heavyPokeLobby: tempo.heavyPokeLobby,
     enemyAdRatio: 1 - team.magicShare, enemyApRatio: team.magicShare,
     damageEstimateBasis: '英雄物法占比先验 + 实时装备金币估算，非实测伤害',
     enemyTankCount: team.enemies.filter(p => p.style === 'TANK').length,
@@ -133,6 +142,8 @@ export function analyzeMatchContext(
   const gamePhase: GamePhase = level <= 6 ? 'early' : level <= 10 ? 'mid' : 'late'
 
   return {
+    selfShortRange: tempo.selfShortRange, selfHpStackEligible: tempo.selfHpStackEligible,
+    meleeBrawlLobby: tempo.meleeBrawlLobby, heavyPokeLobby: tempo.heavyPokeLobby,
     team, myHero,
     allies,
     otherAllies,

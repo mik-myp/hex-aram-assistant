@@ -24,19 +24,20 @@ describe('augment-first playstyle recommendations', () => {
     const state = makeGameState({ myHeroId: heroId, pickedAugmentIds: ['1205', '1030'] })
     const advice = computeLocalTacticalAdvice(bundle, state, heroId)
     expect(advice.route.style).toBe('AP')
-    expect(advice.route.source).toBe('augments')
+    expect(advice.route.source).toBe('transformation')
     expect(advice.dynamicBuildPlan.some((s) => s.itemId === '3084')).toBe(false)
     expect(advice.anvilFocus?.primary).toContain('法术强度')
   })
 
-  it('keeps the tank default with only generic haste and respects existing complete tank items', () => {
+  it('keeps generic haste neutral but lets a confirmed conversion change future items after tank investment', () => {
     const bundle = readSeedBundle()
     const state = makeGameState({ myHeroId: '12', pickedAugmentIds: ['2087'] })
     expect(analyzeMatchContext(bundle, state, '12').effectiveStyle).toBe('TANK')
     const advice = computeLocalTacticalAdvice(bundle, {
       ...state, pickedAugmentIds: ['1205', '1030'], currentItemIds: ['3084', '2502']
     }, '12')
-    expect(advice.route.style).toBe('TANK')
+    expect(advice.route.style).toBe('AP')
+    expect(advice.dynamicBuildPlan.filter(step => step.owned).map(step => step.itemId)).toEqual(['3084', '2502'])
     expect(advice.route.warning).toContain('转型')
   })
 
@@ -50,7 +51,7 @@ describe('augment-first playstyle recommendations', () => {
     expect(advice.situationalCandidates[0].routePreview?.itemIds).toEqual([])
   })
 
-  it('uses the manually locked route for items, shoes, scoring context and anvils', () => {
+  it('uses the manually locked route for items, shoes, planning context and anvils', () => {
     const bundle = readSeedBundle()
     const state = makeGameState({ myHeroId: '12', selectedArchetypeId: '12-route-ap',
       allyHeroIds: ['12', '22', '110', '81'] })
@@ -95,21 +96,23 @@ describe('augment-first playstyle recommendations', () => {
       pickedAugmentIds: ['1205'], currentItemIds: ['1028'], currentGold: 10000, isDead: false,
       augmentSelection: { phase: 'confirmed', milestone: 3, offerId: 'confirmed', candidateIds: [] } })
     const advice = computeLocalTacticalAdvice(bundle, state, '12')
-    expect(advice.route.source).toBe('augments')
+    expect(advice.route.source).toBe('transformation')
     expect(advice.shopping.status).toBe('planning')
     expect(advice.immediateNextItem).toBeNull()
     expect(advice.dynamicBuildPlan.every((s) => !s.affordableNow)).toBe(true)
     expect(computeLocalTacticalAdvice(bundle, { ...state, isDead: true }, '12').immediateNextItem).not.toBeNull()
   })
 
-  it('applies the locked route to candidate scoring even when historical single-card stats exist', () => {
+  it('keeps candidate scores independent of a locked route while updating conditional item previews', () => {
     const bundle = readSeedBundle()
     const state = makeGameState({ myHeroId: '12', candidateAugmentIds: ['1030'],
       selectedArchetypeId: '12-route-ap' })
     const ap = computeLocalTacticalAdvice(bundle, state, '12').situationalCandidates[0]
     const tank = computeLocalTacticalAdvice(bundle,
       { ...state, selectedArchetypeId: '12-route-tank' }, '12').situationalCandidates[0]
-    expect(ap.ruleAdjustment).toBeGreaterThan(tank.ruleAdjustment)
+    expect(ap.ruleAdjustment).toBe(tank.ruleAdjustment)
+    expect(ap.rankingScore).toBe(tank.rankingScore)
+    expect(ap.isRecommendedPick).toBe(tank.isRecommendedPick)
     expect(ap.routePreview?.title).toContain('AP')
     expect(tank.routePreview?.title).toContain('坦克')
   })

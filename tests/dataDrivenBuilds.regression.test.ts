@@ -67,10 +67,19 @@ describe('all-hero offline data-driven builds', () => {
     }
   })
 
-  it.each(['54', '53', '12', '5'])('uses high-sample AP alternatives outside the old whitelist for %s in a 4 AD team', heroId => {
+  it.each(['53', '12'])('uses high-sample AP alternatives occupying at least 20% of paths for %s in a 4 AD team', heroId => {
     expect(seed.heroBuildPaths![heroId].some(path => path.style === 'AP' && path.games >= 500)).toBe(true)
     const state = makeGameState({ myHeroId: heroId, allyHeroIds: [heroId, '22', '238', '11', '67'] })
     expect(inferBuildRoute(seed, state, seed.heroes[heroId])).toMatchObject({ style: 'AP', source: 'team' })
+  })
+
+  it.each(['54', '5'])('offers a damage-balance hint without forcing a minority AP route for %s', heroId => {
+    const paths = seed.heroBuildPaths![heroId]
+    expect(paths.filter(path => path.style === 'AP').reduce((n, path) => n + path.games, 0))
+      .toBeLessThan(paths.reduce((n, path) => n + path.games, 0) * 0.2)
+    const route = inferBuildRoute(seed, makeGameState({ myHeroId: heroId, allyHeroIds: [heroId, '22', '238', '11', '67'] }), seed.heroes[heroId])
+    expect(route.source).toBe('hero-default')
+    expect(route.playstyleTip).toContain('手动选择副路线补位')
   })
 
   it('selects the highest-sample actual AD substyle in a 4 AP team and preserves manual/item commitments', () => {
