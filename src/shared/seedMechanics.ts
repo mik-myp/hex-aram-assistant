@@ -5,12 +5,24 @@ const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typ
 const str = (v: unknown): string => typeof v === 'string' ? v : ''
 const num = (v: unknown): number => typeof v === 'number' && Number.isFinite(v) ? Math.max(0, v) : 0
 const ids = (v: unknown): string[] => Array.isArray(v) ? v.map(String) : []
-const EVOLUTIONS: Record<string, string[]> = { '1001': ['3005', '3047', '3008', '3006', '3009', '3010', '3020', '3111', '3117', '3158'], '3004': ['3042'], '3003': ['3040'], '3119': ['3121'], '3006': ['3172'] }
-const GROUPS: Record<string, string[]> = {
-  lastwhisper: ['3035', '3036', '3033', '6694', '3302', '3071', '447118'],
-  voidpen: ['3135', '3137', '8010'], lifeline: ['3156', '3053', '6673', '3040', '3003'],
-  sheen: ['3078', '3100', '6662'], hydra: ['3074', '3748', '6698']
+/** Patch 16.24 deterministic rules, shared by seed generation and cached-bundle fallbacks. */
+export const ITEM_EVOLUTIONS: Readonly<Record<string, readonly string[]>> = {
+  '1001': ['3005', '3047', '3008', '3006', '3009', '3010', '3020', '3111', '3117', '3158'],
+  '3004': ['3042'], '3003': ['3040'], '3119': ['3121'], '3006': ['3172'], '2526': ['2530']
 }
+export const ITEM_EXCLUSIVE_GROUPS: Readonly<Record<string, readonly string[]>> = {
+  sheen: ['3057', '2510', '3078', '3100', '3508', '6662'],
+  hydra: ['3077', '3074', '3748', '6631', '6698'],
+  lifeline: ['3155', '3156', '3053', '6673', '3003', '3040', '2525'],
+  tear: ['3070', '3003', '3040', '3004', '3042', '3119', '3121', '2526', '2530'],
+  immolate: ['6660', '3068', '6664', '223069'],
+  lastwhisper: ['3035', '3036', '3033', '6694', '3302', '3071', '447118'],
+  voidpen: ['4630', '3135', '3137', '8010', '3302'],
+  quicksilver: ['3140', '3139'],
+  guardian: ['2051', '3112', '3177', '3184'],
+  stasis: ['2420', '3157', '228002']
+}
+export const SHEEN_COMPLETE_ITEM_IDS: readonly string[] = ITEM_EXCLUSIVE_GROUPS.sheen.filter(id => id !== '3057')
 const FALLBACK_BOOTS: Record<EffectiveBuildStyle, string[]> = {
   AP: ['3020', '3158'],
   AD_CRIT: ['3006'],
@@ -50,8 +62,8 @@ export function buildSeedMechanics(bundle: Pick<SeedBundle, 'items' | 'heroes' |
     const purchasable = gold.purchasable === true && d.inStore !== false && allowedMap && !d.requiredAlly && !d.requiredChampion && !questOnly
     itemConstraints[id] = {
       purchasable, acquisition: purchasable ? 'shop' : 'quest',
-      evolvesInto: EVOLUTIONS[id],
-      exclusiveGroups: [...Object.entries(GROUPS).filter(([, group]) => group.includes(id)).map(([group]) => group), ...ids(d.groups)],
+      evolvesInto: ITEM_EVOLUTIONS[id] ? [...ITEM_EVOLUTIONS[id]] : undefined,
+      exclusiveGroups: [...Object.entries(ITEM_EXCLUSIVE_GROUPS).filter(([, group]) => group.includes(id)).map(([group]) => group), ...ids(d.groups)],
       ...(/仅限远程|仅远程|Must be Ranged|Ranged Only/i.test(text) || id === '3085' ? { rangeReq: 'ranged' as const }
         : /仅限近战|仅近战|Must be Melee|Melee Only/i.test(text) ? { rangeReq: 'melee' as const } : {}),
       armor: num(stats.FlatArmorMod), mr: num(stats.FlatSpellBlockMod), hp: num(stats.FlatHPPoolMod),
@@ -106,7 +118,7 @@ export function buildSeedMechanics(bundle: Pick<SeedBundle, 'items' | 'heroes' |
       '超级九头蛇': { requiredItems: ['3074', '3748', '6698'], allowsExclusiveGroups: ['hydra'] },
       '升级：中娅': { requiredItems: ['3157'] },
       '升级：献祭': { anyOfItems: ['3068', '6664'] },
-      '升级：耀光': { anyOfItems: ['3078', '3100', '6662'] },
+      '升级：耀光': { anyOfItems: [...SHEEN_COMPLETE_ITEM_IDS] },
       '死之舞': { grantsSummonerSpells: ['与死亡共舞一曲', 'DanceWithDeath'] },
       '升级：收集者': { requiredItems: ['6676'] }, '升级：无尽之刃': { requiredItems: ['3031'] },
       '物理转魔法': { shiftsStyleTo: 'AP' }, '魔法转物理': { shiftsStyleTo: 'AD_CRIT' },

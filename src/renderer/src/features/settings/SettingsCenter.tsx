@@ -39,9 +39,9 @@ export interface SettingsCenterProps {
   onSelectSection: (section: SettingsSectionId) => void
   onSwitchDataset: (path: string, band: 'all' | 'high') => void
   onSyncNow: () => void
-  onUpdatePrefs: (patch: Partial<UserPreferences>) => Promise<void>
+  onUpdatePrefs: (patch: Partial<UserPreferences>) => Promise<boolean>
   onUpdateSettings: (next: Partial<AppSettings>) => Promise<void>
-  onResetAll: () => Promise<void>
+  onResetAll: () => Promise<string>
   onImportedConfig: (payload: {
     settings?: AppSettings
     prefs?: UserPreferences
@@ -122,9 +122,15 @@ export const SettingsCenter: React.FC<SettingsCenterProps> = ({
     }, 1400)
   }
 
-  const patchPref = async (patch: Partial<UserPreferences>): Promise<void> => {
-    await onUpdatePrefs(patch)
+  const patchPref = async (patch: Partial<UserPreferences>): Promise<boolean> => {
+    if (!await onUpdatePrefs(patch)) {
+      if (saveFlashTimer.current) clearTimeout(saveFlashTimer.current)
+      saveFlashTimer.current = null
+      setAutoSaveFlash(false)
+      return false
+    }
     triggerSavedIndicator()
+    return true
   }
 
   const patchSettings = async (patch: Partial<AppSettings>): Promise<void> => {

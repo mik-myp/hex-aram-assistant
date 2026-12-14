@@ -21,22 +21,37 @@ export interface LcuCredentials {
 // Cache credentials per LeagueClientUx PID so we NEVER repeatedly spawn child processes!
 let cachedPid = 0
 let cachedCreds: LcuCredentials | null = null
+let cachedSource: 'lockfile' | 'cli' | null = null
+let rejectedPid = 0
+const LOCKFILE_REJECT_TTL_MS = 12_000
+const rejectedLockfileKeys = new Map<string, number>()
 let cliProbeBackoff = createLcuProbeBackoffState()
+
+function credentialKey(creds: LcuCredentials): string {
+  return `${creds.port}:${creds.token}`
+}
+
+function resetDiscoveryState(nextPid = 0): void {
+  cachedPid = 0
+  cachedCreds = null
+  cachedSource = null
+  rejectedPid = 0
+  rejectedLockfileKeys.clear()
+  cliProbeBackoff = createLcuProbeBackoffState(nextPid)
+}
 
 /**
  * 100% STRICT READ-ONLY LCU credential discovery (Zero-PowerShell fast path!):
  *  1. On Windows, checks `FindWindowW("RCLIENT")` via `koffi` (<0.01ms). If League Client isn't open, returns `null` immediately!
  *  2. Reads Riot's standard `lockfile` (`LeagueClient:pid:port:token:https`) directly from the client folder (`0` child processes!).
- *  3. Only if `lockfile` is absent (some CN launcher configs), runs ONE cached command-line lookup for that PID.
+ *  3. Only if `lockfile` is absent or previously invalidated for this PID, runs ONE cached command-line lookup for that PID.
  */
 export async function detectLcuCredentials(): Promise<LcuCredentials | null> {
   try {
     if (process.platform === 'win32') {
       const info = findLeagueClientUxProcessInfo()
       if (!info) {
-        cachedPid = 0
-        cachedCreds = null
-        cliProbeBackoff = createLcuProbeBackoffState()
+        resetDiscoveryState()
         return null
       }
 
@@ -44,9 +59,7 @@ export async function detectLcuCredentials(): Promise<LcuCredentials | null> {
         return cachedCreds
       }
       if (info.pid !== cliProbeBackoff.pid) {
-        cachedPid = 0
-        cachedCreds = null
-        cliProbeBackoff = createLcuProbeBackoffState(info.pid)
+        resetDiscoveryState(info.pid)
       }
 
       // Fast Path 1: Read Riot's plain-text `lockfile` directly (0 processes spawned!)
@@ -60,17 +73,23 @@ export async function detectLcuCredentials(): Promise<LcuCredentials | null> {
         if (parts.length < 4 || !/^\d+$/.test(parts[1]) || !Number.isInteger(port) || port <= 0 || port > 65535 || !parts[3]) return null
         return { port: parts[2], token: parts[3], pid: Number(parts[1]), mtime: metadata?.mtimeMs ?? 0 }
       }))
-      const lockfile = lockfiles.filter(file => file != null).sort((a, b) =>
-        Number(b.pid === info.pid) - Number(a.pid === info.pid) || b.mtime - a.mtime)[0]
+      const now = Date.now()
+      for (const [key, rejectedAt] of rejectedLockfileKeys) {
+        if (now - rejectedAt >= LOCKFILE_REJECT_TTL_MS) rejectedLockfileKeys.delete(key)
+      }
+      const lockfile = lockfiles
+        .filter((file): file is NonNullable<typeof file> => file != null &&
+          !(rejectedPid === info.pid && rejectedLockfileKeys.has(credentialKey(file))))
+        .sort((a, b) => Number(b.pid === info.pid) - Number(a.pid === info.pid) || b.mtime - a.mtime)[0]
       if (lockfile) {
         cachedPid = info.pid
         cachedCreds = { port: lockfile.port, token: lockfile.token }
+        cachedSource = 'lockfile'
         cliProbeBackoff = recordLcuCliProbeSuccess(info.pid)
         return cachedCreds
       }
 
       // Fallback Path 2: probe immediately for every new PID, then back off 2s → 5s → 10s.
-      const now = Date.now()
       if (!isLcuCliProbeDue(cliProbeBackoff, info.pid, now)) return null
 
       let commandLine = ''
@@ -96,6 +115,7 @@ export async function detectLcuCredentials(): Promise<LcuCredentials | null> {
       if (portMatch && tokenMatch) {
         cachedPid = info.pid
         cachedCreds = { port: portMatch[1], token: tokenMatch[1] }
+        cachedSource = 'cli'
         cliProbeBackoff = recordLcuCliProbeSuccess(info.pid)
         return cachedCreds
       }
@@ -146,4 +166,18 @@ export function getLockfileCandidates(exePath: string): string[] {
 }
 
 
-export function invalidateLcuCredentials(): void { cachedCreds = null }
+export function invalidateLcuCredentials(creds?: LcuCredentials | null): void {
+  const target = creds ?? cachedCreds
+  if (target && cachedPid) {
+    if (rejectedPid !== cachedPid) {
+      rejectedPid = cachedPid
+      rejectedLockfileKeys.clear()
+    }
+    rejectedLockfileKeys.set(credentialKey(target), Date.now())
+    if (cachedSource === 'cli') {
+      cliProbeBackoff = recordLcuCliProbeFailure(cliProbeBackoff, cachedPid, Date.now())
+    }
+  }
+  cachedCreds = null
+  cachedSource = null
+}

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
+  CLICK_OFFER_GRACE_MS,
+  COMPLETE_OFFER_GRACE_MS,
   createMidGameRecoveryState,
   findMissingOfferSlots,
   isRecoveryHotWindow,
@@ -52,7 +54,10 @@ describe('mid-game recovery windows', () => {
       now: 1_000, level: 11, gold: 900, enteredNewMatch: true
     })
     state = recordOfferMiss({ ...state, lastCompleteOfferAt: 2_000 })
-    expect(shouldRetainOfferAfterMiss(state, 3_000)).toBe(true)
+    expect(CLICK_OFFER_GRACE_MS).toBe(180)
+    expect(COMPLETE_OFFER_GRACE_MS).toBe(900)
+    expect(shouldRetainOfferAfterMiss(state, 2_899)).toBe(true)
+    expect(shouldRetainOfferAfterMiss(state, 2_900)).toBe(false)
     state = recordOfferMiss(recordOfferMiss(recordOfferMiss(state)))
     expect(shouldRetainOfferAfterMiss(state, 3_001)).toBe(false)
 
@@ -64,8 +69,10 @@ describe('mid-game recovery windows', () => {
     expect(shouldPublishPartialOffer({ ...state, partialHoldUntil: 4_000, partialMisses: 2 }, 3_100, 2))
       .toBe(true)
     const clicked = recordOfferMiss({ ...createMidGameRecoveryState(5_000), lastCompleteOfferAt: 5_000 })
-    expect(shouldRetainOfferAfterMiss(clicked, 5_899, 5_000)).toBe(true)
-    expect(shouldRetainOfferAfterMiss(clicked, 5_900, 5_000)).toBe(false)
+    expect(shouldRetainOfferAfterMiss(clicked, 5_179, 5_000)).toBe(true)
+    expect(shouldRetainOfferAfterMiss(clicked, 5_180, 5_000)).toBe(false)
+    expect(shouldRetainOfferAfterMiss(clicked, 6_179, 6_000)).toBe(true)
+    expect(shouldRetainOfferAfterMiss(clicked, 6_180, 6_000)).toBe(false)
   })
 
   it('publishes a two-of-three offer on the second 2200ms cold-window frame', () => {

@@ -1,4 +1,5 @@
 import { desktopCapturer, screen, type NativeImage } from 'electron'
+import { endianness } from 'node:os'
 import { clamp } from '@shared/layoutGeometry'
 import type { WindowBoundsRect } from '@shared/types'
 import { hwndAddr, loadKoffiSafe } from '../game/win32Native'
@@ -140,6 +141,15 @@ function isLikelyBlackFrame(bgra: Buffer): boolean {
   return true
 }
 
+export function forceOpaqueBgraAlpha(bgra: Buffer): void {
+  if (endianness() === 'LE' && bgra.byteOffset % 4 === 0 && bgra.byteLength % 4 === 0) {
+    const pixels = new Uint32Array(bgra.buffer, bgra.byteOffset, bgra.byteLength / 4)
+    for (let i = 0; i < pixels.length; i++) pixels[i] |= 0xff000000
+  } else {
+    for (let i = 3; i < bgra.length; i += 4) bgra[i] = 255
+  }
+}
+
 export function captureWin32RegionBgra(rect: WindowBoundsRect): CapturedBgraRegion | null {
   const api = getGdiCaptureApi()
   if (!api) return null
@@ -190,9 +200,7 @@ export function captureWin32RegionBgra(rect: WindowBoundsRect): CapturedBgraRegi
     consecutiveBlackFrames = 0
 
     // Force opaque alpha channel (GDI 32bpp DIBs sometimes leave alpha=0)
-    for (let i = 3; i < bgra.length; i += 4) {
-      bgra[i] = 255
-    }
+    forceOpaqueBgraAlpha(bgra)
 
     return {
       bgra,

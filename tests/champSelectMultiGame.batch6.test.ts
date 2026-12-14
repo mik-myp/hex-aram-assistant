@@ -1,0 +1,481 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { GameLiveState } from '../src/shared/types'
+
+const mocks = vi.hoisted(() => {
+  const browserWindows: Array<InstanceType<typeof BrowserWindowMock>> = []
+  const apiWindows = new Map<bigint, { pid: number; width: number; height: number; visible: boolean; minimized: boolean }>()
+  const exePaths = new Map<number, string>()
+  const sockets: Array<InstanceType<typeof WebSocketMock>> = []
+
+  class BrowserWindowMock {
+    readonly options: Record<string, unknown>
+    readonly events = new Map<string, Array<{ callback: (...args: unknown[]) => void; once: boolean }>>()
+    destroyed = false
+    visible = false
+    bounds = { x: 0, y: 0, width: 1280, height: 720 }
+    readonly showInactive = vi.fn(() => { this.visible = true })
+    readonly hide = vi.fn(() => { this.visible = false })
+    readonly destroy = vi.fn(() => { this.destroyed = true; this.emit('closed') })
+    readonly setBounds = vi.fn((bounds: typeof this.bounds) => { this.bounds = bounds })
+    readonly setAlwaysOnTop = vi.fn()
+    readonly moveTop = vi.fn()
+    readonly setIgnoreMouseEvents = vi.fn()
+    readonly getNativeWindowHandle = vi.fn(() => Buffer.from([1, 0, 0, 0]))
+    readonly loadFile = vi.fn(() => Promise.resolve())
+    readonly loadURL = vi.fn(() => Promise.resolve())
+    readonly removeMenu = vi.fn()
+    readonly webContents = {
+      setWindowOpenHandler: vi.fn(),
+      isDestroyed: vi.fn(() => false),
+      send: vi.fn(),
+      once: (event: string, callback: (...args: unknown[]) => void): void => {
+        this.addEvent(`webContents:${event}`, callback, true)
+      }
+    }
+    constructor(options: Record<string, unknown>) {
+      this.options = options
+      browserWindows.push(this)
+    }
+    on(event: string, callback: (...args: unknown[]) => void): this {
+      this.addEvent(event, callback, false)
+      return this
+    }
+    once(event: string, callback: (...args: unknown[]) => void): this {
+      this.addEvent(event, callback, true)
+      return this
+    }
+    addEvent(event: string, callback: (...args: unknown[]) => void, once: boolean): void {
+      const handlers = this.events.get(event) ?? []
+      handlers.push({ callback, once })
+      this.events.set(event, handlers)
+    }
+    emit(event: string, ...args: unknown[]): void {
+      const handlers = this.events.get(event) ?? []
+      for (const handler of [...handlers]) {
+        handler.callback(...args)
+        if (handler.once) {
+          const active = this.events.get(event) ?? []
+          this.events.set(event, active.filter(item => item !== handler))
+        }
+      }
+    }
+    emitLoad(event: string): void { this.emit(`webContents:${event}`) }
+    isDestroyed(): boolean { return this.destroyed }
+    isVisible(): boolean { return this.visible }
+    isMinimized(): boolean { return false }
+    getBounds(): typeof this.bounds { return this.bounds }
+  }
+
+  class WebSocketMock {
+    static OPEN = 1
+    static CONNECTING = 0
+    readyState = 1
+    readonly events = new Map<string, Array<(...args: unknown[]) => void>>()
+    readonly send = vi.fn()
+    readonly close = vi.fn()
+    readonly terminate = vi.fn()
+    constructor(_url: string, _options: unknown) { sockets.push(this) }
+    on(event: string, callback: (...args: unknown[]) => void): this {
+      const handlers = this.events.get(event) ?? []
+      handlers.push(callback)
+      this.events.set(event, handlers)
+      return this
+    }
+    emit(event: string, ...args: unknown[]): void {
+      for (const callback of [...(this.events.get(event) ?? [])]) callback(...args)
+    }
+    removeAllListeners(): void { this.events.clear() }
+  }
+
+  const trackedApi = {
+    FindWindowW: vi.fn(), FindWindowExW: vi.fn(), GetWindowThreadProcessId: vi.fn(),
+    IsWindowVisible: vi.fn(), IsIconic: vi.fn(), GetClientRect: vi.fn(), ClientToScreen: vi.fn(),
+    GetForegroundWindow: vi.fn(), SetWindowPos: vi.fn(() => 1),
+    GetAsyncKeyState: vi.fn(() => 0), GetCursorPos: vi.fn(() => 1),
+    GetCurrentProcess: vi.fn(() => 1n), OpenProcess: vi.fn(() => 0n), CloseHandle: vi.fn(() => 1),
+    QueryFullProcessImageNameW: vi.fn(() => 0), OpenProcessToken: vi.fn(() => 0),
+    GetTokenInformation: vi.fn(() => 0), ShellExecuteW: vi.fn(() => 0n)
+  }
+  const runtime = {} as typeof import('../src/main/state/runtimeStore').runtime
+  return {
+    BrowserWindowMock, WebSocketMock, browserWindows, apiWindows, exePaths, sockets, trackedApi, runtime,
+    request: vi.fn(), credentials: vi.fn(), invalidate: vi.fn(),
+    broadcast: vi.fn(), getBundle: vi.fn(),
+    getWin32: vi.fn(() => trackedApi), queryExePathByPid: vi.fn((_api: unknown, pid: number) => exePaths.get(pid) ?? ''),
+    raiseWindowTopmostNoActivate: vi.fn(() => true),
+    ocrWorkerStop: vi.fn(() => Promise.resolve()), applyCaptureExclusion: vi.fn(() => true),
+    startCursorLoop: vi.fn(), stopCursorLoop: vi.fn(), resetInteractiveState: vi.fn(),
+    appendMatch: vi.fn(), recordOrder: vi.fn(), toggleOrder: [] as string[],
+    modeResolver: vi.fn((_snapshot: unknown, fallback: unknown) => fallback),
+    updateWarning: vi.fn()
+  }
+})
+
+vi.mock('electron', () => ({
+  app: { getAppPath: () => '/app', getPath: () => '/data', isPackaged: true, quit: vi.fn() },
+  BrowserWindow: mocks.BrowserWindowMock,
+  nativeImage: { createFromPath: vi.fn(() => ({ isEmpty: () => false })) },
+  screen: {
+    getPrimaryDisplay: () => ({ bounds: { x: 0, y: 0, width: 1920, height: 1080 } }),
+    screenToDipRect: (_window: unknown, bounds: unknown) => bounds,
+    getDisplayMatching: () => ({ bounds: { x: 0, y: 0, width: 1920, height: 1080 } })
+  },
+  shell: { openExternal: vi.fn(() => Promise.resolve()) }
+}))
+vi.mock('../src/main/state/runtimeStore', () => ({ runtime: mocks.runtime,
+  syncService: { getBundle: mocks.getBundle, getSeedBundle: mocks.getBundle }, broadcastGameState: mocks.broadcast }))
+vi.mock('../src/main/ocr/augmentOcr', () => ({ terminateOcrWorker: mocks.ocrWorkerStop,
+  resetAutoOcrVisualCache: vi.fn(), prewarmWindowsNativeOcr: vi.fn() }))
+vi.mock('../src/main/game/hudOcrCapturePolicy', () => ({ applyHudCaptureExclusion: mocks.applyCaptureExclusion }))
+vi.mock('../src/main/window/hudInteraction', () => ({
+  resetHudInteractiveState: mocks.resetInteractiveState,
+  startHudCursorHitTestLoop: mocks.startCursorLoop,
+  stopHudCursorHitTestLoop: mocks.stopCursorLoop
+}))
+vi.mock('../src/main/window/systemTray', () => ({ createSystemTray: vi.fn(), updateSystemElevationWarning: vi.fn() }))
+vi.mock('../src/main/game/win32Native', () => ({
+  getWin32: mocks.getWin32,
+  hwndAddr: (value: unknown) => typeof value === 'bigint' ? value : 0n,
+  queryExePathByPid: mocks.queryExePathByPid,
+  PROCESS_QUERY_INFORMATION: 1, PROCESS_QUERY_LIMITED_INFORMATION: 2,
+  TOKEN_ELEVATION_CLASS: 3, TOKEN_QUERY: 4
+}))
+vi.mock('node:https', () => ({ default: { Agent: class {}, request: mocks.request } }))
+vi.mock('ws', () => ({ default: mocks.WebSocketMock }))
+vi.mock('../src/main/game/lcuCredentials', () => ({ detectLcuCredentials: mocks.credentials,
+  invalidateLcuCredentials: mocks.invalidate }))
+vi.mock('../src/main/ai/teamCompAnalyzer', () => ({ analyzeTeamComposition: () => ({ resistanceFocus: undefined }) }))
+vi.mock('../src/main/ai/buildPathTracker', () => ({ trackBuildPath: () => undefined }))
+vi.mock('../src/main/game/itemAcquisitionTracker', () => ({ updateItemAcquisitionOrder: mocks.recordOrder }))
+vi.mock('../src/main/game/augmentClickObserver', () => ({ syncAugmentClickObserver: vi.fn() }))
+vi.mock('../src/main/data/matchHistoryStore', () => ({ appendLocalMatchRecord: mocks.appendMatch }))
+vi.mock('../src/main/data/matchHistoryReconcilerRuntime', () => ({ matchHistoryReconciler: { onLocalRecordSaved: vi.fn() } }))
+vi.mock('../src/main/game/matchHistoryContext', () => ({ matchHistoryContext: () => ({}) }))
+vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: vi.fn() }))
+vi.mock('../src/main/ocr/ocrEngineRouter', () => ({ prewarmWindowsNativeOcr: vi.fn() }))
+vi.mock('../src/main/game/elevationParityCache', () => ({ cachedWindowsElevationMismatch: () => false }))
+vi.mock('../src/main/game/manualModeConfirmation', () => ({
+  resolveManualChampSelectMode: mocks.modeResolver,
+  resolveManualMode: mocks.modeResolver
+}))
+vi.mock('../src/main/game/pickPerceptionStats', () => ({ recordPickPerceptionTransition: vi.fn(), resetPickPerceptionStats: vi.fn() }))
+
+import { assessChampSelectModeWithFallback, parseGameflowMode, parseLobbyMode } from '../src/main/game/gameflowMode'
+import { ReadOnlyLcuWatcher, type LcuChampSelectSnapshot } from '../src/main/game/lcuWatcher'
+import { findMainLeagueClientWindow, getActiveLeagueWindow } from '../src/main/game/windowTracker'
+import { syncHudBoundsToLeagueWindow, resetHudVisibility } from '../src/main/window/hudBoundsSync'
+import * as hudBoundsSync from '../src/main/window/hudBoundsSync'
+import * as windowManager from '../src/main/window/windowManager'
+import { recomputeRealGameState } from '../src/main/game/visionLoop'
+import { readSeedBundle } from './helpers/regressionFixtures'
+
+const mayhemMode = { status: 'supported' as const, queueId: 2400, gameId: '200',
+  ruleset: 'unverified' as const, reason: 'verified queue' }
+const gameflow = (phase: string, gameId: number, queueId = 2400, customGame = false) =>
+  parseGameflowMode({ phase, gameData: { gameId, queue: { id: queueId }, isCustomGame: customGame } }, 10_000)!
+
+function configureWindows(): void {
+  const api = mocks.trackedApi
+  const visibleHwnds = [11n, 12n, 13n, 99n]
+  api.FindWindowW.mockImplementation((className: string) => className === 'RiotWindowClass' ? 99n : 0n)
+  api.FindWindowExW.mockImplementation((_parent: unknown, previous: unknown) => {
+    const index = previous == null ? -1 : visibleHwnds.indexOf(previous as bigint)
+    return visibleHwnds[index + 1] ?? 0n
+  })
+  mocks.apiWindows.clear()
+  mocks.exePaths.clear()
+  mocks.apiWindows.set(11n, { pid: 101, width: 900, height: 600, visible: true, minimized: false })
+  mocks.apiWindows.set(12n, { pid: 102, width: 1600, height: 900, visible: true, minimized: false })
+  mocks.apiWindows.set(13n, { pid: 103, width: 2200, height: 1200, visible: true, minimized: false })
+  mocks.apiWindows.set(99n, { pid: 199, width: 1920, height: 1080, visible: true, minimized: false })
+  mocks.exePaths.set(101, 'C:\\Riot Games\\LeagueClientUx.exe')
+  mocks.exePaths.set(102, 'C:\\Riot Games\\LeagueClientUx.exe')
+  mocks.exePaths.set(103, 'C:\\Tools\\Other.exe')
+  mocks.exePaths.set(199, 'C:\\Riot Games\\League of Legends.exe')
+  api.GetWindowThreadProcessId.mockImplementation((hwnd: bigint, output: [number]) => {
+    output[0] = mocks.apiWindows.get(hwnd)?.pid ?? 0
+    return 1
+  })
+  api.IsWindowVisible.mockImplementation((hwnd: bigint) => mocks.apiWindows.get(hwnd)?.visible ? 1 : 0)
+  api.IsIconic.mockImplementation((hwnd: bigint) => mocks.apiWindows.get(hwnd)?.minimized ? 1 : 0)
+  api.GetClientRect.mockImplementation((hwnd: bigint, rect: { left: number; top: number; right: number; bottom: number }) => {
+    const item = mocks.apiWindows.get(hwnd)
+    if (!item) return 0
+    Object.assign(rect, { left: 0, top: 0, right: item.width, bottom: item.height })
+    return 1
+  })
+  api.ClientToScreen.mockImplementation((_hwnd: bigint, point: { x: number; y: number }) => {
+    Object.assign(point, { x: 100, y: 80 })
+    return 1
+  })
+  api.GetForegroundWindow.mockReturnValue(99n)
+}
+
+function setupRuntime(overrides: Partial<GameLiveState> = {}): void {
+  Object.assign(mocks.runtime, {
+    mainWindow: null, hudWindow: null, hudWindowReady: true, hudIdleDestroyTimer: null,
+    tray: null, isQuitting: false, simulatorActive: false, latestLcu: null, latestLive: null,
+    closedOfferMilestones: new Set<number>(), closedOfferAt: new Map<number, number>(),
+    milestoneAttempts: new Map<number, number>(), midGameRecovery: undefined,
+    pickTracker: undefined, ocrBusy: false, lastOcrScanAt: 0, emptyOfferScans: 0,
+    manuallyHiddenHud: false, userPinnedHudWhileDisconnected: false, wasLiveInGame: false,
+    wasInChampSelect: false, wasDeadInLive: false, liveGameId: null, eligibleMatchForHistory: false,
+    matchEnteredAt: 0, lastLiveMatchStats: null, lastTrackedDipBounds: undefined,
+    lastTrackedPhysicalBounds: undefined, hudCaptureMaskRects: [], hudCaptureExclusionActive: false,
+    elevationMismatchActive: false, manualModeSignature: '', manualChampModeSignature: '',
+    lastRespawnedAt: 0, currentPrefs: { autoHideWhenUnfocused: false, releaseMainOnMatch: false,
+      excludeHudFromCapture: false }, currentSettings: {},
+    gameState: { connectionMode: 'disconnected', myHeroId: null, allyHeroIds: [], benchHeroIds: [],
+      enemyHeroIds: [], enemyPlayers: [], currentLevel: 3, currentGold: 1400, isDead: false,
+      isAugmentMilestone: false, currentItemIds: [], pickedAugmentIds: [], candidateAugmentIds: [],
+      cardSlots: [], lastUpdatedAt: 0, ...overrides }
+  })
+  resetHudVisibility()
+  mocks.getBundle.mockReturnValue(readSeedBundle())
+  mocks.broadcast.mockClear()
+  mocks.request.mockReset()
+  mocks.invalidate.mockReset()
+  mocks.credentials.mockResolvedValue({ port: '12345', token: 'test-token' })
+  mocks.sockets.length = 0
+  mocks.apiWindows.clear()
+  mocks.exePaths.clear()
+  configureWindows()
+}
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.setSystemTime(100_000)
+  vi.clearAllMocks()
+  mocks.browserWindows.length = 0
+  setupRuntime()
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.useRealTimers()
+})
+
+describe('Batch 6 cross-game champ-select stability', () => {
+  it.each(['Lobby', 'Matchmaking', 'ReadyCheck', 'EndOfGame', 'None'])(
+    'ignores a previous gameflow gameId in stale %s while honoring the fresh Mayhem lobby', phase => {
+      const flow = gameflow(phase, 100, 450, true)
+      const lobby = parseLobbyMode({ gameConfig: { queueId: 2400, isCustom: false } }, 10_000)
+      expect(assessChampSelectModeWithFallback(flow, lobby, 200, 10_000).status).toBe('supported')
+      expect(assessChampSelectModeWithFallback(flow, lobby, 200, 10_000).gameId).toBe('200')
+    })
+
+  it('keeps the same-gameId mismatch guard for ChampSelect flow evidence', () => {
+    const flow = gameflow('ChampSelect', 100)
+    const lobby = parseLobbyMode({ gameConfig: { queueId: 2400, isCustom: false } }, 10_000)
+    expect(assessChampSelectModeWithFallback(flow, lobby, 200, 10_000).status).toBe('unknown')
+  })
+
+  it('ranks the largest visible LeagueClientUx canvas and prefers it over a leftover game window', () => {
+    expect(findMainLeagueClientWindow(mocks.trackedApi)).toBe(12n)
+    expect(getActiveLeagueWindow()).toMatchObject({ kind: 'game' })
+    expect(getActiveLeagueWindow('client')).toMatchObject({ kind: 'client',
+      physicalBounds: { width: 1600, height: 900 } })
+  })
+
+  it('waits for HUD readiness, then shows and synchronizes exactly once', () => {
+    const champSnapshot: LcuChampSelectSnapshot = { inChampSelect: true, gameId: '200',
+      modeSupport: mayhemMode, myHeroId: '22', allyHeroIds: ['22'], benchHeroIds: [] }
+    mocks.runtime.latestLcu = champSnapshot
+    Object.assign(mocks.runtime, { gameState: { ...mocks.runtime.gameState,
+      connectionMode: 'lcu-champ-select', modeSupport: mayhemMode } })
+
+    expect(windowManager.toggleSpatialHud(true, false)).toBe(true)
+    const hud = mocks.browserWindows.at(-1)!
+    expect(mocks.runtime.hudWindowReady).toBe(false)
+    syncHudBoundsToLeagueWindow(true)
+    expect(hud.showInactive).not.toHaveBeenCalled()
+
+    hud.emit('ready-to-show')
+    expect(mocks.runtime.hudWindowReady).toBe(true)
+    expect(hud.showInactive).toHaveBeenCalledOnce()
+    expect(mocks.broadcast).toHaveBeenCalledOnce()
+    hud.emitLoad('did-finish-load')
+    expect(mocks.broadcast).toHaveBeenCalledOnce()
+    expect(mocks.runtime.gameState.targetWindowKind).toBe('client')
+  })
+
+  it('respects a manual hide that occurs while the recreated HUD is loading', () => {
+    mocks.runtime.latestLcu = { inChampSelect: true, gameId: '200', modeSupport: mayhemMode,
+      myHeroId: '22', allyHeroIds: [], benchHeroIds: [] }
+    mocks.runtime.gameState = { ...mocks.runtime.gameState, connectionMode: 'lcu-champ-select', modeSupport: mayhemMode }
+    windowManager.toggleSpatialHud(true, false)
+    const hud = mocks.browserWindows.at(-1)!
+    windowManager.toggleSpatialHud(false, true)
+    hud.emit('ready-to-show')
+    expect(mocks.runtime.hudWindowReady).toBe(true)
+    expect(hud.showInactive).not.toHaveBeenCalled()
+    expect(mocks.runtime.manuallyHiddenHud).toBe(true)
+  })
+
+  it('hibernates disconnected HUDs after 120 seconds and clears readiness on close', async () => {
+    const resetVisibility = vi.spyOn(hudBoundsSync, 'resetHudVisibility')
+    const hud = new mocks.BrowserWindowMock({ show: true })
+    hud.visible = true
+    mocks.runtime.hudWindow = hud as unknown as typeof mocks.runtime.hudWindow
+    mocks.runtime.hudWindowReady = true
+
+    windowManager.scheduleIdleHudHibernation()
+    await vi.advanceTimersByTimeAsync(119_999)
+    expect(hud.destroy).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+
+    expect(hud.destroy).toHaveBeenCalledOnce()
+    expect(mocks.runtime.hudWindow).toBeNull()
+    expect(mocks.runtime.hudWindowReady).toBe(false)
+    expect(mocks.resetInteractiveState).toHaveBeenCalledOnce()
+    expect(resetVisibility).toHaveBeenCalledOnce()
+  })
+
+  it('recreates a ready HUD for each of three champ-select sessions after the first idle hibernation', async () => {
+    mocks.runtime.latestLcu = { inChampSelect: true, gameId: '199',
+      modeSupport: { ...mayhemMode, gameId: '199' }, myHeroId: '22', allyHeroIds: ['22'], benchHeroIds: [] }
+    recomputeRealGameState()
+    const firstHud = mocks.browserWindows.at(-1)!
+    firstHud.emit('ready-to-show')
+    expect(firstHud.isVisible()).toBe(true)
+    mocks.runtime.latestLcu = null
+    recomputeRealGameState()
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(firstHud.destroy).toHaveBeenCalledOnce()
+    expect(mocks.runtime.hudWindow).toBeNull()
+
+    for (const matchNumber of [2, 3, 4]) {
+      const snapshot: LcuChampSelectSnapshot = { inChampSelect: true, gameId: String(198 + matchNumber),
+        modeSupport: { ...mayhemMode, gameId: String(198 + matchNumber) }, myHeroId: '22',
+        allyHeroIds: ['22'], benchHeroIds: [] }
+      mocks.runtime.latestLcu = snapshot
+      recomputeRealGameState()
+      const hud = mocks.browserWindows.at(-1)!
+      expect(mocks.runtime.hudWindowReady, `match ${matchNumber} starts unready`).toBe(false)
+      syncHudBoundsToLeagueWindow(true)
+      expect(hud.showInactive, `match ${matchNumber} waits for rendering`).not.toHaveBeenCalled()
+      if (matchNumber === 4) {
+        hud.emitLoad('did-finish-load')
+        hud.emit('ready-to-show')
+      } else {
+        hud.emit('ready-to-show')
+        hud.emitLoad('did-finish-load')
+      }
+      expect(mocks.runtime.hudWindowReady, `match ${matchNumber} becomes ready`).toBe(true)
+      expect(hud.showInactive, `match ${matchNumber} shows after readiness`).toHaveBeenCalledOnce()
+      if (matchNumber < 4) {
+        const resetVisibility = vi.spyOn(hudBoundsSync, 'resetHudVisibility')
+        hud.destroy()
+        expect(resetVisibility).toHaveBeenCalled()
+        expect(mocks.runtime.hudWindowReady).toBe(false)
+        mocks.runtime.latestLcu = null
+        recomputeRealGameState()
+      }
+    }
+  })
+
+  it('does not call showInactive from bounds sync before the BrowserWindow is ready', () => {
+    const hud = new mocks.BrowserWindowMock({ show: false })
+    mocks.runtime.hudWindow = hud as unknown as typeof mocks.runtime.hudWindow
+    mocks.runtime.hudWindowReady = false
+    mocks.runtime.latestLcu = { inChampSelect: true, gameId: '200', modeSupport: mayhemMode,
+      myHeroId: '22', allyHeroIds: [], benchHeroIds: [] }
+    mocks.runtime.gameState = { ...mocks.runtime.gameState, connectionMode: 'lcu-champ-select', modeSupport: mayhemMode }
+
+    syncHudBoundsToLeagueWindow(true)
+
+    expect(mocks.trackedApi.GetWindowThreadProcessId).toHaveBeenCalled()
+    expect(hud.showInactive).not.toHaveBeenCalled()
+  })
+
+  it('broadcasts champ-select state before toggling and attaching the HUD', () => {
+    const order: string[] = []
+    mocks.broadcast.mockImplementation(() => { order.push(`broadcast:${mocks.runtime.gameState.connectionMode}`) })
+    const toggle = vi.spyOn(windowManager, 'toggleSpatialHud').mockImplementation(() => {
+      order.push(`toggle:${mocks.runtime.gameState.connectionMode}`)
+      return true
+    })
+    const sync = vi.spyOn(windowManager, 'syncHudBoundsToLeagueWindow').mockImplementation(() => {
+      order.push(`sync:${mocks.runtime.gameState.connectionMode}`)
+    })
+    mocks.runtime.latestLcu = { inChampSelect: true, gameId: '200', modeSupport: mayhemMode,
+      myHeroId: '22', allyHeroIds: ['22'], benchHeroIds: [] }
+    mocks.runtime.wasInChampSelect = false
+
+    recomputeRealGameState()
+
+    expect(order).toEqual([
+      'broadcast:lcu-champ-select', 'toggle:lcu-champ-select', 'sync:lcu-champ-select'
+    ])
+    toggle.mockRestore()
+    sync.mockRestore()
+  })
+
+  it('keeps valid LCU credentials after a WebSocket error and immediately polls a ChampSelect push', async () => {
+    const phase = 'ChampSelect'
+    const session = { gameId: 200, localPlayerCellId: 1, myTeam: [{ cellId: 1, championId: 22 }] }
+    const flow = { phase, gameData: { gameId: 200, queue: { id: 2400 }, isCustomGame: false } }
+    const values: Record<string, unknown> = {
+      '/lol-gameflow/v1/gameflow-phase': phase,
+      '/lol-champ-select/v1/session': session,
+      '/lol-gameflow/v1/session': flow,
+      '/lol-lobby/v2/lobby': null
+    }
+    const pollPaths: string[] = []
+    mocks.request.mockImplementation((options: { path: string }, callback: (response: unknown) => void) => {
+      pollPaths.push(options.path)
+      const responseEvents = new Map<string, Array<(...args: unknown[]) => void>>()
+      const response = {
+        statusCode: 200,
+        resume: vi.fn(),
+        on: (event: string, handler: (...args: unknown[]) => void) => {
+          const handlers = responseEvents.get(event) ?? []
+          handlers.push(handler)
+          responseEvents.set(event, handlers)
+          return response
+        }
+      }
+      const requestEvents = new Map<string, Array<(...args: unknown[]) => void>>()
+      const request = {
+        on: (event: string, handler: (...args: unknown[]) => void) => {
+          const handlers = requestEvents.get(event) ?? []
+          handlers.push(handler)
+          requestEvents.set(event, handlers)
+          return request
+        },
+        destroy: vi.fn(),
+        end: () => {
+          callback(response)
+          queueMicrotask(() => {
+            for (const handler of responseEvents.get('data') ?? []) {
+              handler(Buffer.from(JSON.stringify(values[options.path] ?? null)))
+            }
+            for (const handler of responseEvents.get('end') ?? []) handler()
+          })
+        }
+      }
+      return request
+    })
+    const updates: Array<LcuChampSelectSnapshot | null> = []
+    const watcher = new ReadOnlyLcuWatcher(snapshot => updates.push(snapshot))
+    watcher.start()
+    await vi.advanceTimersByTimeAsync(0)
+    const initialPhasePolls = pollPaths.filter(path => path === '/lol-gameflow/v1/gameflow-phase').length
+
+    mocks.sockets[0].emit('error', new Error('transient socket failure'))
+    expect(mocks.invalidate).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(3500)
+    expect(mocks.sockets).toHaveLength(2)
+    expect(mocks.invalidate).not.toHaveBeenCalled()
+
+    const beforePush = pollPaths.filter(path => path === '/lol-gameflow/v1/gameflow-phase').length
+    mocks.sockets[1].emit('message', Buffer.from(JSON.stringify([8, '', {
+      uri: '/lol-gameflow/v1/gameflow-phase', data: 'ChampSelect'
+    }])))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(pollPaths.filter(path => path === '/lol-gameflow/v1/gameflow-phase').length).toBe(beforePush + 1)
+    expect(initialPhasePolls).toBeGreaterThan(0)
+    expect(updates.at(-1)?.modeSupport?.status).toBe('supported')
+    watcher.stop()
+  })
+})

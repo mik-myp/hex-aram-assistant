@@ -103,6 +103,7 @@ export interface HexBuddyApi extends ShareImageApi {
   getShortcutStatus: () => Promise<ShortcutStatusMap>
   setShortcutRecording: (paused: boolean, token?: string) => Promise<void>
   resetAllToDefaults: () => Promise<{
+    message: string
     settings: AppSettings
     prefs: UserPreferences
     shortcutStatus: ShortcutStatusMap

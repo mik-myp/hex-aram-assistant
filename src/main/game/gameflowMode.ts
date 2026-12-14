@@ -81,25 +81,29 @@ export function assessChampSelectModeWithFallback(
   lobbyMaxAgeMs = 15_000
 ): GameModeSupport {
   const sessionGameId = positiveId(gameId)
-  if (fresh(flow, now)) {
-    if (flow.customGame === true || flow.queueId > 0 && flow.queueId !== 2400) {
-      return { status: 'unsupported', queueId: flow.queueId, gameId: flow.gameId,
+  let currentFlow = fresh(flow, now) ? flow : null
+  if (currentFlow && sessionGameId && currentFlow.gameId && sessionGameId !== currentFlow.gameId) {
+    if (currentFlow.phase === 'ChampSelect') return unknownGameMode()
+    currentFlow = null
+  }
+  if (currentFlow) {
+    if (currentFlow.customGame === true || currentFlow.queueId > 0 && currentFlow.queueId !== 2400) {
+      return { status: 'unsupported', queueId: currentFlow.queueId, gameId: currentFlow.gameId,
         ruleset: 'unverified', reason: '当前模式不支持海克斯推荐，已暂停局内识屏与推荐' }
     }
-    if (sessionGameId && flow.gameId && sessionGameId !== flow.gameId) return unknownGameMode()
-    const assessed = assessChampSelectMode(flow, gameId, now)
+    const assessed = assessChampSelectMode(currentFlow, gameId, now)
     if (assessed.status !== 'unknown') return assessed
-    const delayedPhase = ['ReadyCheck', 'Matchmaking', 'Lobby'].includes(flow.phase)
-    const incomplete = flow.queueId === 0 || flow.customGame === null
-    const omittedCustomFlag = flow.phase === 'ChampSelect' && flow.queueId === 2400 && flow.customGame === null
+    const delayedPhase = ['ReadyCheck', 'Matchmaking', 'Lobby'].includes(currentFlow.phase)
+    const incomplete = currentFlow.queueId === 0 || currentFlow.customGame === null
+    const omittedCustomFlag = currentFlow.phase === 'ChampSelect' && currentFlow.queueId === 2400 && currentFlow.customGame === null
     if (omittedCustomFlag) {
       const lobbyFresh = Boolean(lobby && now >= lobby.observedAt && now - lobby.observedAt <= lobbyMaxAgeMs)
       if (lobbyFresh && lobby!.customGame === true) {
-        return { status: 'unsupported', queueId: lobby!.queueId, gameId: flow.gameId,
+        return { status: 'unsupported', queueId: lobby!.queueId, gameId: currentFlow.gameId,
           ruleset: 'unverified', reason: '当前模式不支持海克斯推荐，已暂停局内识屏与推荐' }
       }
       if (!lobbyFresh || lobby!.queueId === 2400) {
-        return { status: 'supported', queueId: 2400, gameId: sessionGameId ?? flow.gameId,
+        return { status: 'supported', queueId: 2400, gameId: sessionGameId ?? currentFlow.gameId,
           ruleset: 'unverified', reason: '已核验海克斯大乱斗队列，房间未标记为自定义模式' }
       }
       return unknownGameMode()
@@ -108,7 +112,7 @@ export function assessChampSelectModeWithFallback(
   }
   if (!lobby || now < lobby.observedAt || now - lobby.observedAt > lobbyMaxAgeMs ||
       lobby.queueId !== 2400 || lobby.customGame !== false) return unknownGameMode()
-  return { status: 'supported', queueId: 2400, gameId: sessionGameId ?? flow?.gameId ?? null,
+  return { status: 'supported', queueId: 2400, gameId: sessionGameId ?? currentFlow?.gameId ?? null,
     ruleset: 'unverified', reason: '已通过房间队列 2400 核验海克斯大乱斗' }
 }
 

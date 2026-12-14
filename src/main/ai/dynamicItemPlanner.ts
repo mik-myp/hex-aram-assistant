@@ -6,7 +6,7 @@ import { shoppingAvailability } from '@shared/augmentSelection'
 import { itemFitsStyle, selectBoundFirstItem } from '../data/boundItemSelection'
 import { canRecommendItem, ownsItemOrEvolution, completedItemIds } from './itemConstraints'
 import { pickedItemRequirements } from './augmentItemRules'
-import { buildLegalItemPool, hasConfidentHeroItem, selectPrimaryBuildPath } from './heroItemPool'
+import { buildLegalItemPool, hasConfidentHeroItem, isDerivedBuildPath, selectPrimaryBuildPath } from './heroItemPool'
 import { CLOSE_COMBAT_RANGED_IDS } from './teamCompAnalyzer'
 import { scoreDynamicItemPool } from './dynamicItemScorer'
 import { computeEffectiveItemCost, planFountainSubItems } from './subItemPlanner'
@@ -59,7 +59,9 @@ export function planDynamicItems(bundle: SeedBundle, state: GameLiveState, guide
   }
 
   // 2. Dynamic 5-item build plan driven by chosen archetype OR live inferred style + augments + enemy items
-  const primaryPath = selectPrimaryBuildPath(bundle, myHero ?? { id: state.myHeroId ?? '' }, route.style)
+  const selectedPath = bundle.heroBuildPaths?.[myHero?.id ?? state.myHeroId ?? '']?.find(path =>
+    path.id === state.selectedArchetypeId && !isDerivedBuildPath(path))
+  const primaryPath = selectedPath ?? selectPrimaryBuildPath(bundle, myHero ?? { id: state.myHeroId ?? '' }, route.style)
   const pathCore = (primaryPath?.coreItems ?? []).filter((id) => itemFitsStyle(bundle, id, route.style))
   const fallbackCore = guide?.coreBuilds.find(build => build.items.some(id => itemFitsStyle(bundle, id, route.style)))
     ?.items.filter(id => itemFitsStyle(bundle, id, route.style)) ?? []
@@ -266,9 +268,10 @@ export function planDynamicItems(bundle: SeedBundle, state: GameLiveState, guide
   const shoppingTarget = shopping.status === 'blocked'
     ? null
     : immediateNextItem ?? dynamicBuildPlan.find(step => !step.owned) ?? null
-  const hasAntiHealStarter = ['3123', '3916', '3076'].some(id => state.currentItemIds.includes(id))
+  const hasAntiHeal = ['3033', '3165', '3075', '6609', '3123', '3916', '3076']
+    .some(id => state.currentItemIds.includes(id))
   const antiHealTransition = ctx.threatRadar.enemyHealThreat >= 3 && !ctx.team.allyAntiHealNames.length &&
-    !hasAntiHealStarter && gold >= 800 && gold <= 1500
+    !hasAntiHeal && gold >= 800 && gold <= 1500
     ? ({
         AP: '3916',
         SUPPORT: '3916',

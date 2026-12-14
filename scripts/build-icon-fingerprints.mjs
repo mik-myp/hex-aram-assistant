@@ -192,8 +192,9 @@ async function main() {
   } catch {
     // First build has no local fingerprint cache.
   }
+  if (!previous.iconUrls || typeof previous.iconUrls !== 'object') previous.iconUrls = {}
   const reusable = augments.filter((a) => a.iconUrl && typeof previous.entries?.[a.id] === 'string' &&
-    (!previous.iconUrls || previous.iconUrls[a.id] === undefined || previous.iconUrls[a.id] === a.iconUrl))
+    previous.iconUrls[a.id] === a.iconUrl)
   const queue = augments.filter((a) => a.iconUrl && !reusable.some((cached) => cached.id === a.id))
   const entries = {}
   const iconUrls = {}

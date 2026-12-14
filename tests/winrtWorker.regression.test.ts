@@ -23,6 +23,7 @@ class Worker extends EventEmitter {
     this.killed = true
     this.exitCode = 0
     this.emit('exit', 0)
+    this.emit('close', 0)
     return true
   }
   reply(line = JSON.stringify({ ok: true, text: 'HELLO WORLD', words: [] })): void {
@@ -177,6 +178,26 @@ describe('development PowerShell WinRT worker request lifecycle', () => {
     expect(adapter.getWinNativeOcrSupportState()).toBe(false)
     expect((await request()).status).toBe('unsupported')
     expect(mocks.spawn).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([false, true])('drains UNSUPPORTED between exit and close and caches it (idle=%s)', async idle => {
+    const pending = request()
+    await vi.waitFor(() => expect(workers[0]?.requests).toHaveLength(1))
+    if (idle) {
+      workers[0].reply()
+      expect((await pending).status).toBe('ok')
+    }
+    const proc = workers[0]
+    proc.exitCode = 0
+    proc.emit('exit', 0)
+    proc.stdout.write('UNSUP')
+    proc.stdout.write('PORTED\n')
+    proc.emit('close', 0)
+    if (!idle) expect(await pending).toEqual({ status: 'unsupported' })
+    expect(adapter.getWinNativeOcrSupportState()).toBe(false)
+    expect(await request()).toEqual({ status: 'unsupported' })
+    expect(mocks.spawn).toHaveBeenCalledOnce()
+    expect(await readdir(mocks.temp)).toEqual([])
   })
 
   it.each([

@@ -8,7 +8,7 @@ import { rawCnMatch } from './helpers/cnStatsFixtures'
 
 const cleanups: Array<() => Promise<void>> = []
 afterEach(async () => { vi.useRealTimers(); for (const cleanup of cleanups.splice(0)) await cleanup() })
-async function setup(enabled = DEFAULT_USER_PREFERENCES.enableCnStatsContribution) {
+async function setup(enabled = DEFAULT_USER_PREFERENCES.enableCnStatsContribution, networkBlocked?: () => boolean) {
   const directory = await mkdtemp(join(tmpdir(), 'cn-collector-'))
   const prefs = { ...DEFAULT_USER_PREFERENCES, enableCnStatsContribution: enabled, cnStatsEndpoint: 'https://stats.example.com' }
   const read = vi.fn(async (_credentials: unknown, path: string): Promise<unknown> => path.includes('current-summoner') ?
@@ -16,7 +16,7 @@ async function setup(enabled = DEFAULT_USER_PREFERENCES.enableCnStatsContributio
   const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ ok: true, deduplicated: false })))
   const log = vi.fn()
   const collector = new CnStatsCollector({ statePath: join(directory, 'cn-stats-state.json'), preferences: () => prefs,
-    read, fetch: fetcher, log })
+    read, fetch: fetcher, log, networkBlocked })
   await collector.init()
   cleanups.push(async () => { collector.stop(); await collector.flush(); await rm(directory, { recursive: true, force: true }) })
   return { collector, prefs, read, fetcher, log, directory }
@@ -135,6 +135,55 @@ describe('anonymous collection, game-phase silence and cancellation', () => {
 
 
 describe('history delays, bounded retries and manual scan', () => {
+  it.each(['EndOfGame', 'Lobby', 'None'])('retains a blocked settlement until %s, then scans at six and fifteen seconds', async phase => {
+    let blocked = true
+    const s = await setup(true, () => blocked)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    s.read.mockResolvedValueOnce({ games: { games: [] } })
+    s.collector.onPhase('InProgress', credentials)
+    s.collector.onPhase('EndOfGame', credentials)
+    expect(vi.getTimerCount()).toBe(0)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(s.read).not.toHaveBeenCalled()
+    expect(s.fetcher).not.toHaveBeenCalled()
+    blocked = false
+    s.collector.onPhase(phase, credentials)
+    expect(vi.getTimerCount()).toBe(1)
+    await vi.advanceTimersByTimeAsync(5999)
+    expect(s.read).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    await s.collector.flush()
+    expect(s.read).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(14_999)
+    expect(s.read).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    await s.collector.flush()
+    expect(s.collector.state.value.totalContributedMatches).toBe(1)
+    expect(s.fetcher).toHaveBeenCalledOnce()
+  })
+  it('automatically rescans the new endpoint after the old upload finishes aborting', async () => {
+    const s = await setup(true)
+    let finishAbort!: () => void
+    s.fetcher.mockImplementationOnce((_url, init) => new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => {
+        finishAbort = () => reject(new DOMException('Upload aborted', 'AbortError'))
+      }, { once: true })
+    }))
+    s.collector.onPhase('Lobby', credentials)
+    await vi.waitFor(() => expect(s.fetcher).toHaveBeenCalledOnce())
+    const previousRun = s.collector.flush(), previous = { ...s.prefs }
+    s.prefs.cnStatsEndpoint = 'https://new-stats.example.com'
+    s.collector.preferencesChanged(previous)
+    expect(s.fetcher.mock.calls[0][1]?.signal?.aborted).toBe(true)
+    expect(s.fetcher).toHaveBeenCalledOnce()
+    finishAbort()
+    await previousRun
+    await vi.waitFor(() => expect(s.collector.state.value.totalContributedMatches).toBe(1))
+    expect(s.fetcher.mock.calls.map(([url]) => url)).toEqual([
+      'https://stats.example.com/api/v1/matches/ingest', 'https://new-stats.example.com/api/v1/matches/ingest'])
+    expect(s.read.mock.calls.filter(([, path]) => path.includes('/current-summoner/matches'))).toHaveLength(2)
+    expect(s.log).not.toHaveBeenCalledWith('aborted')
+  })
   it('retains pending work after history-null and retries after twenty seconds', async () => {
     const s = await setup(true)
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })

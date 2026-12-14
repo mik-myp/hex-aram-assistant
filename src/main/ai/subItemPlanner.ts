@@ -1,5 +1,6 @@
 import type { FountainShoppingPlan, RecipeNode, EffectiveItemCost } from '@shared/types'
 import type { SeedBundle } from '@shared/types'
+import { canRecommendItem } from './itemConstraints'
 
 interface CostWalk {
   cost: number
@@ -95,7 +96,17 @@ export function planFountainSubItems(
 
   let inventory = [...currentItemIds]
   let gold = currentGold
-  for (let pick = 0; pick < 2; pick++) {
+  const priority = priorityComponentId ? bundle.items[priorityComponentId] : undefined
+  if (priority && ['3123', '3916', '3076'].includes(priority.id) && priority.totalGold === 800 &&
+      currentGold >= 800 && currentGold <= 1500 && freeSlots > 0 && !currentItemIds.includes(priority.id) &&
+      !currentItemIds.some(id => ['3033', '3165', '3075', '6609', '3123', '3916', '3076'].includes(id)) &&
+      canRecommendItem(bundle, { myHeroId: null, currentItemIds, pickedAugmentIds: [] }, priority.id)) {
+    plan.recommendedComponents.push({ itemId: priority.id, name: priority.name, cost: 800,
+      combinesOwned: false, reason: '敌方强回复压力高且队友暂无重伤，先补 800 金重伤小件' })
+    gold -= 800
+    inventory.push(priority.id)
+  }
+  while (plan.recommendedComponents.length < 2) {
     const targetCost = computeEffectiveItemCost(bundle, targetItemId, inventory)
     if (gold >= targetCost.effectiveCost) break
     const candidates = treeCandidateIds(targetCost.missingTree, targetItemId).map(itemId => {
@@ -123,14 +134,6 @@ export function planFountainSubItems(
     })
     inventory = candidate.nextInventory
     gold -= candidate.cost.effectiveCost
-  }
-  const priority = priorityComponentId ? bundle.items[priorityComponentId] : undefined
-  if (priority && priority.totalGold === 800 && currentGold >= 800 && currentGold <= 1500 &&
-      freeSlots > 0 && !currentItemIds.some(id => id === priorityComponentId) &&
-      !plan.recommendedComponents.some(row => row.itemId === priorityComponentId)) {
-    plan.recommendedComponents = [{ itemId: priority.id, name: priority.name, cost: 800,
-      combinesOwned: false, reason: '敌方强回复压力高且队友暂无重伤，先补 800 金重伤小件' },
-    ...plan.recommendedComponents.filter(row => row.itemId !== priority.id)].slice(0, 2)
   }
   return plan
 }

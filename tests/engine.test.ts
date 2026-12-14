@@ -56,6 +56,7 @@ import {
 import type { AugmentMeta, GameLiveState, SeedBundle } from '../src/shared/types'
 
 import { createMockBundle } from './helpers/engineFixtures'
+import { readSeedBundle } from './helpers/regressionFixtures'
 
 describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
   it('evaluates Malphite globally with gold affordability, team tank needs, and fed-boss counter items', () => {
@@ -130,7 +131,7 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
     expect(conflictEval?.verdict).toBe('TRAP')
   })
 
-  it('preserves exact LCU bench slot indices for spatial portrait badges and validates 16.23 seed', () => {
+  it('preserves exact LCU bench slot indices for spatial portrait badges and validates the shipped seed', () => {
     const bundle = createMockBundle()
     const bench = computeBenchSuggestions(
       bundle,
@@ -237,7 +238,7 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
       connectionMode: 'live-in-game',
       trackedWindowSummary: 'game 2560x1440 @(0,0)',
       ocrEngineSummary: 'Windows原生WinRT优先(0MB常驻)',
-      datasetSummary: '16.23 (常规 · seq#22 · bundled)'
+      datasetSummary: `${readSeedBundle().meta.patch} (常规 · bundled)`
     })
     expect(summary.leagueElevatedMismatch).toBe(true)
     expect(summary.formattedReport).toContain('2560x1440')

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -8,8 +9,10 @@ vi.mock('electron', () => ({
   app: { getAppPath: () => process.cwd(), getPath: () => paths.userData }
 }))
 import { DataSyncService } from '../src/main/data/syncService'
+import { remoteExtensions } from '../src/main/data/remoteDataset'
 
 const datasetPath = 'patches/regression/normal'
+const fingerprint = (value: unknown): string => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 let service: DataSyncService
 let responses: Record<string, unknown>
 let missing: Set<string>
@@ -44,7 +47,8 @@ beforeEach(async () => {
   missing = new Set()
   broken = new Set()
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
-    const relPath = new URL(url).pathname.split('/aramhex-data@main/')[1]
+    const relPath = url.startsWith('https://ddragon.leagueoflegends.com/')
+      ? url : new URL(url).pathname.split('/aramhex-data@main/')[1]
     if (broken.has(relPath)) return new Response('', { status: 503 })
     if (missing.has(relPath) || !(relPath in responses)) return new Response('', { status: 404 })
     return new Response(JSON.stringify(responses[relPath]), { status: 200 })
@@ -107,5 +111,170 @@ describe('BUG-005 consistent dataset switching', () => {
     expect(error).toBeInstanceOf(Error)
     expect((error as Error).message).toContain('503')
     expect(service.getBundle()).toBe(previous)
+  })
+})
+
+function prepareMechanicsSync(patch = service.getMeta().patch): void {
+  const meta = service.getMeta()
+  meta.availableDatasets![0].patch = patch
+  responses['latest.json'] = {
+    patch, mode: 'normal', seq: meta.seq + 1, matches: 12345,
+    snapshot_at: meta.snapshotAt, path: datasetPath, bands: true
+  }
+  for (const [prefix, items, games] of [
+    [datasetPath, ['3031', '6676', '3036'], 200],
+    [`${datasetPath}/bands/high`, ['3031', '3032', '6675'], 100]
+  ] as const) {
+    responses[`${prefix}/core_builds.json`] = { '222': [{ items, games, wins: games / 2 }] }
+  }
+}
+
+function nextMinorPatch(patch: string): string {
+  const [major, minor] = patch.split('.').map(Number)
+  return `${major}.${minor + 1}`
+}
+
+describe('Batch 1A mechanics survive remote materialization and caching', () => {
+  it('preserves recipes and rebuilds same-patch paths through sync, high-band switching and restart', async () => {
+    const previous = service.getBundle()
+    prepareMechanicsSync()
+    expect((await service.checkAndSync()).updated).toBe(true)
+    const synced = service.getBundle()
+    expect(synced.itemRecipes).toEqual(previous.itemRecipes)
+    expect(synced.heroBuildPaths?.['222'].find(path => !path.id.endsWith('-derived')))
+      .toMatchObject({ coreItems: ['3031', '6676', '3036'], games: 200 })
+    const restored = await new DataSyncService().init()
+    expect(restored.meta.fromSource).toBe('cache')
+    expect(restored.itemRecipes).toEqual(synced.itemRecipes)
+    expect(restored.heroBuildPaths).toEqual(synced.heroBuildPaths)
+
+    expect((await service.switchDataset(datasetPath, 'high')).ok).toBe(true)
+    const high = service.getBundle()
+    expect(high.itemRecipes).toEqual(previous.itemRecipes)
+    expect(high.heroBuildPaths?.['222'].find(path => !path.id.endsWith('-derived')))
+      .toMatchObject({ coreItems: ['3031', '3032', '6675'], games: 100 })
+    const restoredHigh = await new DataSyncService().init()
+    expect(restoredHigh.meta.activeBand).toBe('high')
+    expect(restoredHigh.itemRecipes).toEqual(high.itemRecipes)
+    expect(restoredHigh.heroBuildPaths).toEqual(high.heroBuildPaths)
+
+    expect((await service.switchDataset(`patches/${previous.meta.patch}/${previous.meta.mode}`, 'all')).ok).toBe(true)
+    const restoredAll = await new DataSyncService().init()
+    expect(restoredAll.meta.activeBand).toBe('all')
+    expect(restoredAll.itemRecipes).toEqual(previous.itemRecipes)
+    expect(restoredAll.heroBuildPaths).toEqual(previous.heroBuildPaths)
+  })
+
+  it('builds cross-patch mechanics from new heroes/builds and persists supplemented recipe components without mutating ref', async () => {
+    const previous = service.getBundle()
+    prepareMechanicsSync(nextMinorPatch(service.getMeta().patch))
+    const original = fingerprint(previous)
+    const rawHeroes = responses[`${datasetPath}/heroes.json`] as Record<string, unknown>
+    rawHeroes['9999'] = rawHeroes['222']
+    responses[`${datasetPath}/core_builds.json`] = {
+      '222': [{ items: ['3031', '6676', '3036'], games: 200, wins: 100 }],
+      '9999': [{ items: ['3031', '3032', '6675'], games: 300, wins: 180 }]
+    }
+    const patch = nextMinorPatch(service.getMeta().patch)
+    responses['https://ddragon.leagueoflegends.com/api/versions.json'] = [`${patch}.1`]
+    responses[`https://ddragon.leagueoflegends.com/cdn/${patch}.1/data/zh_CN/item.json`] = {
+      data: {
+        '3031': { gold: { total: 3400, purchasable: true }, from: ['9998'], stats: { FlatCritChanceMod: 0.25 } },
+        '9998': { name: '新增散件', tags: ['Damage'], gold: { total: 400, purchasable: true } }
+      }
+    }
+    responses[`https://ddragon.leagueoflegends.com/cdn/${patch}.1/data/zh_CN/champion.json`] = {
+      data: { NewHero: { key: '9999', stats: { attackrange: 550 } } }
+    }
+    const tables = { ...previous, items: { ...previous.items },
+      heroes: { '9999': { ...previous.heroes['222'], id: '9999' } },
+      coreBuilds: { '9999': [{ items: ['3031', '3032', '6675'], ordered: true, games: 300, winRate: 0.6, pickRate: 0.1 }] } }
+    await remoteExtensions(previous, nextMinorPatch(previous.meta.patch), 'normal', 'all', {
+      rawHeroes: {}, rawAugments: {}, rawHeroAugments: {}, rawCoreBuilds: {},
+      rawHeroItems: {}, rawHeroAugmentItems: {}, rawHeroSpells: {}
+    }, tables)
+    expect(fingerprint(previous)).toBe(original)
+    expect(tables.items['9998']).toBeUndefined()
+    expect((await service.checkAndSync()).updated).toBe(true)
+    const next = service.getBundle()
+    expect(fingerprint(previous)).toBe(original)
+    expect(next.heroCombatProfiles?.['9999'].attackRange).toBe(550)
+    expect(next.heroBuildPaths?.['9999'][0]).toMatchObject({ coreItems: ['3031', '3032', '6675'], games: 300 })
+    expect(next.items['9998']).toMatchObject({ name: '新增散件', totalGold: 400 })
+    expect(previous.items['9998']).toBeUndefined()
+    for (const recipe of Object.values(next.itemRecipes ?? {})) {
+      for (const componentId of recipe.from) expect(next.items[componentId], componentId).toBeDefined()
+    }
+    expect((await new DataSyncService().init()).items['9998']).toEqual(next.items['9998'])
+  })
+
+  it.each(['versions', 'missing-version', 'item', 'champion', 'network', 'empty-payload'] as const)(
+    'preserves compatible mechanics and fresh paths after Data Dragon %s failure', async failure => {
+      const previous = service.getBundle()
+      prepareMechanicsSync(nextMinorPatch(service.getMeta().patch))
+      const original = fingerprint(previous)
+      const versionsUrl = 'https://ddragon.leagueoflegends.com/api/versions.json'
+      const patch = nextMinorPatch(service.getMeta().patch)
+      responses[versionsUrl] = failure === 'missing-version' ? [service.getMeta().patch + '.1'] : [`${patch}.1`]
+      responses[`https://ddragon.leagueoflegends.com/cdn/${patch}.1/data/zh_CN/item.json`] = { data: {} }
+      responses[`https://ddragon.leagueoflegends.com/cdn/${patch}.1/data/zh_CN/champion.json`] = { data: {} }
+      if (failure === 'versions') broken.add(versionsUrl)
+      if (failure === 'item' || failure === 'champion') {
+        broken.add(`https://ddragon.leagueoflegends.com/cdn/${patch}.1/data/zh_CN/${failure}.json`)
+      }
+      if (failure === 'network') {
+        const fetchMock = vi.mocked(fetch)
+        const implementation = fetchMock.getMockImplementation()!
+        fetchMock.mockImplementation((input, init) => {
+          if (String(input).includes('ddragon.leagueoflegends.com')) return Promise.reject(new Error('offline'))
+          return implementation(input, init)
+        })
+      }
+      expect((await service.checkAndSync()).updated).toBe(true)
+      const next = service.getBundle()
+      expect(fingerprint(previous)).toBe(original)
+      expect(Object.keys(next.itemRecipes ?? {}).length).toBeGreaterThan(0)
+      expect(Object.keys(next.itemConstraints ?? {}).length).toBeGreaterThan(0)
+      expect(next.heroCombatProfiles?.['222']).toEqual(previous.heroCombatProfiles?.['222'])
+      expect(next.augmentEffects?.['1001']).toEqual(previous.augmentEffects?.['1001'])
+      expect(Object.keys(next.augmentEffects ?? {}).every(id => Boolean(next.augments[id]))).toBe(true)
+      expect(next.heroBuildPaths?.['222'][0]).toMatchObject({ coreItems: ['3031', '6676', '3036'], games: 200 })
+      expect((await new DataSyncService().init()).heroBuildPaths).toEqual(next.heroBuildPaths)
+    }
+  )
+
+  it('drops incompatible cached mechanics without changing either the reference or candidate catalog', async () => {
+    const previous = service.getBundle()
+    const ref = { ...previous, augmentEffects: {
+      '1001': previous.augmentEffects!['1001'], '1002': { requiredItems: ['3089'] },
+      '1004': previous.augmentEffects!['1004']
+    } }
+    const keptItems = new Set(['3031', '6676', '3036', '3004', ...previous.itemRecipes!['3031'].from])
+    const tables = { ...previous,
+      items: Object.fromEntries(Object.entries(previous.items).filter(([id]) => keptItems.has(id))),
+      heroes: { '81': previous.heroes['81'] },
+      augments: { '1001': previous.augments['1001'], '1002': previous.augments['1002'] },
+      coreBuilds: { '81': [{ items: ['3031', '6676', '3036'], ordered: true, games: 200, winRate: 0.5, pickRate: 0.1 }] },
+      heroItems: {}, heroAugmentItems: {}
+    }
+    const originalRef = fingerprint(ref)
+    const originalTables = fingerprint(tables)
+    const next = await remoteExtensions(ref, nextMinorPatch(ref.meta.patch), 'normal', 'all', {
+      rawHeroes: {}, rawAugments: {}, rawHeroAugments: {}, rawCoreBuilds: {},
+      rawHeroItems: {}, rawHeroAugmentItems: {}, rawHeroSpells: {}
+    }, tables)
+    expect(fingerprint(ref)).toBe(originalRef)
+    expect(fingerprint(tables)).toBe(originalTables)
+    expect(next.itemConstraints?.['3004'].evolvesInto).toEqual([])
+    expect(Object.keys(next.itemConstraints ?? {}).every(id => keptItems.has(id))).toBe(true)
+    expect(next.itemRecipes?.['3031']).toEqual(previous.itemRecipes!['3031'])
+    for (const [id, recipe] of Object.entries(next.itemRecipes ?? {})) {
+      expect(keptItems.has(id)).toBe(true)
+      expect(recipe.from.every(component => keptItems.has(component))).toBe(true)
+    }
+    expect(Object.keys(next.heroCombatProfiles ?? {})).toEqual(['81'])
+    expect(Object.keys(next.augmentEffects ?? {})).toEqual(['1001'])
+    expect(Object.keys(next.heroBuildPaths ?? {})).toEqual(['81'])
+    expect(next.heroBuildPaths?.['81'][0]).toMatchObject({ coreItems: ['3031', '6676', '3036'], games: 200 })
   })
 })

@@ -88,4 +88,47 @@ describe('25ms key-state edge observer', () => {
     await vi.advanceTimersByTimeAsync(50)
     expect(mocks.runtime.pickTracker.click?.augmentId).toBe('1329')
   })
+
+  it('clears a missing frame recorded 300ms before a newly observed card click', async () => {
+    vi.setSystemTime(10_000)
+    mocks.runtime.pickTracker.firstMissingAt = 9750
+    mocks.point = { x: 100 + slot.xRatio * 1920, y: 50 + 0.4 * 1080 }
+    mocks.keyStates = [0, 1]
+    syncAugmentClickObserver()
+    await vi.advanceTimersByTimeAsync(50)
+    expect(mocks.runtime.pickTracker.click).toEqual({ augmentId: '1048', at: 10_050 })
+    expect(mocks.runtime.pickTracker.firstMissingAt).toBe(0)
+  })
+
+  it('requests one nonblocking scan 190ms after a valid click and cleans it up when cards close', async () => {
+    const rescan = vi.fn().mockResolvedValue(undefined)
+    mocks.point = { x: 100 + slot.xRatio * 1920, y: 50 + 0.4 * 1080 }
+    mocks.keyStates = [0, 1]
+    syncAugmentClickObserver(rescan)
+    await vi.advanceTimersByTimeAsync(50)
+    await vi.advanceTimersByTimeAsync(189)
+    expect(rescan).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(rescan).toHaveBeenCalledOnce()
+    mocks.keyStates = [0, 1]
+    await vi.advanceTimersByTimeAsync(50)
+    mocks.runtime.gameState.cardSlots = []
+    syncAugmentClickObserver()
+    await vi.advanceTimersByTimeAsync(500)
+    expect(rescan).toHaveBeenCalledOnce()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('never schedules the accelerated scan for a reroll or stale card click', async () => {
+    const rescan = vi.fn().mockResolvedValue(undefined)
+    const [region] = buildAugmentClickRegions(1920, 1080, [slot], 4)
+    mocks.point = { x: 100 + region.reroll.x + 1, y: 50 + region.reroll.y + region.reroll.height / 2 }
+    mocks.keyStates = [0, 1]
+    syncAugmentClickObserver(rescan)
+    await vi.advanceTimersByTimeAsync(200)
+    mocks.point = { x: 100 + slot.xRatio * 1920, y: 50 + 0.4 * 1080 }
+    mocks.keyStates = [0, 1]
+    await vi.advanceTimersByTimeAsync(200)
+    expect(rescan).not.toHaveBeenCalled()
+  })
 })

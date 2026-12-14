@@ -3,7 +3,7 @@ import type { CnStatsIndex, CnStatsOverlay, CnStatsSummary, SanitizedMayhemMatch
 export const cnRecord = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v)
 export const cnId = (v: unknown): v is string => typeof v === 'string' && /^[1-9]\d{0,6}$/.test(v)
 const uint = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
-const patch = (v: unknown): v is string => typeof v === 'string' && /^\d{2}\.\d{1,2}$/.test(v)
+const patch = (v: unknown): v is string => typeof v === 'string' && /^[1-9]\d\.(?:0|[1-9]\d?)$/.test(v)
 const exact = (v: Record<string, unknown>, keys: string[]) => Object.keys(v).length === keys.length && keys.every(k => Object.hasOwn(v, k))
 const ids = (v: unknown, max: number): v is string[] => Array.isArray(v) && v.length <= max && v.every(cnId)
 const counts = (games: unknown, wins: unknown, max = Number.MAX_SAFE_INTEGER) => uint(games) && uint(wins) && wins <= games && games <= max

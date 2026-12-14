@@ -9,7 +9,7 @@ export const AD_CASTER_HERO_IDS = new Set(['22', '110', '81', '126'])
 
 export function supportsApRoute(hero: HeroMeta, bundle?: SeedBundle): boolean {
   if (bundle) return defaultBuildStyle(hero, bundle) === 'AP' ||
-    Boolean(bundle.heroBuildPaths?.[hero.id]?.some(path => path.style === 'AP'))
+    Boolean(bundle.heroBuildPaths?.[hero.id]?.some(path => effectiveBuildPathStyle(bundle, path) === 'AP'))
   return hero.damageType === 'AP' || hero.damageType === 'MIXED' ||
     hero.roles.includes('mage') || AP_ALTERNATIVE_HERO_IDS.has(hero.id) || HYBRID_CARRY_IDS.has(hero.id)
 }

@@ -8,6 +8,7 @@ import { archetypeBuildStyle, availableBuildStyles, defaultBuildStyle, routeId, 
 import { itemFitsStyle } from '../data/boundItemSelection'
 import { measuredTeamAlternative, suggestBuildPivot } from './buildPivotSignals'
 import { AD_CASTER_HERO_IDS } from './buildProfiles'
+import { effectiveBuildPathStyle, isDerivedBuildPath } from './heroItemPool'
 
 export function inferItemCommitment(bundle: SeedBundle, itemIds: string[]) {
   const counts = { builtTankCount: 0, builtSupportCount: 0, builtApCount: 0, builtAdCritCount: 0,
@@ -19,7 +20,10 @@ export function inferItemCommitment(bundle: SeedBundle, itemIds: string[]) {
     const rule = itemConstraint(bundle, id)
     const crit = rule.hasCrit || item.types.includes('CriticalStrike')
     const onHit = rule.hasOnHit && item.types.includes('AttackSpeed') || id === '3124' || id === '3091'
-    if (itemFitsStyle(bundle, id, 'SUPPORT')) counts.builtSupportCount++
+    if (['2501', '3053', '3748'].includes(id)) counts.builtTankCount++
+    else if (['3181', '6631'].includes(id)) counts.builtAdCasterCount++
+    else if (['3072', '3139'].includes(id)) counts.builtAdCritCount++
+    else if (itemFitsStyle(bundle, id, 'SUPPORT')) counts.builtSupportCount++
     else if (itemFitsStyle(bundle, id, 'AP')) counts.builtApCount++
     else if (itemFitsStyle(bundle, id, 'TANK')) counts.builtTankCount++
     else if (crit) counts.builtAdCritCount++
@@ -46,6 +50,8 @@ function lockedStyle(hero: HeroMeta, bundle: SeedBundle, selected: string | null
   const styles = availableBuildStyles(hero, bundle)
   const explicit = styles.find((s) => routeId(hero.id, s) === selected)
   if (explicit) return explicit
+  const variant = bundle.heroBuildPaths?.[hero.id]?.find(path => path.id === selected && !isDerivedBuildPath(path))
+  if (variant) return effectiveBuildPathStyle(bundle, variant)
   if (!selected?.startsWith(`${hero.id}-`)) return null
   const legacy = selected.slice(hero.id.length + 1)
   if (legacy === 'staple') return defaultBuildStyle(hero, bundle)
@@ -72,7 +78,8 @@ export function inferBuildRoute(bundle: SeedBundle, state: GameLiveState, hero: 
     proposed = 'AP'
     evidence.push('法强／属性转换机制与英雄法术路线相容')
   } else if (skill && (AD_CASTER_HERO_IDS.has(hero.id) ||
-      (bundle.heroBuildPaths?.[hero.id] ?? []).some(path => path.style === 'AD_CASTER' && path.games >= 500))) {
+      (bundle.heroBuildPaths?.[hero.id] ?? []).some(path => !isDerivedBuildPath(path) &&
+        effectiveBuildPathStyle(bundle, path) === 'AD_CASTER' && path.games >= 500))) {
     proposed = 'AD_CASTER'
     evidence.push('明确技能／大招强化核心支持技能控制循环，不等同于法强增益')
   } else if (picked.some((a) => a.tags.includes('onhit')) && styles.includes('AD_ONHIT')) {
@@ -95,11 +102,15 @@ export function inferBuildRoute(bundle: SeedBundle, state: GameLiveState, hero: 
       proposed = 'AP'; teamShift = true; evidence.push('我方实时 4+ AD，采用英雄高样本 AP 路径补充法伤')
     }
   }
-  const path = trackBuildPath(bundle, state, hero.id, state.buildPathId)
-  // Independent derived-item samples are not evidence that an unequipped player chose that route.
-  const investedPath = completed.length > 0 ? path : null
+  const selectedPath = bundle.heroBuildPaths?.[hero.id]?.find(path =>
+    path.id === state.selectedArchetypeId && !isDerivedBuildPath(path))
+  const path = selectedPath ? { ...selectedPath, style: effectiveBuildPathStyle(bundle, selectedPath) }
+    : trackBuildPath(bundle, state, hero.id, state.buildPathId)
   const counts = inferItemCommitment(bundle, state.currentItemIds)
   const fromItems = committedStyle(counts)
+  // A derived path cannot turn ambiguous equipment into evidence for an unrelated style.
+  const investedPath = completed.length > 0 && path && (!isDerivedBuildPath(path) ||
+    path.style === defaultStyle || path.style === fromItems) ? path : null
   const manual = lockedStyle(hero, bundle, state.selectedArchetypeId)
   const earlyTransform = evidence.length > 0 && completed.length < 2
   const style = manual || transformation || (earlyTransform ? proposed : fromItems || investedPath?.style || proposed)

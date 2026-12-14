@@ -4,7 +4,7 @@ import { AUGMENT_MECHANICS, buildAugmentMechanicsIndex,
   type AugmentMechanic, type AugmentMechanicsIndex } from './augmentMechanicsIndex'
 import { buildItemFeatureIndex, type ItemFeature, type ItemFeatureVector } from './itemFeatureIndex'
 import { itemFitsStyle } from '../data/boundItemSelection'
-import { canRecommendItem, completedItemIds } from './itemConstraints'
+import { canRecommendItem, completedItemIds, ownsItemOrEvolution } from './itemConstraints'
 import { hasConfidentHeroItem, heroItemScore } from './heroItemPool'
 import { augmentEffect } from './augmentItemRules'
 import { CLOSE_COMBAT_RANGED_IDS } from './teamCompAnalyzer'
@@ -237,7 +237,8 @@ export function scoreDynamicItemPool(input: DynamicScorerInput): ScoredItem[] {
   for (let index = 0; index < limit; index++) {
     const slot = Math.min(4, owned.length + index)
     const legal = [...new Set(input.candidateIds)].filter(id => {
-      if (!bundle.items[id] || used.includes(id) || !canRecommendItem(bundle, state, id, results.map(row => row.itemId))) return false
+      if (!bundle.items[id] || ownsItemOrEvolution(bundle, used, id) ||
+          !canRecommendItem(bundle, state, id, results.map(row => row.itemId))) return false
       const vector = features[id]
       const lateMultiplier = vector.multiplierCap >= 0.85 || vector.armorPenPct >= 0.85 || vector.magicPenPct >= 0.85
       const hasCoreAugmentOverride = input.requiredIds?.includes(id) || input.preferredIds?.includes(id) ||

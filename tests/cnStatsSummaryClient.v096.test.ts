@@ -7,7 +7,7 @@ import { CnOverlayClient } from '../src/main/data/cnOverlayClient'
 import { CnOverlayCoordinator } from '../src/main/data/cnOverlayCoordinator'
 import { DEFAULT_USER_PREFERENCES } from '../src/shared/configSchema'
 import { cnSummary } from './helpers/phase2Fixtures'
-import { cnOverlay } from './helpers/cnStatsFixtures'
+import { cnOverlay, seedPatch } from './helpers/cnStatsFixtures'
 import { readSeedBundle } from './helpers/regressionFixtures'
 
 const endpoint = 'https://stats.example.com'
@@ -92,7 +92,7 @@ describe('v0.9.6 optional summary client', () => {
     stubLegacyCnFetch( fetcher)
     await coordinator.applyBase(readSeedBundle())
     await coordinator.refresh()
-    expect(coordinator.status()).toMatchObject({ overlayPatch: '16.23', remoteSummary: null })
+    expect(coordinator.status()).toMatchObject({ overlayPatch: seedPatch, remoteSummary: null })
     expect(onBundle.mock.calls.at(-1)?.[0].extensionSources?.some((s: { scope: string }) => s.scope === 'cn-stats/normal/all')).toBe(true)
     expect(log).not.toHaveBeenCalled()
     console.log('SUMMARY_MATRIX=404:null;overlay:fused;logs:0')

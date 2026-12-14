@@ -106,7 +106,10 @@ export function registerDataAndGameplayIpc(): void {
   ipcMain.handle('data:switch-dataset', async (_, datasetPath: string, band: 'all' | 'high') => {
     const res = await syncService.switchDataset(datasetPath, band)
     const b = syncService.getBundle()
-    if (res.ok) broadcastCatalogUpdated()
+    if (res.ok) {
+      healMissingIconFingerprints(b.augments).catch(() => {})
+      broadcastCatalogUpdated()
+    }
     return { ...res, heroes: b.heroes, augments: b.augments, items: b.items }
   })
 

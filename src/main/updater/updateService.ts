@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve } from 'node:path'
@@ -42,6 +42,26 @@ const PORTABLE_UPDATE_PS1 = [
   '}',
   'Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue'
 ].join('\r\n')
+
+function waitForInstallerSpawn(child: ChildProcess): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const onSpawn = (): void => {
+      clearTimeout(timer)
+      resolve()
+    }
+    const timer = setTimeout(() => {
+      child.removeListener('spawn', onSpawn)
+      reject(new Error('Installer startup timed out'))
+    }, 5000)
+    child.once('spawn', onSpawn)
+    // Keep this one-shot listener after success/timeout too, so a late error is never unhandled.
+    child.once('error', (error) => {
+      clearTimeout(timer)
+      child.removeListener('spawn', onSpawn)
+      reject(error)
+    })
+  })
+}
 
 export class AppUpdateService {
   private state: AppUpdateState
@@ -266,13 +286,16 @@ export class AppUpdateService {
       return { ok: true }
     }
 
+    // Integrity validation awaits I/O; another invocation may have acquired the lock meanwhile.
+    if (this.installing) return { ok: false, message: '正在启动更新安装，请稍候' }
     this.installing = true
     const portableTarget = process.env.PORTABLE_EXECUTABLE_FILE
     try {
+      let child: ChildProcess
       if (portableTarget) {
         const scriptPath = join(app.getPath('temp'), 'hexbuddy-updates', 'apply-portable-update.ps1')
         await writeFile(scriptPath, PORTABLE_UPDATE_PS1, 'utf-8')
-        const child = spawn(
+        child = spawn(
           'powershell.exe',
           [
             '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
@@ -280,14 +303,14 @@ export class AppUpdateService {
           ],
           { detached: true, windowsHide: true, stdio: 'ignore' }
         )
-        child.unref()
       } else {
-        const child = spawn(filePath, [], {
+        child = spawn(filePath, [], {
           detached: true,
           stdio: 'ignore'
         })
-        child.unref()
       }
+      await waitForInstallerSpawn(child)
+      child.unref()
       prepareQuit()
     } catch {
       this.installing = false

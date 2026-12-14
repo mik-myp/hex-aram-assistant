@@ -32,6 +32,8 @@ export function resetAutoOcrVisualCache(): void { resetBandCache(); partialFrame
 export interface CaptureOcrOptions {
   mode?: 'auto-poll' | 'manual'
   skipIfUnchanged?: boolean
+  /** A recent current-offer click whose visible cards all have compiled icon fingerprints. */
+  skipOcrOnEmptyClickCheck?: boolean
   /** Raw physical pixels of the League game client area for zero-DPI-error Win32 BitBlt */
   trackedPhysicalBounds?: WindowBoundsRect
   /** Renderer label rectangles expressed as ratios of the tracked game client area. */
@@ -44,7 +46,7 @@ export interface ExtendedOcrResult extends OcrRecognizeResult {
   partialIconEvidence?: boolean
   iconMatchCount?: number
   iconConfidence?: number
-  diagnosticReason?: 'low-contrast' | 'residual-too-high' | 'short-name-only-guard'
+  diagnosticReason?: 'low-contrast' | 'residual-too-high' | 'short-name-only-guard' | 'ocr-error' | 'timeout'
 }
 
 export function getOcrDiagnosticStatus(preferredMode: OcrEngineMode = 'auto'): string {
@@ -103,6 +105,7 @@ async function recognizeAugmentsFromNativeImage(
       engineMode,
       isAutoPoll,
       skipIfUnchanged: Boolean(options.skipIfUnchanged),
+      skipOcrOnEmptyClickCheck: options.skipOcrOnEmptyClickCheck,
       startMs: start,
       sourceTag: '',
       hudCaptureMaskRects: options.hudCaptureMaskRects
@@ -184,6 +187,7 @@ export async function captureScreenAndRecognizeAugments(
           engineMode,
           isAutoPoll,
           skipIfUnchanged: Boolean(options.skipIfUnchanged),
+          skipOcrOnEmptyClickCheck: options.skipOcrOnEmptyClickCheck,
           startMs: start,
           sourceTag: 'GDI·',
           hudCaptureMaskRects: options.hudCaptureMaskRects

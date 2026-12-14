@@ -126,6 +126,15 @@ describe('current-match mode admission', () => {
     expect(assessChampSelectModeWithFallback({ ...evidence(450), phase: 'ChampSelect' }, lobby, 123, now).status).toBe('unsupported')
     expect(assessChampSelectModeWithFallback({ ...evidence(), phase: 'ChampSelect', customGame: true }, lobby, 123, now).status).toBe('unsupported')
   })
+  it.each([{ queueId: 450, customGame: false }, { queueId: 2400, customGame: true }])(
+    'ignores a previous-match queue/custom verdict before classifying the current selection: %j', previous => {
+      const flow = { ...evidence(), ...previous, gameId: '100', phase: 'ChampSelect' }
+      const lobby = parseLobbyMode({ gameConfig: { queueId: 2400, isCustom: false } }, now)
+      expect(assessChampSelectModeWithFallback(flow, lobby, '200', now).status).toBe('unknown')
+      expect(assessChampSelectModeWithFallback(flow, null, '200', now).status).toBe('unknown')
+      expect(assessChampSelectModeWithFallback(flow, lobby, '100', now).status).toBe('unsupported')
+    }
+  )
   it('rejects an explicit non-Mayhem queue even when the custom-game flag is missing', () => {
     const lobby = parseLobbyMode({ gameConfig: { queueId: 2400, isCustom: false } }, now)
     const conflictingFlow = { ...evidence(450), phase: 'ChampSelect', customGame: null }

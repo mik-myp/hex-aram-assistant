@@ -9,7 +9,7 @@ import { logDiag } from '../logger/diagLogger'
 
 /** Local gameplay whitelist. Player identity never enters persistence or IPC. */
 export interface LcuAuthoritativeMatchSnapshot {
-  gameId: string
+  gameId?: string
   heroId: string
   gameCreationMs: number
   durationSec: number
@@ -144,22 +144,38 @@ const validNumber = (value: unknown, min: number, max: number): value is number 
 export function reconcileMatchHistoryRecords(
   records: readonly LocalMatchHistoryRecord[], snapshots: readonly LcuAuthoritativeMatchSnapshot[], bundle?: SeedBundle | null
 ): { records: LocalMatchHistoryRecord[]; updatedCount: number } {
-  const safe = snapshots.filter(s => typeof s.gameId === 'string' && /^[1-9]\d{0,19}$/.test(s.gameId) &&
+  const safe = snapshots.filter(s => (s.gameId === undefined || typeof s.gameId === 'string' && /^[1-9]\d{0,19}$/.test(s.gameId)) &&
     validId(s.heroId) && validNumber(s.gameCreationMs, 1, 8_640_000_000_000_000) && validNumber(s.durationSec, 1, 21_600))
-  const matches = new Map<number, LcuAuthoritativeMatchSnapshot>(), used = new Set<string>()
+  const matches = new Map<number, LcuAuthoritativeMatchSnapshot>()
+  const claimedGameIds = new Set(records.flatMap(record => record.verifiedByLcu && record.gameId ? [record.gameId] : []))
+  const usedSnapshots = new Set<LcuAuthoritativeMatchSnapshot>()
   for (const [index, record] of records.entries()) {
-    if (record.verifiedByLcu || !record.gameId) continue
-    const hit = safe.find(s => !used.has(s.gameId) && s.gameId === record.gameId && (!record.heroId || record.heroId === s.heroId))
-    if (hit) { matches.set(index, hit); used.add(hit.gameId) }
+    if (record.verifiedByLcu && record.result !== 'unknown' || !record.gameId) continue
+    const isUnresolvedVerifiedRecord = record.verifiedByLcu && record.result === 'unknown'
+    const hit = safe.find(s => s.gameId !== undefined && !usedSnapshots.has(s) &&
+      (!claimedGameIds.has(s.gameId) || isUnresolvedVerifiedRecord && s.gameId === record.gameId) &&
+      s.gameId === record.gameId && (!record.heroId || record.heroId === s.heroId))
+    if (hit) { matches.set(index, hit); usedSnapshots.add(hit); claimedGameIds.add(hit.gameId!) }
   }
-  const candidates = safe.flatMap(s => used.has(s.gameId) ? [] : records.flatMap((r, index) => {
-    if (r.verifiedByLcu || r.gameId || r.heroId !== s.heroId) return []
-    const delta = Math.abs(Date.parse(r.endedAt) - (s.gameCreationMs + s.durationSec * 1000))
-    return delta <= 180_000 ? [{ index, snapshot: s, delta }] : []
-  })).sort((a, b) => a.delta - b.delta)
+  const candidates = safe.flatMap(s => usedSnapshots.has(s) || s.gameId !== undefined && claimedGameIds.has(s.gameId) ? [] : records.flatMap((r, index) => {
+    if (r.verifiedByLcu && r.result !== 'unknown' || r.gameId || r.heroId !== s.heroId) return []
+    const durationDelta = Math.abs(r.durationSec - s.durationSec)
+    if (durationDelta > 120) return []
+    const signedDelta = Date.parse(r.endedAt) - (s.gameCreationMs + s.durationSec * 1000)
+    const delta = Math.abs(signedDelta)
+    const hasBothKda = (['kills', 'deaths', 'assists'] as const).every(key => r[key] !== undefined && s[key] !== undefined)
+    const kdaCompatible = !hasBothKda || (r.kills! <= s.kills! + 2 && r.deaths! <= s.deaths! + 2 &&
+      r.assists! <= s.assists! + 2 && r.kills! >= s.kills! - 2)
+    const longLoading = signedDelta > 180_000 && signedDelta <= 480_000 &&
+      r.durationSec >= 180 && durationDelta <= 30 && kdaCompatible
+    return delta <= 180_000 || longLoading ? [{ index, snapshot: s, delta, durationDelta }] : []
+  })).sort((a, b) => a.durationDelta - b.durationDelta || a.delta - b.delta)
   for (const candidate of candidates) {
-    if (matches.has(candidate.index) || used.has(candidate.snapshot.gameId)) continue
-    matches.set(candidate.index, candidate.snapshot); used.add(candidate.snapshot.gameId)
+    if (matches.has(candidate.index) || usedSnapshots.has(candidate.snapshot) ||
+        candidate.snapshot.gameId !== undefined && claimedGameIds.has(candidate.snapshot.gameId)) continue
+    matches.set(candidate.index, candidate.snapshot)
+    usedSnapshots.add(candidate.snapshot)
+    if (candidate.snapshot.gameId !== undefined) claimedGameIds.add(candidate.snapshot.gameId)
   }
   const next = records.map((record, index) => {
     const s = matches.get(index)
@@ -167,10 +183,11 @@ export function reconcileMatchHistoryRecords(
     const picked = [...new Set(s.pickedAugmentIds.filter(validId))].slice(0, 6)
     const items = s.finalItemIds.filter(validId).slice(0, 6)
     const changedPicks = picked.length > 0 && JSON.stringify(picked) !== JSON.stringify(record.pickedAugmentIds)
-    const updated = { ...record, gameId: s.gameId, verifiedByLcu: true }
+    const updated = { ...record, ...(s.gameId ? { gameId: s.gameId } : {}) }
     if (picked.length) updated.pickedAugmentIds = picked
     if (items.length) updated.finalItemIds = items
     if (s.result === 'win' || s.result === 'loss') updated.result = s.result
+    updated.verifiedByLcu = updated.result === 'win' || updated.result === 'loss'
     for (const key of ['kills', 'deaths', 'assists'] as const) {
       if (validNumber(s[key], 0, 1000)) updated[key] = s[key]
     }
@@ -181,7 +198,8 @@ export function reconcileMatchHistoryRecords(
       if (!record[key]?.length && s[key]?.length === 5 && s[key].every(validId)) updated[key] = [...s[key]]
     }
     if (changedPicks && bundle) updated.goldenComboNames = matchGoldenComboNames(picked, bundle)
-    return parseLocalMatchHistoryRecord(updated) ?? record
+    const clean = parseLocalMatchHistoryRecord(updated)
+    return clean && JSON.stringify(clean) !== JSON.stringify(record) ? clean : record
   })
   return { records: next, updatedCount: next.filter((record, index) => record !== records[index]).length }
 }

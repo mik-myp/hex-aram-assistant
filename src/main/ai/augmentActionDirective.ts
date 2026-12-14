@@ -1,4 +1,5 @@
 import type { GameLiveState, HeroDetailGuide, SeedBundle, SituationalAugmentEval } from '@shared/types'
+import { SHEEN_COMPLETE_ITEM_IDS } from '@shared/seedMechanics'
 import { selectBoundFirstItem } from '../data/boundItemSelection'
 import { ROUTE_LABELS } from './buildProfiles'
 import type { GlobalMatchContext } from './matchContext'
@@ -105,7 +106,7 @@ export function buildAugmentActionDirective(
     return compact(`拿后直奔【${itemName}】`)
   }
   if (augment?.name === '升级：耀光') {
-    const names = ['3078', '3100', '6662'].map(id => bundle.items[id]?.name).filter((name): name is string => Boolean(name))
+    const names = SHEEN_COMPLETE_ITEM_IDS.map(id => bundle.items[id]?.name).filter((name): name is string => Boolean(name))
     return compact(`拿后必出【${names.join('/')}】任一件`)
   }
   const requiredItems = effect.requiredItems ?? []

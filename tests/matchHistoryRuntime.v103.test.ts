@@ -64,6 +64,16 @@ describe('v1.0.3 local history runtime wiring', () => {
       expect(mocks.reconcile).not.toHaveBeenCalled()
     } finally { matchHistoryReconciler.stop() }
   })
+  it('retries old unknown records even if an earlier version marked them verified', async () => {
+    mocks.records.mockResolvedValue([historyRecord({ verifiedByLcu: true })])
+    const { matchHistoryReconciler } = await import('../src/main/data/matchHistoryReconcilerRuntime')
+    try {
+      matchHistoryReconciler.onPhase('Lobby', lcuCredentials)
+      await matchHistoryReconciler.flush()
+      expect(mocks.read).toHaveBeenCalled()
+      expect(mocks.reconcile).toHaveBeenCalledOnce()
+    } finally { matchHistoryReconciler.stop() }
+  })
   it('skips destroyed windows and isolates a teardown send failure from the other window', async () => {
     const send = vi.fn()
     Object.assign(mocks.runtime, { mainWindow: { isDestroyed: () => false, webContents: {

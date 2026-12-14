@@ -105,7 +105,7 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
     expect(benchWhenSoleTank[1].reason).toContain('换后补前排')
   })
 
-  it('matches all 237 real offline augment icon fingerprints under rarity tint & micro-shift and fuses with OCR', () => {
+  it('matches the shipped offline augment icon fingerprints under rarity tint & micro-shift and fuses with OCR', () => {
     const fpPath = resolve(__dirname, '../resources/seed-data/augment-icon-fingerprints.json')
     const fpFile = JSON.parse(readFileSync(fpPath, 'utf-8')) as SerializedIconFingerprintMap
     const seedPath = resolve(__dirname, '../resources/seed-data/seed-bundle.json')
@@ -151,7 +151,7 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
     }> = [
       { slot: 0, id: '1001', tint: [0.95, 0.78, 0.42], dx: 2, dy: -2 }, // Gold tint
       { slot: 1, id: '1004', tint: [0.85, 0.65, 1.0], dx: -2, dy: 2 }, // Prismatic tint
-      { slot: 2, id: '1006', tint: [0.82, 0.88, 0.96], dx: 1, dy: 1 } // Silver tint
+      { slot: 2, id: '1005', tint: [0.82, 0.88, 0.96], dx: 1, dy: 1 } // Silver tint
     ]
 
     for (const t of targets) {

@@ -23,7 +23,9 @@ export function suggestBuildPivot(bundle: SeedBundle, state: GameLiveState, hero
   // Duality scales both damage types; offer a real alternate path instead of inventing a mandatory conversion.
   if (!target && dualScaling) {
     target = style.startsWith('AD_') && supportsApRoute(hero, bundle) ? 'AP' :
-      style === 'AP' ? (bundle.heroBuildPaths?.[hero.id] ?? []).filter(path => path.style.startsWith('AD_') && path.games >= 500)
+      style === 'AP' ? (bundle.heroBuildPaths?.[hero.id] ?? []).filter(path => !isDerivedBuildPath(path))
+        .map(path => ({ ...path, style: effectiveBuildPathStyle(bundle, path) }))
+        .filter(path => path.style.startsWith('AD_') && path.games >= 500)
         .sort((a, b) => b.games - a.games)[0]?.style : undefined
   }
   if (!target || target === style) return undefined

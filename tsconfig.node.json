@@ -33,6 +33,8 @@
     "tests/**/*"
   ],
   "exclude": [
+    "tests/settingsSave.batch3.test.tsx",
+    "tests/workspaceBootstrap.batch3.test.ts",
     "tests/borderlessGuide.v104.test.tsx",
     "tests/hudDrawerIdleTimer.v104.test.ts",
     "tests/historySession.v103.test.ts",

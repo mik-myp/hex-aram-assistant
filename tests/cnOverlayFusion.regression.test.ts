@@ -64,15 +64,22 @@ describe('CN empirical Bayes fusion and recommendation consumers', () => {
     const base = readSeedBundle(), overlay = cnOverlay()
     base.heroAugments['22'] = [['1048', 100, 50, 1]]
     base.heroItems['22'] = [['3031', 100, 50]]
-    base.heroSpells['22'] = [['4_32', 100, 50]]
+    base.heroSpells['22'] = [['4+32', 100, 50]]
     overlay.heroAugments = { '22': [['1048', 1000, 900]] }
     overlay.heroItems = { '22': [['3031', 1000, 900]] }
-    overlay.heroSpells = { '22': [['4_32', 1000, 900]] }
+    overlay.heroSpells = { '22': [['4_32', 1000, 900], ['4_6', 60, 36]] }
     overlay.coreBuilds = { '22': [{ items: ['3031', '3085', '3072'], games: 40, wins: 30 }] }
     const next = mergeCnOverlayIntoBundle(base, overlay)
     expect(next.heroAugments['22'][0].slice(1, 3)).toEqual([400, 320])
     expect(next.heroItems['22'][0]).toEqual(['3031', 400, 320])
-    expect(next.heroSpells['22'][0]).toEqual(['4_32', 400, 320])
+    expect(next.heroSpells['22']).toEqual([['4+32', 400, 320], ['4+6', 120, 72]])
+    const guide = buildHeroDetailGuide(next, '22')!
+    expect(guide.bestSpells.map(row => row.label)).toEqual(['闪现 + 雪球', '闪现 + 疾跑'])
+    const rawUnderscoreBundle = { ...readSeedBundle(), heroSpells: { '22': [['4_32', 100, 50] as [string, number, number]] } }
+    expect(buildHeroDetailGuide(rawUnderscoreBundle, '22')!.bestSpells[0]).toMatchObject({
+      spellIds: ['4', '32'],
+      label: '闪现 + 雪球'
+    })
     expect(next.coreBuilds['22'].find(row => row.items.join() === '3031,3085,3072')?.ordered).toBe(false)
     expect(next.extensionSources?.at(-1)?.source).toContain('1000 局去重样本')
     expect(base.heroAugments['22'][0]).toEqual(['1048', 100, 50, 1])

@@ -67,12 +67,13 @@ describe('six read-only pick signal channels', () => {
     bundle.augmentEffects = { '1319': { grantsGold: 250 } }
     const preDismissState = { ...state, currentGold: state.currentGold + 15 * 3.5,
       liveStats: { ...state.liveStats!, gameTime: 315 } }
-    const preDismiss = refreshPreDismissBaseline(tracker, preDismissState)
+    const preDismiss = refreshPreDismissBaseline({ ...tracker, dismissedAt: 0 }, preDismissState)
     const afterCloseState = { ...preDismissState, currentGold: preDismissState.currentGold + 250 + 0.5 * 3.5,
       liveStats: { ...preDismissState.liveStats!, gameTime: 315.5 } }
     expect(tracker.baseline?.liveStats?.gameTime).toBe(300)
     expect(preDismiss.preDismissBaseline?.liveStats?.gameTime).toBe(315)
-    expect(inferredPick(bundle, afterCloseState, preDismiss, now)).toMatchObject({ augmentId: '1319', source: 'auto-inferred' })
+    expect(inferredPick(bundle, afterCloseState, { ...preDismiss, dismissedAt: tracker.dismissedAt }, now))
+      .toMatchObject({ augmentId: '1319', source: 'auto-inferred' })
   })
   it('recognizes a card click when the first missing frame is timely, despite a longer close grace', () => {
     const { bundle, state, tracker } = setup(['1048', '2087'])

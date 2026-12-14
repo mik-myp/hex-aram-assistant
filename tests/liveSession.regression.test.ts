@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   runtime: {} as typeof import('../src/main/state/runtimeStore').runtime,
   capture: vi.fn(),
   appendRecord: vi.fn().mockResolvedValue(undefined),
+  recordSaved: vi.fn(),
   request: vi.fn(),
   hasWindow: vi.fn(() => true),
   elevationParity: vi.fn(() => ({ isSelfElevated: false, leagueElevatedMismatch: false })),
@@ -28,6 +29,9 @@ vi.mock('../src/main/ocr/augmentOcr', () => ({
   resetAutoOcrVisualCache: vi.fn()
 }))
 vi.mock('../src/main/data/matchHistoryStore', () => ({ appendLocalMatchRecord: mocks.appendRecord }))
+vi.mock('../src/main/data/matchHistoryReconcilerRuntime', () => ({
+  matchHistoryReconciler: { onLocalRecordSaved: mocks.recordSaved }
+}))
 vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: mocks.diag }))
 vi.mock('../src/main/window/windowManager', () => ({
   clearHudIdleDestroyTimer: vi.fn(),
@@ -213,6 +217,16 @@ describe('OCR confirmation and live session regressions', () => {
     expect(mocks.appendRecord).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       gameId: '123', heroId: '22', durationSec: 300, pickedAugmentIds: ['1134'] }))
     expect(mocks.runtime.liveGameId).toBeNull()
+  })
+
+  it('wakes local reconciliation only after the completed history record is saved', async () => {
+    mocks.runtime.latestLive = liveSnapshot('22'); recomputeRealGameState()
+    mocks.runtime.gameState.pickedAugmentIds = ['1134']
+    mocks.appendRecord.mockResolvedValueOnce(true)
+    mocks.runtime.latestLive = null; recomputeRealGameState()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mocks.appendRecord).toHaveBeenCalledOnce()
+    expect(mocks.recordSaved).toHaveBeenCalledOnce()
   })
 
   it('counts three distinct stable Live samples over three seconds, without counting LCU recomputations', async () => {

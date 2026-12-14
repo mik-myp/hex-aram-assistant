@@ -138,7 +138,7 @@ export class DataSyncService {
         reqBand === 'all' &&
         diskBundled.meta.seq >= current.meta.seq
       ) {
-        this.bundle = {
+        const restored: SeedBundle = {
           ...diskBundled,
           meta: {
             ...diskBundled.meta,
@@ -147,6 +147,8 @@ export class DataSyncService {
               : diskBundled.meta.availableDatasets
           }
         }
+        await writeCachedBundle(restored)
+        this.bundle = restored
         await this.cnStats.applyBase(this.bundle)
         return {
           ok: true,
@@ -184,7 +186,7 @@ export class DataSyncService {
       const refBundle = diskBundled || current
       const tables = await materializeDatasetTables(refBundle, raw)
       const extensions = await remoteExtensions(refBundle, targetOption?.patch ?? refBundle.meta.patch,
-        targetOption?.mode ?? 'normal', effectiveBand, raw)
+        targetOption?.mode ?? 'normal', effectiveBand, raw, tables)
 
       const validated = parseSeedBundle({
         meta: {
@@ -203,6 +205,7 @@ export class DataSyncService {
         ...tables, ...extensions
       })
       if (!validated) throw new Error('目标数据集结构校验失败')
+      await writeCachedBundle(validated)
       this.bundle = validated
       await this.cnStats.applyBase(this.bundle)
 
@@ -299,7 +302,7 @@ export class DataSyncService {
       const raw = await fetchDatasetPayload(fetchVerifiedJson, latestJson.path, latestJson.path)
       const refBundle = (await readBundledFromDisk()) || current
       const tables = await materializeDatasetTables(refBundle, raw)
-      const extensions = await remoteExtensions(refBundle, latestJson.patch, latestJson.mode, 'all', raw)
+      const extensions = await remoteExtensions(refBundle, latestJson.patch, latestJson.mode, 'all', raw, tables)
 
       const updatedBundle = parseSeedBundle({
         meta: {

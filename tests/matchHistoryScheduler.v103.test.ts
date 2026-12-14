@@ -50,7 +50,40 @@ describe('v1.0.3 local settlement lifecycle', () => {
     expect(s.hasUnverifiedRecords).toHaveBeenCalledOnce()
     expect(s.read).not.toHaveBeenCalled()
   })
-  it('delays settlement five seconds and follows an empty result once fifteen seconds later', async () => {
+  it.each(['records', 'identity', 'history', 'history-null', 'detail', 'detail-null'])('retries startup on the next safe poll after a transient %s failure', async boundary => {
+    const s = setup(), read = s.read.getMockImplementation()!
+    if (boundary === 'records') s.hasUnverifiedRecords.mockRejectedValueOnce(new Error('Transient local read failure'))
+    else {
+      let failed = false
+      s.read.mockImplementation(async (credentials, path) => {
+        const target = boundary === 'identity' ? path === '/lol-summoner/v1/current-summoner' :
+          boundary.startsWith('detail') ? path.includes('/v1/games/') : path.includes('/current-summoner/matches')
+        if (!failed && target) {
+          failed = true
+          if (boundary.endsWith('-null')) return null
+          throw new Error('PRIVATE transient LCU failure')
+        }
+        return read(credentials, path)
+      })
+    }
+    s.reconciler.onPhase('Lobby', lcuCredentials)
+    await s.reconciler.flush()
+    expect(s.reconcile).not.toHaveBeenCalled()
+    expect(s.log).toHaveBeenCalledWith('Local match reconciliation unavailable; retaining local history')
+    const attempts = s.hasUnverifiedRecords.mock.calls.length
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(s.hasUnverifiedRecords).toHaveBeenCalledTimes(attempts)
+    s.reconciler.onPhase('Lobby', lcuCredentials)
+    await s.reconciler.flush()
+    expect(s.hasUnverifiedRecords).toHaveBeenCalledTimes(2)
+    expect(s.reconcile).toHaveBeenCalledOnce()
+    expect(s.onReconciled).toHaveBeenCalledOnce()
+    s.reconciler.onPhase('None', lcuCredentials)
+    await s.reconciler.flush()
+    expect(s.hasUnverifiedRecords).toHaveBeenCalledTimes(2)
+    expect(JSON.stringify(s.log.mock.calls)).not.toMatch(/PRIVATE/)
+  })
+  it('delays settlement five seconds and follows empty results fifteen then thirty-five seconds later', async () => {
     const s = setup()
     s.reconcile.mockResolvedValue(0)
     s.reconciler.onPhase('InProgress', lcuCredentials)
@@ -67,9 +100,13 @@ describe('v1.0.3 local settlement lifecycle', () => {
     expect(s.reconcile).toHaveBeenCalledOnce()
     await vi.advanceTimersByTimeAsync(1)
     expect(s.reconcile).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(34_999)
+    expect(s.reconcile).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(s.reconcile).toHaveBeenCalledTimes(3)
     s.reconciler.onPhase('Lobby', lcuCredentials)
     await vi.advanceTimersByTimeAsync(60_000)
-    expect(s.reconcile).toHaveBeenCalledTimes(2)
+    expect(s.reconcile).toHaveBeenCalledTimes(3)
     expect(s.onReconciled).not.toHaveBeenCalled()
   })
   it('does not follow up after a successful settlement, and tracks the next game independently', async () => {
@@ -156,22 +193,22 @@ describe('v1.0.3 local settlement lifecycle', () => {
     expect(s.read).toHaveBeenCalledOnce()
     resolve(localIdentity)
     await vi.advanceTimersByTimeAsync(0)
-    expect(s.read).toHaveBeenCalledTimes(4)
+    expect(s.read).toHaveBeenCalledTimes(5)
     expect(s.read.mock.calls.slice(1).every(([creds]) => creds === newCredentials)).toBe(true)
     expect(historyReads(s.read)[0][1]).toContain('endIndex=5')
     expect(s.reconcile).toHaveBeenCalledOnce()
     expect(s.onReconciled).toHaveBeenCalledOnce()
   })
-  it('logs only a fixed category on failures and allows just one settlement followup', async () => {
+  it('logs only a fixed category on failures and allows only two settlement followups', async () => {
     const s = setup()
     s.read.mockRejectedValue(new Error('PRIVATE-PUUID PRIVATE-NAME PRIVATE-TOKEN'))
     s.reconciler.onPhase('InProgress', lcuCredentials); s.reconciler.onPhase('Lobby', lcuCredentials)
     await vi.advanceTimersByTimeAsync(60_000)
-    expect(s.read).toHaveBeenCalledTimes(2)
-    expect(s.log).toHaveBeenCalledTimes(2)
+    expect(s.read).toHaveBeenCalledTimes(3)
+    expect(s.log).toHaveBeenCalledTimes(3)
     expect(JSON.stringify(s.log.mock.calls)).not.toMatch(/PRIVATE/)
     s.reconciler.onPhase('Lobby', lcuCredentials)
     await vi.advanceTimersByTimeAsync(60_000)
-    expect(s.read).toHaveBeenCalledTimes(2)
+    expect(s.read).toHaveBeenCalledTimes(3)
   })
 })

@@ -28,6 +28,9 @@ vi.mock('../src/main/ocr/augmentOcr', () => ({
   resetAutoOcrVisualCache: vi.fn()
 }))
 vi.mock('../src/main/data/matchHistoryStore', () => ({ appendLocalMatchRecord: mocks.appendRecord }))
+vi.mock('../src/main/data/matchHistoryReconcilerRuntime', () => ({
+  matchHistoryReconciler: { onLocalRecordSaved: vi.fn() }
+}))
 vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: mocks.diag }))
 vi.mock('../src/main/window/windowManager', () => ({
   clearHudIdleDestroyTimer: vi.fn(),

@@ -31,6 +31,7 @@ import { createMidGameRecoveryState, type MidGameRecoveryState } from '../game/m
 import { getLogDirPath, logDiag } from '../logger/diagLogger'
 import { AppUpdateService } from '../updater/updateService'
 import { updateWindowsStartupTask } from '../system/windowsStartupTask'
+import { applyHudCaptureExclusion } from '../game/hudOcrCapturePolicy'
 
 import { createPickTracker } from '../game/augmentPickTracker'
 
@@ -40,6 +41,7 @@ export const updateService = new AppUpdateService(() => runtime.currentPrefs.cnS
 export const runtime = {
   mainWindow: null as BrowserWindow | null,
   hudWindow: null as BrowserWindow | null,
+  hudWindowReady: true,
   tray: null as Tray | null,
   isQuitting: false,
 
@@ -82,6 +84,7 @@ export const runtime = {
   lastTrackedDipBounds: undefined as WindowBoundsRect | undefined,
   lastTrackedPhysicalBounds: undefined as WindowBoundsRect | undefined,
   hudCaptureMaskRects: [] as HudCaptureMaskRect[],
+  hudCaptureExclusionActive: false,
   elevationMismatchActive: false,
 
   shortcutRecordingPaused: false,
@@ -166,7 +169,9 @@ export async function loadSettingsAndPrefs(): Promise<void> {
       runtime.currentPrefs = { ...DEFAULT_USER_PREFERENCES }
     }
   }
-  await updateWindowsStartupTask(Boolean(runtime.currentPrefs.launchAtLogin))
+  if (runtime.currentPrefs.launchAtLogin) {
+    await updateWindowsStartupTask(true)
+  }
 }
 
 async function writeConfigAtomically(path: string, value: object): Promise<void> {
@@ -178,6 +183,10 @@ async function writeConfigAtomically(path: string, value: object): Promise<void>
 
 let settingsQueue: Promise<void> = Promise.resolve()
 let prefsQueue: Promise<void> = Promise.resolve()
+
+export class StartupTaskUpdateError extends Error {
+  override name = 'StartupTaskUpdateError'
+}
 
 export function saveSettingsToDisk(next: Partial<AppSettings>, onAfterSave?: () => void): Promise<AppSettings> {
   const result = settingsQueue.then(() => persistSettings(next, onAfterSave))
@@ -211,14 +220,29 @@ async function persistPrefs(next: Partial<UserPreferences>): Promise<UserPrefere
   const previousPrefs = runtime.currentPrefs
   const prevLaunch = Boolean(runtime.currentPrefs.launchAtLogin)
   const prefs = sanitizeUserPreferences({ ...runtime.currentPrefs, ...next })
-  await writeConfigAtomically(getPrefsPath(), prefs)
+  const nextLaunch = Boolean(prefs.launchAtLogin)
+  const launchChanged = nextLaunch !== prevLaunch
+  if (launchChanged) {
+    const startupUpdated = await updateWindowsStartupTask(nextLaunch)
+    if (!startupUpdated) {
+      throw new StartupTaskUpdateError(
+        nextLaunch
+          ? '无法创建 Windows 开机自启计划任务，请以管理员身份重试'
+          : '无法移除 Windows 开机自启计划任务，请以管理员身份重试'
+      )
+    }
+  }
+  try {
+    await writeConfigAtomically(getPrefsPath(), prefs)
+  } catch (err) {
+    if (launchChanged) await updateWindowsStartupTask(prevLaunch)
+    throw err
+  }
   runtime.currentPrefs = prefs
   cnStatsCollector.preferencesChanged(previousPrefs)
   if (prefs.enableCnStatsOverlay !== previousPrefs.enableCnStatsOverlay || prefs.cnStatsEndpoint !== previousPrefs.cnStatsEndpoint) {
     await syncService.cnPreferencesChanged()
   }
-
-  if (Boolean(prefs.launchAtLogin) !== prevLaunch) await updateWindowsStartupTask(Boolean(prefs.launchAtLogin))
 
   if (
     process.platform === 'win32' &&
@@ -226,11 +250,10 @@ async function persistPrefs(next: Partial<UserPreferences>): Promise<UserPrefere
     runtime.hudWindow &&
     !runtime.hudWindow.isDestroyed()
   ) {
-    try {
-      runtime.hudWindow.setContentProtection(Boolean(runtime.currentPrefs.excludeHudFromCapture))
-    } catch {
-      // ignore on unsupported OS builds
-    }
+    runtime.hudCaptureExclusionActive = applyHudCaptureExclusion(
+      runtime.hudWindow,
+      Boolean(runtime.currentPrefs.excludeHudFromCapture)
+    )
   }
 
   for (const win of [runtime.mainWindow, runtime.hudWindow]) {

@@ -1,6 +1,6 @@
 import type { ArchetypeCard, HeroAugmentStat, HeroMeta, SeedBundle } from '@shared/types'
 import { archetypeBuildStyle } from '../ai/buildProfiles'
-import { rankHeroStyleItems } from '../ai/heroItemPool'
+import { isDerivedBuildPath, preferredStylePaths, rankHeroStyleItems } from '../ai/heroItemPool'
 import { canRecommendItem, type ItemRecommendationState } from '../ai/itemConstraints'
 import { itemFitsStyle, selectBoundFirstItem } from './boundItemSelection'
 
@@ -73,8 +73,7 @@ export function deriveHeroArchetypes(
     const bound = selectBoundFirstItem(topAugments.flatMap(row => row.boundItems ?? [])
       .filter(row => row.games >= 80 && canRecommendItem(bundle, cardState, row.itemId))
       .sort((a, b) => b.games - a.games), style, bundle)
-    const paths = [...(bundle.heroBuildPaths?.[hero.id] ?? [])]
-      .filter(path => path.style === style).sort((a, b) => b.games - a.games)
+    const paths = preferredStylePaths(bundle, hero.id, style)
     const recommendedItems: string[] = []
     appendLegalItems(bundle, cardState, recommendedItems, bound ? [bound.itemId] : [])
     appendLegalItems(bundle, cardState, recommendedItems, paths.flatMap(path =>
@@ -89,7 +88,7 @@ export function deriveHeroArchetypes(
     const starters = compatibleStarters(bundle, state, topAugments, recommendedItems)
     const augmentNames = starters.map(row => bundle.augments[row.augmentId]?.name ?? row.augmentId)
     const itemNames = recommendedItems.map(id => bundle.items[id].name)
-    const measuredPath = paths.find(path => path.games >= 500 &&
+    const measuredPath = paths.find(path => !isDerivedBuildPath(path) && path.games >= 500 &&
       recommendedItems.slice(0, 3).every(id => path.coreItems.includes(id)))
     cards.push({
       buildPathId: measuredPath?.id, buildPathGames: measuredPath?.games,
@@ -110,7 +109,11 @@ export function deriveHeroArchetypes(
     appendLegalItems(bundle, { ...state, pickedAugmentIds: top.slice(0, 1).map(row => row.augmentId) }, recommendedItems, defaultCore)
     const starters = compatibleStarters(bundle, state, top, recommendedItems)
     const signature = recommendedItems.slice(0, 3).join(',')
+    const measuredPath = preferredStylePaths(bundle, hero.id, archetypeBuildStyle(hero, bundle, 'staple'))
+      .find(path => !isDerivedBuildPath(path) && path.games >= 500 &&
+        recommendedItems.slice(0, 3).every(id => path.coreItems.includes(id)))
     if (starters.length && recommendedItems.length >= 3 && !signatures.has(signature)) cards.push({
+      buildPathId: measuredPath?.id, buildPathGames: measuredPath?.games,
       id: `${hero.id}-staple`, title: '常规高胜率稳健流', badge: '稳健上分',
       summary: '参考英雄自身常规核心与单卡观测表现，未验证海克斯组合胜率。',
       starterAugmentIds: starters.map(row => row.augmentId), flexTagPool: flexTags(augments, bundle),

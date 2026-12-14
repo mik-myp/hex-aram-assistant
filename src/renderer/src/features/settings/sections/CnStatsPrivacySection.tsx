@@ -9,7 +9,7 @@ import { Switch } from '@/components/ui/switch'
 
 interface Props {
   prefs: UserPreferences
-  onPatchPref: (patch: Partial<UserPreferences>) => Promise<void>
+  onPatchPref: (patch: Partial<UserPreferences>) => Promise<boolean>
   onNotify: (message: string) => void
 }
 export const CnStatsPrivacySection: React.FC<Props> = ({ prefs, onPatchPref, onNotify }) => {
@@ -26,7 +26,13 @@ export const CnStatsPrivacySection: React.FC<Props> = ({ prefs, onPatchPref, onN
   const perform = async (action: () => Promise<unknown>): Promise<void> => {
     if (busy) return
     setBusy(true)
-    try { await action(); setStatus(await window.hexbuddy.getCnStatsStatus()) }
+    try {
+      if (await action() === false) {
+        onNotify('国服统计设置保存失败，请重试')
+        return
+      }
+      setStatus(await window.hexbuddy.getCnStatsStatus())
+    }
     catch { onNotify('国服统计设置保存失败，请重试') }
     finally { setBusy(false) }
   }
@@ -68,7 +74,7 @@ export const CnStatsPrivacySection: React.FC<Props> = ({ prefs, onPatchPref, onN
           setPreview(v => !v)
         })}>预览最近一条脱敏 JSON</Button>
         <Button size="sm" variant="outline" disabled={busy} onClick={() => void perform(async () => {
-          await onPatchPref({ enableCnStatsContribution: false })
+          if (!await onPatchPref({ enableCnStatsContribution: false })) return false
           setStatus(await window.hexbuddy.clearCnStatsContribution())
         })}>关闭贡献并清理本地记录</Button>
       </div>

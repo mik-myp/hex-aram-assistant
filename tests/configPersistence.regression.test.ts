@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { DEFAULT_APP_SETTINGS, DEFAULT_USER_PREFERENCES } from '../src/shared/configSchema'
 
 const mocks = vi.hoisted(() => ({ write: vi.fn(), rename: vi.fn(), mkdir: vi.fn(),
-  exists: vi.fn(), read: vi.fn(), log: vi.fn() }))
+  exists: vi.fn(), read: vi.fn(), log: vi.fn(), startupTask: vi.fn() }))
 vi.mock('electron', () => ({ app: { getPath: () => '/tmp/hexbuddy-config-test', isPackaged: false } }))
 vi.mock('node:fs', async (original) => ({
   ...await original<typeof import('node:fs')>(), existsSync: mocks.exists
@@ -15,6 +15,7 @@ vi.mock('node:fs/promises', async (original) => ({
 vi.mock('../src/main/data/syncService', () => ({ DataSyncService: class {} }))
 vi.mock('../src/main/updater/updateService', () => ({ AppUpdateService: class {} }))
 vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: mocks.log, getLogDirPath: vi.fn() }))
+vi.mock('../src/main/system/windowsStartupTask', () => ({ updateWindowsStartupTask: mocks.startupTask }))
 import { loadSettingsAndPrefs, runtime, savePrefsToDisk, saveSettingsToDisk } from '../src/main/state/runtimeStore'
 
 const prefsPath = join('/tmp/hexbuddy-config-test', 'hexbuddy-prefs-v3.json')
@@ -28,6 +29,7 @@ beforeEach(() => {
   mocks.write.mockResolvedValue(undefined)
   mocks.rename.mockResolvedValue(undefined)
   mocks.exists.mockReturnValue(false)
+  mocks.startupTask.mockResolvedValue(true)
   runtime.currentSettings = { ...DEFAULT_APP_SETTINGS }
   runtime.currentPrefs = { ...DEFAULT_USER_PREFERENCES }
 })
@@ -96,5 +98,33 @@ describe('configuration persistence', () => {
     await loadSettingsAndPrefs()
     expect(runtime.currentPrefs).toEqual(DEFAULT_USER_PREFERENCES)
     expect(mocks.write).not.toHaveBeenCalled()
+    expect(mocks.startupTask).not.toHaveBeenCalled()
+  })
+  it('only syncs the Windows startup task on boot when launchAtLogin is enabled', async () => {
+    diskPrefs({ schemaVersion: 4, launchAtLogin: false })
+    await loadSettingsAndPrefs()
+    expect(mocks.startupTask).not.toHaveBeenCalled()
+
+    diskPrefs({ schemaVersion: 4, launchAtLogin: true })
+    await loadSettingsAndPrefs()
+    expect(mocks.startupTask).toHaveBeenCalledWith(true)
+  })
+  it('rejects launchAtLogin changes without mutating prefs or disk when task update fails', async () => {
+    mocks.startupTask.mockResolvedValueOnce(false)
+    await expect(savePrefsToDisk({ launchAtLogin: true })).rejects.toThrow('计划任务')
+    expect(runtime.currentPrefs.launchAtLogin).toBe(false)
+    expect(mocks.write).not.toHaveBeenCalled()
+
+    runtime.currentPrefs = { ...DEFAULT_USER_PREFERENCES, launchAtLogin: true }
+    mocks.startupTask.mockResolvedValueOnce(false)
+    await expect(savePrefsToDisk({ launchAtLogin: false })).rejects.toThrow('计划任务')
+    expect(runtime.currentPrefs.launchAtLogin).toBe(true)
+    expect(mocks.write).not.toHaveBeenCalled()
+  })
+  it('rolls back the Windows startup task if disk persistence fails after task creation', async () => {
+    mocks.write.mockRejectedValueOnce(new Error('disk full'))
+    await expect(savePrefsToDisk({ launchAtLogin: true })).rejects.toThrow('disk full')
+    expect(mocks.startupTask.mock.calls).toEqual([[true], [false]])
+    expect(runtime.currentPrefs.launchAtLogin).toBe(false)
   })
 })

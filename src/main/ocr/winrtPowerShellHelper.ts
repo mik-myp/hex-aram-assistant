@@ -156,7 +156,7 @@ function ensureWorkerProcess(): WinrtWorkerProc | null {
     proc.on('error', () => {
       if (workerProc === proc) killWorkerProcess()
     })
-    proc.on('exit', () => {
+    proc.on('close', () => {
       if (workerProc === proc) {
         workerProc = null
         if (activeResolver) {

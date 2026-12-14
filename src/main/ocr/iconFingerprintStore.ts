@@ -23,6 +23,17 @@ const compiledByCatalog = new WeakMap<
 >()
 let initialized = false
 let healingInFlight = false
+const compiledPresence = new Map<string, { version: number; valid: boolean }>()
+
+/** A raw entry alone is insufficient: malformed or constant fingerprints cannot recognize a card. */
+export function hasCompiledIconFingerprint(id: string): boolean {
+  const cached = compiledPresence.get(id)
+  if (cached?.version === storeVersion) return cached.valid
+  const encoded = rawEntries[id]
+  const valid = Boolean(encoded && compileIconTemplate(id, decodeFingerprintBytesBase64(encoded)))
+  compiledPresence.set(id, { version: storeVersion, valid })
+  return valid
+}
 
 function resolveBundledFpPath(): string {
   const prod = resolve(process.resourcesPath || '', 'seed-data/augment-icon-fingerprints.json')

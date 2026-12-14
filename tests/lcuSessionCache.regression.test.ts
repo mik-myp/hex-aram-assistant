@@ -116,6 +116,34 @@ describe('bounded unknown champ-select retries', () => {
 afterEach(() => { watcher.stop(); vi.useRealTimers() })
 
 describe('LCU WS admission cache and ordered updates', () => {
+  it.each([{ queueId: 450, customGame: false }, { queueId: 2400, customGame: true }])(
+    'does not cache the previous game rejection under a new selection ID: %j', async previous => {
+      current = session(22, 100)
+      flow = { phase, gameData: { gameId: 100, queue: { id: previous.queueId }, isCustomGame: previous.customGame } }
+      watcher.start()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(updates.at(-1)).toMatchObject({ gameId: '100', modeSupport: { status: 'unsupported' } })
+
+      current = session(22, 200)
+      send(current)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(updates.at(-1)).toMatchObject({ gameId: '200', modeSupport: { status: 'unknown' } })
+      flow = null
+      current = session(99, 200)
+      send(current)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(updates.at(-1)).toMatchObject({ gameId: '200', myHeroId: '99', modeSupport: { status: 'unknown' } })
+
+      flow = { phase, gameData: { gameId: 200, queue: { id: 2400 }, isCustomGame: false } }
+      await vi.advanceTimersByTimeAsync(600)
+      expect(updates.at(-1)).toMatchObject({ gameId: '200', modeSupport: { status: 'supported' } })
+      flow = null
+      send(session(22, 200))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(updates.at(-1)?.modeSupport?.status).toBe('supported')
+    }
+  )
+
   it('expires credentials and disconnects after two null phase GETs, then probes the new port', async () => {
     watcher.start(); await vi.advanceTimersByTimeAsync(0)
     const oldSocket = mocks.sockets[0] as EventEmitter & { close: ReturnType<typeof vi.fn> }

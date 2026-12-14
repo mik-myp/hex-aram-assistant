@@ -107,7 +107,7 @@ async function ensureWorker(helperPath: string): Promise<NativeOcrLine> {
     }
   })
   proc.on('error', () => discard(proc, error('spawn')))
-  proc.on('exit', () => discard(proc, error('worker-exit')))
+  proc.on('close', () => discard(proc, error('worker-exit')))
   let reply = await ready
   if (reply.kind === 'result') reply = error('protocol')
   if (reply.kind === 'unsupported') supported = false

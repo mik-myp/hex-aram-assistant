@@ -326,8 +326,8 @@ export function matchIconSlotFromBuffer(
   }
 
   if (!bestId || bestScore < 0.62) return null
-  const margin = Math.max(0, bestScore - Math.max(0, secondScore))
-  const confident = bestScore >= 0.78 || (bestScore >= 0.72 && margin >= 0.12)
+  const margin = Math.max(0, Number((bestScore - Math.max(0, secondScore)).toFixed(12)))
+  const confident = (bestScore >= 0.78 && margin >= 0.015) || (bestScore >= 0.72 && margin >= 0.12)
 
   return {
     augmentId: bestId,

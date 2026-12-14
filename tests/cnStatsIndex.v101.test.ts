@@ -111,7 +111,7 @@ describe('v1.0.1 untrusted index and double-snapshot client', () => {
   })
   it('falls back only on index 404, handles a missing versioned snapshot and never trusts an invalid index', async () => {
     const c = await client(), fetcher = vi.fn<typeof fetch>(async url => String(url).endsWith('index.json')
-      ? new Response(null, { status: 404 }) : Response.json(cnOverlay()))
+      ? new Response(null, { status: 404 }) : Response.json(cnOverlay('16.23')))
     vi.stubGlobal('fetch', fetcher)
     expect(await c.refresh(endpoint, () => true, false, true, '16.23')).toBe(true)
     expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual([`${endpoint}/api/v1/stats/index.json`, `${endpoint}/api/v1/stats/latest.json`])

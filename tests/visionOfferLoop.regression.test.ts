@@ -8,7 +8,8 @@ import type { CardSlotAnchor, OcrRecognizeResult } from '../src/shared/types'
 const mocks = vi.hoisted(() => ({
   runtime: {} as typeof import('../src/main/state/runtimeStore').runtime,
   getBundle: vi.fn(),
-  broadcast: vi.fn()
+  broadcast: vi.fn(),
+  capture: vi.fn()
 }))
 
 vi.mock('../src/main/state/runtimeStore', () => ({
@@ -18,7 +19,7 @@ vi.mock('../src/main/state/runtimeStore', () => ({
 }))
 vi.mock('../src/main/game/augmentClickObserver', () => ({ syncAugmentClickObserver: vi.fn() }))
 vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: vi.fn() }))
-vi.mock('../src/main/ocr/augmentOcr', () => ({ captureScreenAndRecognizeAugments: vi.fn() }))
+vi.mock('../src/main/ocr/augmentOcr', () => ({ captureScreenAndRecognizeAugments: mocks.capture }))
 vi.mock('../src/main/window/windowManager', () => ({
   ensureHudTopmost: vi.fn(),
   isLeagueCurrentlyForeground: vi.fn(() => true),
@@ -26,7 +27,7 @@ vi.mock('../src/main/window/windowManager', () => ({
   toggleSpatialHud: vi.fn()
 }))
 
-import { handleCurrentOffer, resetVisionOfferPollingState } from '../src/main/game/visionOfferLoop'
+import { handleCurrentOffer, resetVisionOfferPollingState, tickSpatialOfferRecognition } from '../src/main/game/visionOfferLoop'
 
 const originalIds = ['1048', '1006', '1001']
 function slots(ids: string[]): CardSlotAnchor[] {
@@ -81,6 +82,7 @@ function setupOffer(): void {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.capture.mockReset()
   resetVisionOfferPollingState()
   setupOffer()
 })
@@ -134,7 +136,7 @@ describe('vision offer residual handling', () => {
     mocks.runtime.pickTracker = rememberAutoInferredPick(
       mocks.runtime.pickTracker, wrongPick, mocks.runtime.pickTracker.offerId, originalIds
     )
-    const refreshed = ['1048', '1205', '1030']
+    const refreshed = ['1048', '1006', '1030']
 
     handleCurrentOffer(observation(refreshed), 13_000)
     handleCurrentOffer(observation(refreshed), 13_500)
@@ -153,6 +155,78 @@ describe('vision offer residual handling', () => {
     expect(mocks.runtime.gameState.pickedAugments?.at(-1)).toMatchObject({
       augmentId: '1048', source: 'auto-inferred', confidence: 0.86
     })
+  })
+})
+
+describe('slow OCR completion timestamps', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(20_000)
+    Object.assign(mocks.runtime, {
+      simulatorActive: false, ocrBusy: false, lastOcrScanAt: 0, lastRespawnedAt: 0,
+      latestLive: { inGame: true, currentLevel: 3, isDead: false },
+      currentPrefs: { autoOcrOnMilestone: true, ocrEngineMode: 'auto', excludeHudFromCapture: true },
+      hudCaptureMaskRects: []
+    })
+  })
+
+  it('anchors a missing frame after a click made during 2500ms OCR and records the closed pick', async () => {
+    mocks.capture.mockImplementationOnce(() => new Promise(resolve => {
+      setTimeout(() => {
+        mocks.runtime.pickTracker = { ...mocks.runtime.pickTracker, click: { augmentId: '1048', at: Date.now() } }
+      }, 1000)
+      setTimeout(() => resolve(observation([])), 2500)
+    }))
+    const scanning = tickSpatialOfferRecognition()
+    await vi.advanceTimersByTimeAsync(2500)
+    await scanning
+    expect(mocks.runtime.pickTracker.firstMissingAt).toBe(22_500)
+    expect(mocks.runtime.pickTracker.firstMissingAt).toBeGreaterThan(mocks.runtime.pickTracker.click!.at)
+    expect(mocks.runtime.gameState.pickedAugments?.at(-1)).toMatchObject({
+      augmentId: '1048', source: 'auto-inferred', pickedAt: 22_500
+    })
+    expect(mocks.runtime.closedOfferAt.get(3)).toBe(22_500)
+  })
+
+  it.each([true, false])('starts the complete-offer grace at OCR completion (already open=%s)', async open => {
+    if (!open) {
+      mocks.runtime.gameState = makeGameState({ connectionMode: 'live-in-game', currentLevel: 3 })
+      mocks.runtime.pickTracker = createPickTracker()
+    }
+    mocks.capture.mockImplementationOnce(() => new Promise(resolve => {
+      setTimeout(() => resolve(observation(originalIds)), 2500)
+    }))
+    const scanning = tickSpatialOfferRecognition()
+    await vi.advanceTimersByTimeAsync(2500)
+    await scanning
+    expect(mocks.runtime.midGameRecovery.lastCompleteOfferAt).toBe(22_500)
+
+    await vi.advanceTimersByTimeAsync(400)
+    mocks.capture.mockResolvedValue(observation([]))
+    await tickSpatialOfferRecognition()
+    await vi.advanceTimersByTimeAsync(400)
+    await tickSpatialOfferRecognition()
+    expect(mocks.runtime.gameState.candidateAugmentIds).toEqual(originalIds)
+    expect(mocks.runtime.closedOfferAt.size).toBe(0)
+    await vi.advanceTimersByTimeAsync(300)
+    await tickSpatialOfferRecognition()
+    expect(mocks.runtime.gameState.cardSlots).toEqual([])
+  })
+
+  it.each([true, false])('starts a partial-offer hold at OCR completion (already open=%s)', async open => {
+    const partial = observation(originalIds.slice(0, 2))
+    mocks.runtime.midGameRecovery = createMidGameRecoveryState(0)
+    mocks.runtime.gameState = open
+      ? observeAugmentOffer(makeGameState({ connectionMode: 'live-in-game', currentLevel: 3 }),
+        originalIds.slice(0, 2), slots(originalIds.slice(0, 2)))
+      : makeGameState({ connectionMode: 'live-in-game', currentLevel: 3 })
+    mocks.capture.mockImplementationOnce(() => new Promise(resolve => {
+      setTimeout(() => resolve(partial), 2500)
+    }))
+    const scanning = tickSpatialOfferRecognition()
+    await vi.advanceTimersByTimeAsync(2500)
+    await scanning
+    expect(mocks.runtime.midGameRecovery.partialHoldUntil).toBe(23_400)
   })
 })
 

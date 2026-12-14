@@ -5,7 +5,7 @@ import { matchUniqueAugmentStatDelta } from './augmentStatDelta'
 import { normalizeCritChance } from '@shared/liveStats'
 
 const SHAPESHIFT_OR_DISGUISE_HERO_IDS = new Set(['60', '76', '126', '150', '518'])
-export const REROLL_STALE_SLOT_WINDOW_MS = 5000
+export const REROLL_STALE_SLOT_WINDOW_MS = 2500
 
 export interface PickTrackerState {
   offerId: string
@@ -53,6 +53,12 @@ function snapshot(state: GameLiveState): GameLiveState {
     ? { ...state.liveStats, stats: { ...state.liveStats.stats }, summonerSpells: [...state.liveStats.summonerSpells] }
     : undefined }
 }
+function sameInventory(left: readonly string[], right: readonly string[]): boolean {
+  if (left.length !== right.length) return false
+  const sortedLeft = [...left].sort()
+  const sortedRight = [...right].sort()
+  return sortedLeft.every((id, index) => id === sortedRight[index])
+}
 export function trackOffer(tracker: PickTrackerState, state: GameLiveState, now = Date.now()): PickTrackerState {
   const selection = getAugmentSelection(state)
   const rerolledSlots: PickTrackerState['rerolledSlots'] = {}
@@ -64,14 +70,34 @@ export function trackOffer(tracker: PickTrackerState, state: GameLiveState, now 
   }
   if (selection.offerId === tracker.offerId) return { ...tracker, rerolledSlots }
   const baseline = snapshot(state)
+  const sameActiveOffer = tracker.offerId !== '' && tracker.dismissedAt === 0 &&
+    tracker.milestone === selection.milestone &&
+    selection.candidateIds.some(id => tracker.candidateIds.includes(id))
+  if (sameActiveOffer) {
+    const click = tracker.click
+    const clickIsStaleReroll = Boolean(click && Object.values(rerolledSlots).some(stale =>
+      stale !== undefined && stale.oldAugmentId === click.augmentId && click.at >= stale.at &&
+      click.at - stale.at <= REROLL_STALE_SLOT_WINDOW_MS))
+    return { ...tracker, offerId: selection.offerId, candidateIds: [...selection.candidateIds],
+      baseline: tracker.baseline ?? baseline,
+      preDismissBaseline: tracker.preDismissBaseline ?? tracker.baseline ?? baseline,
+      click: tracker.click && selection.candidateIds.includes(tracker.click.augmentId) && !clickIsStaleReroll
+        ? tracker.click : undefined,
+      rerolledSlots }
+  }
   return { ...createPickTracker(), offerId: selection.offerId, candidateIds: [...selection.candidateIds],
     milestone: selection.milestone, baseline, preDismissBaseline: baseline,
     rerolledSlots, meleeRangeSince: tracker.meleeRangeSince, meleeRangeSamples: tracker.meleeRangeSamples,
     lastRerollClickAt: tracker.lastRerollClickAt, lastAutoInferredPick: tracker.lastAutoInferredPick }
 }
 export function refreshPreDismissBaseline(tracker: PickTrackerState, state: GameLiveState): PickTrackerState {
+  if (tracker.click || tracker.firstMissingAt > 0 || tracker.dismissedAt > 0) return tracker
   if (!tracker.offerId || (!state.cardSlots.length && !state.candidateAugmentIds.length)) return tracker
   return { ...tracker, preDismissBaseline: snapshot(state) }
+}
+export function recordCardClick(tracker: PickTrackerState, augmentId: string, at: number): PickTrackerState {
+  return { ...tracker, click: { augmentId, at },
+    firstMissingAt: tracker.firstMissingAt > 0 && tracker.firstMissingAt < at ? 0 : tracker.firstMissingAt }
 }
 export function markFirstMissingFrame(tracker: PickTrackerState, now: number): PickTrackerState {
   return tracker.firstMissingAt > 0 ? tracker : { ...tracker, firstMissingAt: now }
@@ -103,8 +129,7 @@ export function inferredPick(
   }
   const levelDelta = previous ? state.currentLevel - previous.currentLevel : -1
   if (justClosed && previous && (levelDelta === 0 || levelDelta === 1) &&
-      state.currentItemIds.length === previous.currentItemIds.length &&
-      state.currentItemIds.every((id, index) => id === previous.currentItemIds[index])) {
+      sameInventory(state.currentItemIds, previous.currentItemIds)) {
     const statMatch = matchUniqueAugmentStatDelta(bundle, candidates, baseStats, stats, levelDelta === 1)
     if (statMatch && !state.pickedAugmentIds.includes(statMatch) && !state.suppressedInferredAugmentIds?.includes(statMatch)) {
       add(statMatch, 0.89, 'Live Client 面板属性差分唯一吻合', 'api-verified')
@@ -165,8 +190,16 @@ export function inferredPick(
   const unique = [...new Set(signals.map(signal => signal.augmentId))]
   const selected = unique.length === 1 ? signals.sort((a, b) => b.confidence - a.confidence)[0] : null
   const previousAuto = tracker.lastAutoInferredPick
-  return selected?.source === 'auto-inferred' && previousAuto?.source === 'auto-inferred' &&
-    previousAuto.milestone === selected.milestone && now - previousAuto.at <= 45_000 ? null : selected
+  if (selected?.source !== 'auto-inferred' || previousAuto?.source !== 'auto-inferred' ||
+      previousAuto.milestone !== selected.milestone || now - previousAuto.at < 0 ||
+      now - previousAuto.at > 45_000) return selected
+  const overlapCount = tracker.candidateIds.filter(id => previousAuto.candidateIds.includes(id)).length
+  const sameOfferThreshold = Math.max(1, Math.min(tracker.candidateIds.length, previousAuto.candidateIds.length) - 1)
+  const isSameRound = tracker.offerId === previousAuto.offerId ||
+    selected.augmentId === previousAuto.augmentId || tracker.candidateIds.includes(previousAuto.augmentId) ||
+    previousAuto.candidateIds.length > 0 && overlapCount >= sameOfferThreshold ||
+    !(tracker.click && tracker.click.at > previousAuto.at)
+  return isSameRound ? null : selected
 }
 
 export function rememberAutoInferredPick(
@@ -181,8 +214,13 @@ export function retractOverlappingAutoPick(
   state: GameLiveState, tracker: PickTrackerState, candidateIds: readonly string[], milestone: number, now: number
 ): { state: GameLiveState; retracted: boolean } {
   const last = tracker.lastAutoInferredPick
-  if (!last || last.source === 'user-confirmed' || last.milestone !== milestone || now - last.at > 12_000 ||
-      !candidateIds.some(id => last.candidateIds.includes(id))) return { state, retracted: false }
+  if (!last || last.source === 'user-confirmed' || last.milestone !== milestone || now - last.at > 12_000) {
+    return { state, retracted: false }
+  }
+  const overlapCount = candidateIds.filter(id => last.candidateIds.includes(id)).length
+  const pickedStillVisible = candidateIds.includes(last.augmentId)
+  const sameOfferThreshold = Math.max(1, last.candidateIds.length - 1)
+  if (!pickedStillVisible && overlapCount < sameOfferThreshold) return { state, retracted: false }
   const record = state.pickedAugments?.find(row => row.augmentId === last.augmentId)
   if (record?.source !== 'auto-inferred' || record.milestone !== milestone) return { state, retracted: false }
   return { state: { ...state, pickedAugmentIds: state.pickedAugmentIds.filter(id => id !== last.augmentId),
@@ -199,5 +237,5 @@ export function closeTrackedOffer(bundle: SeedBundle, state: GameLiveState, trac
   if (!tracker.candidateIds.length) return state
   return { ...state, pendingAugmentConfirmation: { offerId: tracker.offerId, milestone: tracker.milestone,
     candidateIds: [...tracker.candidateIds], inferredAugmentId: record?.augmentId, inferredReason: record?.evidence,
-    createdAt: now, expiresAt: now + 10_000 } }
+    createdAt: now, expiresAt: now + 25_000 } }
 }

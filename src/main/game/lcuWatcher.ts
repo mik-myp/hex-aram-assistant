@@ -4,6 +4,7 @@ import { assessChampSelectModeWithFallback, parseGameflowMode, parseLobbyMode } 
 import { detectLcuCredentials, invalidateLcuCredentials, type LcuCredentials } from './lcuCredentials'
 import { lcuReadOnlyGet, parseSession, type RawChampSelectSession } from './lcuReadOnly'
 import { logUnknownChampSelectMode } from './lcuModeDiagnostics'
+import { logDiag } from '../logger/diagLogger'
 export { lcuReadOnlyGet } from './lcuReadOnly'
 export { detectLcuCredentials, type LcuCredentials } from './lcuCredentials'
 
@@ -339,6 +340,7 @@ export class ReadOnlyLcuWatcher {
         const parsed = JSON.parse(data.toString())
         if (Array.isArray(parsed) && parsed[2]?.uri === '/lol-gameflow/v1/gameflow-phase') {
           this.phaseChanged(parsed[2].data, creds)
+          if (parsed[2].data === 'ChampSelect') void this.pollOnce()
           return
         }
         if (Array.isArray(parsed) && parsed[2]?.uri === '/lol-champ-select/v1/session') {
@@ -374,7 +376,7 @@ export class ReadOnlyLcuWatcher {
     })
 
     ws.on('error', () => {
-      invalidateLcuCredentials()
+      logDiag('LCU', 'WebSocket error; reconnecting with existing credentials')
       this.closeWs(true)
     })
 

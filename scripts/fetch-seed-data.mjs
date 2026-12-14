@@ -1,11 +1,30 @@
 import { mkdir, writeFile } from 'node:fs/promises'
-import { resolve, dirname } from 'node:path'
+import path, { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ARAMHEX_BASES, RARITY_FIX, fetchJsonWithFallback, pyIndex, cleanAugmentDesc, extractItemBrief, inferTags, computeTier, fetchHeroMlolExtras } from './seedCatalogHelpers.mjs'
 import { enrichSeedBundle } from './seedExtensions.mjs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
-const OUT_DIR = resolve(__dirname, '../resources/seed-data')
+export function resolveSeedOutputDir(scriptDir, pathApi = path) {
+  return pathApi.resolve(scriptDir, '..', 'resources', 'seed-data')
+}
+const OUT_DIR = resolveSeedOutputDir(__dirname)
+
+/** Keep measured rows authoritative; supplement only the live recognition catalog. */
+export function mergeActiveKiwiAugmentRows(rawAugments, kiwiRows) {
+  const merged = Object.fromEntries(Object.entries(rawAugments)
+    .filter(([, info]) => !/BlankName|^GoH_/i.test(info.name)))
+  const rarities = { kPrismatic: 'prismatic', kGold: 'gold', kSilver: 'silver' }
+  for (const k of Array.isArray(kiwiRows) ? kiwiRows : []) {
+    if (!k || !String(k.mode || '').toUpperCase().includes('KIWI') || Number(k.isPBE || 0) === 1) continue
+    const id = String(k.augmentID ?? '')
+    const name = typeof k.name_cn === 'string' ? k.name_cn.trim() : ''
+    const rarity = rarities[k.level]
+    if (!/^[1-9]\d{0,6}$/.test(id) || !name || /BlankName|^GoH_/i.test(name) || !rarity || merged[id]) continue
+    merged[id] = { name, rarity: RARITY_FIX[id] || rarity }
+  }
+  return merged
+}
 
 async function main() {
   console.log('1/5 Fetching latest.json & index.json from aramhex-data...')
@@ -94,7 +113,7 @@ async function main() {
 
   const augments = {}
   let missingDescCount = 0
-  for (const [id, info] of Object.entries(rawAugments)) {
+  for (const [id, info] of Object.entries(mergeActiveKiwiAugmentRows(rawAugments, gtimgKiwiAugments))) {
     const name = info.name
     const kiwi = kiwiById.get(id) || kiwiByName.get(name)
     const cherry = cherryById.get(id) || cherryByName.get(name)
@@ -112,6 +131,8 @@ async function main() {
       iconUrl = `https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/${rel}`
     } else if (arena?.iconLarge) {
       iconUrl = `https://raw.communitydragon.org/latest/game/${arena.iconLarge.toLowerCase()}`
+    } else {
+      iconUrl = kiwi?.large_Icon || kiwi?.small_Icon || ''
     }
 
     const rawDescSource =
@@ -299,7 +320,9 @@ async function main() {
   )
 }
 
-main().catch((err) => {
-  console.error('Failed to build seed bundle:', err)
-  process.exit(1)
-})
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((err) => {
+    console.error('Failed to build seed bundle:', err)
+    process.exit(1)
+  })
+}

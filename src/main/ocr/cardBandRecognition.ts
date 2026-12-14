@@ -109,6 +109,7 @@ export async function recognizeFromCardBandBgra(params: {
   engineMode: OcrEngineMode
   isAutoPoll: boolean
   skipIfUnchanged: boolean
+  skipOcrOnEmptyClickCheck?: boolean
   startMs: number
   sourceTag: string
   hudCaptureMaskRects?: HudCaptureMaskRect[]
@@ -122,6 +123,7 @@ export async function recognizeFromCardBandBgra(params: {
     engineMode,
     isAutoPoll,
     skipIfUnchanged,
+    skipOcrOnEmptyClickCheck = false,
     startMs,
     sourceTag,
     hudCaptureMaskRects = []
@@ -131,6 +133,7 @@ export async function recognizeFromCardBandBgra(params: {
   )
 
   let visualChanged = true
+  let autoStripSig: Uint8Array | null = null
   if (isAutoPoll) {
     const { sig, contrastSpan } = computeBgraVisualSignature(bandBgra, bandRect.width, bandRect.height)
     visualChanged = hasVisualFrameChanged(lastAutoStripSig, sig)
@@ -146,8 +149,9 @@ export async function recognizeFromCardBandBgra(params: {
         elapsedMs: Date.now() - startMs
       }
     }
-    lastAutoStripSig = sig
+    autoStripSig = sig
     if (contrastSpan < 22) {
+      lastAutoStripSig = sig
       return {
         success: false,
         visualChanged,
@@ -159,6 +163,16 @@ export async function recognizeFromCardBandBgra(params: {
         diagnosticReason: 'low-contrast'
       }
     }
+  }
+
+  // An unsuccessful engine pass must leave the frame eligible for a static retry.
+  const commitCompletedResult = (result: ExtendedOcrResult): ExtendedOcrResult => {
+    if (autoStripSig && (result.matchedAugmentIds.length > 0 ||
+        result.diagnosticReason !== 'ocr-error' && result.diagnosticReason !== 'timeout' &&
+        result.diagnosticReason !== 'short-name-only-guard')) {
+      lastAutoStripSig = autoStripSig
+    }
+    return result
   }
 
   // Primary channel: ~3ms illumination-invariant icon silhouette + edge ZNCC matching
@@ -177,10 +191,15 @@ export async function recognizeFromCardBandBgra(params: {
   // Fast exit ONLY when every offered slot matched with ultra-high icon confidence (prevents combat false positives & shimmer flips)
   const expectedFull = iconPass.totalSlots
   const iconConfidence = Math.max(0, ...[...iconPass.slotMatches.values()].map(match => match.score))
+  if (isAutoPoll && skipOcrOnEmptyClickCheck && visualChanged && iconPass.matchedIds.length === 0) {
+    return commitCompletedResult(buildResultFromPass(mergeIconAndOcrPasses(iconPass, null),
+      gameW, gameH, startMs, `${sourceTag}点击后图标快判`, visualChanged, isAutoPoll,
+      { count: 0, confidence: 0 }))
+  }
   if (isAutoPoll && iconPass.confidentCount >= expectedFull && iconPass.avgScore >= 0.84) {
     const fused = mergeIconAndOcrPasses(iconPass, null)
-    return buildResultFromPass(fused, gameW, gameH, startMs, `${sourceTag}图标秒识`, visualChanged, isAutoPoll,
-      { count: iconPass.matchedIds.length, confidence: iconConfidence })
+    return commitCompletedResult(buildResultFromPass(fused, gameW, gameH, startMs, `${sourceTag}图标秒识`, visualChanged, isAutoPoll,
+      { count: iconPass.matchedIds.length, confidence: iconConfidence }))
   }
 
   // Secondary channel: run OCR on narrow title strip only if WinRT/Tesseract is needed
@@ -188,8 +207,8 @@ export async function recognizeFromCardBandBgra(params: {
   const winrtUnavailable = process.platform === 'win32' && getWinNativeOcrSupportState() === false
   if (isAutoPoll && engineMode === 'auto' && winrtUnavailable && iconPass.matchedIds.length === 0) {
     const fused = mergeIconAndOcrPasses(iconPass, null)
-    return buildResultFromPass(fused, gameW, gameH, startMs, `${sourceTag}图标`, visualChanged, isAutoPoll,
-      { count: iconPass.matchedIds.length, confidence: iconConfidence })
+    return commitCompletedResult(buildResultFromPass(fused, gameW, gameH, startMs, `${sourceTag}图标`, visualChanged, isAutoPoll,
+      { count: iconPass.matchedIds.length, confidence: iconConfidence }))
   }
 
   const titleRect = computeOcrTitleStripCropRect(gameW, gameH)
@@ -262,9 +281,9 @@ export async function recognizeFromCardBandBgra(params: {
         : `${sourceTag}OCR`
   const result = buildResultFromPass(fused, gameW, gameH, startMs, tag, visualChanged, isAutoPoll,
     { count: iconPass.matchedIds.length, confidence: iconConfidence })
-  return { ...result,
-    diagnosticReason: ocrPass?.residual !== undefined && ocrPass.residual > Math.max(52, gameH * 0.13)
-      ? 'residual-too-high' : undefined,
-    partialIconEvidence: iconPass.matchedIds.length > 0 && iconPass.matchedIds.length < expectedFull }
+  return commitCompletedResult({ ...result,
+    diagnosticReason: ocrPass?.diagnosticReason ?? (ocrPass?.residual !== undefined && ocrPass.residual > Math.max(52, gameH * 0.13)
+      ? 'residual-too-high' : undefined),
+    partialIconEvidence: iconPass.matchedIds.length > 0 && iconPass.matchedIds.length < expectedFull })
 }
 

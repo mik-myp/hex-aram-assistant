@@ -2,6 +2,34 @@ import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync, type StatementSync } from 'node:sqlite'
 import type { Match } from './types.ts'
+import { CATALOG_PATCH, isAcceptedPatch, isValidPatch } from './validator.ts'
+
+export const MIN_RETAINED_MATCHES = 30
+interface PatchSamples { patch: string; order: number; matchesCount: number }
+function patchOrder(patch: string): number {
+  const [major, minor] = patch.split('.').map(Number)
+  return major * 100 + minor
+}
+function storedPatches(db: DatabaseSync,
+  referencePatch = process.env.CN_STATS_REFERENCE_PATCH ?? CATALOG_PATCH): PatchSamples[] {
+  if (!isValidPatch(referencePatch)) return []
+  const referenceOrder = patchOrder(referencePatch), unique = new Map<number, PatchSamples>()
+  for (const row of db.prepare('SELECT patch, count(*) AS matches_count FROM matches GROUP BY patch').all()) {
+    const patch = String(row.patch)
+    if (!isValidPatch(patch)) continue
+    const order = patchOrder(patch)
+    // Historical canonical data remains usable; implausible future rows never control retention.
+    if (order > referenceOrder && !isAcceptedPatch(patch, referencePatch) || unique.has(order)) continue
+    unique.set(order, { patch, order, matchesCount: Number(row.matches_count) })
+  }
+  return [...unique.values()].sort((a, b) => b.order - a.order)
+}
+function retainedPatches(rows: readonly PatchSamples[]): PatchSamples[] {
+  const selected = new Set(rows.filter(row => row.matchesCount >= MIN_RETAINED_MATCHES).slice(0, 3).map(row => row.order))
+  for (const row of rows) if (selected.size < 3) selected.add(row.order)
+  return rows.filter(row => selected.has(row.order))
+}
+
 const statements = new WeakMap<DatabaseSync, Record<'find' | 'quota' | 'insert' | 'increment' | 'cleanup', StatementSync>>()
 function queries(db: DatabaseSync) {
   let prepared = statements.get(db)
@@ -48,17 +76,23 @@ export function ingest(db: DatabaseSync, match: Match, client: string, now = Dat
     return 'inserted'
   } catch (err) { db.exec('ROLLBACK'); throw err }
 }
-export function latestPatches(db: DatabaseSync): string[] {
-  return db.prepare('SELECT DISTINCT patch FROM matches').all().map(row => String(row.patch)).sort((a, b) => {
-    const [am, an] = a.split('.').map(Number), [bm, bn] = b.split('.').map(Number)
-    return bm - am || bn - an
-  }).slice(0, 3)
+export function latestPatches(db: DatabaseSync, referencePatch?: string): string[] {
+  return retainedPatches(storedPatches(db, referencePatch)).map(row => row.patch)
 }
 
 /** Call only on the writer after successful publication; never mutate the aggregation snapshot. */
-export function pruneOldMatches(db: DatabaseSync): number {
-  const patches = latestPatches(db)
-  if (patches.length === 0) return 0
-  return Number(db.prepare(`DELETE FROM matches WHERE patch NOT IN (${patches.map(() => '?').join(',')})`)
-    .run(...patches).changes)
+export function pruneOldMatches(db: DatabaseSync, referencePatch?: string): number {
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    const rows = storedPatches(db, referencePatch), retained = retainedPatches(rows)
+    let deleted = 0
+    // Only three established pools justify deleting history. Newer accumulating pools stay intact.
+    if (retained.length === 3 && retained.every(row => row.matchesCount >= MIN_RETAINED_MATCHES)) {
+      const cutoff = retained[retained.length - 1].order
+      const remove = db.prepare('DELETE FROM matches WHERE patch=?')
+      for (const row of rows) if (row.order < cutoff) deleted += Number(remove.run(row.patch).changes)
+    }
+    db.exec('COMMIT')
+    return deleted
+  } catch (error) { db.exec('ROLLBACK'); throw error }
 }

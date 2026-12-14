@@ -69,8 +69,14 @@ const MainWorkspace: React.FC = () => {
     ? ws.prefs.favoriteHeroIds.includes(ws.selectedHeroId)
     : false
   const isMac = navigator.userAgent.includes('Mac')
-  const updatePrefs = async (patch: Partial<typeof ws.prefs>): Promise<void> => {
-    ws.setPrefs(await window.hexbuddy.savePrefs(patch))
+  const updatePrefs = async (patch: Partial<typeof ws.prefs>): Promise<boolean> => {
+    try {
+      ws.setPrefs(await window.hexbuddy.savePrefs(patch))
+      return true
+    } catch (error: unknown) {
+      ws.showNotice(ipcErrorMessage(error, '保存偏好设置失败，请稍后重试'))
+      return false
+    }
   }
 
   return (
@@ -141,6 +147,7 @@ const MainWorkspace: React.FC = () => {
             ws.setSettings(res.settings)
             ws.setPrefs(res.prefs)
             ws.setShortcutStatus(res.shortcutStatus)
+            return res.message
           }}
           onImportedConfig={(payload) => {
             if (payload.settings) ws.setSettings(payload.settings)
@@ -167,7 +174,7 @@ const MainWorkspace: React.FC = () => {
           heroes={ws.heroes}
           favoriteAugmentIds={ws.prefs.favoriteAugmentIds || []}
           blacklistedAugmentIds={ws.prefs.blacklistedAugmentIds || []}
-          onUpdatePrefs={updatePrefs}
+          onUpdatePrefs={async (patch) => { await updatePrefs(patch) }}
           initialAugmentId={dexFocus?.id ?? null}
           focusSeq={dexFocus?.seq ?? 0}
           onJumpToHero={(hid) => { ws.setSelectedHeroId(hid); setMainView('heroes') }}

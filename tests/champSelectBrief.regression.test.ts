@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildChampSelectBrief } from '../src/main/ai/champSelectBrief'
+import { ROUTE_LABELS } from '../src/main/ai/buildProfiles'
 import { analyzeMatchContext } from '../src/main/ai/matchContext'
 import { buildHeroDetailGuide } from '../src/main/data/synergyEngine'
 import { makeGameState, readSeedBundle } from './helpers/regressionFixtures'
@@ -27,5 +28,16 @@ describe('champ-select quick brief', () => {
     }
     expect(brief.skillOrder).toMatch(/^[QWE] > [QWE] > [QWE]$/)
     expect(brief.skillOrderNotice).toBe('通用模式兜底')
+  })
+
+  it('ignores derived high-sample paths and normalizes support paths for Jinx, Ezreal and Soraka', () => {
+    const bundle = readSeedBundle()
+    const briefFor = (heroId: string) => {
+      const state = makeGameState({ connectionMode: 'lcu-champ-select', myHeroId: heroId, allyHeroIds: [heroId, '12', '54', '22'] })
+      return buildChampSelectBrief(bundle, buildHeroDetailGuide(bundle, heroId), analyzeMatchContext(bundle, state, heroId))!
+    }
+    expect(briefFor('222')).toMatchObject({ primaryStyleLabel: ROUTE_LABELS.AD_CRIT, secondaryStyleLabel: undefined })
+    expect(briefFor('81')).toMatchObject({ primaryStyleLabel: ROUTE_LABELS.AD_CASTER, secondaryStyleLabel: ROUTE_LABELS.AD_CRIT })
+    expect(briefFor('16')).toMatchObject({ primaryStyleLabel: ROUTE_LABELS.SUPPORT, secondaryStyleLabel: undefined })
   })
 })

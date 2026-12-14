@@ -9,7 +9,7 @@ import { sanitizeLcuMatchDetail } from '../src/main/data/cnStatsSanitizer'
 import { parseCnStatsOverlay, parseCnStatsSummary } from '../src/shared/cnStatsSchema'
 import { mergeCnOverlayIntoBundle } from '../src/main/data/cnOverlayFusion'
 import { parseSeedBundle } from '../src/shared/seedBundleSchema'
-import { rawCnMatch } from './helpers/cnStatsFixtures'
+import { rawCnMatch, seedPatch } from './helpers/cnStatsFixtures'
 import { readSeedBundle } from './helpers/regressionFixtures'
 
 describe('independent client/server wire contract', () => {

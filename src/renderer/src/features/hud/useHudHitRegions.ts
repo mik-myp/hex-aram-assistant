@@ -64,7 +64,8 @@ export function useHudHitRegions(onHostResize: (size: { w: number; h: number }) 
       scheduleSync()
     }
     const mo = new MutationObserver(scheduleSync)
-    mo.observe(document.body, { childList: true, subtree: true, attributes: true })
+    mo.observe(document.body, { childList: true, subtree: true, attributes: true,
+      attributeFilter: ['data-hud-interactive', 'data-hud-capture-mask', 'style'] })
     const ro = new ResizeObserver(() => {
       syncHostSize()
       scheduleSync()

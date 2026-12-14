@@ -6,10 +6,12 @@ import { readLocalMatchHistory, reconcileLocalMatchHistory } from './matchHistor
 import { MatchHistoryReconciler } from './matchHistoryReconciler'
 
 export const matchHistoryReconciler = new MatchHistoryReconciler({
-  read: (credentials, path) => lcuReadOnlyGet(credentials, path, 12_000),
+  read: (credentials, path) => lcuReadOnlyGet(credentials, path,
+    path === '/lol-end-of-game/v1/eog-stats-block' ? 4000 : 12_000),
   getBundle: () => syncService.getBundle(),
   reconcile: reconcileLocalMatchHistory,
-  hasUnverifiedRecords: async () => (await readLocalMatchHistory()).some(record => record.verifiedByLcu !== true),
+  hasUnverifiedRecords: async () => (await readLocalMatchHistory()).some(record =>
+    record.verifiedByLcu !== true || record.result === 'unknown'),
   isBlocked: () => runtime.isQuitting || runtime.latestLive?.inGame === true ||
     runtime.gameState.connectionMode === 'live-in-game' || process.platform === 'win32' && hasActiveGameWindow(),
   onReconciled: () => {

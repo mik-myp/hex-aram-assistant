@@ -21,7 +21,7 @@ import { HudAppearancePreview } from '../components/HudAppearancePreview'
 
 interface HudAppearanceSectionProps {
   prefs: UserPreferences
-  onPatchPref: (patch: Partial<UserPreferences>) => Promise<void>
+  onPatchPref: (patch: Partial<UserPreferences>) => Promise<boolean>
   onOpenSimPreview: () => void
 }
 

@@ -9,7 +9,7 @@ import { DataSyncService } from '../src/main/data/syncService'
 import { CnOverlayClient } from '../src/main/data/cnOverlayClient'
 import { DEFAULT_USER_PREFERENCES, parseConfigBackupJson } from '../src/shared/configSchema'
 import { parseCnStatsEndpoint } from '../src/shared/cnStatsEndpoint'
-import { cnOverlay } from './helpers/cnStatsFixtures'
+import { cnOverlay, seedPatch } from './helpers/cnStatsFixtures'
 
 afterEach(async () => { vi.useRealTimers(); vi.unstubAllGlobals(); if (paths.directory) await rm(paths.directory, { recursive: true, force: true }) })
 async function setup() {
@@ -58,7 +58,7 @@ describe('background overlay cache, startup and consent boundaries', () => {
     expect(fetcher.mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal)
     await client.refresh('https://stats.example.com', () => false, false, true)
     expect(fetcher).toHaveBeenCalledTimes(2)
-    expect(JSON.parse(await readFile(join(paths.directory, 'cn-overlay.json'), 'utf8')).patch).toBe('16.23')
+    expect(JSON.parse(await readFile(join(paths.directory, 'cn-overlay.json'), 'utf8')).patch).toBe(seedPatch)
     const temporary = join(paths.directory, 'cn-overlay.json.tmp')
     await writeFile(temporary, 'incomplete cache')
     await client.clear()

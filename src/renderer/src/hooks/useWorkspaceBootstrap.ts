@@ -17,6 +17,7 @@ export function useWorkspaceBootstrap() {
   const [heroes, setHeroes] = useState<Record<string, HeroMeta>>({})
   const [augments, setAugments] = useState<Record<string, AugmentMeta>>({})
   const [items, setItems] = useState<Record<string, ItemMeta>>({})
+  const [catalogRevision, setCatalogRevision] = useState(0)
   const [gameState, setGameState] = useState<GameLiveState | null>(null)
   const [settings, setSettings] = useState<AppSettings | null>(null)
   const [prefs, setPrefs] = useState<UserPreferences | null>(null)
@@ -83,6 +84,7 @@ export function useWorkspaceBootstrap() {
       setHeroes(cat.heroes)
       setAugments(cat.augments)
       setItems(cat.items)
+      setCatalogRevision(revision => revision + 1)
     })
 
     return () => {
@@ -103,7 +105,7 @@ export function useWorkspaceBootstrap() {
       .then((guide) => { if (current) setHeroGuide(guide) })
       .catch(() => { if (current) showNotice('攻略读取失败，请重新选择英雄后重试') })
     return () => { current = false }
-  }, [selectedHeroId, meta?.seq, meta?.mode, meta?.activeBand])
+  }, [selectedHeroId, meta?.patch, meta?.seq, meta?.mode, meta?.activeBand, catalogRevision])
 
   const handleSyncNow = async (): Promise<void> => {
     const seq = ++syncSeqRef.current
@@ -115,6 +117,7 @@ export function useWorkspaceBootstrap() {
       setHeroes(res.heroes)
       setAugments(res.augments)
       setItems(res.items)
+      setCatalogRevision(revision => revision + 1)
       showNotice(res.message)
     } catch (err) {
       if (seq === syncSeqRef.current) {
@@ -131,10 +134,12 @@ export function useWorkspaceBootstrap() {
     try {
       const res = await window.hexbuddy.switchDataset(path, band)
       if (seq !== syncSeqRef.current) return
+      if (!res.ok) { showNotice(res.message); return }
       setMeta(res.meta)
       setHeroes(res.heroes)
       setAugments(res.augments)
       setItems(res.items)
+      setCatalogRevision(revision => revision + 1)
       showNotice(res.message)
     } catch (err) {
       if (seq === syncSeqRef.current) {
@@ -155,6 +160,7 @@ export function useWorkspaceBootstrap() {
     setHeroes(payload.heroes)
     setAugments(payload.augments)
     setItems(payload.items)
+    setCatalogRevision(revision => revision + 1)
   }
 
   const handleToggleFavoriteHero = async (hid: string): Promise<void> => {

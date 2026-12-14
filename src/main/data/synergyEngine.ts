@@ -153,7 +153,7 @@ export function buildHeroDetailGuide(bundle: SeedBundle, heroId: string): HeroDe
 
   const spellRows = bundle.heroSpells[heroId] || []
   const bestSpells = spellRows.map(([combo, games, wins]) => {
-    const ids = combo.split('+')
+    const ids = combo.split(/[+_]/).map((id) => id.trim()).filter(Boolean)
     const label = ids.map((id) => SPELL_NAMES[id] || `技能${id}`).join(' + ')
     return {
       spellIds: ids,

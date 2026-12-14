@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { makeGameState, verifiedMayhemMode } from './helpers/regressionFixtures'
+import { makeGameState, readSeedBundle, verifiedMayhemMode } from './helpers/regressionFixtures'
 import {
   buildResolutionAwareCardSlots,
   CLIENT_BENCH_MAX_SLOTS,
@@ -115,9 +115,9 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
       localMatchesRecorded: 3,
       connectionMode: 'live-in-game',
       trackedWindowSummary: 'game 1920x1080 @(0,0)',
-      ocrEngineSummary: 'GDI局部抓屏 + 图标指纹(237张)',
+      ocrEngineSummary: `GDI局部抓屏 + 图标指纹(${Object.keys(readSeedBundle().augments).length}张)`,
       winrtOcrBackend: 'native-helper',
-      datasetSummary: '16.23'
+      datasetSummary: readSeedBundle().meta.patch
     })
     expect(diag.exclusiveFullscreenSuspected).toBe(true)
     expect(diag.localMatchesRecorded).toBe(3)

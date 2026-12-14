@@ -8,11 +8,16 @@ import { effectiveBuildPathStyle, isDerivedBuildPath } from './heroItemPool'
 export function trackBuildPath(bundle: SeedBundle, state: GameLiveState, heroId: string, currentId?: string): HeroBuildPath | null {
   const all = (bundle.heroBuildPaths?.[heroId] ?? []).filter(path => path.games > 0)
     .map(path => ({ ...path, style: effectiveBuildPathStyle(bundle, path) }))
-  const paths = all.filter(path => !isDerivedBuildPath(path) ||
-    !all.some(real => !isDerivedBuildPath(real) && real.style === path.style))
+  const realPaths = all.filter(path => !isDerivedBuildPath(path))
   const owned = completedItemIds(bundle, state.currentItemIds)
+  const derivedPriorCap = realPaths.length ? Math.min(...realPaths.map(path => path.games)) * 0.25 : Infinity
+  // Independent item holdings are not joint path samples. A derived direction needs
+  // an owned core item before competing with any real paths, using a conservative prior.
+  const paths = all.filter(path => !isDerivedBuildPath(path) ||
+    !realPaths.length || !realPaths.some(real => real.style === path.style) &&
+      owned.some(item => path.coreItems.some(core => ownsItemOrEvolution(bundle, [item], core))))
   const weighted = paths.map(path => {
-    let logWeight = Math.log(path.games)
+    let logWeight = Math.log(isDerivedBuildPath(path) ? Math.min(path.games, derivedPriorCap) : path.games)
     for (const item of owned) {
       if (path.coreItems.some(core => ownsItemOrEvolution(bundle, [item], core))) continue
       const later = path.laterItems.find(row => row.itemId === item)
@@ -30,7 +35,8 @@ export function trackBuildPath(bundle: SeedBundle, state: GameLiveState, heroId:
   const total = weighted.reduce((sum, row) => sum + Math.exp(row.logWeight - max), 0)
   const ranked = weighted.map(row => ({ path: row.path, probability: Math.exp(row.logWeight - max) / total }))
     .sort((a, b) => b.probability - a.probability)
-  const current = ranked.find(row => row.path.id === currentId)
+  // Hysteresis protects measured paths; a formerly inflated derived prior must not linger.
+  const current = ranked.find(row => row.path.id === currentId && !isDerivedBuildPath(row.path))
   const best = ranked[0]
   return current && best.path.id !== currentId && (best.probability < 0.55 || best.probability - current.probability < 0.15)
     ? current.path : best.path

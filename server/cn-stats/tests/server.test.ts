@@ -71,6 +71,17 @@ describe('isolated CN stats HTTP, SQLite, quotas and aggregation', () => {
       assert.equal(service.db.prepare('SELECT count(*) n FROM matches').get()?.n, 0)
     })
   }
+  it('rejects leading zeros and forged future patches before ingestion, leaving the real pool intact after aggregation', async () => {
+    for (let i = 0; i < 30; i++) ingest(service.db, fixture(i), randomUUID())
+    for (const patch of ['26.06', '00.1', '99.1', '99.2', '99.3', '50.1']) {
+      assert.equal((await post(fixture(0, patch))).status, 400, patch)
+    }
+    await service.runAggregation()
+    const summary = await (await getStats('summary.json')).json()
+    assert.equal(summary.patch, '16.23')
+    assert.equal(summary.matchesCount, 30)
+    assert.equal(service.db.prepare('SELECT count(*) n FROM matches').get()?.n, 30)
+  })
   it('rejects content-length and streamed bodies above 16KB with 413', async () => {
     assert.equal((await post({ padding: 'x'.repeat(16 * 1024) })).status, 413)
     const status = await new Promise<number>(resolve => {
@@ -125,9 +136,11 @@ describe('isolated CN stats HTTP, SQLite, quotas and aggregation', () => {
       assert(!/client|participants|payload|12345678/.test(JSON.stringify(warn.mock.calls)))
     } finally { warn.mock.restore() }
   })
-  it('aggregates all dimensions, excludes components/boots from cores, prunes to the latest three numeric patches', async () => {
+  it('aggregates all dimensions, excludes components/boots from cores, prunes behind three established numeric patches', async () => {
     for (let i = 0; i < 30; i++) assert.equal(ingest(service.db, fixture(i), clientId), 'inserted')
-    for (const patch of ['16.9', '16.10', '16.22']) ingest(service.db, fixture(100, patch), clientId)
+    for (const patch of ['16.9', '16.10', '16.22']) {
+      for (let i = 0; i < (patch === '16.9' ? 1 : 30); i++) ingest(service.db, fixture(100 + i, patch), randomUUID())
+    }
     await mkdir(join(directory, 'stats/16.9'), { recursive: true })
     await service.runAggregation()
     const overlay = JSON.parse(await readFile(join(directory, 'stats/16.23/cn-overlay.json'), 'utf8'))
@@ -187,10 +200,15 @@ describe('isolated CN stats HTTP, SQLite, quotas and aggregation', () => {
     const work = service.runAggregation()
     ingest(service.db, fixture(500, '16.24'), randomUUID())
     await work
+    assert.deepEqual(latestPatches(service.db), ['16.23', '16.22', '16.10'])
+    assert.deepEqual(service.db.prepare('SELECT DISTINCT patch FROM matches ORDER BY patch').all().map(row => row.patch),
+      ['16.10', '16.22', '16.23', '16.24'])
+    assert.equal(service.db.prepare('SELECT count(*) n FROM matches WHERE patch=?').get('16.24')?.n, 1)
+    for (let i = 0; i < 29; i++) ingest(service.db, fixture(i, '16.24'), randomUUID())
+    await service.runAggregation()
     assert.deepEqual(latestPatches(service.db), ['16.24', '16.23', '16.22'])
     assert.deepEqual(service.db.prepare('SELECT DISTINCT patch FROM matches ORDER BY patch').all().map(row => row.patch),
       ['16.22', '16.23', '16.24'])
-    await service.runAggregation()
     const entries = await readdir(join(directory, 'stats'))
     assert(!entries.includes('16.9'))
     assert(!entries.includes('16.10'))

@@ -44,6 +44,23 @@ describe('v1.0.3 atomic authoritative reconciliation', () => {
     expect(result.records[0]).toBe(legacy)
     expect(result.records[1].verifiedByLcu).toBe(true)
   })
+  it('reserves all verified game IDs before matching legacy or exact unverified records', () => {
+    const verified = historyRecord({ id: 'verified', gameId: '1001', result: 'win', verifiedByLcu: true })
+    const legacy = historyRecord({ id: 'legacy' })
+    const legacyResult = reconcileMatchHistoryRecords([legacy, verified], [authoritativeSnapshot({ gameId: '1001' })])
+    expect(legacyResult.updatedCount).toBe(0)
+    expect(legacyResult.records[0]).toBe(legacy)
+    const duplicate = historyRecord({ id: 'duplicate', gameId: '1001' })
+    const result = reconcileMatchHistoryRecords([legacy, duplicate, verified], [authoritativeSnapshot({ gameId: '1001' })])
+    expect(result.updatedCount).toBe(0)
+    expect(result.records).toEqual([legacy, duplicate, verified])
+    expect(result.records[0]).toBe(legacy)
+    expect(result.records[2]).toBe(verified)
+    const another = reconcileMatchHistoryRecords([legacy, verified], [
+      authoritativeSnapshot({ gameId: '1001' }), authoritativeSnapshot({ gameId: '1002' })])
+    expect(another.updatedCount).toBe(1)
+    expect(another.records[0]).toMatchObject({ gameId: '1002', verifiedByLcu: true })
+  })
   it('chooses the nearest same-hero legacy record within inclusive ±3 minutes', () => {
     const end = historyCreation + 1_200_000
     const records = [historyRecord({ id: 'far', endedAt: new Date(end + 100_000).toISOString() }),
@@ -56,7 +73,7 @@ describe('v1.0.3 atomic authoritative reconciliation', () => {
       expect(reconcileMatchHistoryRecords([historyRecord({ endedAt: new Date(end + delta).toISOString() })],
         [authoritativeSnapshot()]).updatedCount).toBe(1)
     }
-    expect(reconcileMatchHistoryRecords([historyRecord({ endedAt: new Date(end + 180_001).toISOString() })],
+    expect(reconcileMatchHistoryRecords([historyRecord({ durationSec: 1160, endedAt: new Date(end + 180_001).toISOString() })],
       [authoritativeSnapshot()]).updatedCount).toBe(0)
     expect(reconcileMatchHistoryRecords([historyRecord({ gameId: '999' })], [authoritativeSnapshot()]).updatedCount).toBe(0)
     expect(reconcileMatchHistoryRecords([historyRecord({ gameId: '123', heroId: '60' })], [authoritativeSnapshot()]).updatedCount).toBe(0)
@@ -73,7 +90,7 @@ describe('v1.0.3 atomic authoritative reconciliation', () => {
     expect(reconcileMatchHistoryRecords([record], [authoritativeSnapshot({ durationSec: 0 })]).updatedCount).toBe(0)
   })
   it('skips verified records, preserves combo context without a bundle and avoids empty writes', async () => {
-    const record = historyRecord({ verifiedByLcu: true })
+    const record = historyRecord({ result: 'win', verifiedByLcu: true })
     expect(reconcileMatchHistoryRecords([record], [authoritativeSnapshot()]).records[0]).toBe(record)
     expect(reconcileMatchHistoryRecords([historyRecord()], [authoritativeSnapshot()]).records[0].goldenComboNames).toEqual(['旧错误连招'])
     expect(await reconcileLocalMatchHistory([authoritativeSnapshot()])).toBe(0)

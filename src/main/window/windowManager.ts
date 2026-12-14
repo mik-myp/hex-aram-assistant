@@ -2,12 +2,14 @@ import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { app, BrowserWindow, nativeImage, screen, shell } from 'electron'
 import { terminateOcrWorker } from '../ocr/augmentOcr'
+import { applyHudCaptureExclusion } from '../game/hudOcrCapturePolicy'
 import { broadcastGameState, runtime } from '../state/runtimeStore'
 import {
   ensureHudTopmost,
   isLeagueCurrentlyForeground,
   normalizeIntegerBounds,
   registerHudRecreation,
+  resetHudVisibility,
   syncHudBoundsToLeagueWindow
 } from './hudBoundsSync'
 import {
@@ -78,12 +80,15 @@ export function scheduleIdleHudHibernation(): void {
       runtime.hudWindow &&
       !runtime.hudWindow.isDestroyed()
     ) {
+      const hud = runtime.hudWindow
       resetHudInteractiveState()
-      runtime.hudWindow.destroy()
-      runtime.hudWindow = null
+      resetHudVisibility()
+      runtime.hudWindowReady = false
+      hud.destroy()
+      if (runtime.hudWindow === hud) runtime.hudWindow = null
       terminateOcrWorker().catch(() => {})
     }
-  }, 8000)
+  }, 120_000)
 }
 
 export function createMainWindow(): void {
@@ -147,6 +152,7 @@ export function showMainWindow(): void {
     createMainWindow()
     return
   }
+  if (runtime.mainWindow.isMinimized()) runtime.mainWindow.restore()
   runtime.mainWindow.show()
   runtime.mainWindow.focus()
 }
@@ -158,7 +164,7 @@ export function updateElevationMismatchWarning(active: boolean): void {
 export function createSystemTray(onManualOcr: () => void): void {
   createSystemTrayImpl(resolveIconPath(), {
     showMainWindow,
-    toggleHud: () => { toggleSpatialHud() },
+    toggleHud: () => { toggleSpatialHud(undefined, true) },
     manualOcr: onManualOcr
   })
 }
@@ -184,7 +190,7 @@ export function toggleSpatialHud(forceShow?: boolean, userInitiated = false): bo
         runtime.manuallyHiddenHud = false
         if (isDisconnectedIdle) runtime.userPinnedHudWhileDisconnected = true
       }
-      if (!runtime.hudWindow.isVisible()) {
+      if (!runtime.hudWindow.isVisible() && runtime.hudWindowReady !== false) {
         runtime.hudWindow.showInactive()
         ensureHudTopmost(runtime.hudWindow)
       }
@@ -223,8 +229,10 @@ export function toggleSpatialHud(forceShow?: boolean, userInitiated = false): bo
     if (userInitiated && isDisconnectedIdle) {
       runtime.userPinnedHudWhileDisconnected = true
     }
-    runtime.hudWindow.showInactive()
-    ensureHudTopmost(runtime.hudWindow)
+    if (runtime.hudWindowReady !== false) {
+      runtime.hudWindow.showInactive()
+      ensureHudTopmost(runtime.hudWindow)
+    }
     return true
   }
 
@@ -246,6 +254,7 @@ export function toggleSpatialHud(forceShow?: boolean, userInitiated = false): bo
     height: Math.max(360, rawBounds.height - 1)
   }) || { x: 0, y: 0, width: 1280, height: 719 }
 
+  runtime.hudWindowReady = false
   const hud = new BrowserWindow({
     x: initBounds.x,
     y: initBounds.y,
@@ -273,40 +282,49 @@ export function toggleSpatialHud(forceShow?: boolean, userInitiated = false): bo
   hud.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   hud.setIgnoreMouseEvents(true)
   // Windows 10 2004+ WDA_EXCLUDEFROMCAPTURE: prevents our own HUD from ever being captured by OCR/GDI!
-  if (process.platform === 'win32') {
-    try {
-      hud.setContentProtection(runtime.currentPrefs.excludeHudFromCapture !== false)
-    } catch {
-      // ignore on older OS builds
-    }
+  runtime.hudCaptureExclusionActive = applyHudCaptureExclusion(
+    hud,
+    runtime.currentPrefs.excludeHudFromCapture !== false
+  )
+
+  const canRevealNow = (): boolean => {
+    const latestMode = runtime.latestLive?.inGame ? runtime.latestLive.modeSupport : runtime.latestLcu?.modeSupport
+    if (!runtime.simulatorActive && (latestMode?.status === 'unsupported' ||
+        runtime.gameState.modeSupport?.status === 'unsupported')) return false
+    const stateManuallyConfirmed = runtime.gameState.modeSupport?.status === 'supported' &&
+      runtime.gameState.modeSupport.manualConfirmed === true
+    const liveEligible = runtime.latestLive?.inGame &&
+      (runtime.latestLive.modeSupport?.status === 'supported' || stateManuallyConfirmed)
+    const champEligible = runtime.latestLcu?.inChampSelect &&
+      (runtime.latestLcu.modeSupport?.status === 'supported' || stateManuallyConfirmed)
+    const stateEligible = ['live-in-game', 'lcu-champ-select'].includes(runtime.gameState.connectionMode) &&
+      (runtime.gameState.modeSupport?.status === 'supported' || stateManuallyConfirmed)
+    const manualReveal = userInitiated && latestMode?.status !== 'unsupported' &&
+      runtime.gameState.modeSupport?.status !== 'unsupported'
+    const sessionEligible = runtime.simulatorActive || runtime.userPinnedHudWhileDisconnected ||
+      Boolean(liveEligible || champEligible || stateEligible || manualReveal)
+    return hudDesiredVisible && !runtime.manuallyHiddenHud && sessionEligible &&
+      (runtime.simulatorActive || runtime.userPinnedHudWhileDisconnected ||
+        !runtime.currentPrefs.autoHideWhenUnfocused || isLeagueCurrentlyForeground())
   }
 
-  const canRevealNow = (): boolean =>
-    hudDesiredVisible &&
-    !runtime.manuallyHiddenHud &&
-    (runtime.simulatorActive ||
-      runtime.userPinnedHudWhileDisconnected ||
-      !runtime.currentPrefs.autoHideWhenUnfocused ||
-      isLeagueCurrentlyForeground())
-
-  hud.webContents.once('did-finish-load', () => {
-    if (hud.isDestroyed()) return
+  let readinessHandled = false
+  const markHudReady = (): void => {
+    if (readinessHandled || runtime.hudWindow !== hud || hud.isDestroyed()) return
+    readinessHandled = true
+    runtime.hudWindowReady = true
     if (canRevealNow()) {
-      hud.showInactive()
-      ensureHudTopmost(hud)
-      startHudCursorHitTestLoop()
+      if (!hud.isVisible()) {
+        hud.showInactive()
+        ensureHudTopmost(hud)
+        startHudCursorHitTestLoop()
+      }
+      syncHudBoundsToLeagueWindow(true)
     }
-    syncHudBoundsToLeagueWindow(true)
     broadcastGameState()
-  })
-
-  hud.once('ready-to-show', () => {
-    if (!hud.isDestroyed() && !hud.isVisible() && canRevealNow()) {
-      hud.showInactive()
-      ensureHudTopmost(hud)
-      startHudCursorHitTestLoop()
-    }
-  })
+  }
+  hud.webContents.once('did-finish-load', markHudReady)
+  hud.once('ready-to-show', markHudReady)
 
   const r = resolveRendererUrl('mini')
   if (r.isUrl) hud.loadURL(r.target)
@@ -322,7 +340,10 @@ export function toggleSpatialHud(forceShow?: boolean, userInitiated = false): bo
   hud.on('closed', () => {
     if (runtime.hudWindow === hud) {
       runtime.hudWindow = null
+      runtime.hudWindowReady = false
+      runtime.hudCaptureExclusionActive = false
       resetHudInteractiveState()
+      resetHudVisibility()
     }
   })
   return true

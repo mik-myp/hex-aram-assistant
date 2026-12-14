@@ -8,6 +8,7 @@ import { augmentMilestone as currentActiveMilestone, getAugmentSelection } from 
 import { unknownGameMode } from '@shared/gameMode'
 import { unobservedSelection } from './augmentSelection'
 import { appendLocalMatchRecord } from '../data/matchHistoryStore'
+import { matchHistoryReconciler } from '../data/matchHistoryReconcilerRuntime'
 import { matchHistoryContext } from './matchHistoryContext'
 import { logDiag } from '../logger/diagLogger'
 import { observeMidGameProgress, createMidGameRecoveryState } from './midGameRecovery'
@@ -53,7 +54,7 @@ function flushCompletedMatchHistory(): void {
     deaths: stats?.deaths,
     assists: stats?.assists,
     result: stats?.result ?? 'unknown'
-  }).catch(() => {})
+  }).then(saved => { if (saved) matchHistoryReconciler.onLocalRecordSaved() }).catch(() => {})
   runtime.lastLiveMatchStats = null
   runtime.eligibleMatchForHistory = false
 }
@@ -72,6 +73,8 @@ export async function tickSpatialVisionAndCursor(): Promise<void> {
 }
 
 export function recomputeRealGameState(): void {
+  let hudVisibilityAction: 'show' | 'hide' | null = null
+  let synchronizeHudBounds = false
   if (!runtime.latestLcu?.inChampSelect || runtime.latestLive?.inGame || runtime.simulatorActive) {
     runtime.manualChampModeSignature = ''
   }
@@ -159,9 +162,10 @@ export function recomputeRealGameState(): void {
     if (support.status === 'supported') runtime.eligibleMatchForHistory = true
     if (support.status === 'unsupported') runtime.eligibleMatchForHistory = false
     if (support.status === 'supported' && (enteredNewMatch || becameSupported || !runtime.hudWindow || runtime.hudWindow.isDestroyed())) {
-      toggleSpatialHud(true, false)
+      hudVisibilityAction = 'show'
+      synchronizeHudBounds = true
     } else if (support.status === 'unsupported' && (enteredNewMatch || runtime.gameState.modeSupport?.status !== 'unsupported')) {
-      toggleSpatialHud(false, false)
+      hudVisibilityAction = 'hide'
     }
 
     runtime.lastLiveMatchStats = {
@@ -256,14 +260,14 @@ export function recomputeRealGameState(): void {
     runtime.userPinnedHudWhileDisconnected = false
     const champSupport = resolveManualChampSelectMode(runtime.latestLcu, runtime.latestLcu.modeSupport || unknownGameMode())
     const champBecameSupported = champSupport.status === 'supported' && runtime.gameState.modeSupport?.status !== 'supported'
+    if (champSupport.status === 'supported' && (enteredChampSelect || champBecameSupported || !runtime.hudWindow || runtime.hudWindow.isDestroyed())) {
+      hudVisibilityAction = 'show'
+      synchronizeHudBounds = true
+    } else if (champSupport.status === 'unsupported' && (enteredChampSelect || runtime.gameState.modeSupport?.status !== 'unsupported')) {
+      hudVisibilityAction = 'hide'
+    }
     if (enteredChampSelect || champSupport.status !== runtime.gameState.modeSupport?.status) {
       logDiag('LCU', `ChampSelect mode=${champSupport.status}, queue=${champSupport.queueId ?? 'unknown'}, gameId=${champSupport.gameId ? 'present' : 'missing'}`)
-    }
-    if (champSupport.status === 'supported' && (enteredChampSelect || champBecameSupported || !runtime.hudWindow || runtime.hudWindow.isDestroyed())) {
-      toggleSpatialHud(true, false)
-      syncHudBoundsToLeagueWindow(true)
-    } else if (champSupport.status === 'unsupported' && (enteredChampSelect || runtime.gameState.modeSupport?.status !== 'unsupported')) {
-      toggleSpatialHud(false, false)
     }
     runtime.gameState = {
       ...runtime.gameState,
@@ -319,6 +323,12 @@ export function recomputeRealGameState(): void {
     }
     scheduleIdleHudHibernation()
   }
-  syncAugmentClickObserver()
+  syncAugmentClickObserver(tickSpatialOfferRecognition)
   broadcastGameState()
+  if (hudVisibilityAction === 'show') {
+    toggleSpatialHud(true, false)
+    if (synchronizeHudBounds) syncHudBoundsToLeagueWindow(true)
+  } else if (hudVisibilityAction === 'hide') {
+    toggleSpatialHud(false, false)
+  }
 }

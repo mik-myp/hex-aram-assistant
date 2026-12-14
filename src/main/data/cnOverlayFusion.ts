@@ -19,6 +19,28 @@ export function fuseCnCounts(baseGames: number, baseWins: number, games: number,
   return [total, Math.min(total, Math.max(0, baseWins + (games > 0 ? Math.round(wins * (effective / games)) : 0)))]
 }
 
+function normalizeSpellCombo(combo: string): string {
+  const parts = combo.split(/[+_]/).map(part => part.trim()).filter(Boolean)
+  if (parts.length !== 2 || !parts.every(part => /^[1-9]\d{0,6}$/.test(part))) return combo
+  return parts.sort((a, b) => Number(a) - Number(b)).join('+')
+}
+
+function mergeSpellRows(base: CnCountRow[], cn: CnCountRow[], weight = CN_SAMPLE_WEIGHT): CnCountRow[] {
+  const rows = new Map<string, CnCountRow>()
+  for (const [combo, games, wins] of base) {
+    const key = normalizeSpellCombo(combo)
+    const prior = rows.get(key)
+    rows.set(key, prior ? [key, prior[1] + games, prior[2] + wins] : [key, games, wins])
+  }
+  for (const [combo, games, wins] of cn) {
+    if (games <= 0) continue
+    const key = normalizeSpellCombo(combo)
+    const prior = rows.get(key)
+    rows.set(key, [key, ...fuseCnCounts(prior?.[1] ?? 0, prior?.[2] ?? 0, games, wins, weight)])
+  }
+  return [...rows.values()].sort((a, b) => b[1] - a[1])
+}
+
 function mergeRows(base: CnCountRow[], cn: CnCountRow[], valid: (id: string) => boolean,
   weight = CN_SAMPLE_WEIGHT, rates?: Record<string, number>, prefix = ''): CnCountRow[] {
   const rows = new Map(base.map(row => [row[0], row] as const))
@@ -129,7 +151,7 @@ function mergeSingleOverlay(base: SeedBundle, overlay: CnStatsOverlay, policy: C
     next.heroAugments[heroId] = augments.map(([id, games, wins]) => [id, games, wins, games < 1000 ? 1 : 0])
     next.heroItems[heroId] = mergeRows(base.heroItems[heroId] ?? [], overlay.heroItems[heroId] ?? [], hasItem,
       policy.weight, next.cnCalibratedWinRates, `item:${heroId}`)
-    next.heroSpells[heroId] = mergeRows(base.heroSpells[heroId] ?? [], overlay.heroSpells[heroId] ?? [], () => true)
+    next.heroSpells[heroId] = mergeSpellRows(base.heroSpells[heroId] ?? [], overlay.heroSpells[heroId] ?? [], policy.weight)
     const boots = (overlay.heroBoots[heroId] ?? []).filter(([id, games]) => hasItem(id) &&
       base.items[id].types.includes('Boots') && games >= 30).sort((a, b) => b[1] - a[1] || b[2] / b[1] - a[2] / a[1]).slice(0, 2)
     if (boots.length) {

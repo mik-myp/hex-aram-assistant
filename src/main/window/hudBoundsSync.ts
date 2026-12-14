@@ -72,7 +72,9 @@ export function ensureHudTopmost(win: BrowserWindow | null = runtime.hudWindow):
 
 export function syncHudBoundsToLeagueWindow(forceRaiseTopmost = false): void {
   if (runtime.simulatorActive) return
-  const tracked = getActiveLeagueWindow()
+  const inLiveGame = Boolean(runtime.latestLive?.inGame)
+  const inChampSelect = Boolean(runtime.latestLcu?.inChampSelect && !inLiveGame)
+  const tracked = getActiveLeagueWindow(inChampSelect ? 'client' : 'game')
   const latestMode = runtime.latestLive?.inGame ? runtime.latestLive.modeSupport : runtime.latestLcu?.modeSupport
   const modeStatus = latestMode?.status === 'unsupported' ? 'unsupported'
     : latestMode?.status === 'supported' || runtime.gameState.modeSupport?.status === 'supported' &&
@@ -88,7 +90,9 @@ export function syncHudBoundsToLeagueWindow(forceRaiseTopmost = false): void {
     tracked, windowExists: Boolean(existingHud), windowVisible: existingHud?.isVisible() === true, now: Date.now()
   })
   visibility = decision.state
-  const nowVisible = decision.action === 'show' ? true : decision.action === 'hide' ? false : wasVisible
+  if (decision.needsCreate) createHud?.()
+  const hudReady = runtime.hudWindowReady !== false
+  const nowVisible = decision.action === 'show' && hudReady ? true : decision.action === 'hide' ? false : wasVisible
   if (lastLoggedVisible === null) lastLoggedVisible = wasVisible
   if (!lastLoggedVisible && nowVisible) {
     const session = runtime.latestLcu?.inChampSelect ? 'champ' : 'live'
@@ -110,7 +114,6 @@ export function syncHudBoundsToLeagueWindow(forceRaiseTopmost = false): void {
     lastBlockedLogAt = Date.now()
     logDiag('HUD', `blocked reason=${blockedReason} session=${runtime.latestLcu?.inChampSelect ? 'champ' : 'live'} mode=${modeStatus === 'unsupported' ? 'unknown' : modeStatus}`)
   }
-  if (decision.needsCreate) createHud?.()
   const hud = runtime.hudWindow
   if (!hud || hud.isDestroyed()) return
   if (decision.clearBounds) {
@@ -122,7 +125,7 @@ export function syncHudBoundsToLeagueWindow(forceRaiseTopmost = false): void {
     return
   }
   let shown = false
-  if (decision.action === 'show' && !hud.isVisible()) {
+  if (decision.action === 'show' && !hud.isVisible() && runtime.hudWindowReady !== false) {
     hud.showInactive()
     shown = true
     startHudCursorHitTestLoop()

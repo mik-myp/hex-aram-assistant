@@ -78,7 +78,9 @@ export function stopLeagueWindowTracker(): void {
 }
 
 export function findMainLeagueClientWindow(api: Win32Bindings): unknown {
-  let previous: unknown = null, fallback: unknown = null
+  let previous: unknown = null, fallback: unknown = null, leagueFallback: unknown = null
+  let largestLeague: { hwnd: unknown; area: number } | null = null
+  let largestVisible: { hwnd: unknown; area: number } | null = null
   const seen = new Set<bigint>()
   for (let i = 0; i < 256; i++) {
     const hwnd = api.FindWindowExW(null, previous, 'RCLIENT', null)
@@ -90,11 +92,19 @@ export function findMainLeagueClientWindow(api: Win32Bindings): unknown {
     api.GetWindowThreadProcessId(hwnd, pid)
     if (pid[0] <= 0) continue
     fallback ??= hwnd
+    const exeName = win32.basename(queryExePathByPid(api, pid[0])).toLowerCase()
+    if (exeName === 'leagueclientux.exe') leagueFallback ??= hwnd
     const rect = { left: 0, top: 0, right: 0, bottom: 0 }
-    if (api.IsWindowVisible(hwnd) && !api.IsIconic(hwnd) && api.GetClientRect(hwnd, rect) &&
-        rect.right - rect.left >= 640 && rect.bottom - rect.top >= 360) return hwnd
+    if (api.IsWindowVisible(hwnd) === 0 || api.IsIconic(hwnd) !== 0 || api.GetClientRect(hwnd, rect) === 0) continue
+    const width = rect.right - rect.left, height = rect.bottom - rect.top
+    if (width < 640 || height < 360) continue
+    const area = width * height
+    if (!largestVisible || area > largestVisible.area) largestVisible = { hwnd, area }
+    if (exeName === 'leagueclientux.exe' && (!largestLeague || area > largestLeague.area)) {
+      largestLeague = { hwnd, area }
+    }
   }
-  return fallback
+  return largestLeague?.hwnd ?? largestVisible?.hwnd ?? leagueFallback ?? fallback
 }
 
 /**
@@ -116,7 +126,7 @@ export function raiseWindowTopmostNoActivate(nativeHandleBuf: Buffer): boolean {
   }
 }
 
-export function getActiveLeagueWindow(): TrackedLeagueWindow | null {
+export function getActiveLeagueWindow(preferredKind: 'game' | 'client' = 'game'): TrackedLeagueWindow | null {
   const api = getWin32()
   if (!api) return null
 
@@ -125,16 +135,24 @@ export function getActiveLeagueWindow(): TrackedLeagueWindow | null {
     const clientHwnd = findMainLeagueClientWindow(api)
     const gameAddr = hwndAddr(gameHwnd)
     const clientAddr = hwndAddr(clientHwnd)
+    const clientRect = { left: 0, top: 0, right: 0, bottom: 0 }
+    const clientHasUsableCanvas = clientAddr !== 0n && api.IsWindowVisible(clientHwnd) !== 0 &&
+      api.IsIconic(clientHwnd) === 0 && api.GetClientRect(clientHwnd, clientRect) !== 0 &&
+      clientRect.right - clientRect.left >= 640 && clientRect.bottom - clientRect.top >= 360
 
     let target: unknown = null
     let targetAddr = 0n
     let kind: 'game' | 'client' = 'game'
 
-    if (gameAddr !== 0n && api.IsWindowVisible(gameHwnd) !== 0 && api.IsIconic(gameHwnd) === 0) {
+    if (preferredKind === 'client' && clientHasUsableCanvas) {
+      target = clientHwnd
+      targetAddr = clientAddr
+      kind = 'client'
+    } else if (gameAddr !== 0n && api.IsWindowVisible(gameHwnd) !== 0 && api.IsIconic(gameHwnd) === 0) {
       target = gameHwnd
       targetAddr = gameAddr
       kind = 'game'
-    } else if (clientAddr !== 0n && api.IsWindowVisible(clientHwnd) !== 0 && api.IsIconic(clientHwnd) === 0) {
+    } else if (clientHasUsableCanvas) {
       target = clientHwnd
       targetAddr = clientAddr
       kind = 'client'

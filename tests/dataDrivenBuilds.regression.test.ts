@@ -126,6 +126,14 @@ describe('all-hero offline data-driven builds', () => {
     const state = makeGameState({ myHeroId: '12', currentItemIds: ['1028'] })
     expect(inferBuildRoute(bundle, state, bundle.heroes['12'])).toMatchObject({ style: 'TANK', source: 'hero-default' })
   })
+
+  it('normalizes support-core AP-tagged paths in supportsApRoute so enchanters stay SUPPORT on Eureka', () => {
+    const soraka = seed.heroes['16']
+    expect(defaultBuildStyle(soraka, seed)).toBe('SUPPORT')
+    expect(supportsApRoute(soraka, seed)).toBe(false)
+    const state = makeGameState({ myHeroId: '16', pickedAugmentIds: ['1030'] })
+    expect(inferBuildRoute(seed, state, soraka)).toMatchObject({ style: 'SUPPORT', source: 'hero-default' })
+  })
 })
 
 describe('hero-adaptive counters and ranking', () => {
@@ -145,6 +153,7 @@ describe('hero-adaptive counters and ranking', () => {
     'chooses the better hero-observed %s/%s penetration item %s over the generic alternative', (heroId, style, expected) => {
       const bundle = readSeedBundle()
       bundle.heroItems[heroId] = [['3036', 1000, 440], [expected, 900, 504]]
+      bundle.coreBuilds[heroId] = []
       const state = makeGameState({ myHeroId: heroId, selectedArchetypeId: routeId(heroId, style), enemyHeroIds: ['54', '33', '12'] })
       expect(counterSuggestions(bundle, state, analyzeMatchContext(bundle, state, heroId))
         .find(row => row.sourceTag === '打坦穿透')?.itemId).toBe(expected)

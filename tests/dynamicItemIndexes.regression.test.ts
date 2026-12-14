@@ -126,14 +126,14 @@ describe('dynamic item scoring regression fixes', () => {
 })
 
 describe('16-dimensional augment mechanic index', () => {
-  it('indexes at least 78% of the shipped 237 augment records with measured coverage', () => {
+  it('indexes at least 78% of the shipped augment catalog with measured coverage', () => {
     const bundle = readSeedBundle()
     const index = buildAugmentMechanicsIndex(bundle.augments)
     const coverage = measureMechanicsCoverage(index)
-    expect(Object.keys(index)).toHaveLength(237)
+    expect(Object.keys(index)).toHaveLength(Object.keys(bundle.augments).length)
     expect(coverage.indexed).toBeGreaterThanOrEqual(coverage.minimum)
     expect(coverage.ratio).toBeGreaterThanOrEqual(0.78)
-    expect(coverage.total).toBe(237)
+    expect(coverage.total).toBe(Object.keys(bundle.augments).length)
     for (const vector of Object.values(index)) expect(Object.keys(vector)).toEqual([...AUGMENT_MECHANICS])
   })
 

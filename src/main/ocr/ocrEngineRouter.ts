@@ -9,16 +9,21 @@ async function safeTesseract(
   prior: ParsedOcrPass = { matchedIds: [], slotMap: new Map(), rawLines: [], avgConf: 0 }
 ): Promise<ParsedOcrPass> {
   let timer: ReturnType<typeof setTimeout> | undefined
+  let timedOut = false
   try {
     const pass = await Promise.race([
       runTesseractPassOnBuffer(png, width, augments, geometry),
       new Promise<never>((_, reject) => { timer = setTimeout(() => {
+        timedOut = true
         void terminateTesseractWorker().catch(() => {})
         reject(new Error('Tesseract timeout'))
       }, 4500) })
     ])
     return pass.matchedIds.length > prior.matchedIds.length ? pass : prior
-  } catch { return prior }
+  } catch {
+    return prior.matchedIds.length > 0 ? prior
+      : { ...prior, diagnosticReason: timedOut ? 'timeout' : 'ocr-error' }
+  }
   finally { if (timer) clearTimeout(timer) }
 }
 
@@ -82,5 +87,9 @@ export async function runBestAvailableOcrOnBuffer(
       return retry.pass
     }
   }
-  return safeTesseract(imageBuffer, width, augments, adjustedGeometry)
+  const fallback = await safeTesseract(imageBuffer, width, augments, adjustedGeometry)
+  if (fallback.matchedIds.length === 0 && !fallback.diagnosticReason && winOutcome.status === 'error') {
+    return { ...fallback, diagnosticReason: winOutcome.errorCode?.includes('timeout') ? 'timeout' : 'ocr-error' }
+  }
+  return fallback
 }

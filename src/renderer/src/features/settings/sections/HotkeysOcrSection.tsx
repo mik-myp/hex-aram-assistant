@@ -29,7 +29,7 @@ interface HotkeysOcrSectionProps {
   prefs: UserPreferences
   shortcutStatus: ShortcutStatusMap | null
   onPatchSettings: (patch: Partial<AppSettings>) => Promise<void>
-  onPatchPref: (patch: Partial<UserPreferences>) => Promise<void>
+  onPatchPref: (patch: Partial<UserPreferences>) => Promise<boolean>
 }
 
 export const HotkeysOcrSection: React.FC<HotkeysOcrSectionProps> = ({

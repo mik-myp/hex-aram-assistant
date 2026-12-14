@@ -104,7 +104,7 @@ if (!gotSingleInstanceLock) {
 
     registerGlobalShortcuts({
       onToggleHud: () => {
-        toggleSpatialHud()
+        toggleSpatialHud(undefined, true)
       },
       onManualOcr: () => {
         triggerManualHudOcr().catch(() => logDiag('OCR', 'Manual recognition unavailable; see current mode status'))
@@ -126,6 +126,7 @@ if (!gotSingleInstanceLock) {
         if (snap?.inGame) { matchHistoryReconciler.suspend(); cnStatsCollector.suspend(); syncService.suspendCnStats() }
         runtime.latestLive = snap
         recomputeRealGameState()
+        if (snap === null) matchHistoryReconciler.requestReconcile()
       },
       readGameflowMode,
       shouldTrackPreciseLiveStats

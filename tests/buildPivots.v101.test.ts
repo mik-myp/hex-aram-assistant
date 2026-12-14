@@ -60,7 +60,8 @@ describe('v1.0.1 mid-match pivots and remaining slots', () => {
     const s = makeGameState({ myHeroId: '51', pickedAugmentIds: [haste.id] })
     const advice = computeLocalTacticalAdvice(b, s, '51')
     expect(advice.route.style).not.toBe('AD_CASTER')
-    expect(advice.availableArchetypes?.every(row => row.id.includes('-route-'))).toBe(true)
+    expect(advice.availableArchetypes?.every(row => row.id.includes('-route-') ||
+      b.heroBuildPaths!['51'].some(path => path.id === row.id && !path.id.endsWith('-derived')))).toBe(true)
     const purchased = computeLocalTacticalAdvice(b, { ...s, currentItemIds: ['3031'], allyHeroIds: ['51', '22', '81', '145', '10'] }, '51')
     expect(purchased.route.source).toBe('items')
   })

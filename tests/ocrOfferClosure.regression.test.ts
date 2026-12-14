@@ -18,6 +18,9 @@ vi.mock('../src/main/state/runtimeStore', () => ({
   runtime: mocks.runtime, syncService: { getBundle: mocks.getBundle, getSeedBundle: mocks.getBundle }, broadcastGameState: vi.fn()
 }))
 vi.mock('../src/main/data/matchHistoryStore', () => ({ appendLocalMatchRecord: vi.fn() }))
+vi.mock('../src/main/data/matchHistoryReconcilerRuntime', () => ({
+  matchHistoryReconciler: { onLocalRecordSaved: vi.fn() }
+}))
 vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: vi.fn() }))
 vi.mock('../src/main/window/windowManager', () => ({
   clearHudIdleDestroyTimer: vi.fn(), ensureHudTopmost: vi.fn(), isLeagueCurrentlyForeground: () => true,
@@ -28,7 +31,9 @@ vi.mock('../src/main/ocr/win32ScreenCapture', () => ({
   captureDesktopFallbackImage: mocks.readFrame, captureWin32RegionBgra: vi.fn(),
   cropBgraSubRegion: () => null, isWin32FastCaptureAvailable: () => false
 }))
-vi.mock('../src/main/ocr/iconFingerprintStore', () => ({ getIconFingerprintCount: () => 0 }))
+vi.mock('../src/main/ocr/iconFingerprintStore', () => ({
+  getIconFingerprintCount: () => 0, hasCompiledIconFingerprint: () => false
+}))
 vi.mock('../src/main/ocr/winrtOcrAdapter', () => ({
   getWinrtOcrBackend: () => 'none',
   getWinNativeOcrSupportState: () => false,

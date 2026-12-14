@@ -41,7 +41,7 @@ interface StrategyDataSectionProps {
   meta: DatasetMetadata
   cacheStats: CacheStatsInfo | null
   syncing: boolean
-  onPatchPref: (patch: Partial<UserPreferences>) => Promise<void>
+  onPatchPref: (patch: Partial<UserPreferences>) => Promise<boolean>
   onSwitchDataset: (path: string, band: 'all' | 'high') => void
   onSyncNow: () => void
   onRefreshCacheStats: (

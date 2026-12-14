@@ -5,15 +5,18 @@ import { makeGameState, readSeedBundle, verifiedMayhemMode } from './helpers/reg
 const mocks = vi.hoisted(() => ({
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
   runtime: {} as typeof import('../src/main/state/runtimeStore').runtime,
-  capture: vi.fn(), image: vi.fn(), reset: vi.fn(), broadcast: vi.fn(), bundle: vi.fn()
+  capture: vi.fn(), image: vi.fn(), reset: vi.fn(), broadcast: vi.fn(), bundle: vi.fn(),
+  switchDataset: vi.fn(), heal: vi.fn(), catalogUpdated: vi.fn()
 }))
 vi.mock('electron', () => ({ ipcMain: { handle: (name: string, handler: (...args: unknown[]) => unknown) => mocks.handlers.set(name, handler) }, screen: {} }))
 vi.mock('../src/main/state/runtimeStore', () => ({ runtime: mocks.runtime, broadcastGameState: mocks.broadcast,
-  syncService: { getBundle: mocks.bundle, getSeedBundle: mocks.bundle }, updateService: { getState: vi.fn() } }))
+  broadcastCatalogUpdated: mocks.catalogUpdated,
+  syncService: { getBundle: mocks.bundle, getSeedBundle: mocks.bundle, switchDataset: mocks.switchDataset }, updateService: { getState: vi.fn() } }))
 vi.mock('../src/main/ocr/augmentOcr', () => ({ captureScreenAndRecognizeAugments: mocks.capture,
   recognizeAugmentsFromDataUrl: mocks.image, resetAutoOcrVisualCache: mocks.reset }))
 vi.mock('../src/main/data/matchHistoryStore', () => ({ clearLocalMatchHistory: vi.fn(), getLocalMatchHistorySummary: vi.fn(), appendLocalMatchRecord: vi.fn() }))
-vi.mock('../src/main/ocr/iconFingerprintStore', () => ({ healMissingIconFingerprints: vi.fn() }))
+vi.mock('../src/main/data/matchHistoryReconcilerRuntime', () => ({ matchHistoryReconciler: { onLocalRecordSaved: vi.fn() } }))
+vi.mock('../src/main/ocr/iconFingerprintStore', () => ({ healMissingIconFingerprints: mocks.heal }))
 vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: vi.fn() }))
 vi.mock('../src/main/window/windowManager', () => ({ clearHudIdleDestroyTimer: vi.fn(), ensureHudTopmost: vi.fn(),
   isLeagueCurrentlyForeground: () => true, scheduleIdleHudHibernation: vi.fn(), syncHudBoundsToLeagueWindow: vi.fn(), toggleSpatialHud: vi.fn() }))
@@ -31,7 +34,24 @@ beforeEach(() => {
   mocks.bundle.mockReturnValue(readSeedBundle())
   mocks.capture.mockResolvedValue(result)
   mocks.image.mockResolvedValue(result)
+  mocks.heal.mockResolvedValue(undefined)
   registerDataAndGameplayIpc()
+})
+
+describe('Batch 5A dataset switch fingerprint healing', () => {
+  it.each([true, false])('heals and broadcasts only on a successful dataset switch (%s)', async ok => {
+    mocks.switchDataset.mockResolvedValue({ ok })
+    const result = await mocks.handlers.get('data:switch-dataset')!(undefined, 'patches/16.24/normal', 'high')
+    expect(result).toMatchObject({ ok, augments: mocks.bundle().augments })
+    expect(mocks.heal).toHaveBeenCalledTimes(ok ? 1 : 0)
+    expect(mocks.catalogUpdated).toHaveBeenCalledTimes(ok ? 1 : 0)
+    if (ok) expect(mocks.heal).toHaveBeenCalledWith(mocks.bundle().augments)
+  })
+  it('returns the dataset even when background icon healing fails', async () => {
+    mocks.switchDataset.mockResolvedValue({ ok: true })
+    mocks.heal.mockRejectedValueOnce(new Error('offline'))
+    await expect(mocks.handlers.get('data:switch-dataset')!(undefined, 'patches/16.24/normal', 'all')).resolves.toMatchObject({ ok: true })
+  })
 })
 
 describe('manual OCR IPC boundaries', () => {

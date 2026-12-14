@@ -113,10 +113,10 @@ describe('versioned extension contracts', () => {
     expect(upgrades.length).toBeGreaterThan(5)
     expect(upgrades.filter(([id]) => !bundle.augmentEffects?.[id]?.requiredItems?.length &&
       !bundle.augmentEffects?.[id]?.anyOfItems?.length)).toEqual([])
-    expect(bundle.augmentEffects?.['1996']).toMatchObject({ anyOfItems: ['3078', '3100', '6662'] })
+    expect(bundle.augmentEffects?.['1996']).toMatchObject({ anyOfItems: ['2510', '3078', '3100', '3508', '6662'] })
     expect(bundle.augmentEffects?.['1996']?.requiredItems).toBeUndefined()
     expect(augmentEffect({ ...bundle, augmentEffects: {} }, '1996')).toMatchObject({
-      anyOfItems: ['3078', '3100', '6662']
+      anyOfItems: ['2510', '3078', '3100', '3508', '6662']
     })
     expect(augmentEffect({ ...bundle, augmentEffects: {} }, '1996').requiredItems).toBeUndefined()
     expect(itemConstraint(bundle, '3302').exclusiveGroups).toContain('lastwhisper')

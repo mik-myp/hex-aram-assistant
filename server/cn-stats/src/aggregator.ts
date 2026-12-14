@@ -3,16 +3,17 @@ import { mkdir, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setImmediate } from 'node:timers/promises'
 import type { DatabaseSync } from 'node:sqlite'
-import { latestPatches } from './db.ts'
+import { latestPatches, MIN_RETAINED_MATCHES } from './db.ts'
+import { isValidPatch } from './validator.ts'
 import type { BuildStyle, OverlaySummary, Participant, Row } from './types.ts'
 import { StyleAugmentItemCounts } from './styleAugmentItems.ts'
 import { publishLatest, writeIndex, writeOverlay, type OverlayData, type OverlayMetadata } from './overlayWriter.ts'
 
-export const MIN_LATEST_MATCHES = 30
+export const MIN_LATEST_MATCHES = MIN_RETAINED_MATCHES
 /** Numeric patch order also supplies the tie break when every patch is still small. */
 export function selectActivePatch<T extends { patch: string; matchesCount: number }>(
   summaries: readonly T[], minimum = MIN_LATEST_MATCHES): T | null {
-  const ordered = [...summaries].sort((a, b) => {
+  const ordered = summaries.filter(row => isValidPatch(row.patch)).sort((a, b) => {
     const av = a.patch.split('.').map(Number), bv = b.patch.split('.').map(Number)
     return bv[0] - av[0] || bv[1] - av[1]
   })
@@ -22,7 +23,7 @@ export function selectActivePatch<T extends { patch: string; matchesCount: numbe
 
 interface ItemCatalog { patch: string; boots: string[]; completedItems: string[]; itemStyles?: Record<string, BuildStyle> }
 const catalog: ItemCatalog = JSON.parse(readFileSync(new URL('../data/item-catalog.json', import.meta.url), 'utf8'))
-export const CATALOG_PATCH = catalog.patch
+export { CATALOG_PATCH } from './validator.ts'
 let catalogMismatchWarned = false
 type Counts = Map<string, [number, number]>
 function add(table: Counts, key: string, win: boolean): void {
@@ -111,9 +112,9 @@ async function* aggregateHeroes(db: DatabaseSync, patch: string, cancelled: () =
     heroItems: {}, heroSpells: {}, coreBuilds: {}, styleAugmentItems: styleItems.rows() }
 }
 export async function aggregate(db: DatabaseSync, outDir: string, cancelled: () => boolean = () => false,
-  minimum = MIN_LATEST_MATCHES): Promise<OverlayMetadata | null> {
+  minimum = MIN_LATEST_MATCHES, referencePatch?: string): Promise<OverlayMetadata | null> {
   await mkdir(outDir, { recursive: true, mode: 0o700 })
-  const patches = latestPatches(db)
+  const patches = latestPatches(db, referencePatch)
   const summaries: OverlaySummary[] = []
   for (const patch of patches) {
     const matchesCount = Number(db.prepare('SELECT count(*) n FROM matches WHERE patch=?').get(patch)?.n ?? 0)
@@ -133,7 +134,7 @@ export async function aggregate(db: DatabaseSync, outDir: string, cancelled: () 
       patches: summaries.map(({ schemaVersion: _schema, ...summary }) => summary) }, cancelled)
   }
   for (const entry of await readdir(outDir, { withFileTypes: true })) {
-    if (entry.isDirectory() && /^\d{2}\.\d{1,2}$/.test(entry.name) && !patches.includes(entry.name)) {
+    if (entry.isDirectory() && isValidPatch(entry.name) && !patches.includes(entry.name)) {
       await rm(join(outDir, entry.name), { recursive: true, force: true })
     }
   }

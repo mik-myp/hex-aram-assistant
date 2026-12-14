@@ -1,6 +1,7 @@
 import { syncAugmentClickObserver } from './augmentClickObserver'
 import { hudOcrCaptureMasks } from './hudOcrCapturePolicy'
 import {
+  REROLL_STALE_SLOT_WINDOW_MS,
   trackOffer,
   trackResidual,
   closeTrackedOffer,
@@ -32,6 +33,7 @@ import { logDiag } from '../logger/diagLogger'
 import { recordPickPerceptionTransition } from './pickPerceptionStats'
 import { isTwoCharacterAugmentName } from '@shared/pinyin'
 import { captureScreenAndRecognizeAugments } from '../ocr/augmentOcr'
+import { hasCompiledIconFingerprint } from '../ocr/iconFingerprintStore'
 import { broadcastGameState, runtime, syncService } from '../state/runtimeStore'
 import {
   isLeagueCurrentlyForeground,
@@ -72,6 +74,29 @@ function offerKey(slots: readonly { slotIndex: number; augmentId: string }[]): s
   return slots.map((slot) => `${slot.slotIndex}:${slot.augmentId}`).join(',')
 }
 
+export function hasPendingAugmentForLevel(level: number, pickedCount: number): boolean {
+  const expectedCount = level >= 15 ? 4 : level >= 11 ? 3 : level >= 7 ? 2 : level >= 3 ? 1 : 0
+  return pickedCount < expectedCount
+}
+
+function isRecentOfferAfterimage(candidateIds: readonly string[], milestone: number, now: number): boolean {
+  const closedAt = runtime.closedOfferAt.get(milestone)
+  const tracker = runtime.pickTracker
+  if (closedAt === undefined || now < closedAt || now - closedAt >= 3500 || tracker.milestone !== milestone) return false
+  if (tracker.lastAutoInferredPick?.milestone === milestone &&
+      candidateIds.includes(tracker.lastAutoInferredPick.augmentId)) return true
+  const overlapCount = candidateIds.filter(id => tracker.candidateIds.includes(id)).length
+  const sameOfferThreshold = Math.max(1, Math.min(candidateIds.length, tracker.candidateIds.length) - 1)
+  return tracker.candidateIds.length > 0 && overlapCount >= sameOfferThreshold
+}
+
+function currentOfferClickedAt(now: number, maxAgeMs: number): number {
+  const tracker = runtime.pickTracker, click = tracker.click
+  return click && click.at > 0 && now >= click.at && now - click.at <= maxAgeMs &&
+    tracker.offerId === getAugmentSelection(runtime.gameState).offerId &&
+    tracker.candidateIds.includes(click.augmentId) ? click.at : 0
+}
+
 function publishOffer(
   ids: string[],
   slots: typeof runtime.gameState.cardSlots,
@@ -93,7 +118,7 @@ function publishOffer(
   runtime.pickTracker = trackOffer(runtime.pickTracker, runtime.gameState, Date.now())
   runtime.closedOfferMilestones.delete(getAugmentSelection(runtime.gameState).milestone)
   runtime.closedOfferAt.delete(getAugmentSelection(runtime.gameState).milestone)
-  syncAugmentClickObserver()
+  syncAugmentClickObserver(tickSpatialOfferRecognition)
   showHudForCardsImmediately()
   broadcastGameState()
 }
@@ -116,6 +141,28 @@ export function handleCurrentOffer(
       result.cardSlots,
       result.matchedAugmentIds.length
     )
+    const rerolledReplacements = result.confidence >= 0.8
+      ? result.cardSlots.filter(slot => {
+        const stale = runtime.pickTracker.rerolledSlots?.[slot.slotIndex]
+        return stale && now >= stale.at && now - stale.at <= REROLL_STALE_SLOT_WINDOW_MS &&
+          slot.augmentId !== stale.oldAugmentId
+      }) : []
+    if (rerolledReplacements.length > 0) {
+      const mergedSlots = new Map(runtime.gameState.cardSlots.map(slot => [slot.slotIndex, slot]))
+      for (const slot of rerolledReplacements) mergedSlots.set(slot.slotIndex, slot)
+      const nextSlots = [...mergedSlots.values()].sort((left, right) => left.slotIndex - right.slotIndex)
+      const replacedSlots = new Set<number>(rerolledReplacements.map(slot => slot.slotIndex))
+      runtime.pickTracker = { ...runtime.pickTracker, rerolledSlots: Object.fromEntries(
+        Object.entries(runtime.pickTracker.rerolledSlots ?? {}).filter(([index]) => !replacedSlots.has(Number(index)))
+      ) }
+      pendingOpenOfferKey = ''
+      pendingUpdateOfferKey = ''
+      if (nextSlots.length >= totalSlots) recordCompleteOffer(now, nextSlots.length, totalSlots)
+      publishOffer(nextSlots.map(slot => slot.augmentId), nextSlots, totalSlots)
+      runtime.midGameRecovery = clearPartialOfferHold(runtime.midGameRecovery)
+      runtime.emptyOfferScans = 0
+      return
+    }
     const complete = result.matchedAugmentIds.length >= totalSlots
     if (complete) {
       recordCompleteOffer(now, result.matchedAugmentIds.length, totalSlots)
@@ -139,7 +186,7 @@ export function handleCurrentOffer(
       runtime.gameState.cardSlots.length >= (runtime.gameState.offerTotalSlots ?? 3)
     if (hadCompleteOffer) {
       runtime.midGameRecovery = recordOfferMiss(runtime.midGameRecovery)
-      if (shouldRetainOfferAfterMiss(runtime.midGameRecovery, now, runtime.pickTracker.click?.at)) return
+      if (shouldRetainOfferAfterMiss(runtime.midGameRecovery, now, currentOfferClickedAt(now, 2500))) return
       const currentIds = new Set(runtime.gameState.cardSlots.map(slot => slot.augmentId))
       const containsNewId = result.cardSlots.some(slot => !currentIds.has(slot.augmentId))
       if (!containsNewId) {
@@ -168,13 +215,16 @@ export function handleCurrentOffer(
     return
   }
 
+  if (result.diagnosticReason === 'timeout' || result.diagnosticReason === 'ocr-error') return
   pendingUpdateOfferKey = ''
   runtime.midGameRecovery = clearPartialOfferHold(runtime.midGameRecovery)
   runtime.pickTracker = markFirstMissingFrame(runtime.pickTracker, now)
   runtime.midGameRecovery = recordOfferMiss(runtime.midGameRecovery)
   runtime.emptyOfferScans++
-  if (shouldRetainOfferAfterMiss(runtime.midGameRecovery, now, runtime.pickTracker.click?.at)) return
-  if (runtime.emptyOfferScans < 2) return
+  const clickedAt = currentOfferClickedAt(now, 2500)
+  if (shouldRetainOfferAfterMiss(runtime.midGameRecovery, now, clickedAt)) return
+  const requiredEmptyScans = clickedAt > 0 ? 1 : 2
+  if (runtime.emptyOfferScans < requiredEmptyScans) return
 
   runtime.emptyOfferScans = 0
   pendingOpenOfferKey = ''
@@ -195,7 +245,7 @@ export function handleCurrentOffer(
     unrecognizedCardSlots: [],
     offerTotalSlots: undefined
   }
-  syncAugmentClickObserver()
+  syncAugmentClickObserver(tickSpatialOfferRecognition)
   broadcastGameState()
 }
 
@@ -215,27 +265,40 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
   const now = Date.now()
   const token = selectionToken(runtime.gameState)
   if (offerCurrentlyOpen) {
-    if (now - runtime.lastOcrScanAt < 450) return
+    const hasFreshClick = currentOfferClickedAt(now, 1500) > 0
+    if (now - runtime.lastOcrScanAt < (hasFreshClick ? 120 : 280)) return
+    const skipOcrOnEmptyClickCheck = hasFreshClick && runtime.gameState.cardSlots.length > 0 &&
+      runtime.gameState.cardSlots.every(slot => hasCompiledIconFingerprint(slot.augmentId))
     runtime.ocrBusy = true
     runtime.lastOcrScanAt = now
     try {
+      const exclusionActive = runtime.hudWindow && !runtime.hudWindow.isDestroyed()
+        ? runtime.hudCaptureExclusionActive
+        : undefined
       const result = await captureScreenAndRecognizeAugments(
         syncService.getBundle().augments,
         runtime.lastTrackedDipBounds,
         runtime.currentPrefs.ocrEngineMode,
         {
           mode: 'auto-poll',
+          skipOcrOnEmptyClickCheck,
           skipIfUnchanged: pendingUpdateOfferKey === '' && runtime.emptyOfferScans === 0 &&
             runtime.midGameRecovery.consecutiveOfferMisses === 0 &&
             (runtime.gameState.unrecognizedCardSlots?.length ?? 0) === 0,
           trackedPhysicalBounds: runtime.lastTrackedPhysicalBounds,
-          hudCaptureMaskRects: hudOcrCaptureMasks(runtime.hudCaptureMaskRects, runtime.currentPrefs.excludeHudFromCapture)
+          hudCaptureMaskRects: hudOcrCaptureMasks(
+            runtime.hudCaptureMaskRects,
+            runtime.currentPrefs.excludeHudFromCapture,
+            process.platform,
+            exclusionActive
+          )
         }
       )
+      const completedAt = Date.now()
       if (token !== selectionToken(runtime.gameState)) return
       if (!result.skippedUnchanged) {
         if (result.diagnosticReason) logOcrDiagnostic(result.diagnosticReason, result)
-        handleCurrentOffer(result, now)
+        handleCurrentOffer(result, completedAt)
       }
     } finally {
       runtime.ocrBusy = false
@@ -245,15 +308,19 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
 
   if (runtime.gameState.pickedAugmentIds.length >= 6) return
   const lastClosedAt = runtime.closedOfferAt.get(milestone) ?? 0
-  const milestoneUnresolved = !lastClosedAt || now - lastClosedAt >= 4000
+  const milestoneUnresolved = !lastClosedAt || now - lastClosedAt >= 700
   const isHotWindow = isRecoveryHotWindow(runtime.midGameRecovery, now) ||
-    runtime.latestLive.isDead || now - runtime.lastRespawnedAt <= 25_000
-  const pollIntervalMs = isHotWindow ? 600 : 2200
+    runtime.latestLive.isDead || now - runtime.lastRespawnedAt <= 25_000 ||
+    hasPendingAugmentForLevel(runtime.latestLive.currentLevel, runtime.gameState.pickedAugmentIds.length)
+  const pollIntervalMs = pendingOpenOfferKey !== '' ? 250 : isHotWindow ? 600 : 2200
   if (!milestoneUnresolved || now - runtime.lastOcrScanAt < pollIntervalMs) return
 
   runtime.ocrBusy = true
   runtime.lastOcrScanAt = now
   try {
+    const exclusionActive = runtime.hudWindow && !runtime.hudWindow.isDestroyed()
+      ? runtime.hudCaptureExclusionActive
+      : undefined
     const result = await captureScreenAndRecognizeAugments(
       syncService.getBundle().augments,
       runtime.lastTrackedDipBounds,
@@ -262,29 +329,41 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
         mode: 'auto-poll',
         skipIfUnchanged: pendingOpenOfferKey === '',
         trackedPhysicalBounds: runtime.lastTrackedPhysicalBounds,
-        hudCaptureMaskRects: hudOcrCaptureMasks(runtime.hudCaptureMaskRects, runtime.currentPrefs.excludeHudFromCapture)
+        hudCaptureMaskRects: hudOcrCaptureMasks(
+          runtime.hudCaptureMaskRects,
+          runtime.currentPrefs.excludeHudFromCapture,
+          process.platform,
+          exclusionActive
+        )
       }
     )
+    const completedAt = Date.now()
     if (result.diagnosticReason) logOcrDiagnostic(result.diagnosticReason, result)
     if (token !== selectionToken(runtime.gameState) || result.skippedUnchanged) return
     const totalSlots = resolveOfferSlotCount(
       result.totalSlots, result.cardSlots, result.matchedAugmentIds.length
     )
+    if (isRecentOfferAfterimage(result.matchedAugmentIds, milestone, completedAt)) {
+      pendingOpenOfferKey = ''
+      pendingUpdateOfferKey = ''
+      runtime.midGameRecovery = clearPartialOfferHold(runtime.midGameRecovery)
+      return
+    }
     const complete = result.matchedAugmentIds.length >= totalSlots
     if (result.matchedAugmentIds.length === 0) {
       pendingOpenOfferKey = ''
       runtime.midGameRecovery = clearPartialOfferHold(runtime.midGameRecovery)
       return
     }
-    if (complete) recordCompleteOffer(now, result.matchedAugmentIds.length, totalSlots)
+    if (complete) recordCompleteOffer(completedAt, result.matchedAugmentIds.length, totalSlots)
     if (!complete) {
       runtime.midGameRecovery = recordPartialOfferObservation(
-        runtime.midGameRecovery, now, result.matchedAugmentIds.length, totalSlots
+        runtime.midGameRecovery, completedAt, result.matchedAugmentIds.length, totalSlots
       )
     }
     const key = offerKey(result.cardSlots)
     const partialReady = !complete && shouldPublishEmptyPartialOffer(
-      runtime.midGameRecovery, now, result.matchedAugmentIds.length,
+      runtime.midGameRecovery, completedAt, result.matchedAugmentIds.length,
       pendingOpenOfferKey === key, result.confidence, highConfidenceSingleIcon(result)
     )
     const completeReady = complete &&

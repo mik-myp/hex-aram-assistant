@@ -17,7 +17,7 @@ interface CollectorDependencies {
   log: (message: string) => void
 }
 const SAFE_PHASES = new Set(['None', 'Lobby', 'EndOfGame', 'PreEndOfGame', 'WaitingForStats'])
-const END_PHASES = new Set(['EndOfGame', 'Lobby'])
+const END_PHASES = new Set(['EndOfGame', 'Lobby', 'None'])
 const MATCH_PHASES = new Set(['InProgress', 'Reconnect', 'PreEndOfGame', 'WaitingForStats'])
 class ScanFailure extends Error { constructor(readonly reason: string) { super(reason) } }
 
@@ -43,12 +43,11 @@ export class CnStatsCollector {
   canSync(): boolean { return !this.stopped && !this.deps.networkBlocked?.() && this.phase !== null && SAFE_PHASES.has(this.phase) }
   canFlush(): boolean { return this.canSync() && this.deps.preferences().enableCnStatsContribution === true }
   onPhase(phase: string | null, credentials: LcuCredentials | null): void {
-    const old = this.phase
     this.phase = !credentials && phase === null ? 'None' : phase
     this.credentials = credentials
     if (phase && MATCH_PHASES.has(phase)) this.sawMatch = true
-    if (!this.canSync()) { this.cancel(); this.needsFollowup = false }
-    if (phase && phase !== old && END_PHASES.has(phase) && this.sawMatch) {
+    if (!this.canSync()) { this.cancel(); this.needsFollowup = false; return }
+    if (this.credentials && this.phase && END_PHASES.has(this.phase) && this.sawMatch) {
       this.sawMatch = false
       if (this.deps.preferences().enableCnStatsContribution === true) {
         this.pending = Math.max(this.pending, 3)
@@ -122,7 +121,11 @@ export class CnStatsCollector {
       this.lastReason = error instanceof ScanFailure ? error.reason : classifyNetworkError(error)
       this.deps.log(this.lastReason)
       if (this.retryCount++ < 2) this.schedule(20_000)
-    }).finally(() => { this.running = null; this.controller = null })
+    }).finally(() => {
+      this.running = null
+      this.controller = null
+      if (this.pending > 0 && !this.timer && this.canFlush()) void this.flush()
+    })
     return this.running
   }
   private async scan(limit: number): Promise<number> {

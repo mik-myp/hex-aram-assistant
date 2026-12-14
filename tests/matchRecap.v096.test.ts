@@ -60,9 +60,11 @@ describe('v0.9.6 deterministic local recaps', () => {
   })
   it('aggregates unique wishlists with decided-only win rates and numeric descending patch filters', () => {
     const first = fullRecapRecord(), id = first.pickedAugmentIds[0]
+    const [major, minor] = bundle.meta.patch.split('.').map(Number)
+    const nextPatch = `${major}.${minor + 1}`
     const summary = summarizeMatchHistoryRecords([first, { ...first, id: 'b', patch: '16.9', result: 'loss' },
-      { ...first, id: 'c', patch: '16.24', result: 'unknown', pickedAugmentIds: [id, id] }], bundle, [id, id, '999999'])
-    expect(summary.availablePatches).toEqual(['16.24', '16.23', '16.9'])
+      { ...first, id: 'c', patch: nextPatch, result: 'unknown', pickedAugmentIds: [id, id] }], bundle, [id, id, '999999'])
+    expect(summary.availablePatches).toEqual([nextPatch, bundle.meta.patch, '16.9'])
     expect(summary.wishlistStats).toEqual([{ augmentId: id, count: 3, wins: 1, decided: 2 }])
     expect(Object.keys(summary.recapsById)).toHaveLength(3)
   })

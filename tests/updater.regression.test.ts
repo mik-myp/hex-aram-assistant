@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto'
+import { EventEmitter } from 'node:events'
 import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const paths = vi.hoisted(() => ({ temp: '', spawn: vi.fn(() => ({ unref: vi.fn() })) }))
+const paths = vi.hoisted(() => ({ temp: '', spawn: vi.fn() }))
 vi.mock('electron', () => ({
   app: { getVersion: () => '0.5.2', getPath: () => paths.temp, quit: vi.fn() }, shell: { openExternal: vi.fn() }
 }))
@@ -15,6 +16,12 @@ const original = Buffer.from('verified-package')
 const digest = `sha256:${createHash('sha256').update(original).digest('hex')}`
 
 beforeEach(async () => {
+  vi.clearAllMocks()
+  paths.spawn.mockImplementation(() => {
+    const child = Object.assign(new EventEmitter(), { unref: vi.fn() })
+    void Promise.resolve().then(() => child.emit('spawn'))
+    return child
+  })
   paths.temp = await mkdtemp(join(tmpdir(), 'hexbuddy-update-test-'))
   await mkdir(join(paths.temp, 'hexbuddy-updates'))
 })

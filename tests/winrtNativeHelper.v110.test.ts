@@ -106,6 +106,26 @@ describe('native helper with a real binary-protocol child process', () => {
     expect(mocks.spawn).toHaveBeenCalledOnce()
   })
 
+  it('drains a fragmented UNSUPPORTED handshake after exit and caches it before close cleanup', async () => {
+    const proc = Object.assign(new EventEmitter(), {
+      stdin: new PassThrough(), stdout: new PassThrough(), killed: false,
+      exitCode: null as number | null, kill: vi.fn(() => true)
+    })
+    mocks.spawn.mockReturnValue(proc)
+    const pending = request()
+    await vi.waitFor(() => expect(mocks.spawn).toHaveBeenCalledOnce())
+    proc.exitCode = 0
+    proc.emit('exit', 0)
+    proc.stdout.write('UNSUP')
+    proc.stdout.write('PORTED\n')
+    proc.emit('close', 0)
+    expect(await pending).toEqual({ status: 'unsupported' })
+    expect(adapter.getWinNativeOcrSupportState()).toBe(false)
+    expect(await request()).toEqual({ status: 'unsupported' })
+    expect(mocks.spawn).toHaveBeenCalledOnce()
+    expect(proc.kill).not.toHaveBeenCalled()
+  })
+
   it.each(['init-error', 'startup-json'])('recovers after invalid startup: %s', async mode => {
     mocks.mode = mode
     expect((await request()).status).toBe('error')

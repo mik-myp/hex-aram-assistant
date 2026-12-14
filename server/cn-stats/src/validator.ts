@@ -1,5 +1,20 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import type { Match, Participant } from './types.ts'
+
+const catalog: { patch: string } = JSON.parse(readFileSync(new URL('../data/item-catalog.json', import.meta.url), 'utf8'))
+export const CATALOG_PATCH = catalog.patch
+export const isValidPatch = (patch: string): boolean => /^[1-9]\d\.(?:0|[1-9]\d?)$/.test(patch)
+
+/** Admission follows the standalone catalog; explicit references take precedence over the environment. */
+export function isAcceptedPatch(patch: string,
+  referencePatch = process.env.CN_STATS_REFERENCE_PATCH ?? CATALOG_PATCH): boolean {
+  if (!isValidPatch(patch) || !isValidPatch(referencePatch)) return false
+  const [major, minor] = patch.split('.').map(Number)
+  const [referenceMajor, referenceMinor] = referencePatch.split('.').map(Number)
+  return major === referenceMajor && minor >= Math.max(0, referenceMinor - 2) && minor <= referenceMinor + 1 ||
+    referenceMinor >= 20 && major === referenceMajor + 1 && (minor === 1 || minor === 2)
+}
 
 const record = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v)
 const id = (v: unknown): v is string => typeof v === 'string' && /^[1-9]\d{0,6}$/.test(v)
@@ -15,10 +30,10 @@ export function matchHash(match: Omit<Match, 'matchHash'>): string {
     [...p.spells].sort().join('+'), [...p.items].sort().join(','), p.augments.join(',')].join('|')).sort()
   return createHash('sha256').update([`v1|${match.patch}|${match.gameDurationSec}|${match.gameCreationBucket}`, ...rows].join('\n')).digest('hex')
 }
-export function validateMatch(v: unknown): Match | null {
+export function validateMatch(v: unknown, referencePatch?: string): Match | null {
   if (!record(v) || !keys(v, ['schemaVersion', 'matchHash', 'patch', 'queueId', 'gameMode', 'mapId',
     'gameDurationSec', 'gameCreationBucket', 'participants']) || v.schemaVersion !== 1 || v.queueId !== 2400 ||
-    v.gameMode !== 'KIWI' || v.mapId !== 12 || typeof v.patch !== 'string' || !/^\d{2}\.\d{1,2}$/.test(v.patch) ||
+    v.gameMode !== 'KIWI' || v.mapId !== 12 || typeof v.patch !== 'string' || !isAcceptedPatch(v.patch, referencePatch) ||
     typeof v.matchHash !== 'string' || !/^[a-f0-9]{64}$/.test(v.matchHash) ||
     typeof v.gameDurationSec !== 'number' || !Number.isSafeInteger(v.gameDurationSec) || v.gameDurationSec < 300 || v.gameDurationSec > 7200 ||
     typeof v.gameCreationBucket !== 'number' || !Number.isSafeInteger(v.gameCreationBucket) || v.gameCreationBucket <= 0 || v.gameCreationBucket > 100_000_000 ||

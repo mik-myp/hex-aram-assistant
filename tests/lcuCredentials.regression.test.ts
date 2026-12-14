@@ -8,14 +8,17 @@ vi.mock('node:fs/promises', () => ({ readFile: mocks.read, stat: mocks.stat }))
 vi.mock('node:child_process', () => ({ execFile: mocks.exec }))
 import { detectLcuCredentials, getLockfileCandidates, invalidateLcuCredentials } from '../src/main/game/lcuCredentials'
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
   vi.clearAllMocks()
   mocks.info.mockReturnValue(null)
   mocks.stat.mockResolvedValue({ mtimeMs: 100 })
-  invalidateLcuCredentials()
+  await detectLcuCredentials()
+  vi.clearAllMocks()
+  mocks.info.mockReturnValue(null)
+  mocks.stat.mockResolvedValue({ mtimeMs: 100 })
 })
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs() })
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllEnvs() })
 
 const folders = ['WeGameApps', win32.join('Program Files', 'WeGameApps'),
   win32.join('Program Files (x86)', 'WeGameApps'), '']
@@ -56,5 +59,78 @@ it.each([true, false])('prefers the target PID, otherwise the newest valid Windo
   mocks.read.mockImplementation(async path => path === first ? `LeagueClient:${match ? 123 : 111}:2999:first:https` : 'LeagueClient:222:3000:newer:https')
   mocks.stat.mockImplementation(async path => ({ mtimeMs: path === first ? 1 : 2 }))
   expect(await detectLcuCredentials()).toEqual(match ? { port: '2999', token: 'first' } : { port: '3000', token: 'newer' })
+  expect(mocks.exec).not.toHaveBeenCalled()
+})
+
+it('skips an invalidated stale lockfile for the same PID and falls back to command-line lookup', async () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(100_000)
+  const stalePath = win32.join('C:\\', '英雄联盟', 'LeagueClient', 'lockfile')
+  mocks.info.mockReturnValue({ pid: 456, exePath: '' })
+  mocks.exists.mockImplementation(path => path === stalePath)
+  mocks.read.mockResolvedValue('LeagueClient:111:2999:stale-token:https')
+  mocks.exec.mockImplementation((_file, _args, _options, callback) => {
+    callback(null, { stdout: '--app-port=54321 --remoting-auth-token=live-cli-token', stderr: '' })
+    return {}
+  })
+
+  expect(await detectLcuCredentials()).toEqual({ port: '2999', token: 'stale-token' })
+  expect(mocks.exec).not.toHaveBeenCalled()
+
+  invalidateLcuCredentials()
+  expect(await detectLcuCredentials()).toEqual({ port: '54321', token: 'live-cli-token' })
+  expect(mocks.exec).toHaveBeenCalledTimes(1)
+
+  const reads = mocks.read.mock.calls.length
+  await vi.advanceTimersByTimeAsync(12_000)
+  expect(await detectLcuCredentials()).toEqual({ port: '54321', token: 'live-cli-token' })
+  expect(mocks.read).toHaveBeenCalledTimes(reads)
+  expect(mocks.exec).toHaveBeenCalledTimes(1)
+})
+
+it('retries a transiently rejected lockfile after 12 seconds when elevated WeGame hides the command line', async () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(100_000)
+  const lockfile = win32.join('C:\\', '英雄联盟', 'LeagueClient', 'lockfile')
+  mocks.info.mockReturnValue({ pid: 456, exePath: '' })
+  mocks.exists.mockImplementation(path => path === lockfile)
+  mocks.read.mockResolvedValue('LeagueClient:456:2999:startup-token:https')
+  mocks.exec.mockImplementation((_file, _args, _options, callback) => {
+    callback(null, { stdout: '', stderr: '' })
+    return {}
+  })
+
+  const credentials = { port: '2999', token: 'startup-token' }
+  expect(await detectLcuCredentials()).toEqual(credentials)
+  invalidateLcuCredentials()
+  expect(await detectLcuCredentials()).toBeNull()
+  expect(mocks.exec).toHaveBeenCalledTimes(1)
+
+  await vi.advanceTimersByTimeAsync(11_999)
+  expect(await detectLcuCredentials()).toBeNull()
+  expect(mocks.exec).toHaveBeenCalledTimes(2)
+  await vi.advanceTimersByTimeAsync(1)
+  expect(await detectLcuCredentials()).toEqual(credentials)
+  expect(mocks.exec).toHaveBeenCalledTimes(2)
+})
+
+it('tries remaining candidate lockfiles before PowerShell and accepts a refreshed lockfile', async () => {
+  const first = win32.join('C:\\', '英雄联盟', 'LeagueClient', 'lockfile')
+  const second = win32.join('D:\\', '英雄联盟', 'LeagueClient', 'lockfile')
+  let firstContent = 'LeagueClient:789:2999:stale-1:https'
+  mocks.info.mockReturnValue({ pid: 789, exePath: '' })
+  mocks.exists.mockImplementation(path => path === first || path === second)
+  mocks.read.mockImplementation(async path => path === first ? firstContent : 'LeagueClient:789:3001:alt-2:https')
+  mocks.stat.mockImplementation(async path => ({ mtimeMs: path === first ? 200 : 100 }))
+
+  expect(await detectLcuCredentials()).toEqual({ port: '2999', token: 'stale-1' })
+  invalidateLcuCredentials()
+  expect(await detectLcuCredentials()).toEqual({ port: '3001', token: 'alt-2' })
+  expect(mocks.exec).not.toHaveBeenCalled()
+
+  // A freshly written lockfile with new credentials is immediately eligible again.
+  firstContent = 'LeagueClient:789:3002:fresh-3:https'
+  invalidateLcuCredentials()
+  expect(await detectLcuCredentials()).toEqual({ port: '3002', token: 'fresh-3' })
   expect(mocks.exec).not.toHaveBeenCalled()
 })

@@ -34,6 +34,9 @@ export async function triggerManualHudOcr(): Promise<ExtendedOcrResult> {
     syncHudBoundsToLeagueWindow(true)
     const bundle = syncService.getBundle()
     const token = selectionToken(runtime.gameState)
+    const exclusionActive = runtime.hudWindow && !runtime.hudWindow.isDestroyed()
+      ? runtime.hudCaptureExclusionActive
+      : undefined
     const result = await captureScreenAndRecognizeAugments(
       bundle.augments,
       runtime.lastTrackedDipBounds,
@@ -41,7 +44,12 @@ export async function triggerManualHudOcr(): Promise<ExtendedOcrResult> {
         {
           mode: 'manual',
           trackedPhysicalBounds: runtime.lastTrackedPhysicalBounds,
-          hudCaptureMaskRects: hudOcrCaptureMasks(runtime.hudCaptureMaskRects, runtime.currentPrefs.excludeHudFromCapture)
+          hudCaptureMaskRects: hudOcrCaptureMasks(
+            runtime.hudCaptureMaskRects,
+            runtime.currentPrefs.excludeHudFromCapture,
+            process.platform,
+            exclusionActive
+          )
         }
     )
     if (result.diagnosticReason || result.matchedAugmentIds.length === 0) {

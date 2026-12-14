@@ -22,7 +22,8 @@ export interface MidGameRecoveryInput {
 export const MID_GAME_BOOTSTRAP_MS = 90_000
 export const MID_GAME_RENEWAL_MS = 35_000
 export const PARTIAL_OFFER_HOLD_MS = 900
-export const COMPLETE_OFFER_GRACE_MS = 1_800
+export const CLICK_OFFER_GRACE_MS = 180
+export const COMPLETE_OFFER_GRACE_MS = 900
 
 export function createMidGameRecoveryState(now = Date.now(), level = 0, gold = 0): MidGameRecoveryState {
   return {
@@ -110,9 +111,10 @@ export function shouldRetainOfferAfterMiss(
   now: number,
   clickedAt = 0
 ): boolean {
-  const clickGrace = clickedAt > 0 && clickedAt >= state.lastCompleteOfferAt - COMPLETE_OFFER_GRACE_MS
-  const grace = clickGrace ? 900 : COMPLETE_OFFER_GRACE_MS
-  return now - state.lastCompleteOfferAt < grace &&
+  const clickGrace = clickedAt > 0 && now >= clickedAt &&
+    clickedAt >= state.lastCompleteOfferAt - COMPLETE_OFFER_GRACE_MS
+  const grace = clickGrace ? CLICK_OFFER_GRACE_MS : COMPLETE_OFFER_GRACE_MS
+  return now - (clickGrace ? clickedAt : state.lastCompleteOfferAt) < grace &&
     state.consecutiveOfferMisses < 4
 }
 

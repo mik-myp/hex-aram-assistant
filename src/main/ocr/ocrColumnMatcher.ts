@@ -12,6 +12,7 @@ export interface ParsedOcrPass {
   rawLines: string[]
   avgConf: number
   residual?: number
+  diagnosticReason?: 'ocr-error' | 'timeout'
 }
 
 export interface StripGeometryHint {

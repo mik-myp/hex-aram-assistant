@@ -24,8 +24,8 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 interface GeneralSectionProps {
   prefs: UserPreferences
   diag: DiagnosticSummary | null
-  onPatchPref: (patch: Partial<UserPreferences>) => Promise<void>
-  onResetAll: () => Promise<void>
+  onPatchPref: (patch: Partial<UserPreferences>) => Promise<boolean>
+  onResetAll: () => Promise<string>
   onImportedConfig: (payload: {
     settings?: AppSettings
     prefs?: UserPreferences
@@ -241,9 +241,9 @@ export const GeneralSection: React.FC<GeneralSectionProps> = ({
                     variant="destructive"
                     onClick={async () => {
                       try {
-                        await onResetAll()
+                        const message = await onResetAll()
                         setResetDialogOpen(false)
-                        onNotify('已恢复全部默认设置')
+                        onNotify(message)
                       } catch {
                         onNotify('恢复默认设置失败，请重试')
                       }

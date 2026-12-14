@@ -2,17 +2,26 @@ import { getWin32 } from './win32Native'
 import { runtime } from '../state/runtimeStore'
 import { getActiveLeagueWindow } from './windowTracker'
 import { buildAugmentClickRegions, containsPoint } from './augmentClickGeometry'
-import { REROLL_STALE_SLOT_WINDOW_MS } from './augmentPickTracker'
+import { recordCardClick, REROLL_STALE_SLOT_WINDOW_MS } from './augmentPickTracker'
+import { CLICK_OFFER_GRACE_MS } from './midGameRecovery'
 
 let timer: NodeJS.Timeout | null = null
 let wasDown = false
 let primed = false
+let clickRescanTimer: NodeJS.Timeout | null = null
+let rescanOffer: (() => Promise<void>) | undefined
+function clearClickRescan(): void {
+  if (clickRescanTimer) clearTimeout(clickRescanTimer)
+  clickRescanTimer = null
+}
 function isLeagueForeground(): boolean {
   return process.platform !== 'win32' || Boolean(getActiveLeagueWindow()?.isForeground)
 }
 /** Polling only: no hooks, input injection, or game process memory access. */
-export function syncAugmentClickObserver(): void {
+export function syncAugmentClickObserver(onClickRescan?: () => Promise<void>): void {
+  if (onClickRescan) rescanOffer = onClickRescan
   if (process.platform !== 'win32' || !runtime.gameState.cardSlots.length || !isLeagueForeground()) {
+    clearClickRescan()
     if (timer) clearInterval(timer)
     timer = null
     wasDown = false
@@ -23,6 +32,7 @@ export function syncAugmentClickObserver(): void {
   timer = setInterval(() => {
     const api = getWin32(), bounds = runtime.lastTrackedPhysicalBounds
     if (!runtime.gameState.cardSlots.length || !isLeagueForeground()) {
+      clearClickRescan()
       if (timer) clearInterval(timer)
       timer = null
       wasDown = false
@@ -44,6 +54,7 @@ export function syncAugmentClickObserver(): void {
     const reroll = regions.find(region => containsPoint(region.reroll, x, y))
     const now = Date.now()
     if (reroll) {
+      clearClickRescan()
       const slotCard = runtime.gameState.cardSlots.find(slot => slot.slotIndex === reroll.slotIndex)
       runtime.pickTracker = { ...runtime.pickTracker, click: undefined, lastRerollClickAt: now,
         rerolledSlots: { ...runtime.pickTracker.rerolledSlots,
@@ -56,7 +67,19 @@ export function syncAugmentClickObserver(): void {
       const stale = runtime.pickTracker.rerolledSlots?.[card.slotIndex]
       const blocked = stale && stale.oldAugmentId === card.augmentId && now >= stale.at &&
         now - stale.at <= REROLL_STALE_SLOT_WINDOW_MS
-      runtime.pickTracker = { ...runtime.pickTracker, click: blocked ? undefined : { augmentId: card.augmentId, at: now } }
+      runtime.pickTracker = blocked ? { ...runtime.pickTracker, click: undefined }
+        : recordCardClick(runtime.pickTracker, card.augmentId, now)
+      clearClickRescan()
+      if (!blocked) {
+        const click = runtime.pickTracker.click
+        clickRescanTimer = setTimeout(() => {
+          clickRescanTimer = null
+          if (runtime.pickTracker.click === click && runtime.gameState.cardSlots.length && isLeagueForeground()) {
+            void rescanOffer?.().catch(() => {})
+          }
+        }, CLICK_OFFER_GRACE_MS + 10)
+        clickRescanTimer.unref()
+      }
     }
   }, 25)
   timer.unref()

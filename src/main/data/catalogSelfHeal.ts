@@ -34,6 +34,46 @@ export function cleanRiotDescText(raw: string): string {
     .trim()
 }
 
+const GTIMG_KIWI_URL = 'https://game.gtimg.cn/images/lol/act/img/js/kiwi/kiwi_augments.json'
+const KIWI_RARITIES: Record<string, AugmentMeta['rarity']> = {
+  kPrismatic: 'prismatic', kGold: 'gold', kSilver: 'silver'
+}
+const RARITY_FIX: Record<string, AugmentMeta['rarity']> = { '2078': 'gold' }
+
+/** Pure catalog projection; live catalog rows never create statistical samples. */
+export function mergeGtimgKiwiAugments(
+  augments: Record<string, AugmentMeta>, rawPayload: unknown
+): Record<string, AugmentMeta> {
+  const merged = { ...augments }
+  if (!Array.isArray(rawPayload)) return merged
+  for (const raw of rawPayload) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue
+    const k = raw as Record<string, unknown>
+    if (typeof k.mode !== 'string' || !k.mode.toUpperCase().includes('KIWI') || Number(k.isPBE || 0) === 1) continue
+    const id = typeof k.augmentID === 'number' || typeof k.augmentID === 'string' ? String(k.augmentID) : ''
+    const name = typeof k.name_cn === 'string' ? k.name_cn.trim() : ''
+    const rarity = typeof k.level === 'string' ? RARITY_FIX[id] || KIWI_RARITIES[k.level] : undefined
+    if (!/^[1-9]\d{0,6}$/.test(id) || !name || /BlankName|^GoH_/i.test(name) || !rarity) continue
+    const desc = cleanRiotDescText(typeof k.tooltip === 'string' ? k.tooltip : '') ||
+      cleanRiotDescText(typeof k.desc === 'string' ? k.desc : '')
+    const iconUrl = [k.large_Icon, k.small_Icon].find((value): value is string =>
+      typeof value === 'string' && value.trim().length > 0)?.trim() || ''
+    const previous = merged[id]
+    if (previous) {
+      const missingDesc = !previous.desc || previous.desc === previous.name || /海斗专属强化符文$/.test(previous.desc)
+      if (missingDesc && desc || !previous.iconUrl && iconUrl) {
+        merged[id] = { ...previous, desc: missingDesc && desc ? desc : previous.desc,
+          iconUrl: previous.iconUrl || iconUrl }
+      }
+    } else {
+      const py = toPinyinIndex(name)
+      merged[id] = { id, name, rarity, desc: desc || name, iconUrl, tags: ['general'],
+        pinyinFull: py.full, pinyinInitials: py.initials }
+    }
+  }
+  return merged
+}
+
 export interface RawHeroRow {
   name: string
   title: string
@@ -154,7 +194,6 @@ export async function selfHealMissingCatalogEntries(params: {
   const missingHeroes = Object.values(heroes).some(
     (h) => !h.avatarUrl || h.alias.startsWith('Hero')
   )
-  const missingAugments = Object.values(augments).some((a) => !a.iconUrl || a.desc === a.name)
   const missingItems = [...referencedItemIds].some((id) => id && id !== '0' && !items[id])
 
   const tasks: Promise<void>[] = []
@@ -183,37 +222,18 @@ export async function selfHealMissingCatalogEntries(params: {
     )
   }
 
-  if (missingAugments) {
-    tasks.push(
-      fetch('https://game.gtimg.cn/images/lol/act/img/js/kiwi_augments/kiwi_augments.json', {
+  tasks.push(
+      fetch(GTIMG_KIWI_URL, {
         signal: AbortSignal.timeout(8000)
       })
-        .then((r) =>
-          r.ok
-            ? (r.json() as Promise<{ augments?: Record<string, Record<string, unknown>> }>)
-            : null
-        )
+        .then((r): Promise<unknown> | null => r.ok ? r.json() : null)
         .then((data) => {
-          const map = data?.augments
-          if (!map) return
-          for (const [aid, raw] of Object.entries(map)) {
-            const target = augments[aid]
-            if (!target) continue
-            if (target.desc === target.name && typeof raw.desc === 'string') {
-              target.desc = cleanRiotDescText(raw.desc) || target.name
-            }
-            if (!target.iconUrl && typeof raw.augmentSmallIconPath === 'string') {
-              const rel = raw.augmentSmallIconPath
-                .toLowerCase()
-                .replace(/^\/lol-game-data\/assets\//, '')
-              target.iconUrl = `https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/${rel}`
-            }
-          }
+          if (!Array.isArray(data)) return
+          Object.assign(augments, mergeGtimgKiwiAugments(augments, data))
           logDiag('SYNC', 'Auto-healed new augment icons/descriptions from game.gtimg.cn')
         })
         .catch(() => {})
     )
-  }
 
   if (missingItems) {
     tasks.push(

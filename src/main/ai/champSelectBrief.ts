@@ -1,6 +1,8 @@
-import type { ChampSelectBrief, GameLiveState, HeroDetailGuide, SeedBundle } from '@shared/types'
+import type { ChampSelectBrief, EffectiveBuildStyle, GameLiveState, HeroDetailGuide, SeedBundle } from '@shared/types'
 import type { GlobalMatchContext } from './matchContext'
 import { defaultBuildStyle, ROUTE_LABELS } from './buildProfiles'
+import { effectiveBuildPathStyle, isDerivedBuildPath } from './heroItemPool'
+import { itemFitsStyle } from '../data/boundItemSelection'
 import { adviseTeamSwap } from './teamSwapAdvisor'
 
 function orderedSkills(value: string | undefined): string | undefined {
@@ -31,10 +33,20 @@ export function buildChampSelectBrief(
 ): ChampSelectBrief | undefined {
   const hero = ctx.myHero
   if (!hero) return undefined
-  const paths = (bundle.heroBuildPaths?.[hero.id] ?? []).slice().sort((a, b) => b.games - a.games)
-  const styles = [...new Set(paths.map(path => path.style))]
-  const primaryStyleLabel = ROUTE_LABELS[styles[0] ?? defaultBuildStyle(hero, bundle)]
-  const secondaryStyleLabel = styles[1] ? ROUTE_LABELS[styles[1]] : undefined
+  const primaryStyle = defaultBuildStyle(hero, bundle)
+  const realTotals = new Map<EffectiveBuildStyle, number>()
+  for (const path of bundle.heroBuildPaths?.[hero.id] ?? []) {
+    if (isDerivedBuildPath(path) || path.games <= 0) continue
+    const style = effectiveBuildPathStyle(bundle, path)
+    if (!path.coreItems.some(id => bundle.items[id]?.totalGold >= 2000 && itemFitsStyle(bundle, id, style))) continue
+    realTotals.set(style, (realTotals.get(style) ?? 0) + path.games)
+  }
+  const secondaryStyle = [...realTotals]
+    .sort((a, b) => b[1] - a[1])
+    .map(([style]) => style)
+    .find(style => style !== primaryStyle)
+  const primaryStyleLabel = ROUTE_LABELS[primaryStyle]
+  const secondaryStyleLabel = secondaryStyle ? ROUTE_LABELS[secondaryStyle] : undefined
   const modifiers = bundle.heroModeModifiers?.[hero.id]
   const modifierSourceVerified = bundle.extensionSources?.some(source =>
     (source.version === bundle.meta.patch || source.version.startsWith(`${bundle.meta.patch}.`)) &&

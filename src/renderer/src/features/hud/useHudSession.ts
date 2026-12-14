@@ -101,11 +101,11 @@ export function useHudSession() {
     previousGameState.current = gameState
     if (!gameState) return
     if ((prev?.connectionMode === 'lcu-champ-select' && gameState.connectionMode !== 'lcu-champ-select') ||
-        ((prev?.cardSlots.length ?? 0) > 0 && gameState.cardSlots.length === 0)) {
+        (prev?.connectionMode === 'live-in-game' && gameState.connectionMode === 'disconnected')) {
       const timer = setTimeout(() => window.hexbuddy.releaseRendererCache(), 500)
       return () => clearTimeout(timer)
     }
-  }, [gameState?.connectionMode, gameState?.cardSlots.length])
+  }, [gameState?.connectionMode])
 
   useEffect(() => {
     const w = window as unknown as {

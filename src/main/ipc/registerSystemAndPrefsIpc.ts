@@ -28,16 +28,27 @@ import {
   runtime,
   savePrefsToDisk,
   saveSettingsToDisk,
+  StartupTaskUpdateError,
   syncService,
   updateService
 } from '../state/runtimeStore'
 import { setHudInteractiveRects, setHudRendererHover } from '../window/hudInteraction'
 import { openSafeExternalUrl, showMainWindow, toggleSpatialHud } from '../window/windowManager'
 
+async function saveRestoredPrefs(next: Partial<UserPreferences>): Promise<{ prefs: UserPreferences; message?: string }> {
+  try {
+    return { prefs: await savePrefsToDisk(next) }
+  } catch (error) {
+    if (!(error instanceof StartupTaskUpdateError)) throw error
+    const prefs = await savePrefsToDisk({ ...next, launchAtLogin: runtime.currentPrefs.launchAtLogin })
+    return { prefs, message: '其余配置已生效，但开机自启项更新失败，请以管理员身份单独调整' }
+  }
+}
+
 export function registerSystemAndPrefsIpc(): void {
   const shortcutCallbacks = {
     onToggleHud: () => {
-      toggleSpatialHud()
+      toggleSpatialHud(undefined, true)
     },
     onManualOcr: () => {
       triggerManualHudOcr().catch(() => logDiag('OCR', 'Manual recognition unavailable; see current mode status'))
@@ -59,7 +70,7 @@ export function registerSystemAndPrefsIpc(): void {
 
   ipcMain.handle('prefs:reset-defaults', async () => {
     setShortcutRecordingPaused(false, shortcutCallbacks, undefined, undefined, true)
-    const nextPrefs = await savePrefsToDisk({
+    const restored = await saveRestoredPrefs({
       ...DEFAULT_USER_PREFERENCES,
       onboardingDismissed: true
     })
@@ -67,7 +78,8 @@ export function registerSystemAndPrefsIpc(): void {
       { ...DEFAULT_APP_SETTINGS },
       () => registerGlobalShortcuts(shortcutCallbacks)
     )
-    return { settings: nextSettings, prefs: nextPrefs, shortcutStatus: runtime.shortcutStatus }
+    return { settings: nextSettings, prefs: restored.prefs, shortcutStatus: runtime.shortcutStatus,
+      message: restored.message ?? '已恢复全部默认设置' }
   })
 
   ipcMain.handle('prefs:export-config', async () => {
@@ -107,15 +119,15 @@ export function registerSystemAndPrefsIpc(): void {
       const raw = await readFile(res.filePaths[0], 'utf-8')
       const parsed = parseConfigBackupJson(raw)
       setShortcutRecordingPaused(false, shortcutCallbacks, undefined, undefined, true)
-      const nextPrefs = await savePrefsToDisk(parsed.prefs)
+      const restored = await saveRestoredPrefs(parsed.prefs)
       const nextSettings = await saveSettingsToDisk(parsed.settings, () =>
         registerGlobalShortcuts(shortcutCallbacks)
       )
       return {
         ok: true,
-        message: '配置导入成功并已立即生效',
+        message: restored.message ?? '配置导入成功并已立即生效',
         settings: nextSettings,
-        prefs: nextPrefs,
+        prefs: restored.prefs,
         shortcutStatus: runtime.shortcutStatus
       }
     } catch (err) {
@@ -245,7 +257,7 @@ export function registerSystemAndPrefsIpc(): void {
   ipcMain.handle('system:relaunch-admin', () => {
     if (process.platform !== 'win32') return false
     const targetExe = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath
-    const args = process.env.PORTABLE_EXECUTABLE_FILE ? [] : process.argv.slice(1)
+    const args = process.env.PORTABLE_EXECUTABLE_FILE ? [] : process.argv.slice(1).filter(arg => arg !== '--hidden')
     app.releaseSingleInstanceLock()
     const launched = relaunchAsWindowsAdmin(targetExe, args)
     if (launched) {
