@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, webFrame } from 'electron'
 import type { CnStatsFlushResult, CnStatsStatus } from '@shared/cnStatsTypes'
 import type { ShareImageApi } from '@shared/shareTypes'
+import type { LeagueBorderlessResult, LeagueDisplayMode } from '@shared/gameDisplayTypes'
 import type {
   AppSettings,
   AppUpdateState,
@@ -25,6 +26,9 @@ import type {
 } from '@shared/types'
 
 export interface HexBuddyApi extends ShareImageApi {
+  getGameDisplayMode: () => Promise<LeagueDisplayMode>
+  applyLeagueBorderlessMode: () => Promise<LeagueBorderlessResult>
+  onGameDisplayModeUpdated: (cb: (mode: LeagueDisplayMode) => void) => () => void
   flushCnStats: () => Promise<CnStatsFlushResult>
   getCnStatsStatus: () => Promise<CnStatsStatus>
   clearCnStatsContribution: () => Promise<CnStatsStatus>
@@ -157,6 +161,13 @@ export interface HexBuddyApi extends ShareImageApi {
 }
 
 const api: HexBuddyApi = {
+  getGameDisplayMode: () => ipcRenderer.invoke('system:get-game-display-mode'),
+  applyLeagueBorderlessMode: () => ipcRenderer.invoke('system:apply-borderless'),
+  onGameDisplayModeUpdated: cb => {
+    const handler = (_: unknown, mode: LeagueDisplayMode): void => cb(mode)
+    ipcRenderer.on('system:game-display-mode-updated', handler)
+    return () => ipcRenderer.removeListener('system:game-display-mode-updated', handler)
+  },
   fetchShareAssetDataUrls: urls => ipcRenderer.invoke('share:fetch-asset-data-urls', urls),
   copyShareImagePng: dataUrl => ipcRenderer.invoke('share:copy-image-png', dataUrl),
   saveShareImagePng: (dataUrl, suggestedName) => ipcRenderer.invoke('share:save-image-png', dataUrl, suggestedName),

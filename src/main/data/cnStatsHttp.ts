@@ -1,7 +1,9 @@
 /** Bounded JSON transport shared by the two optional public statistics clients. */
 export async function fetchCnJson(url: string, maxBytes: number, signal: AbortSignal,
   allowed: () => boolean, etag = ''): Promise<{ status: number; raw: unknown; etag: string }> {
-  const response = await fetch(url, { headers: etag ? { 'If-None-Match': etag } : {},
+  const extensions = /\/(?:latest|cn-overlay)\.json$/.test(new URL(url).pathname)
+  const response = await fetch(url, { headers: { ...(extensions ? { 'X-HexBuddy-Stats-Features': 'styleAugmentItems' } : {}),
+    ...(etag ? { 'If-None-Match': etag } : {}) },
     signal, redirect: 'error', credentials: 'omit' })
   const tag = response.headers.get('ETag') ?? ''
   const result = { status: response.status, raw: null as unknown, etag: tag.length <= 256 ? tag : '' }

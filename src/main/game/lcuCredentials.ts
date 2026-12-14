@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import { win32 } from 'node:path'
 import { promisify } from 'node:util'
 import { findLeagueClientUxProcessInfo } from './windowTracker'
@@ -50,16 +50,23 @@ export async function detectLcuCredentials(): Promise<LcuCredentials | null> {
       }
 
       // Fast Path 1: Read Riot's plain-text `lockfile` directly (0 processes spawned!)
-      for (const candidate of getLockfileCandidates(info.exePath)) {
-        if (!existsSync(candidate)) continue
-        const content = (await readFile(candidate, 'utf-8').catch(() => '')).trim()
-        const parts = content.split(':')
-        if (parts.length >= 4 && /^\d+$/.test(parts[2]) && parts[3]) {
-          cachedPid = info.pid
-          cachedCreds = { port: parts[2], token: parts[3] }
-          cliProbeBackoff = recordLcuCliProbeSuccess(info.pid)
-          return cachedCreds
-        }
+      const lockfiles = await Promise.all(getLockfileCandidates(info.exePath).map(async candidate => {
+        if (!existsSync(candidate)) return null
+        const [content, metadata] = await Promise.all([
+          readFile(candidate, 'utf-8').catch(() => ''), stat(candidate).catch(() => null)
+        ])
+        const parts = content.trim().split(':')
+        const port = Number(parts[2])
+        if (parts.length < 4 || !/^\d+$/.test(parts[1]) || !Number.isInteger(port) || port <= 0 || port > 65535 || !parts[3]) return null
+        return { port: parts[2], token: parts[3], pid: Number(parts[1]), mtime: metadata?.mtimeMs ?? 0 }
+      }))
+      const lockfile = lockfiles.filter(file => file != null).sort((a, b) =>
+        Number(b.pid === info.pid) - Number(a.pid === info.pid) || b.mtime - a.mtime)[0]
+      if (lockfile) {
+        cachedPid = info.pid
+        cachedCreds = { port: lockfile.port, token: lockfile.token }
+        cliProbeBackoff = recordLcuCliProbeSuccess(info.pid)
+        return cachedCreds
       }
 
       // Fallback Path 2: probe immediately for every new PID, then back off 2s → 5s → 10s.

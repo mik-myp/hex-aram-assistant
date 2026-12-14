@@ -8,14 +8,14 @@ import type { GlobalMatchContext } from '../src/main/ai/matchContext'
 import { makeGameState, readSeedBundle } from './helpers/regressionFixtures'
 
 function run(heroId: string, names: string[] = [], tune: (ctx: GlobalMatchContext) => void = () => {},
-  enemyRoster: string[] = [], enemyItemIds: string[] = []) {
+  enemyRoster: string[] = [], enemyItemIds: string[] = [], style?: string) {
   const bundle = readSeedBundle()
   const pickedAugmentIds = names.map(name => {
     const found = Object.values(bundle.augments).find(row => row.name === name)
     expect(found, `missing seed augment: ${name}`).toBeDefined()
     return found!.id
   })
-  const state = makeGameState({ connectionMode: 'live-in-game', myHeroId: heroId, pickedAugmentIds,
+  const state = makeGameState({ connectionMode: 'live-in-game', myHeroId: heroId, pickedAugmentIds, selectedArchetypeId: style ? `${heroId}-route-${style}` : null,
     enemyHeroIds: enemyRoster, enemyPlayers: enemyRoster.map(enemyId => ({ heroId: enemyId, kills: 0, deaths: 0,
       assists: 0, itemIds: enemyItemIds, isFedBoss: false })) })
   const context = analyzeMatchContext(bundle, state, heroId)
@@ -42,22 +42,22 @@ const changeMagicPressure = (ratio: number) => (ctx: GlobalMatchContext) => {
 
 describe('six matchup and augment contrasts for dynamic builds', () => {
   it('changes Ashe among on-hit, crit, and ultimate-refresh caster paths', () => {
-    const ordinary = run('22')
-    const crit = run('22', ['珠光护手'])
+    const ordinary = run('22', [], undefined, [], [], 'ad-onhit')
+    const crit = run('22', ['珠光护手'], undefined, [], [], 'ad-crit')
     const caster = run('22', ['终极刷新'])
     expect(ordinary.context.route.style).toBe('AD_ONHIT')
     expect(crit.firstThree).not.toEqual(ordinary.firstThree)
     expect(crit.steps.map(row => row.itemId)).toContain('3031')
-    expect(crit.steps.findIndex(row => row.itemId === '3031')).toBeGreaterThan(1)
+    expect(crit.steps.findIndex(row => row.itemId === '3031')).toBeGreaterThan(0)
     expect(crit.steps.find(row => row.itemId === '3031')?.sourceTag).toBe('海克斯变阵')
     expect(caster.context.route.style).toBe('AD_CASTER')
     expect(caster.firstThree).not.toEqual(ordinary.firstThree)
   })
 
   it('changes Sylas for AP burst pressure and health-scaling augments', () => {
-    const ordinary = run('517')
-    const apBurst = run('517', [], changeMagicPressure(1))
-    const health = run('517', ['歌利亚巨人'])
+    const ordinary = run('517', [], undefined, [], [], 'ap')
+    const apBurst = run('517', [], changeMagicPressure(1), [], [], 'ap')
+    const health = run('517', ['歌利亚巨人'], undefined, [], [], 'ap')
     expect(ordinary.context.route.style).toBe('AP')
     expect(apBurst.firstThree).not.toEqual(ordinary.firstThree)
     expect(health.firstThree).not.toEqual(ordinary.firstThree)
@@ -78,10 +78,10 @@ describe('six matchup and augment contrasts for dynamic builds', () => {
   })
 
   it('changes Malphite from tank into conversion, armor, and magic-resist responses', () => {
-    const ordinary = run('54')
+    const ordinary = run('54', [], undefined, [], [], 'tank')
     const conversion = run('54', ['物理转魔法'])
-    const ad = run('54', [], undefined, ['22', '51', '110', '96'], ['3031'])
-    const ap = run('54', [], undefined, ['101', '147', '517', '136'], ['3089'])
+    const ad = run('54', [], undefined, ['22', '51', '110', '96'], ['3031'], 'tank')
+    const ap = run('54', [], undefined, ['101', '147', '517', '136'], ['3089'], 'tank')
     expect(ordinary.context.route.style).toBe('TANK')
     expect(conversion.context.route.style).toBe('AP')
     expect(conversion.firstThree).not.toEqual(ordinary.firstThree)

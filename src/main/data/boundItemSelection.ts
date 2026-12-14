@@ -1,15 +1,19 @@
 import type { BoundItemRecommendation, EffectiveBuildStyle, SeedBundle } from '@shared/types'
 
 export const SUPPORT_ITEM_IDS = new Set([
-  '6617', '3107', '3504', '6620', '4005', '6616', '3222', '3190', '2065'
+  '6617', '3107', '3504', '6620', '6621', '4005', '6616', '3222', '3190', '2065', '2526', '2530', '124011'
 ])
+export function isSupportItem(item: SeedBundle['items'][string] | undefined): boolean {
+  return Boolean(item && (item.category === 'support' || SUPPORT_ITEM_IDS.has(item.id) ||
+    /耳语头环|歌之权冠|圣洁珠光|治疗和护盾强度/.test(`${item.name} ${item.brief} ${item.fullDesc}`)))
+}
 export function itemFitsStyle(
   bundle: SeedBundle, itemId: string, style: EffectiveBuildStyle, allowGeneralAd = false
 ): boolean {
   const item = bundle.items[itemId]
   if (!item || item.types.includes('Boots')) return false
   const constraint = bundle.itemConstraints?.[itemId]
-  const support = item.category === 'support' || SUPPORT_ITEM_IDS.has(itemId)
+  const support = isSupportItem(item)
   const onHit = item.types.includes('OnHit') || constraint?.hasOnHit === true
   const crit = item.types.includes('CriticalStrike') || constraint?.hasCrit === true
   const attackSpeed = item.types.includes('AttackSpeed')

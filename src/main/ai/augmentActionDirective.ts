@@ -1,17 +1,26 @@
-import type { HeroDetailGuide, SeedBundle, SituationalAugmentEval } from '@shared/types'
+import type { GameLiveState, HeroDetailGuide, SeedBundle, SituationalAugmentEval } from '@shared/types'
 import { selectBoundFirstItem } from '../data/boundItemSelection'
 import { ROUTE_LABELS } from './buildProfiles'
 import type { GlobalMatchContext } from './matchContext'
-import { augmentEffect } from './augmentItemRules'
+import { augmentEffect, pickedItemRequirements } from './augmentItemRules'
+import { augmentItemSynergy } from './augmentItemSynergy'
+import { itemToAugmentSynergy } from './itemToAugmentSynergy'
+import { canRecommendItem, ownsItemOrEvolution } from './itemConstraints'
 
 const compact = (text: string): string => Array.from(text.trim()).slice(0, 22).join('')
 
 function conflictText(bundle: SeedBundle, id: string, ctx: GlobalMatchContext): string {
   const candidate = bundle.augments[id]?.name ?? ''
   const picked = ctx.pickedMetas.map(row => row.name)
-  if (candidate.includes('纯粹主义者') || picked.some(name => name.includes('纯粹主义者'))) return '冲突别选：攻速转化冲突'
-  if (candidate.includes('亮出你的剑') || picked.some(name => name.includes('亮出你的剑'))) return '冲突别选：近战与射程冲突'
-  if (candidate.includes('回归基本功') || picked.some(name => name.includes('回归基本功'))) return '冲突别选：终极技能互斥'
+  if (candidate.includes('纯粹主义者') || picked.some(name => name.includes('纯粹主义者'))) {
+    return '冲突别选：攻速转化冲突'
+  }
+  if (candidate.includes('亮出你的剑') || picked.some(name => name.includes('亮出你的剑'))) {
+    return '冲突别选：近战与射程冲突'
+  }
+  if (candidate.includes('回归基本功') || picked.some(name => name.includes('回归基本功'))) {
+    return '冲突别选：终极技能互斥'
+  }
   return '冲突别选：与已选海克斯互斥'
 }
 
@@ -33,10 +42,48 @@ export function buildAugmentActionDirective(
   bundle: SeedBundle,
   ev: SituationalAugmentEval,
   ctx: GlobalMatchContext,
-  guide: HeroDetailGuide | null
+  guide: HeroDetailGuide | null,
+  state?: GameLiveState
 ): string {
-  if (ev.excluded) return '结算失真暂不评分，按实际机制自定'
-  if (ev.hasConflict) return compact(conflictText(bundle, ev.augmentId, ctx))
+  if (ev.excluded) {
+    return '结算失真暂不评分，按实际机制自定'
+  }
+  if (ev.hasConflict) {
+    return compact(conflictText(bundle, ev.augmentId, ctx))
+  }
+  if (state) {
+    const candidateAugment = bundle.augments[ev.augmentId]
+    const owned = candidateAugment
+      ? itemToAugmentSynergy(bundle, state, candidateAugment)
+      : undefined
+    if (owned) return owned.reason
+    const before = augmentItemSynergy(bundle, state, ctx.effectiveStyle).map(row => row.itemId)
+    const afterState = { ...state, pickedAugmentIds: [...new Set([...state.pickedAugmentIds, ev.augmentId])] }
+    const style = ev.routePreview?.style ?? ctx.effectiveStyle
+    const required = pickedItemRequirements(
+      bundle,
+      [ev.augmentId],
+      new Set(state.currentItemIds),
+      ctx.threatRadar.enemyApRatio
+    ).required
+    const increments = [
+      ...required,
+      ...augmentItemSynergy(bundle, { ...afterState, pickedAugmentIds: [ev.augmentId] }, style)
+    ]
+      .map(row => row.itemId)
+      .filter((id, index, all) =>
+        all.indexOf(id) === index &&
+        !before.includes(id) &&
+        !ownsItemOrEvolution(bundle, state.currentItemIds, id) &&
+        canRecommendItem(bundle, afterState, id)
+      )
+      .slice(0, 2)
+    if (increments.length) {
+      const names = increments.map(id => bundle.items[id]?.name ?? id).join('+')
+      const comboPrefix = ev.comboName ? `连招【${ev.comboName}】· ` : ''
+      return `${comboPrefix}选后补【${names}】`
+    }
+  }
   if (ev.comboName) {
     const partner = ev.comboPartnerName ? `配已拿【${ev.comboPartnerName}】质变` : '已成型，放大联动'
     return compact(`连招【${ev.comboName}】：${partner}`)
@@ -53,7 +100,9 @@ export function buildAugmentActionDirective(
   }
   if (augment?.name === '升级：献祭') {
     const itemId = ctx.threatRadar.enemyApRatio >= 0.55 ? '6664' : '3068'
-    return compact(`拿后直奔【${bundle.items[itemId]?.name ?? (itemId === '6664' ? '璀璨虚空' : '日炎圣盾')}】`)
+    const fallbackName = itemId === '6664' ? '璀璨虚空' : '日炎圣盾'
+    const itemName = bundle.items[itemId]?.name ?? fallbackName
+    return compact(`拿后直奔【${itemName}】`)
   }
   if (augment?.name === '升级：耀光') {
     const names = ['3078', '3100', '6662'].map(id => bundle.items[id]?.name).filter((name): name is string => Boolean(name))
@@ -65,8 +114,9 @@ export function buildAugmentActionDirective(
     if (name) return compact(`拿后直奔【${name}】解锁效果`)
   }
 
-  const targetStyle = effect.shiftsStyleTo ??
-    (ev.routePreview?.style !== ctx.effectiveStyle ? ev.routePreview?.style : undefined)
+  const routeStyle = ev.routePreview?.style
+  const previewStyle = routeStyle && routeStyle !== ctx.effectiveStyle ? routeStyle : undefined
+  const targetStyle = effect.shiftsStyleTo ?? previewStyle
   if (targetStyle && targetStyle !== ctx.effectiveStyle) return compact(`拿后转【${ROUTE_LABELS[targetStyle]}】路线`)
   const boundRows = [...(guide?.augments.find(row => row.augmentId === ev.augmentId)?.boundItems ?? [])]
     .filter(row => row.games >= 500)

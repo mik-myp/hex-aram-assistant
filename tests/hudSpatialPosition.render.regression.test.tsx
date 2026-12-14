@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import { computeGameAugmentCardBoxesForCount } from '../src/shared/layoutGeometry'
 import { HudSpatialBadgesLayer } from '../src/renderer/src/features/hud/components/HudSpatialBadgesLayer'
-import { HudFountainBuyNowRow } from '../src/renderer/src/features/hud/components/HudFountainBuyNowRow'
+import { HudFountainItemStrip } from '../src/renderer/src/features/hud/components/HudFountainItemStrip'
 import { HudTopControlBar } from '../src/renderer/src/features/hud/components/HudTopControlBar'
 import { HudFountainRoadmap } from '../src/renderer/src/features/hud/components/HudFountainRoadmap'
 import { HudChampSelectBriefCard } from '../src/renderer/src/features/hud/components/HudChampSelectBriefCard'
@@ -123,7 +123,7 @@ describe('HUD spatial badge positioning', () => {
     }
   })
 
-  it('renders both identical Deathcap components without duplicate React keys', () => {
+  it('renders both identical component icons without duplicate React keys', () => {
     const fountainShopping: FountainShoppingPlan = {
       targetItemId: '3089', targetFullGold: 3500, targetEffectiveCost: 3500,
       targetGoldRemaining: 1000, canCompleteNow: false, freeSlots: 6,
@@ -136,10 +136,10 @@ describe('HUD spatial badge positioning', () => {
     const advice = { shopping: { status: 'planning', reason: '存活时预览' }, fountainShopping } as TacticalAdvice
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     try {
-      const markup = renderToStaticMarkup(React.createElement(HudFountainBuyNowRow, {
+      const markup = renderToStaticMarkup(React.createElement(HudFountainItemStrip, {
         advice, items: { '3089': item('3089', '灭世者的死亡之帽'), '1058': item('1058', '无用大棒') }
       }))
-      expect(markup).toContain('回城可买')
+      expect(markup).toContain('差1000金')
       expect((markup.match(/无用大棒/g) ?? []).length).toBeGreaterThanOrEqual(2)
       expect((markup.match(/<button/g) ?? [])).toHaveLength(0)
       expect(markup).toContain('无用大棒 · wydb')
@@ -214,7 +214,7 @@ describe('HUD spatial badge positioning', () => {
     }
   })
 
-  it('Phase 5 highlights anvils outside details only when requested, with no duplicate strip', () => {
+  it('shows only high priority anvil tags in the compact fountain panel', () => {
     for (const highlightInFountain of [true, false]) {
       const advice: TacticalAdvice = { shopping: { status: 'ready', reason: '阵亡可买' },
         route: { id: 'crit', style: 'AD_CRIT', tempo: 'attacks', title: '暴击路线', source: 'hero-default',
@@ -227,13 +227,10 @@ describe('HUD spatial badge positioning', () => {
           avoid: '暴击率已近满', highlightInFountain, highlightReason: '已拿属性铁砧海克斯' } }
       const markup = renderToStaticMarkup(<HudFountainRoadmap advice={advice} gameState={state()} items={{}}
         augments={{}} opacityMode="glass" maxHeight={400} enterInteractive={() => {}} leaveInteractive={() => {}} />)
-      const details = markup.slice(markup.indexOf('<details'))
-      const main = markup.slice(0, markup.indexOf('<details'))
-      expect((markup.match(/>铁砧优先/g) ?? [])).toHaveLength(1)
-      expect((markup.match(/>避选：/g) ?? [])).toHaveLength(1)
-      expect(highlightInFountain ? main : details).toContain('>铁砧优先')
-      expect(highlightInFountain ? details : main).not.toContain('>铁砧优先')
-      if (highlightInFountain) expect(main).toContain('data-hud-role="stat-anvil-focus"')
+      expect(markup).not.toContain('<details')
+      expect(markup).toContain('max-height:180px')
+      expect((markup.match(/data-hud-role="stat-anvil-focus"/g) ?? [])).toHaveLength(highlightInFountain ? 1 : 0)
+      if (highlightInFountain) expect(markup).toContain('铁砧：攻击力 / 攻击速度')
     }
   })
 
@@ -243,7 +240,7 @@ describe('HUD spatial badge positioning', () => {
       pickRate: 0, rank: 1, tier: 'T4', pinyinFull: '', pinyinInitials: '' }
     const swapHero: HeroMeta = { ...hero, id: '32', name: '阿木木' }
     const bestSwap: BenchSuggestion = { heroId: '32', benchIndex: 0, tier: 'T4', winRate: 0.6, deltaVsCurrent: 0.1,
-      isFavorite: false, matchesPreferredRole: false, isMayhemBonusHero: false, score: 0.6, shortTag: '', reason: '补前排' }
+      isFavorite: false, isMayhemBonusHero: false, score: 0.6, shortTag: '', reason: '补前排' }
     const headline = '缺前排开团：替补席【阿木木 / 诺提勒斯】优先换'
     const brief: ChampSelectBrief = { heroId: '22', heroName: '艾希', heroTier: 'T4', primaryStyleLabel: '暴击',
       chaseAugments: { prismatic: [], gold: [], silver: [] }, compSummary: { adCount: 3, apCount: 2, tankCount: 0 },

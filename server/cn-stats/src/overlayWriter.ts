@@ -8,9 +8,9 @@ import type { Overlay, OverlaySummary } from './types.ts'
 export type OverlayMetadata = Pick<Overlay, 'schemaVersion' | 'patch' | 'generatedAt' | 'matchesCount' | 'playerSamples'>
 export type OverlayData = Omit<Overlay, keyof OverlayMetadata>
 const sections: Array<keyof OverlayData> = ['heroes', 'heroAugments', 'heroAugmentStages', 'heroAugmentCombos',
-  'heroAugmentItems', 'heroBoots', 'heroItems', 'heroSpells', 'coreBuilds']
+  'heroAugmentItems', 'styleAugmentItems', 'heroBoots', 'heroItems', 'heroSpells', 'coreBuilds']
 
-/** Keep a single hero in memory; assemble the wire contract from bounded on-disk fragments. */
+/** Keep per-hero fragments and one bounded style table; assemble the wire contract on disk. */
 export async function writeOverlay(path: string, meta: OverlayMetadata, chunks: AsyncIterable<OverlayData>,
   cancelled: () => boolean): Promise<OverlaySummary> {
   const summaryPath = join(dirname(path), 'summary.json')
@@ -52,10 +52,23 @@ export async function writeOverlay(path: string, meta: OverlayMetadata, chunks: 
     await output.writeFile('}')
     await output.close(); output = null
     await pipeline(createReadStream(`${path}.tmp`), createGzip(), createWriteStream(`${path}.gz.tmp`, { mode: 0o600 }))
+    // v1.0.3 uses an exact schema. Publish an independently streamed legacy representation.
+    output = await open(`${path}.legacy.tmp`, 'w', 0o600)
+    await output.writeFile(JSON.stringify(meta).slice(0, -1))
+    for (const section of sections.filter(key => key !== 'styleAugmentItems')) {
+      await output.writeFile(`,${JSON.stringify(section)}:{`)
+      for await (const bytes of createReadStream(join(temporary, section))) await output.writeFile(bytes)
+      await output.writeFile('}')
+    }
+    await output.writeFile('}')
+    await output.close(); output = null
+    await pipeline(createReadStream(`${path}.legacy.tmp`), createGzip(), createWriteStream(`${path}.legacy.gz.tmp`, { mode: 0o600 }))
     const summaryBytes = Buffer.from(JSON.stringify(summary))
     await writeFile(`${summaryPath}.tmp`, summaryBytes, { mode: 0o600 })
     await writeFile(`${summaryPath}.gz.tmp`, gzipSync(summaryBytes), { mode: 0o600 })
     if (cancelled()) throw new Error('Aggregation cancelled')
+    await rename(`${path}.legacy.gz.tmp`, `${path}.legacy.gz`)
+    await rename(`${path}.legacy.tmp`, `${path}.legacy`)
     await rename(`${path}.gz.tmp`, `${path}.gz`)
     await rename(`${path}.tmp`, path)
     await rename(`${summaryPath}.gz.tmp`, `${summaryPath}.gz`)
@@ -65,7 +78,7 @@ export async function writeOverlay(path: string, meta: OverlayMetadata, chunks: 
     await output?.close()
     await Promise.all([...handles.values()].map(handle => handle.close()))
     await rm(temporary, { recursive: true, force: true })
-    await Promise.all([path, summaryPath].flatMap(file => [file + '.tmp', file + '.gz.tmp'])
+    await Promise.all([path, `${path}.legacy`, summaryPath].flatMap(file => [file + '.tmp', file + '.gz.tmp'])
       .map(file => rm(file, { force: true })))
   }
 }
@@ -86,7 +99,10 @@ export async function writeIndex(path: string, index: { schemaVersion: 1; genera
 }
 
 export async function publishLatest(source: string, destination: string): Promise<void> {
-  for (const suffix of ['.gz', '']) {
+  const suffixes = source.endsWith('cn-overlay.json')
+    ? ['.legacy.gz', '.legacy', '.gz', '']
+    : ['.gz', '']
+  for (const suffix of suffixes) {
     await copyFile(`${source}${suffix}`, `${destination}${suffix}.tmp`)
     await rename(`${destination}${suffix}.tmp`, `${destination}${suffix}`)
   }

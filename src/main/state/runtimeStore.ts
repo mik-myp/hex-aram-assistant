@@ -30,6 +30,7 @@ import type { LiveMatchSnapshot, ReadOnlyLiveWatcher } from '../game/liveWatcher
 import { createMidGameRecoveryState, type MidGameRecoveryState } from '../game/midGameRecovery'
 import { getLogDirPath, logDiag } from '../logger/diagLogger'
 import { AppUpdateService } from '../updater/updateService'
+import { updateWindowsStartupTask } from '../system/windowsStartupTask'
 
 import { createPickTracker } from '../game/augmentPickTracker'
 
@@ -165,6 +166,7 @@ export async function loadSettingsAndPrefs(): Promise<void> {
       runtime.currentPrefs = { ...DEFAULT_USER_PREFERENCES }
     }
   }
+  await updateWindowsStartupTask(Boolean(runtime.currentPrefs.launchAtLogin))
 }
 
 async function writeConfigAtomically(path: string, value: object): Promise<void> {
@@ -216,20 +218,7 @@ async function persistPrefs(next: Partial<UserPreferences>): Promise<UserPrefere
     await syncService.cnPreferencesChanged()
   }
 
-  if (app.isPackaged && Boolean(runtime.currentPrefs.launchAtLogin) !== prevLaunch) {
-    try {
-      app.setLoginItemSettings({
-        openAtLogin: Boolean(runtime.currentPrefs.launchAtLogin),
-        args: ['--hidden']
-      })
-      logDiag(
-        'PREFS',
-        `Updated launchAtLogin=${Boolean(runtime.currentPrefs.launchAtLogin)} (--hidden)`
-      )
-    } catch {
-      // ignore on unsupported environments
-    }
-  }
+  if (Boolean(prefs.launchAtLogin) !== prevLaunch) await updateWindowsStartupTask(Boolean(prefs.launchAtLogin))
 
   if (
     process.platform === 'win32' &&

@@ -93,6 +93,7 @@
       "artifactName": "${productName}-${version}-mac-${arch}.${ext}"
     },
     "win": {
+      "requestedExecutionLevel": "requireAdministrator",
       "icon": "resources/icon.png",
       "extraResources": [
         {
@@ -118,6 +119,7 @@
       "artifactName": "${productName}-Setup-${version}.${ext}"
     },
     "portable": {
+      "requestExecutionLevel": "admin",
       "artifactName": "${productName}-Portable-${version}.${ext}"
     }
   }

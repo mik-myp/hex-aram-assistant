@@ -15,6 +15,7 @@ export interface Win32Bindings {
   GetAsyncKeyState: (key: number) => number
   GetCursorPos: (point: { x: number; y: number }) => number
   FindWindowW: (lpClassName: string | null, lpWindowName: string | null) => unknown
+  FindWindowExW: (parent: unknown, after: unknown, className: string | null, title: string | null) => unknown
   GetClientRect: (
     hWnd: unknown,
     lpRect: { left: number; top: number; right: number; bottom: number }
@@ -123,6 +124,9 @@ export function getWin32(): Win32Bindings | null {
       FindWindowW: user32.func(
         'void * __stdcall FindWindowW(str16 lpClassName, str16 lpWindowName)'
       ) as Win32Bindings['FindWindowW'],
+      FindWindowExW: user32.func(
+        'void * __stdcall FindWindowExW(void *parent, void *after, str16 className, str16 title)'
+      ) as Win32Bindings['FindWindowExW'],
       GetClientRect: user32.func(
         'int32 __stdcall GetClientRect(void *hWnd, _Out_ WIN32_RECT *lpRect)'
       ) as Win32Bindings['GetClientRect'],

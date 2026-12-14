@@ -1,20 +1,10 @@
 import type { AugmentEffect } from '@shared/seedExtensions'
 import type { SeedBundle } from '@shared/types'
+import { upgradeItemEffect } from './augmentUpgradeCatalog'
 
 /** Exact mechanism names are a compatibility fallback, never fabricated match statistics. */
 const EXACT_EFFECTS: Record<string, AugmentEffect> = {
   '亮出你的剑': { rangeChange: 'melee' },
-  '升级：中娅': { requiredItems: ['3157'] },
-  '升级：中娅沙漏': { requiredItems: ['3157'] },
-  '升级：收集者': { requiredItems: ['6676'] },
-  '升级：无尽之刃': { requiredItems: ['3031'] },
-  '升级：花晓之剑': { requiredItems: ['124011'] },
-  '升级：耀光': { anyOfItems: ['3078', '3100', '6662'] },
-  '升级：贪欲九头蛇': { requiredItems: ['3074'] },
-  '升级：焚天': { requiredItems: ['6610'] },
-  '升级：死亡之舞': { requiredItems: ['6333'] },
-  '升级：风暴狂涌': { requiredItems: ['4646'] },
-  '升级：献祭': { anyOfItems: ['3068', '6664'] },
   '死之舞': { grantsSummonerSpells: ['与死亡共舞一曲', 'DanceWithDeath'] },
   '沃格勒特的巫师帽': { requiredItems: ['3089', '3157'], givesItems: ['1058'], combinesInto: '228002', shiftsStyleTo: 'AP' },
   '终极九头蛇': { requiredItems: ['3074', '3748', '6698'], givesItems: ['3077'], combinesInto: '226668', allowsExclusiveGroups: ['hydra'] },
@@ -27,7 +17,10 @@ const EXACT_EFFECTS: Record<string, AugmentEffect> = {
   '最万用的瞄准镜': { rangeBonus: 90, rangeBonusMelee: 150 }
 }
 export function augmentEffect(bundle: SeedBundle, id: string): AugmentEffect {
-  return bundle.augmentEffects?.[id] ?? EXACT_EFFECTS[bundle.augments[id]?.name] ?? {}
+  const name = bundle.augments[id]?.name
+  const effect = bundle.augmentEffects?.[id] ?? EXACT_EFFECTS[name] ?? {}
+  const upgrade = upgradeItemEffect(name)
+  return upgrade ? { ...effect, requiredItems: undefined, anyOfItems: undefined, ...upgrade } : effect
 }
 export function pickedItemRequirements(bundle: SeedBundle, picked: string[], owned: Set<string>, enemyMagicShare = 0.5) {
   const required: Array<{ itemId: string; reason: string }> = []

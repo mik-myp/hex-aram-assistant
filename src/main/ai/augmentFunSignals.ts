@@ -4,18 +4,13 @@ import { augmentEffect } from './augmentItemRules'
 import { classifyCardTraits } from './augmentTraits'
 import { completedItemIds, ownsItemOrEvolution } from './itemConstraints'
 import type { GlobalMatchContext } from './matchContext'
+import { AUGMENT_UPGRADE_BASES } from './augmentUpgradeCatalog'
 
 export interface FunSignal {
   level: 'high' | 'medium'
   label: string
   reason: string
   bonusPoints: number
-}
-
-const UPGRADE_BASE_ITEMS: Record<string, readonly string[]> = {
-  '升级：献祭': ['3068', '6664'], '升级：耀光': ['3078', '3100', '6662'],
-  '升级：无尽之刃': ['3031'], '升级：收集者': ['6676'],
-  '升级：花晓之剑': ['3107'], '升级：风暴狂涌': ['4646'], '升级：狂妄': ['6697']
 }
 
 /** Mechanism hints are separate from the measured single-card baseline. */
@@ -30,15 +25,15 @@ export function evaluateAugmentFunSignal(bundle: SeedBundle, state: GameLiveStat
   const fits = ctx.effectiveStyle === 'TANK' ? traits.isTankCard : ctx.effectiveStyle === 'AP' ? traits.isApFriendly
     : ctx.effectiveStyle.startsWith('AD_') ? traits.isAdFriendly : meta.tags.some(tag => ['heal', 'shield'].includes(tag))
   let routeFitTag = targetLabel && target !== ctx.effectiveStyle ? `可转 ${targetLabel}` : fits ? '契合当前路线' : undefined
-  const upgradeBases = UPGRADE_BASE_ITEMS[meta.name]
+  const upgradeBases = AUGMENT_UPGRADE_BASES[meta.name]
   if (upgradeBases) {
     const ownedBase = upgradeBases.find(id => ownsItemOrEvolution(bundle, state.currentItemIds, id))
-    if (ownedBase) return { routeFitTag: '已有底装·零成本升级', balancedBonus: 1,
+    if (ownedBase) return { routeFitTag: '已有底装·零成本升级', balancedBonus: 0,
       signal: { level: 'high', label: '⚡ 已有底装·即刻升级', reason: `已拥有【${bundle.items[ownedBase]?.name ?? ownedBase}】，选后立即解锁强化；非实测联合胜率`, bonusPoints: 2.6 } }
     if (completedItemIds(bundle, state.currentItemIds).length >= 5) routeFitTag = '装备栏已满·升级需换格'
   }
   const golden = findGoldenAugmentCombo(ctx.pickedMetas, meta)
-  if (golden) return { routeFitTag, balancedBonus: 1.2,
+  if (golden) return { routeFitTag, balancedBonus: 0,
     signal: { level: 'high', label: '⚡ 黄金连招', reason: `${golden.reason}；机制推断，非实测联合胜率`, bonusPoints: 3 } }
   const observed = bundle.heroAugmentCombos?.[ctx.myHero?.id ?? '']?.find(row => row.games >= 100 && row.augmentIds.length === 2 &&
     row.augmentIds.includes(meta.id) && row.augmentIds.every(id => id === meta.id || state.pickedAugmentIds.includes(id)) &&

@@ -24,7 +24,10 @@ const modeModifier = (v: unknown): boolean => isRecord(v) && Object.entries(v).e
   typeof value === 'number' && Number.isFinite(value))
 
 export function validSeedExtensions(v: Record<string, unknown>): boolean {
-  return optional(v, 'excludedAugmentIds', strings) &&
+  return optional(v, 'cnCalibratedWinRates', x => map(x, r => nonnegative(r) && r <= 1)) &&
+    optional(v, 'styleAugmentItems', x => isRecord(x) && Object.entries(x).every(([style, rows]) =>
+      styles.includes(style) && map(rows, r => list(r, countRow)))) &&
+    optional(v, 'excludedAugmentIds', strings) &&
     optional(v, 'provisionalAugments', x => map(x, r => isRecord(r) && counts(r) && optional(r, 'note', string))) &&
     optional(v, 'heroAugmentStages', x => map(x, r => isRecord(r) && Object.entries(r).every(([stage, rows]) =>
       ['1', '2', '3', '4'].includes(stage) && list(rows, countRow)))) &&

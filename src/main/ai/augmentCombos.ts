@@ -207,6 +207,11 @@ export function evaluateSpecialConflicts(
     }
   }
 
+  if (/回归基本功/.test(candidateMeta.name) && ['22', '54', '32', '85', '89', '9', '3', '98', '26', '50', '31'].includes(hero.id)) {
+    return { hardConflict: true, penaltyPoints: -20, tag: '⚠️ 英雄依赖大招',
+      reason: `${hero.name}依赖终极技能完成核心职责，封禁大招会失去关键能力` }
+  }
+
   const hasDrawSword = pickedMetas.some((m) => m.name.includes('亮出你的剑'))
   const hasScope = pickedMetas.some((m) => /瞄准镜|远射/.test(m.name))
   if (

@@ -1,4 +1,5 @@
 import type { BuildRouteDecision, EffectiveBuildStyle, GameLiveState, HeroMeta, SeedBundle } from '@shared/types'
+import { effectiveBuildPathStyle, isDerivedBuildPath } from './heroItemPool'
 import { completedItemIds } from './itemConstraints'
 import { itemFitsStyle } from '../data/boundItemSelection'
 import { availableBuildStyles, routeId, ROUTE_LABELS, supportsApRoute } from './buildProfiles'
@@ -33,7 +34,8 @@ export function suggestBuildPivot(bundle: SeedBundle, state: GameLiveState, hero
 }
 
 export function measuredTeamAlternative(bundle: SeedBundle, heroId: string, damage: 'AP' | 'AD') {
-  const paths = bundle.heroBuildPaths?.[heroId] ?? []
+  const paths = (bundle.heroBuildPaths?.[heroId] ?? []).filter(path => !isDerivedBuildPath(path))
+    .map(path => ({ ...path, style: effectiveBuildPathStyle(bundle, path) }))
   const total = paths.reduce((sum, path) => sum + path.games, 0)
   return paths.filter(path => path.games >= 500 && (damage === 'AP' ? path.style === 'AP' : path.style.startsWith('AD_')) &&
     paths.filter(row => row.style === path.style).reduce((sum, row) => sum + row.games, 0) >= total * 0.2)

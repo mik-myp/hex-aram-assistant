@@ -6,6 +6,7 @@ import { HeroGuide } from './components/HeroGuide'
 import { MatchHistoryView } from './components/MatchHistoryView'
 import { CommandPalette } from './components/CommandPalette'
 import { OnboardingBanner } from './components/OnboardingBanner'
+import { BorderlessGuideBanner } from './components/BorderlessGuideBanner'
 import { MiniOverlay } from './features/hud/MiniOverlay'
 import { SettingsCenter } from './features/settings/SettingsCenter'
 import { useWorkspaceBootstrap } from './hooks/useWorkspaceBootstrap'
@@ -96,6 +97,7 @@ const MainWorkspace: React.FC = () => {
         }}
       />
 
+      <BorderlessGuideBanner gameState={ws.gameState} />
       {!ws.prefs.onboardingDismissed && (
         <OnboardingBanner
           onStartSimDemo={() => handleLaunchSimDemo('level-7-pick')}

@@ -42,7 +42,8 @@ describe('independent client/server wire contract', () => {
           if (r.status !== 200) throw new Error('Ingest failed: ' + r.status);
         }
         await aggregate(service.db, join(directory, 'stats'));
-        const response = await fetch(base + '/api/v1/stats/latest.json', { signal: AbortSignal.timeout(5000) });
+        const response = await fetch(base + '/api/v1/stats/latest.json', {
+          headers: { 'X-HexBuddy-Stats-Features': 'styleAugmentItems' }, signal: AbortSignal.timeout(5000) });
         const summary = await fetch(base + '/api/v1/stats/summary.json', { signal: AbortSignal.timeout(5000) });
         console.log(JSON.stringify({ overlay: await response.json(), summary: await summary.json() }));
       } finally { await service.close(); }
@@ -58,6 +59,7 @@ describe('independent client/server wire contract', () => {
       expect(overlay).not.toBeNull()
       expect(overlay?.matchesCount).toBe(120)
       expect(overlay?.heroAugmentItems?.['22']?.['1048']).toContainEqual(['3031', 120, 120])
+      expect(overlay?.styleAugmentItems?.AD_CRIT?.['1048']).toContainEqual(['3031', 1200, 600])
       expect(overlay?.heroAugmentItems?.['22']?.['1048']?.some(row => row[0] === '3006')).toBe(false)
       const base = readSeedBundle(), merged = mergeCnOverlayIntoBundle(base, overlay)
       expect(merged).not.toBe(base)

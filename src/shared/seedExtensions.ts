@@ -59,6 +59,9 @@ export interface HeroBuildPath {
   source?: 'derived-from-aramhex'
 }
 export interface SeedBundleV2Extensions {
+  /** Calibrated probabilities are separate from the retained integer observation counters. */
+  cnCalibratedWinRates?: Record<string, number>
+  styleAugmentItems?: Partial<Record<EffectiveBuildStyle, Record<string, Array<[string, number, number]>>>>
   componentSources?: Record<string, string>
   excludedAugmentIds?: string[]
   provisionalAugments?: Record<string, { games: number; wins: number; note?: string }>

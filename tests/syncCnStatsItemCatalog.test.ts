@@ -9,12 +9,15 @@ import { readSeedBundle } from './helpers/regressionFixtures'
 describe('standalone CN item catalog synchronization', () => {
   it('preserves schema, basic boots, lexical ordering and shop-only completed items', () => {
     const seed = readSeedBundle(), result = buildCnStatsItemCatalog(seed)
-    expect(Object.keys(result)).toEqual(['patch', 'source', 'license', 'boots', 'completedItems'])
+    expect(Object.keys(result)).toEqual(['patch', 'source', 'license', 'boots', 'completedItems', 'itemStyles'])
     expect(result.boots).toContain('1001')
     expect(result.completedItems).toContain('3031')
     for (const id of ['1036', '3006', '3040', '994403', '223069']) expect(result.completedItems).not.toContain(id)
     expect(result.completedItems).toEqual([...result.completedItems].sort())
     expect(result.boots).toEqual([...result.boots].sort())
+    expect(Object.keys(result.itemStyles).sort()).toEqual(result.completedItems)
+    expect(result.itemStyles).toMatchObject({ '3031': 'AD_CRIT', '3074': 'AD_CASTER', '2517': 'AD_CASTER',
+      '2510': 'AP', '3153': 'AD_ONHIT', '6617': 'SUPPORT', '2526': 'SUPPORT', '3084': 'TANK' })
     seed.items = Object.fromEntries(Object.entries(seed.items).reverse())
     expect(buildCnStatsItemCatalog(seed)).toEqual(result)
   })

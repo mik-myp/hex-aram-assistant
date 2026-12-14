@@ -1,4 +1,4 @@
-import { rankHeroStyleItems } from './heroItemPool'
+import { effectiveBuildPathStyle, isDerivedBuildPath, rankHeroStyleItems } from './heroItemPool'
 import type { EffectiveBuildStyle, HeroMeta, SeedBundle } from '@shared/types'
 import { itemFitsStyle } from '../data/boundItemSelection'
 
@@ -15,22 +15,18 @@ export function supportsApRoute(hero: HeroMeta, bundle?: SeedBundle): boolean {
 }
 
 export function defaultBuildStyle(hero: HeroMeta, bundle?: SeedBundle): EffectiveBuildStyle {
-  const paths = bundle?.heroBuildPaths?.[hero.id] ?? []
-  if (hero.damageType === 'AD') {
-    const crit = paths.filter(path => path.style === 'AD_CRIT').sort((a, b) => b.games - a.games)[0]
-    const onhit = paths.filter(path => path.style === 'AD_ONHIT').sort((a, b) => b.games - a.games)[0]
-    if (onhit && crit && onhit.games >= crit.games * 3) return 'AD_ONHIT'
+  const totals = new Map<EffectiveBuildStyle, number>()
+  if (bundle) for (const path of bundle.heroBuildPaths?.[hero.id] ?? []) {
+    if (isDerivedBuildPath(path) || !path.coreItems.some(id => bundle.items[id]?.totalGold >= 2000)) continue
+    const style = effectiveBuildPathStyle(bundle, path)
+    if (path.coreItems.some(id => itemFitsStyle(bundle, id, style))) totals.set(style, (totals.get(style) ?? 0) + path.games)
   }
-  if (bundle && paths.length > 0 && (hero.damageType === 'MIXED' ||
-      hero.roles.includes('mage') && hero.roles.includes('tank'))) {
-    const measured = paths.filter(path => path.coreItems.some(id => bundle.items[id] && itemFitsStyle(bundle, id, path.style)))
-      .sort((a, b) => b.games - a.games)[0]
-    if (measured) return measured.style
-  }
+  const measured = [...totals].sort((a, b) => b[1] - a[1])[0]
+  if (measured) return measured[0]
   if (hero.damageType === 'TANK' || (hero.roles.includes('tank') && !hero.roles.includes('marksman'))) return 'TANK'
-  if (hero.id === '81') return 'AD_CASTER'
-  if (hero.damageType === 'AD' || (hero.roles.includes('marksman') && !hero.roles.includes('mage'))) return 'AD_CRIT'
   if (hero.roles[0] === 'support' && !hero.roles.includes('marksman') && !hero.roles.includes('assassin')) return 'SUPPORT'
+  if (hero.damageType === 'AD' && !hero.roles.includes('marksman')) return 'AD_CASTER'
+  if (hero.damageType === 'AD' || (hero.roles.includes('marksman') && !hero.roles.includes('mage'))) return 'AD_CRIT'
   return 'AP'
 }
 
@@ -58,7 +54,7 @@ export function routePlaystyleTip(heroId: string, style: EffectiveBuildStyle): s
 
 export function availableBuildStyles(hero: HeroMeta, bundle?: SeedBundle): EffectiveBuildStyle[] {
   const styles: EffectiveBuildStyle[] = [defaultBuildStyle(hero, bundle)]
-  if (bundle) return [...new Set([...styles, ...(bundle.heroBuildPaths?.[hero.id] ?? []).map(path => path.style)])]
+  if (bundle) return [...new Set([...styles, ...(bundle.heroBuildPaths?.[hero.id] ?? []).map(path => effectiveBuildPathStyle(bundle, path))])]
   if (hero.roles.includes('support')) styles.push('SUPPORT')
   if (supportsApRoute(hero)) styles.push('AP')
   if (hero.roles.includes('marksman') || hero.damageType === 'AD') styles.push('AD_CRIT', 'AD_ONHIT')

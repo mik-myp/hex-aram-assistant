@@ -58,7 +58,7 @@ export function trackOffer(tracker: PickTrackerState, state: GameLiveState, now 
   const rerolledSlots: PickTrackerState['rerolledSlots'] = {}
   for (const [index, stale] of Object.entries(tracker.rerolledSlots ?? {})) {
     const slot = state.cardSlots.find(card => card.slotIndex === Number(index))
-    if (stale && now >= stale.at && now - stale.at <= REROLL_STALE_SLOT_WINDOW_MS && slot?.augmentId === stale.oldAugmentId) {
+    if (stale && now >= stale.at && now - stale.at <= REROLL_STALE_SLOT_WINDOW_MS && (!slot || slot.augmentId === stale.oldAugmentId)) {
       rerolledSlots[Number(index)] = stale
     }
   }
@@ -101,10 +101,11 @@ export function inferredPick(
     signals.push({ augmentId: id, milestone: tracker.milestone || augmentMilestone(state.currentLevel), source,
       confidence, evidence, pickedAt: now })
   }
-  if (justClosed && previous && state.currentLevel === previous.currentLevel &&
+  const levelDelta = previous ? state.currentLevel - previous.currentLevel : -1
+  if (justClosed && previous && (levelDelta === 0 || levelDelta === 1) &&
       state.currentItemIds.length === previous.currentItemIds.length &&
       state.currentItemIds.every((id, index) => id === previous.currentItemIds[index])) {
-    const statMatch = matchUniqueAugmentStatDelta(bundle, candidates, baseStats, stats)
+    const statMatch = matchUniqueAugmentStatDelta(bundle, candidates, baseStats, stats, levelDelta === 1)
     if (statMatch && !state.pickedAugmentIds.includes(statMatch) && !state.suppressedInferredAugmentIds?.includes(statMatch)) {
       add(statMatch, 0.89, 'Live Client 面板属性差分唯一吻合', 'api-verified')
     }
@@ -142,15 +143,13 @@ export function inferredPick(
           return adjustedGold >= -20 && adjustedGold <= effect.grantsGold + tolerance &&
             Math.abs(adjustedGold - effect.grantsGold) <= tolerance
         })()) add(id, 0.86, '无击杀/助攻的赠金增量吻合', 'auto-inferred')
-    const clickBlockedByReroll = tracker.lastRerollClickAt > 0 && now >= tracker.lastRerollClickAt &&
-      now - tracker.lastRerollClickAt <= 2000 && (!tracker.click || tracker.click.at <= tracker.lastRerollClickAt) ||
-      Object.values(tracker.rerolledSlots ?? {}).some(stale => stale && tracker.click &&
+    const clickBlockedByReroll = Object.values(tracker.rerolledSlots ?? {}).some(stale => stale && tracker.click &&
         now >= stale.at && tracker.click.augmentId === stale.oldAugmentId &&
         tracker.click.at >= stale.at && tracker.click.at - stale.at <= REROLL_STALE_SLOT_WINDOW_MS)
     const clickClosedQuickly = !clickBlockedByReroll && tracker.click && tracker.firstMissingAt >= tracker.click.at
-      ? tracker.firstMissingAt - tracker.click.at <= 3500
+      ? tracker.firstMissingAt - tracker.click.at <= 5000
       : tracker.click && tracker.firstMissingAt === 0
-        ? !clickBlockedByReroll && tracker.dismissedAt - tracker.click.at <= 3500
+        ? !clickBlockedByReroll && tracker.dismissedAt - tracker.click.at <= 5000
         : false
     if (justClosed && tracker.click?.augmentId === id && clickClosedQuickly) {
       add(id, 0.86, '只读点击落点与选卡闭合吻合（已排除刷新区）', 'auto-inferred')

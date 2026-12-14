@@ -211,7 +211,7 @@ describe('isolated CN stats HTTP, SQLite, quotas and aggregation', () => {
     assert.deepEqual(await readFile(join(directory, 'stats/summary.json.gz')), summaryGz)
     assert.deepEqual(await readFile(join(directory, 'stats/16.23/summary.json')), summary)
     assert.deepEqual((await readdir(join(directory, 'stats/16.23'))).sort(),
-      ['cn-overlay.json', 'cn-overlay.json.gz', 'summary.json', 'summary.json.gz'])
+      ['cn-overlay.json', 'cn-overlay.json.gz', 'cn-overlay.json.legacy', 'cn-overlay.json.legacy.gz', 'summary.json', 'summary.json.gz'])
   })
   it('publishes exact streaming summary counts at the item=5, pair=20 and stage=30 boundaries', async () => {
     let inserted = 0

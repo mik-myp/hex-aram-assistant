@@ -1,6 +1,9 @@
 import type { CnStatsOverlay } from '@shared/cnStatsTypes'
 import type { SeedBundle } from '@shared/types'
 
+export const CN_PRIOR_CAP = 600
+export const CN_PRIOR_MINIMUM = 15
+
 export interface CnFusionPolicy {
   full: boolean; weight: number; itemMinimum: number; stageMinimum: number; comboMinimum: number; scope: string
 }

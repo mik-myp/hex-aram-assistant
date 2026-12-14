@@ -92,7 +92,7 @@ describe('six read-only pick signal channels', () => {
     const { bundle, state, tracker } = setup(['1048', '2087'])
     tracker.click = { augmentId: '1048', at: now - 1000 }
     expect(inferredPick(bundle, state, tracker, now)?.confidence).toBe(0.86)
-    tracker.click.at = now - 5000
+    tracker.click.at = now - 6000
     expect(inferredPick(bundle, state, tracker, now)).toBeNull()
     const residual = trackResidual(trackResidual(tracker, ['1048']), ['1048'])
     expect(inferredPick(bundle, state, residual, now)?.confidence).toBe(0.8)
@@ -103,7 +103,8 @@ describe('six read-only pick signal channels', () => {
   it('does not turn a recent refresh click into a pick signal', () => {
     const { bundle, state, tracker } = setup(['1048', '2087'])
     tracker.lastRerollClickAt = now - 500
-    tracker.click = { augmentId: '1048', at: now - 2500 }
+    tracker.rerolledSlots = { 0: { oldAugmentId: '1048', at: now - 500 } }
+    tracker.click = { augmentId: '1048', at: now - 250 }
     tracker.firstMissingAt = now - 100
     expect(inferredPick(bundle, state, tracker, now)).toBeNull()
   })

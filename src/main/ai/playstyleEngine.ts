@@ -90,7 +90,7 @@ export function inferBuildRoute(bundle: SeedBundle, state: GameLiveState, hero: 
   if (!transformation && !evidence.length && completed.length === 0) {
     if (team.allyApCount >= 4 && adPath) {
       proposed = adPath.style; teamShift = true; evidence.push('我方实时 4+ AP，采用英雄高样本 AD 路径补位')
-    } else if (team.allyAdCount >= 4 && apPath) {
+    } else if (team.allyAdCount >= 4 && apPath && defaultStyle !== 'AP') {
       // Tank/AP hybrids are also eligible: a tank path must not hide a measured AP alternative.
       proposed = 'AP'; teamShift = true; evidence.push('我方实时 4+ AD，采用英雄高样本 AP 路径补充法伤')
     }

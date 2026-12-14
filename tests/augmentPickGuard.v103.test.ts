@@ -51,6 +51,15 @@ describe('v1.0.3 melee inference guards', () => {
 })
 
 describe('v1.0.3 stale reroll click defense', () => {
+  it('accepts a neighboring slot within 500ms of reroll and allows a five-second click closure', () => {
+    const { bundle, state, tracker } = setup('22', 600)
+    const pending = { ...tracker, lastRerollClickAt: 9000, dismissedAt: 10_000,
+      firstMissingAt: 9500, click: { augmentId: '1329', at: 9400 },
+      rerolledSlots: { 0: { oldAugmentId: '1134', at: 9000 } } }
+    expect(closeTrackedOffer(bundle, state, pending, 10_000).pickedAugmentIds).toContain('1329')
+    expect(inferredPick(bundle, state, { ...pending, firstMissingAt: 14_400, dismissedAt: 14_500 }, 14_500)?.augmentId).toBe('1329')
+    expect(inferredPick(bundle, state, { ...pending, firstMissingAt: 14_401, dismissedAt: 14_500 }, 14_500)).toBeNull()
+  })
   it('rejects the stale old ID clicked 900ms after reroll and falls back to confirmation', () => {
     const { bundle, state, tracker } = setup('22', 600)
     const closedTracker = { ...tracker, lastRerollClickAt: 9000, dismissedAt: 10_000,

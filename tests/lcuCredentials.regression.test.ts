@@ -1,17 +1,19 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { win32 } from 'node:path'
 
-const mocks = vi.hoisted(() => ({ info: vi.fn(), exists: vi.fn(), read: vi.fn(), exec: vi.fn() }))
+const mocks = vi.hoisted(() => ({ info: vi.fn(), exists: vi.fn(), read: vi.fn(), stat: vi.fn(), exec: vi.fn() }))
 vi.mock('../src/main/game/windowTracker', () => ({ findLeagueClientUxProcessInfo: mocks.info }))
 vi.mock('node:fs', () => ({ existsSync: mocks.exists }))
-vi.mock('node:fs/promises', () => ({ readFile: mocks.read }))
+vi.mock('node:fs/promises', () => ({ readFile: mocks.read, stat: mocks.stat }))
 vi.mock('node:child_process', () => ({ execFile: mocks.exec }))
-import { detectLcuCredentials, getLockfileCandidates } from '../src/main/game/lcuCredentials'
+import { detectLcuCredentials, getLockfileCandidates, invalidateLcuCredentials } from '../src/main/game/lcuCredentials'
 
 beforeEach(() => {
   vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
   vi.clearAllMocks()
   mocks.info.mockReturnValue(null)
+  mocks.stat.mockResolvedValue({ mtimeMs: 100 })
+  invalidateLcuCredentials()
 })
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs() })
 
@@ -44,4 +46,15 @@ it('enumerates C..H and keeps executable ancestors and LOCALAPPDATA before dedup
   expect(new Set(actual).size).toBe(actual.length)
   vi.stubEnv('LOCALAPPDATA', '')
   expect(getLockfileCandidates('')).toEqual(candidates)
+})
+
+it.each([true, false])('prefers the target PID, otherwise the newest valid Windows lockfile (match=%s)', async match => {
+  const first = win32.join('C:\\', '英雄联盟', 'LeagueClient', 'lockfile')
+  const second = win32.join('D:\\', '英雄联盟', 'LeagueClient', 'lockfile')
+  mocks.info.mockReturnValue({ pid: 123, exePath: '' })
+  mocks.exists.mockImplementation(path => path === first || path === second)
+  mocks.read.mockImplementation(async path => path === first ? `LeagueClient:${match ? 123 : 111}:2999:first:https` : 'LeagueClient:222:3000:newer:https')
+  mocks.stat.mockImplementation(async path => ({ mtimeMs: path === first ? 1 : 2 }))
+  expect(await detectLcuCredentials()).toEqual(match ? { port: '2999', token: 'first' } : { port: '3000', token: 'newer' })
+  expect(mocks.exec).not.toHaveBeenCalled()
 })

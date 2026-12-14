@@ -52,6 +52,7 @@ export interface CnStatsOverlay {
   heroAugmentCombos: Record<string, Array<{ augmentIds: [string, string]; games: number; wins: number }>>
   heroBoots: Record<string, CnCountRow[]>
   heroAugmentItems?: Record<string, Record<string, CnCountRow[]>>
+  styleAugmentItems?: Partial<Record<import('./buildTypes').EffectiveBuildStyle, Record<string, CnCountRow[]>>>
   heroItems: Record<string, CnCountRow[]>
   heroSpells: Record<string, CnCountRow[]>
   coreBuilds: Record<string, Array<{ items: string[]; games: number; wins: number }>>

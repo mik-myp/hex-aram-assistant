@@ -1,14 +1,16 @@
-import type { ArchetypeCard, AugmentPreferenceMode, AugmentMeta, GameLiveState, SeedBundle } from '@shared/types'
+import type { ArchetypeCard, AugmentMeta, GameLiveState, SeedBundle } from '@shared/types'
 import { evaluateSpecialConflicts, findGoldenAugmentCombo } from './augmentCombos'
 import type { GlobalMatchContext } from './matchContext'
 import { evaluateAugmentFunSignal } from './augmentFunSignals'
+import { itemToAugmentSynergy } from './itemToAugmentSynergy'
+import { completedItemIds } from './itemConstraints'
 import { smoothWinRate } from '../data/synergyEngine'
+import { cnRate } from '../data/cnPriorCalibration'
 import { classifyCardTraits, type ScoreBucket, type ScoreFactor } from './augmentTraits'
 const clamp = (n: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, n))
 
 export function scoreFactors(bundle: SeedBundle, state: GameLiveState, ctx: GlobalMatchContext, meta: AugmentMeta,
-  baseline: number, hasStage: boolean, _activeArchetype?: ArchetypeCard | null, preference?: 'favorite' | 'blacklisted',
-  mode: AugmentPreferenceMode = 'balanced') {
+  baseline: number, hasStage: boolean, _activeArchetype?: ArchetypeCard | null, preference?: 'favorite' | 'blacklisted') {
   const tags = [...new Set([...meta.tags, ...bundle.augmentEffects?.[meta.id]?.synergyTags ?? []])]
   const traits = classifyCardTraits(meta, tags)
   const factors: ScoreFactor[] = []
@@ -25,7 +27,8 @@ export function scoreFactors(bundle: SeedBundle, state: GameLiveState, ctx: Glob
     .sort((a, b) => b.games - a.games)[0]
   if (observed) {
     const prior = ctx.myHero?.smoothedWinRate ?? baseline / 100
-    const wr = smoothWinRate(observed.wins, observed.games, prior, 200)
+    const wr = cnRate(bundle, `pair:${ctx.myHero?.id}:${[...observed.augmentIds].sort().join('_')}`,
+      smoothWinRate(observed.wins, observed.games, prior, 200))
     const fused = Boolean(bundle.componentSources?.[`cn-pair:${ctx.myHero?.id}:${[...observed.augmentIds].sort().join('_')}`])
     const label = fused ? '国服融合组合' : '同英雄观测组合'
     add('combo', clamp((wr - prior) * 45, -2, 2.8),
@@ -35,10 +38,13 @@ export function scoreFactors(bundle: SeedBundle, state: GameLiveState, ctx: Glob
   } else {
     const golden = findGoldenAugmentCombo(ctx.pickedMetas, meta)
     if (golden) {
+      add('combo', golden.bonusPoints, golden.reason, '⚡ 黄金连招', 92)
       comboName = golden.comboName
       comboPartnerName = golden.partnerName
     }
   }
+  const ownedSynergy = itemToAugmentSynergy(bundle, state, meta)
+  if (ownedSynergy) add('route', ownedSynergy.score, ownedSynergy.reason, ownedSynergy.label, 89)
   const fun = evaluateAugmentFunSignal(bundle, state, ctx, meta)
   if (ctx.builtTankCount >= 2 && traits.isFragilePenalty) {
     add('route', -1.2, '减生命机制背离已有坦克投入', '与肉装背离', 65)
@@ -65,8 +71,10 @@ export function scoreFactors(bundle: SeedBundle, state: GameLiveState, ctx: Glob
     if (traits.isFragilePenalty) add('team', -1.5, `敌方【${ctx.fedBossHero.name}】发育领先，慎减生命`, `防${ctx.fedBossHero.name}秒杀`, 80)
   }
   if (ctx.enemyPokeThreat >= 2 && traits.isSustainAntiPoke) add('team', 1, `敌 ${ctx.enemyPokeThreat} 名消耗英雄，续航有助拉扯`, '抵抗消耗', 54)
-  const ownFrontline = ctx.effectiveStyle === 'TANK' || ctx.myHero?.roles.includes('fighter') === true
-  const ownProtector = ctx.effectiveStyle === 'TANK' || ctx.effectiveStyle === 'SUPPORT' ||
+  const invested = completedItemIds(bundle, state.currentItemIds).length > 0
+  const ownFrontline = (invested && ctx.effectiveStyle === 'TANK') ||
+    ctx.myHero?.roles.some(role => role === 'tank' || role === 'fighter') === true
+  const ownProtector = (invested && (ctx.effectiveStyle === 'TANK' || ctx.effectiveStyle === 'SUPPORT')) ||
     ctx.myHero?.roles.includes('support') === true || ctx.myHero?.roles.includes('tank') === true
   const hasProtectionOrCc = traits.isAntiDive || /禁锢|定身|击飞|晕眩|眩晕|压制|恐惧|嘲讽|魅惑|stun|root|knock.?up|suppress/i.test(traits.text)
   if (ctx.allyHasNoTank && traits.isTankCard && ownFrontline) {
@@ -84,7 +92,7 @@ export function scoreFactors(bundle: SeedBundle, state: GameLiveState, ctx: Glob
   if (ctx.allyApCount >= 3 && (traits.isTankBuster || tags.includes('onhit') || /护甲穿透|穿甲|减抗|侵蚀|撕裂/.test(traits.text))) {
     add('team', 1, '我方偏法伤，物理穿透或特效可补充伤害结构', '🤝 破魔抗/混伤补位', 62)
   }
-  const mixedDamageHero = ctx.myHero?.damageType === 'MIXED' || ctx.effectiveStyle === 'AD_ONHIT'
+  const mixedDamageHero = ctx.myHero?.damageType === 'MIXED' || (invested && ctx.effectiveStyle === 'AD_ONHIT')
   if (ctx.allyAdCount >= 3 && mixedDamageHero && (tags.includes('burn') || traits.isApFriendly)) {
     add('team', 1, '我方偏物理，混伤英雄补充法术伤害可避免叠甲', '🤝 补法伤防叠甲', 61)
   }
@@ -95,18 +103,14 @@ export function scoreFactors(bundle: SeedBundle, state: GameLiveState, ctx: Glob
   buckets.team = clamp(buckets.team, -1.2, 1.2)
   buckets.timing = clamp(buckets.timing, -1.2, 1)
   buckets.conflict = clamp(buckets.conflict, -6, 0)
-  const funBonus = mode === 'fun' ? fun.signal?.bonusPoints ?? 0 : mode === 'balanced' ? fun.balancedBonus : 0
-  const contextual = mode === 'winrate' ? (buckets.team + buckets.timing) * 0.2 : buckets.team + buckets.timing
-  const nonConflict = clamp(buckets.combo + (mode === 'winrate' ? 0 : buckets.route) + contextual + funBonus,
-    mode === 'winrate' ? -1.8 : -2.5, mode === 'fun' ? 3.8 : mode === 'winrate' ? 2 : 2.6)
-  // Publish actual contributions, including the global cap, so their sum is the displayed delta.
+  const funBonus = fun.balancedBonus
+  const nonConflict = clamp(buckets.combo + buckets.route + buckets.team + buckets.timing + funBonus, -3, 4.8)
   const contributions = conflict?.hardConflict
     ? { combo: 0, route: 0, team: 0, timing: 0, conflict: -20, fun: 0, cap: 0 }
-    : { ...buckets, route: mode === 'winrate' ? 0 : buckets.route,
-      team: buckets.team * (mode === 'winrate' ? 0.2 : 1), timing: buckets.timing * (mode === 'winrate' ? 0.2 : 1),
-      fun: funBonus, cap: nonConflict - buckets.combo - (mode === 'winrate' ? 0 : buckets.route) - contextual - funBonus }
+    : { ...buckets, fun: funBonus,
+      cap: nonConflict - buckets.combo - buckets.route - buckets.team - buckets.timing - funBonus }
   return { hasConflict: Boolean(conflict?.hardConflict), comboName, comboPartnerName,
-    funSignal: fun.signal, routeFitTag: fun.routeFitTag,
+    funSignal: ownedSynergy ? { level: 'high' as const, label: ownedSynergy.label, reason: ownedSynergy.reason, bonusPoints: ownedSynergy.score } : fun.signal, routeFitTag: fun.routeFitTag,
     factors: factors.sort((a, b) => b.priority - a.priority), buckets: contributions,
     adjustment: conflict?.hardConflict ? -20 : buckets.conflict + nonConflict }
 }

@@ -59,6 +59,7 @@ export interface ArchetypeOption {
   title: string
   badge: string
   itemPivotTip: string
+  isRealPath?: boolean
 }
 
 export interface ChaseAugmentPick {
@@ -199,7 +200,6 @@ export interface DynamicBuildStep {
 }
 
 export interface TacticalAdvice {
-  augmentPreferenceMode?: import('./types').AugmentPreferenceMode
   dataScopeNotice?: string
   route: BuildRouteDecision
   shopping: ShoppingAvailability

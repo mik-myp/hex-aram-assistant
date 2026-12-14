@@ -1,8 +1,19 @@
 import type { EffectiveBuildStyle, SeedBundle } from '@shared/types'
 import { smoothWinRate } from '@shared/statistics'
-import { itemFitsStyle } from '../data/boundItemSelection'
+import type { HeroBuildPath } from '@shared/seedExtensions'
+import { isSupportItem, itemFitsStyle } from '../data/boundItemSelection'
 import { canRecommendItem, type ItemRecommendationState } from './itemConstraints'
+import { cnRate } from '../data/cnPriorCalibration'
 
+export const isDerivedBuildPath = (path: Pick<HeroBuildPath, 'id'>): boolean => path.id.endsWith('-derived')
+export function effectiveBuildPathStyle(bundle: SeedBundle, path: HeroBuildPath): EffectiveBuildStyle {
+  return path.coreItems.filter(id => isSupportItem(bundle.items[id])).length >= 2 ? 'SUPPORT' : path.style
+}
+export function preferredStylePaths(bundle: SeedBundle, heroId: string, style: EffectiveBuildStyle): HeroBuildPath[] {
+  const paths = (bundle.heroBuildPaths?.[heroId] ?? []).filter(path => effectiveBuildPathStyle(bundle, path) === style)
+  const real = paths.filter(path => !isDerivedBuildPath(path))
+  return (real.length ? real : paths).slice().sort((a, b) => b.games - a.games)
+}
 export function hasConfidentHeroItem(bundle: SeedBundle, heroId: string, itemId: string): boolean {
   const row = bundle.heroItems[heroId]?.find(row => row[0] === itemId)
   return Boolean(row && row[1] > 0 && (row[1] >= 300 || row[1] >= (bundle.heroes[heroId]?.games ?? Infinity) * 0.04))
@@ -10,7 +21,7 @@ export function hasConfidentHeroItem(bundle: SeedBundle, heroId: string, itemId:
 
 export function selectPrimaryBuildPath(bundle: SeedBundle, hero: { id: string }, style: EffectiveBuildStyle) {
   const state = { myHeroId: hero.id, currentItemIds: [], pickedAugmentIds: [] }
-  return [...(bundle.heroBuildPaths?.[hero.id] ?? [])].filter(path => path.style === style &&
+  return preferredStylePaths(bundle, hero.id, style).filter(path =>
     path.coreItems.some(id => bundle.items[id]?.totalGold >= 2000 && itemFitsStyle(bundle, id, style) &&
       canRecommendItem(bundle, state, id)))
     .sort((a, b) => b.games - a.games)[0]
@@ -44,13 +55,13 @@ export function heroItemScore(bundle: SeedBundle, heroId: string, itemId: string
     .filter(row => row.items.includes(itemId)).sort((a, b) => b.games - a.games)[0] : undefined
   const games = sample?.[1] ?? core?.games ?? 0
   const wins = sample?.[2] ?? (core ? core.games * core.winRate : 0)
-  return smoothWinRate(wins, games, prior, 200) + Math.min(0.015, Math.log10(Math.max(10, games)) * 0.004)
+  return cnRate(bundle, `item:${heroId}:${itemId}`, smoothWinRate(wins, games, prior, 200)) +
+    Math.min(0.015, Math.log10(Math.max(10, games)) * 0.004)
 }
 
 export function rankHeroStyleItems(bundle: SeedBundle, heroId: string, style: EffectiveBuildStyle): string[] {
   const primary = selectPrimaryBuildPath(bundle, { id: heroId }, style)
-  const paths = [...(bundle.heroBuildPaths?.[heroId] ?? [])]
-    .filter(path => path.style === style).sort((a, b) => b.games - a.games)
+  const paths = preferredStylePaths(bundle, heroId, style)
   const core = [...(primary?.coreItems ?? []), ...paths.flatMap(path => path.coreItems)]
   const observed = (bundle.heroItems[heroId] ?? []).map(row => row[0])
     .sort((a, b) => heroItemScore(bundle, heroId, b) - heroItemScore(bundle, heroId, a))

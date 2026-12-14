@@ -2,10 +2,14 @@ import type { GameLiveState, SeedBundle } from '@shared/types'
 import type { HeroBuildPath } from '@shared/seedExtensions'
 import { completedItemIds, ownsItemOrEvolution } from './itemConstraints'
 import { augmentEffect } from './augmentItemRules'
+import { effectiveBuildPathStyle, isDerivedBuildPath } from './heroItemPool'
 
 /** Pure posterior update. Callers retain the current path explicitly; no global cross-match cache. */
 export function trackBuildPath(bundle: SeedBundle, state: GameLiveState, heroId: string, currentId?: string): HeroBuildPath | null {
-  const paths = (bundle.heroBuildPaths?.[heroId] ?? []).filter(path => path.games > 0)
+  const all = (bundle.heroBuildPaths?.[heroId] ?? []).filter(path => path.games > 0)
+    .map(path => ({ ...path, style: effectiveBuildPathStyle(bundle, path) }))
+  const paths = all.filter(path => !isDerivedBuildPath(path) ||
+    !all.some(real => !isDerivedBuildPath(real) && real.style === path.style))
   const owned = completedItemIds(bundle, state.currentItemIds)
   const weighted = paths.map(path => {
     let logWeight = Math.log(path.games)

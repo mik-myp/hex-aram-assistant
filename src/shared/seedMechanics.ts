@@ -173,7 +173,7 @@ function buildHeroPaths(
     const rows = builds.flatMap((build, index) => {
       const coreItems = build.items.filter(id => Boolean(id))
       if (coreItems.length < 3 || build.games < 50) return []
-      const style = inferBuildStyle(coreItems, itemConstraints, bundle.heroes[heroId]?.damageType)
+      const style = inferBuildStyle(coreItems, bundle.items, itemConstraints, bundle.heroes[heroId]?.damageType)
       const laterItems = [...itemSamples.entries()].filter(([itemId, games]) => !coreItems.includes(itemId) &&
         games >= 80 && games <= build.games && styleForItem(bundle.items[itemId], itemConstraints[itemId], bundle.heroes[heroId]?.damageType) === style)
         .slice(0, 8).map(([itemId, games]) => ({ itemId, games }))
@@ -243,7 +243,7 @@ function styleForItem(
   damageType?: string
 ): 'AP' | 'AD_CRIT' | 'AD_ONHIT' | 'AD_CASTER' | 'TANK' | 'SUPPORT' | undefined {
   if (!item || !constraint) return undefined
-  if (item.category === 'support') return 'SUPPORT'
+  if (isSupportSeedItem(item)) return 'SUPPORT'
   if (item.category === 'tank' || (constraint.hp ?? 0) >= 600 ||
       (constraint.armor ?? 0) >= 40 || (constraint.mr ?? 0) >= 40) return 'TANK'
   if (constraint.ap && constraint.ap > (constraint.ad ?? 0) * 1.2) return 'AP'
@@ -254,7 +254,8 @@ function styleForItem(
   return damageType === 'AP' ? 'AP' : damageType === 'TANK' ? 'TANK' : 'AD_CRIT'
 }
 
-function inferBuildStyle(itemIds: string[], constraints: Record<string, ItemConstraint>, damageType?: string): 'AP' | 'AD_CRIT' | 'AD_ONHIT' | 'AD_CASTER' | 'TANK' | 'SUPPORT' {
+function inferBuildStyle(itemIds: string[], items: SeedBundle['items'], constraints: Record<string, ItemConstraint>, damageType?: string): 'AP' | 'AD_CRIT' | 'AD_ONHIT' | 'AD_CASTER' | 'TANK' | 'SUPPORT' {
+  if (itemIds.filter(id => isSupportSeedItem(items[id])).length >= 2) return 'SUPPORT'
   let ap = 0; let ad = 0; let onhit = 0; let tank = 0
   for (const id of itemIds) {
     const item = constraints[id]
@@ -269,4 +270,10 @@ function inferBuildStyle(itemIds: string[], constraints: Record<string, ItemCons
   if (ad > ap * 1.2) return itemIds.some(id => constraints[id]?.hasCrit) ? 'AD_CRIT' : 'AD_CASTER'
   return damageType === 'AP' ? 'AP' : damageType === 'TANK' ? 'TANK'
     : damageType === 'AD' ? 'AD_CRIT' : 'AD_CASTER'
+}
+
+function isSupportSeedItem(item: SeedBundle['items'][string] | undefined): boolean {
+  return Boolean(item && (item.category === 'support' ||
+    ['6617','3107','3504','6620','6621','4005','6616','3222','3190','2065','2526','2530','124011'].includes(item.id) ||
+    /耳语头环|歌之权冠|圣洁珠光|治疗和护盾强度/.test(`${item.name} ${item.brief} ${item.fullDesc}`)))
 }

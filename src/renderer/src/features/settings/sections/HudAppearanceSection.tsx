@@ -85,19 +85,6 @@ export const HudAppearanceSection: React.FC<HudAppearanceSectionProps> = ({
           </div>
 
           <div className="flex items-center justify-between gap-3 flex-wrap">
-            <span className="text-xs font-medium">海克斯评分偏好（爽局标签为机制提示）</span>
-            <ToggleGroup value={[prefs.augmentPreferenceMode ?? 'balanced']} onValueChange={(values) => {
-              const mode = values[0]
-              if (mode === 'balanced' || mode === 'fun' || mode === 'winrate') onPatchPref({ augmentPreferenceMode: mode })
-            }}>
-              <ToggleGroupItem value="balanced">综合</ToggleGroupItem>
-              <ToggleGroupItem value="fun">爽局</ToggleGroupItem>
-              <ToggleGroupItem value="winrate">胜率</ToggleGroupItem>
-            </ToggleGroup>
-          </div>
-          <Separator />
-
-          <div className="flex items-center justify-between gap-3 flex-wrap">
             <div>
               <div className="text-xs font-medium text-foreground">背景不透明度档位</div>
               <p className="text-2xs text-muted-foreground">

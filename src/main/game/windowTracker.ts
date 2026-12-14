@@ -1,4 +1,5 @@
 import type { WindowBoundsRect } from '@shared/types'
+import { win32 } from 'node:path'
 import { logDiag } from '../logger/diagLogger'
 import {
   getWin32,
@@ -9,6 +10,7 @@ import {
   TOKEN_ELEVATION_CLASS,
   TOKEN_QUERY
 } from './win32Native'
+import type { Win32Bindings } from './win32Native'
 
 export interface TrackedLeagueWindow {
   kind: 'game' | 'client'
@@ -75,6 +77,26 @@ export function stopLeagueWindowTracker(): void {
   // No external daemon process to kill anymore — 0 MB background footprint!
 }
 
+export function findMainLeagueClientWindow(api: Win32Bindings): unknown {
+  let previous: unknown = null, fallback: unknown = null
+  const seen = new Set<bigint>()
+  for (let i = 0; i < 256; i++) {
+    const hwnd = api.FindWindowExW(null, previous, 'RCLIENT', null)
+    const address = hwndAddr(hwnd)
+    if (!address || seen.has(address)) break
+    seen.add(address)
+    previous = hwnd
+    const pid: [number] = [0]
+    api.GetWindowThreadProcessId(hwnd, pid)
+    if (pid[0] <= 0) continue
+    fallback ??= hwnd
+    const rect = { left: 0, top: 0, right: 0, bottom: 0 }
+    if (api.IsWindowVisible(hwnd) && !api.IsIconic(hwnd) && api.GetClientRect(hwnd, rect) &&
+        rect.right - rect.left >= 640 && rect.bottom - rect.top >= 360) return hwnd
+  }
+  return fallback
+}
+
 /**
  * Re-asserts HWND_TOPMOST without activating or stealing input focus from League of Legends.
  */
@@ -100,7 +122,7 @@ export function getActiveLeagueWindow(): TrackedLeagueWindow | null {
 
   try {
     const gameHwnd = api.FindWindowW('RiotWindowClass', null)
-    const clientHwnd = api.FindWindowW('RCLIENT', null)
+    const clientHwnd = findMainLeagueClientWindow(api)
     const gameAddr = hwndAddr(gameHwnd)
     const clientAddr = hwndAddr(clientHwnd)
 
@@ -156,7 +178,7 @@ export function getActiveLeagueWindow(): TrackedLeagueWindow | null {
         isForeground = true
       } else if (fgPid > 0) {
         const exePath = queryExePathByPid(api, fgPid)
-        const exeBase = exePath.split(/[\\/]/).pop()?.toLowerCase() || ''
+        const exeBase = win32.basename(exePath).toLowerCase()
         if (/^[a-z0-9_.-]{1,80}\.exe$/i.test(exeBase)) foregroundExeName = exeBase
         if (LEAGUE_OR_APP_EXE_NAMES.has(exeBase) || TRANSIENT_OVERLAY_EXE_NAMES.has(exeBase)) {
           isForeground = true
@@ -183,7 +205,7 @@ export function findLeagueClientUxProcessInfo(): LeagueClientProcessInfo | null 
   if (!api) return null
 
   try {
-    const clientHwnd = api.FindWindowW('RCLIENT', null)
+    const clientHwnd = findMainLeagueClientWindow(api)
     if (hwndAddr(clientHwnd) === 0n) return null
 
     const pidOut: [number] = [0]
@@ -240,7 +262,7 @@ export function checkWindowsElevationParity(): {
 
     if (cachedSelfElevated) return { isSelfElevated: true, leagueElevatedMismatch: false }
 
-    const targetHwnd = api.FindWindowW('RiotWindowClass', null) || api.FindWindowW('RCLIENT', null)
+    const targetHwnd = api.FindWindowW('RiotWindowClass', null) || findMainLeagueClientWindow(api)
     if (hwndAddr(targetHwnd) === 0n) return { isSelfElevated: false, leagueElevatedMismatch: false }
 
     const pidOut: [number] = [0]

@@ -30,11 +30,8 @@ Renderer Features (features/*)
 
 ## 2. 文件粒度与组件封装规范（Modularity & Granularity）
 
-### 2.1 硬性代码行数预算（CI 强门禁阻断）
-任何功能迭代不得堆砌巨型单文件（God Component / God Service）：
-- **应用顶层入口文件**（`src/main/index.ts`、`src/renderer/src/App.tsx`）：**硬上限 `≤ 220` 行**
-- **原子基础 UI 组件**（`src/renderer/src/components/ui/*.tsx`）：**硬上限 `≤ 180` 行**
-- **所有业务组件、Hook 与主进程模块**（`src/**/*.{ts,tsx}`）：**预警线 `350` 行，硬上限 `≤ 450` 行**（超出硬上限时 `pnpm check:arch` 直接返回非零退出码阻断提交与发版）
+### 2.1 按职责划分与可读性优先
+模块按单一职责与可读性自然拆分，不设机械行数硬上限。严禁为了凑行数挤压多条语句到同一行，也不要过度切碎高内聚代码；应根据领域边界、复用关系和理解成本决定模块粒度。
 
 ### 2.2 React 组件封装四准则
 1. **单一职责（One File, One Primary Export）**：
@@ -94,7 +91,7 @@ HexBuddy 仅交付 Windows（`win32`）安装包与便携版，因此**本地提
 
 1. **提交前本地强制门禁（`pnpm check:win` + `.githooks/pre-commit`）**：
    - 仓库自带 `.githooks/pre-commit`（`pnpm install` 或 `pnpm prepare:hooks` 会自动配置 `core.hooksPath=.githooks`），每次 `git commit` 前强制执行 `pnpm check:win`，**禁止 `--no-verify` 跳过**：
-     1. **`pnpm check:arch`**：校验全仓与独立服务端文件行数上限、分层与隔离合规性（禁止硬编码 `/` 路径边界，须通过 `path.win32` 回归测试）、HUD Portal 禁令与零 `any` 规范。
+     1. **`pnpm check:arch`**：校验分层与隔离合规性（禁止硬编码 `/` 路径边界，须通过 `path.win32` 回归测试）、HUD Portal 禁令与全仓零显式 `any` 规范。
      2. **`pnpm typecheck`**：Node 主进程与 Web 渲染进程双 `tsconfig` 严格类型检查。
      3. **`pnpm test:win`**（`HEXBUDDY_TARGET_PLATFORM=win32`）：在 `process.platform === 'win32'` 模拟环境下运行全量 `vitest` 单元测试，确保在 macOS/Linux 上提交前即可拦截 Windows 专属分支与 Mock 遗漏。
      4. **`pnpm build`**：`electron-vite` 主进程、Preload 与渲染层生产打包验证。

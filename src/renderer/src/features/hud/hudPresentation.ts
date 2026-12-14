@@ -31,10 +31,9 @@ export function hudSessionReducer(state: HudSessionState, action: HudSessionActi
   if (action.type === 'set-drawer') {
     return { ...state, drawerPreference: action.expanded ? 'expanded' : 'collapsed' }
   }
-  const respawned = state.gameState?.isDead && !action.state.isDead
   return {
     gameState: action.state,
-    drawerPreference: (respawned || hasActiveAugmentOffer(action.state)) && state.drawerPreference === 'expanded'
+    drawerPreference: hasActiveAugmentOffer(action.state) && state.drawerPreference === 'expanded'
       ? 'auto' : state.drawerPreference
   }
 }

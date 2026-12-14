@@ -6,7 +6,9 @@ import { buildItemFeatureIndex, type ItemFeature, type ItemFeatureVector } from 
 import { itemFitsStyle } from '../data/boundItemSelection'
 import { canRecommendItem, completedItemIds } from './itemConstraints'
 import { hasConfidentHeroItem, heroItemScore } from './heroItemPool'
+import { augmentEffect } from './augmentItemRules'
 import { CLOSE_COMBAT_RANGED_IDS } from './teamCompAnalyzer'
+import { cnRate } from '../data/cnPriorCalibration'
 
 export interface UtilityWeights { hero: number; augment: number; matchup: number; ally: number; slot: number }
 export interface ScoredItem { itemId: string; score: number; weights: UtilityWeights; sourceTag: DynamicBuildStep['sourceTag']; reason: string }
@@ -18,6 +20,7 @@ export interface DynamicScorerInput {
   candidateIds: readonly string[]
   requiredIds?: readonly string[]
   preferredIds?: readonly string[]
+  preferredAugmentItems?: readonly { itemId: string; augmentId: string }[]
   contextualIds?: readonly string[]
   priorityIds?: readonly string[]
   baselineIds?: readonly string[]
@@ -44,29 +47,81 @@ function heroWeight(bundle: SeedBundle, heroId: string, id: string, coreIds: rea
   const item = bundle.items[id]
   if (!item) return 0
   const observed = (bundle.heroItems[heroId] ?? []).some(row => row[0] === id)
-  return clamp(heroItemScore(bundle, heroId, id) * 30 + (coreIds.includes(id) ? 10 : 0) +
-    (id === baselineId ? 6 : 0) + (observed ? 3 : 0), 0, 30)
+  const firstItemShare = baselineId
+    ? ((bundle.heroItems[heroId] ?? []).find(row => row[0] === id)?.[1] ?? 0) /
+      Math.max(1, bundle.heroes[heroId]?.games ?? 1)
+    : 0
+  const firstItemBonus = baselineId ? Math.min(6, firstItemShare * 8) : 0
+  const baselineBonus = id === baselineId ? 14 : 0
+  const coreBonus = coreIds.includes(id) ? 10 : 0
+  const observedBonus = observed ? 3 : 0
+  return clamp(
+    heroItemScore(bundle, heroId, id) * 30 + coreBonus + baselineBonus + observedBonus + firstItemBonus,
+    0,
+    baselineId ? 48 : 30
+  )
+}
+
+/** Mild role preferences never override a hero's measured core pool. */
+function casterRoleWeight(input: DynamicScorerInput, id: string, f: ItemFeatureVector): number {
+  const hero = input.context.myHero
+  if (input.style !== 'AD_CASTER' || !hero) return 0
+  const common = hasConfidentHeroItem(input.bundle, hero.id, id)
+  if (hero.roles.includes('assassin') && !hero.roles.includes('fighter')) {
+    return f.lethality * 2 - (!common && f.health > 0 && f.lethality === 0 ? 2 : 0)
+  }
+  return hero.roles.includes('fighter') && !common && f.lethality > 0 && f.health === 0 ? -4 : 0
 }
 
 function augmentWeight(input: DynamicScorerInput, id: string, features: ItemFeatureVector,
-  saturation: ItemFeatureVector, mechanics: AugmentMechanicsIndex): number {
-  let raw = 0
-  for (const augmentId of input.state.pickedAugmentIds) {
+  saturation: ItemFeatureVector, mechanics: AugmentMechanicsIndex): { score: number; topAugmentId?: string } {
+  const heroId = input.context.myHero?.id ?? input.state.myHeroId ?? ''
+  const preferredAugmentIds = [...new Set(
+    input.preferredAugmentItems?.filter(row => row.itemId === id).map(row => row.augmentId) ?? []
+  )]
+  const preferredAugmentSet = new Set(preferredAugmentIds)
+  const hasMappedPreference = preferredAugmentIds.length > 0
+  const fallbackPreference = input.preferredIds?.includes(id) && !hasMappedPreference
+  const augmentIds = [...new Set([...input.state.pickedAugmentIds, ...preferredAugmentIds])]
+  const contributions = augmentIds.map(augmentId => {
     const vector = mechanics[augmentId]
-    if (!vector || AUGMENT_MECHANICS.every(key => vector[key] === 0)) continue
-    for (const mechanic of AUGMENT_MECHANICS) for (const [feature, coefficient] of Object.entries(LINKS[mechanic] ?? {})) {
-      raw += vector[mechanic] * (features[feature as ItemFeature] ?? 0) * (coefficient ?? 0) *
-        Math.max(0.3, 1 - saturation[feature as ItemFeature] * 0.55)
+    let raw = 0
+    if (vector) for (const mechanic of AUGMENT_MECHANICS) {
+      for (const [feature, coefficient] of Object.entries(LINKS[mechanic] ?? {})) {
+        raw += vector[mechanic] * (features[feature as ItemFeature] ?? 0) * (coefficient ?? 0) *
+          Math.max(0.3, 1 - saturation[feature as ItemFeature] * 0.55)
+      }
+    }
+    const effect = augmentEffect(input.bundle, augmentId)
+    const required = [...effect.requiredItems ?? [], ...effect.anyOfItems ?? []].includes(id)
+    const empirical = (input.bundle.heroAugmentItems[heroId]?.[augmentId] ?? [])
+      .filter(row => row[0] === id && row[2] >= 20)
+      .reduce((best, row) => Math.max(best, 14 * row[2] / (row[2] + 80) * clamp((cnRate(input.bundle,
+        `augment-item:${heroId}:${augmentId}:${id}`, row[3] / row[2]) -
+        (input.bundle.heroes[heroId]?.smoothedWinRate ?? 0.5)) * 7, 0, 1)), 0)
+    const preferred = preferredAugmentSet.has(augmentId) ? 12 : 0
+    return { augmentId, score: raw * 7 + (required ? 14 : 0) + empirical + preferred }
+  }).sort((a, b) => b.score - a.score)
+  const fallbackBonus = fallbackPreference ? 12 : 0
+  const attributed = preferredAugmentIds.length
+    ? contributions.find(row => preferredAugmentSet.has(row.augmentId))
+    : contributions.find(row => row.score > 0)
+  return {
+    score: clamp(contributions.reduce((sum, row) => sum + row.score, fallbackBonus), 0, 38),
+    topAugmentId: attributed?.augmentId
+  }
+}
+
+function augmentSaturation(input: DynamicScorerInput, mechanics: AugmentMechanicsIndex): Partial<ItemFeatureVector> {
+  const signals: Partial<ItemFeatureVector> = {}
+  for (const id of input.state.pickedAugmentIds) {
+    const meta = input.bundle.augments[id]
+    const text = `${meta?.name} ${meta?.desc}`
+    for (const [feature, pattern] of [['crit', /暴击几率/], ['haste', /技能急速/], ['health', /最大生命值/]] as const) {
+      if (pattern.test(text) && mechanics[id]) signals[feature] = Math.min(.6, (signals[feature] ?? 0) + .2)
     }
   }
-  const coreSynergy = input.preferredIds?.includes(id) ? 12 : 0
-  const heroId = input.context.myHero?.id ?? input.state.myHeroId ?? ''
-  const conditional = (input.bundle.heroAugmentItems[heroId] ?? {})
-  const empirical = input.state.pickedAugmentIds.flatMap(aid => conditional[aid] ?? [])
-    .filter(row => row[0] === id && row[2] >= 20)
-    .reduce((best, row) => Math.max(best, 14 * row[2] / (row[2] + 80) * clamp((row[3] / row[2] -
-      (input.bundle.heroes[heroId]?.smoothedWinRate ?? 0.5)) * 7, 0, 1)), 0)
-  return clamp(raw * 7 + coreSynergy + empirical, 0, 38)
+  return signals
 }
 
 function matchupWeight(input: DynamicScorerInput, f: ItemFeatureVector, id: string): number {
@@ -125,33 +180,40 @@ function slotWeight(slot: number, f: ItemFeatureVector): number {
   return clamp(f.armor * 2 + f.mr * 2 + f.health * 2 + f.activeOrProcCd * 2, -4, 10)
 }
 
-function explanation(row: UtilityWeights, input: DynamicScorerInput, id: string): Pick<ScoredItem, 'sourceTag' | 'reason'> {
+function explanation(row: UtilityWeights, input: DynamicScorerInput, id: string, topAugmentId?: string): Pick<ScoredItem, 'sourceTag' | 'reason'> {
   const { threatRadar: radar } = input.context
-  if (id === '6695' && input.contextualIds?.includes(id) && input.context.enemyShieldThreat >= 2 &&
-      input.context.team.allyAntiShieldNames.length === 0) {
+  if (
+    id === '6695' &&
+    input.contextualIds?.includes(id) &&
+    input.context.enemyShieldThreat >= 2 &&
+    input.context.team.allyAntiShieldNames.length === 0
+  ) {
     return { sourceTag: '打坦穿透', reason: '敌方护盾较多，优先破盾' }
   }
   if (id === '3143' && input.contextualIds?.includes(id) && input.context.enemyCritThreats >= 2) {
     return { sourceTag: '防秒抗性', reason: '敌方暴击威胁高，优先减伤' }
   }
   if (input.requiredIds?.includes(id)) {
-    const name = input.state.pickedAugmentIds.map(aid => input.bundle.augments[aid]?.name).find(Boolean) ?? '已选海克斯'
+    const name = input.bundle.augments[topAugmentId ?? '']?.name ?? '已选海克斯'
     return { sourceTag: '海克斯变阵', reason: `【${name.slice(0, 8)}】任务装备优先` }
   }
   if (input.preferredIds?.includes(id)) {
-    const name = input.state.pickedAugmentIds.map(aid => input.bundle.augments[aid]?.name).find(Boolean) ?? '已选海克斯'
+    const name = input.bundle.augments[topAugmentId ?? '']?.name ?? '已选海克斯'
     return { sourceTag: '海克斯变阵', reason: `【${name.slice(0, 8)}】机制协同` }
   }
   if (row.augment >= Math.max(row.matchup, row.ally, row.hero, row.slot) && row.augment > 0) {
-    const name = input.state.pickedAugmentIds.map(aid => input.bundle.augments[aid]?.name).find(Boolean) ?? '已选海克斯'
+    const name = input.bundle.augments[topAugmentId ?? '']?.name ?? '已选海克斯'
     return { sourceTag: '海克斯变阵', reason: `【${name.slice(0, 8)}】机制适配` }
   }
   if (row.matchup >= Math.max(row.hero, row.augment, row.ally, row.slot) && row.matchup > 0) {
     if (radar.enemyHealThreat >= 2 && input.context.team.allyAntiHealNames.length === 0 && input.bundle.itemConstraints?.[id]?.hasAntiHeal) {
       return { sourceTag: '重伤克制', reason: `敌方强回复，补重伤` }
     }
-    if (styleIsAd(input.style) && input.context.enemyShieldThreat >= 2 &&
-        /护盾.{0,8}(?:降低|削减|摧毁|穿透)|(?:降低|削减|摧毁|穿透).{0,8}护盾/.test(input.bundle.items[id]?.fullDesc ?? '')) {
+    if (
+      styleIsAd(input.style) &&
+      input.context.enemyShieldThreat >= 2 &&
+      /护盾.{0,8}(?:降低|削减|摧毁|穿透)|(?:降低|削减|摧毁|穿透).{0,8}护盾/.test(input.bundle.items[id]?.fullDesc ?? '')
+    ) {
       return { sourceTag: '打坦穿透', reason: '敌方护盾较多，优先破盾' }
     }
     if (radar.enemyTankCount >= 2) return { sourceTag: '打坦穿透', reason: '敌方前排较多，补穿透' }
@@ -166,6 +228,7 @@ export function scoreDynamicItemPool(input: DynamicScorerInput): ScoredItem[] {
   const heroId = context.myHero?.id ?? state.myHeroId ?? ''
   const features = buildItemFeatureIndex(bundle)
   const mechanics = buildAugmentMechanicsIndex(bundle.augments)
+  const granted = augmentSaturation(input, mechanics)
   const required = input.requiredIds ?? []
   const owned = completedItemIds(bundle, state.currentItemIds)
   const used = [...state.currentItemIds]
@@ -177,7 +240,8 @@ export function scoreDynamicItemPool(input: DynamicScorerInput): ScoredItem[] {
       if (!bundle.items[id] || used.includes(id) || !canRecommendItem(bundle, state, id, results.map(row => row.itemId))) return false
       const vector = features[id]
       const lateMultiplier = vector.multiplierCap >= 0.85 || vector.armorPenPct >= 0.85 || vector.magicPenPct >= 0.85
-      const hasCoreAugmentOverride = input.requiredIds?.includes(id) || input.preferredIds?.includes(id)
+      const hasCoreAugmentOverride = input.requiredIds?.includes(id) || input.preferredIds?.includes(id) ||
+        input.baselineIds?.[0] === id
       if (slot === 0 && owned.length < 2 && lateMultiplier && !hasCoreAugmentOverride) return false
       const styleOverride = required.includes(id) || input.preferredIds?.includes(id) ||
         input.contextualIds?.includes(id) || input.priorityIds?.includes(id) || context.route.itemIds.includes(id)
@@ -188,19 +252,26 @@ export function scoreDynamicItemPool(input: DynamicScorerInput): ScoredItem[] {
     const ranked = legal.map(id => {
       const vector = features[id]
       const saturation = Object.fromEntries(Object.keys(vector).map(key => [key,
-        Math.max(0, ...used.map(old => features[old]?.[key as ItemFeature] ?? 0))])) as ItemFeatureVector
+        Math.min(1.6, (granted[key as ItemFeature] ?? 0) + Math.max(0, ...used.map(old => features[old]?.[key as ItemFeature] ?? 0)))])) as ItemFeatureVector
+      const augment = augmentWeight(input, id, vector, saturation, mechanics)
       const weights: UtilityWeights = {
-        hero: heroWeight(bundle, heroId, id, [...new Set([...context.route.itemIds, ...input.baselineIds ?? []])],
-          index === 0 && owned.length === 0 ? input.baselineIds?.[0] : undefined) - (itemFitsStyle(bundle, id, style, true) ? 0 : 4),
-        augment: augmentWeight(input, id, vector, saturation, mechanics),
-        matchup: matchupWeight(input, vector, id) + (input.priorityIds?.includes(id) ? 6 : 0),
+        hero: heroWeight(
+          bundle,
+          heroId,
+          id,
+          [...new Set([...context.route.itemIds, ...input.baselineIds ?? []])],
+          index === 0 && owned.length === 0 ? input.baselineIds?.[0] : undefined
+        ) - (itemFitsStyle(bundle, id, style, true) ? 0 : 4) + casterRoleWeight(input, id, vector),
+        augment: augment.score,
+        matchup: matchupWeight(input, vector, id) +
+          (input.priorityIds?.includes(id) ? 6 : 0),
         ally: allyWeight(input, vector), slot: slotWeight(slot, vector)
       }
-      return { id, weights, score: Object.values(weights).reduce((sum, value) => sum + value, 0) }
+      return { id, weights, topAugmentId: augment.topAugmentId, score: Object.values(weights).reduce((sum, value) => sum + value, 0) }
     }).sort((a, b) => b.score - a.score || a.id.localeCompare(b.id))
     const chosen = requiredId ? ranked.find(row => row.id === requiredId)! : ranked[0]
     used.push(chosen.id)
-    const reason = explanation(chosen.weights, input, chosen.id)
+    const reason = explanation(chosen.weights, input, chosen.id, chosen.topAugmentId)
     results.push({ itemId: chosen.id, score: Math.round(chosen.score * 100) / 100, weights: chosen.weights, ...reason })
   }
   return results

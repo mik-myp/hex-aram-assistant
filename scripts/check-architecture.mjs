@@ -35,12 +35,6 @@ export function isRelativeImportIntoPrefix(
 const ROOT_DIR = process.cwd()
 const SRC_DIR = resolve(ROOT_DIR, 'src')
 
-const ENTRY_FILES = new Set(['src/main/index.ts', 'src/renderer/src/App.tsx'])
-const ENTRY_MAX_LINES = 220
-const UI_PRIMITIVE_MAX_LINES = 180
-const MODULE_WARN_LINES = 350
-const MODULE_MAX_LINES = 450
-
 async function collectSourceFiles(dir) {
   const entries = await readdir(dir, { withFileTypes: true })
   const files = []
@@ -96,38 +90,16 @@ function inspectAst(relPath, raw) {
 export async function runArchitectureCheck() {
   const files = await collectSourceFiles(SRC_DIR)
   const errors = []
-  const warnings = []
 
   for (const absPath of files) {
     const relPath = relative(ROOT_DIR, absPath).replace(/\\/g, '/')
     const raw = await readFile(absPath, 'utf-8')
-    const lineCount = raw.split(/\r?\n/).length
-
-    // 1. File Line Budget Enforcement
-    if (ENTRY_FILES.has(relPath)) {
-      if (lineCount > ENTRY_MAX_LINES) {
-        errors.push(`[行数超限] 入口文件 ${relPath} 当前 ${lineCount} 行（上限 ${ENTRY_MAX_LINES} 行）`)
-      }
-    } else if (relPath.startsWith('src/renderer/src/components/ui/')) {
-      if (lineCount > UI_PRIMITIVE_MAX_LINES) {
-        errors.push(`[行数超限] 原子 UI 组件 ${relPath} 当前 ${lineCount} 行（上限 ${UI_PRIMITIVE_MAX_LINES} 行）`)
-      }
-    } else {
-      if (lineCount > MODULE_MAX_LINES) {
-        errors.push(`[行数超限] 模块 ${relPath} 当前 ${lineCount} 行（硬上限 ${MODULE_MAX_LINES} 行，请按领域职责拆分）`)
-      } else if (lineCount > MODULE_WARN_LINES) {
-        warnings.push(`[行数预警] 模块 ${relPath} 当前 ${lineCount} 行（建议控制在 ${MODULE_WARN_LINES} 行以内）`)
-      }
-    }
 
     const { hasExplicitAny, accessesHexbuddyGlobal, specifiers } = inspectAst(relPath, raw)
 
     if (specifiers.some(s => s.includes('server/cn-stats') ||
       isRelativeImportIntoPrefix(absPath, s, ROOT_DIR, 'server/'))) {
       errors.push(`[服务隔离违规] ${relPath} 禁止导入独立服务端`)
-    }
-    if (relPath.endsWith('/CnStatsPrivacySection.tsx') && lineCount > 150) {
-      errors.push(`[行数超限] 隐私组件 ${relPath} 必须 ≤ 150 行`)
     }
 
     // 2. Zero Explicit `any` Enforcement (AST-backed)
@@ -165,15 +137,10 @@ export async function runArchitectureCheck() {
     const raw = await readFile(absPath, 'utf-8')
     const { hasExplicitAny, specifiers } = inspectAst(relPath, raw)
     if (hasExplicitAny) errors.push(`[类型违规] ${relPath} 检测到显式 any`)
-    if (raw.split(/\r?\n/).length > MODULE_MAX_LINES) errors.push(`[行数超限] ${relPath} 必须 ≤ ${MODULE_MAX_LINES} 行`)
     if (specifiers.some(s => /^(electron|@shared|@renderer|@\/)/.test(s) ||
       !isRelativeImportWithinDir(absPath, s, serverRoot))) {
       errors.push(`[服务隔离违规] ${relPath} 只能引用独立服务端内部模块`)
     }
-  }
-
-  for (const w of warnings) {
-    console.warn(`⚠️  ${w}`)
   }
 
   if (errors.length > 0) {
@@ -185,7 +152,7 @@ export async function runArchitectureCheck() {
   }
 
   console.log(
-    `✓ 架构与代码规范门禁通过（已扫描 ${files.length + serverFiles.length} 个源码文件 · 单文件全部 ≤ ${MODULE_MAX_LINES} 行 · 0 分层违规 · 0 any）`
+    `✓ 架构与代码规范门禁通过（已扫描 ${files.length + serverFiles.length} 个源码文件 · 0 分层违规 · 0 显式 any）`
   )
 }
 

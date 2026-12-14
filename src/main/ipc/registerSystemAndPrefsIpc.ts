@@ -10,6 +10,7 @@ import {
 } from '@shared/configSchema'
 import type { AppSettings, HudCaptureMaskRect, UserPreferences, WindowBoundsRect } from '@shared/types'
 import { triggerManualHudOcr } from '../game/visionLoop'
+import { applyLeagueBorderlessMode, detectLeagueDisplayMode } from '../game/gameDisplayConfig'
 import { checkWindowsElevationParity, relaunchAsWindowsAdmin } from '../game/windowTracker'
 import { readLocalMatchHistory } from '../data/matchHistoryStore'
 import { buildDiagnosticSummary, getLogDirPath, logDiag } from '../logger/diagLogger'
@@ -206,17 +207,30 @@ export function registerSystemAndPrefsIpc(): void {
     if (typeof text === 'string' && text) return clipboard.writeText(text)
   })
 
+  ipcMain.handle('system:get-game-display-mode', () => detectLeagueDisplayMode())
+  ipcMain.handle('system:apply-borderless', event => {
+    if (!runtime.mainWindow || event.sender !== runtime.mainWindow.webContents) {
+      return { ok: false, message: '请在主界面主动确认设置' }
+    }
+    const inMatch = () => runtime.latestLive?.inGame === true || runtime.gameState.connectionMode === 'live-in-game'
+    return applyLeagueBorderlessMode(inMatch(), inMatch)
+  })
+
   ipcMain.handle('system:get-diagnostics', async () => {
     const elev = checkWindowsElevationParity()
     const meta = syncService.getMeta()
     const historyCount = (await readLocalMatchHistory()).length
+    const display = await detectLeagueDisplayMode()
+    if (runtime.mainWindow && !runtime.mainWindow.isDestroyed()) {
+      runtime.mainWindow.webContents.send('system:game-display-mode-updated', display)
+    }
     const trackedStr = runtime.lastTrackedDipBounds
       ? `${runtime.gameState.targetWindowKind || 'game'} ${runtime.lastTrackedDipBounds.width}x${runtime.lastTrackedDipBounds.height} @(${runtime.lastTrackedDipBounds.x},${runtime.lastTrackedDipBounds.y})`
       : '未锁定游戏窗口'
     return buildDiagnosticSummary({
       isSelfElevated: elev.isSelfElevated,
       leagueElevatedMismatch: elev.leagueElevatedMismatch,
-      exclusiveFullscreenSuspected: isExclusiveFullscreenSuspected(),
+      exclusiveFullscreenSuspected: display.isExclusiveFullscreen || isExclusiveFullscreenSuspected(),
       localMatchesRecorded: historyCount,
       connectionMode: runtime.gameState.connectionMode,
       trackedWindowSummary: trackedStr,

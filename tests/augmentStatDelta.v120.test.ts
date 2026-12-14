@@ -101,10 +101,21 @@ describe('Phase 5 conservative Live Client panel fingerprints', () => {
     const { state, tracker } = offer()
     state.liveStats!.stats.abilityPower = 60
     expect(inferredPick(seed, state, tracker, now)).toMatchObject({ augmentId: '1097', source: 'api-verified' })
-    expect(inferredPick(seed, { ...state, currentLevel: 8 }, tracker, now)).toBeNull()
+    expect(inferredPick(seed, { ...state, currentLevel: 8 }, tracker, now)?.augmentId).toBe('1097')
+    expect(inferredPick(seed, { ...state, currentLevel: 9 }, tracker, now)).toBeNull()
     expect(inferredPick(seed, { ...state, currentItemIds: ['1058'] }, tracker, now)).toBeNull()
     expect(inferredPick(seed, state, { ...tracker, dismissedAt: now - 6001 }, now)).toBeNull()
     expect(inferredPick(seed, { ...state, suppressedInferredAugmentIds: ['1097'] }, tracker, now)).toBeNull()
+  })
+
+  it('matches +25% crit at exactly one level gained while ignoring natural growth stats', () => {
+    const { state, tracker } = offer()
+    const bundle = description('获得25%暴击几率。')
+    state.currentLevel++
+    Object.assign(state.liveStats!.stats, { critChance: 25, maxHealth: 1100, attackDamage: 110, armor: 35 })
+    expect(inferredPick(bundle, state, tracker, now)).toMatchObject({ augmentId: '1007', source: 'api-verified' })
+    state.liveStats!.stats.critChance = 0
+    expect(inferredPick(bundle, state, tracker, now)).toBeNull()
   })
 
   it('does not boost single-card residual confidence for tiny 0..100 crit fluctuations', () => {

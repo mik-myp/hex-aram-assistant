@@ -22,7 +22,7 @@ export function computeLocalTacticalAdvice(
   bundle: SeedBundle,
   state: GameLiveState,
   selectedHeroId: string | null,
-  prefs?: Pick<UserPreferences, 'favoriteAugmentIds' | 'blacklistedAugmentIds' | 'augmentPreferenceMode'>
+  prefs?: Pick<UserPreferences, 'favoriteAugmentIds' | 'blacklistedAugmentIds'>
 ): TacticalAdvice {
   const heroId = selectedHeroId || state.myHeroId || Object.keys(bundle.heroes)[0]
   const guide = buildHeroDetailGuide(bundle, heroId)
@@ -43,7 +43,7 @@ export function computeLocalTacticalAdvice(
 
   const { recommendedShoe, dynamicBuildPlan, immediateNextItem, fountainShopping, counterItemIds } = planDynamicItems(bundle, state, guide, ctx)
 
-  const scoringOptions = { augmentPreferenceMode: prefs?.augmentPreferenceMode,
+  const scoringOptions = {
     favoriteAugmentIds: prefs?.favoriteAugmentIds,
     blacklistedAugmentIds: prefs?.blacklistedAugmentIds }
   const rawSituationalCandidates = evaluateSituationalAugments(
@@ -67,8 +67,7 @@ export function computeLocalTacticalAdvice(
     bundle,
     state.pickedAugmentIds,
     rawSituationalCandidates,
-    referenceCandidates,
-    prefs?.augmentPreferenceMode
+    referenceCandidates
   )
 
   const headline = activeArchetype
@@ -95,7 +94,6 @@ export function computeLocalTacticalAdvice(
   const anvilFocus = computeStatAnvilFocus(ctx, { bundle, state, pendingItems: dynamicBuildPlan })
 
   return {
-    augmentPreferenceMode: prefs?.augmentPreferenceMode ?? 'balanced',
     route,
     shopping,
     headline,

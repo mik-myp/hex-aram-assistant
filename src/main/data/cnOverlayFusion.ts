@@ -1,9 +1,12 @@
 import type { CnCountRow, CnStatsOverlay } from '@shared/cnStatsTypes'
 import { parseCnStatsOverlay } from '@shared/cnStatsSchema'
 import type { SeedBundle } from '@shared/types'
-import { smoothWinRate } from './synergyEngine'
 import { allowCnFallback, cnFusionPolicy, currentPairCounts, type CnFusionPolicy } from './cnOverlayPolicy'
+import { CN_PRIOR_CAP } from './cnOverlayPolicy'
+import { fuseWithPriorCap } from './cnPriorCalibration'
+import { mergeCnStyleItems } from './cnStyleFusion'
 export { isAdjacentMinorPatch } from './cnOverlayPolicy'
+export { fuseWithPriorCap } from './cnPriorCalibration'
 
 export const CN_SAMPLE_WEIGHT = 2
 const MAX = Number.MAX_SAFE_INTEGER
@@ -17,11 +20,13 @@ export function fuseCnCounts(baseGames: number, baseWins: number, games: number,
 }
 
 function mergeRows(base: CnCountRow[], cn: CnCountRow[], valid: (id: string) => boolean,
-  weight = CN_SAMPLE_WEIGHT): CnCountRow[] {
+  weight = CN_SAMPLE_WEIGHT, rates?: Record<string, number>, prefix = ''): CnCountRow[] {
   const rows = new Map(base.map(row => [row[0], row] as const))
   for (const [id, games, wins] of cn) {
     if (!valid(id) || games <= 0) continue
     const prior = rows.get(id)
+    if (rates) rates[`${prefix}:${id}`] = fuseWithPriorCap(prior?.[1] ?? 0, prior?.[2] ?? 0,
+      games, wins, CN_PRIOR_CAP, weight).smoothedWinRate
     rows.set(id, [id, ...fuseCnCounts(prior?.[1] ?? 0, prior?.[2] ?? 0, games, wins, weight)])
   }
   return [...rows.values()]
@@ -52,6 +57,8 @@ function mergeHighDimensions(base: SeedBundle, next: SeedBundle, overlay: CnStat
       const target = (next.heroAugmentItems[heroId] ??= {})[augmentId] ??= []
       const index = target.findIndex(row => row[0] === itemId), old = target[index]
       const [total, won] = fuseCnCounts(old?.[2] ?? 0, old?.[3] ?? 0, games, wins, policy.weight)
+      next.cnCalibratedWinRates![`augment-item:${heroId}:${augmentId}:${itemId}`] =
+        fuseWithPriorCap(old?.[2] ?? 0, old?.[3] ?? 0, games, wins, CN_PRIOR_CAP, policy.weight).smoothedWinRate
       const merged: typeof target[number] = [itemId, old?.[1] ?? base.items[itemId].name, total, won,
         { ...old?.[4], lowSample: old?.[4]?.lowSample === true || total < 80 }]
       if (index >= 0) target[index] = merged
@@ -69,7 +76,8 @@ function mergeHighDimensions(base: SeedBundle, next: SeedBundle, overlay: CnStat
       })
     if (!rows.length) continue
     const stages = next.heroAugmentStages![heroId] ??= {}
-    stages[stage] = mergeRows(stages[stage] ?? [], rows, hasAugment, policy.weight)
+    stages[stage] = mergeRows(stages[stage] ?? [], rows, hasAugment, policy.weight,
+      next.cnCalibratedWinRates, `stage:${heroId}:${stage}`)
     next.componentSources![`cn-stage:${heroId}:${stage}`] = provenance
     changed = true
   }
@@ -82,6 +90,8 @@ function mergeHighDimensions(base: SeedBundle, next: SeedBundle, overlay: CnStat
     if (seen.has(key)) continue
     seen.add(key)
     const [games, wins] = fuseCnCounts(old?.games ?? 0, old?.wins ?? 0, row.games, row.wins, policy.weight)
+    next.cnCalibratedWinRates![`pair:${heroId}:${key}`] = fuseWithPriorCap(old?.games ?? 0, old?.wins ?? 0,
+      row.games, row.wins, CN_PRIOR_CAP, policy.weight).smoothedWinRate
     pairs.set(key, { augmentIds: [...row.augmentIds].sort(), games, wins })
     next.componentSources![`cn-pair:${heroId}:${key}`] = provenance
     changed = true
@@ -94,7 +104,8 @@ function mergeSingleOverlay(base: SeedBundle, overlay: CnStatsOverlay, policy: C
   primary: CnStatsOverlay | null): SeedBundle {
   const next: SeedBundle = { ...base, heroAugmentItems: structuredClone(base.heroAugmentItems),
     heroAugmentStages: structuredClone(base.heroAugmentStages ?? {}), heroAugmentCombos: structuredClone(base.heroAugmentCombos ?? {}),
-    componentSources: { ...base.componentSources } }
+    componentSources: { ...base.componentSources }, cnCalibratedWinRates: { ...base.cnCalibratedWinRates },
+    styleAugmentItems: structuredClone(base.styleAugmentItems ?? {}) }
   if (policy.full) Object.assign(next, { heroes: { ...base.heroes }, heroAugments: { ...base.heroAugments },
     heroItems: { ...base.heroItems }, heroSpells: { ...base.heroSpells }, coreBuilds: { ...base.coreBuilds },
     heroBuildPaths: structuredClone(base.heroBuildPaths ?? {}) })
@@ -103,7 +114,7 @@ function mergeSingleOverlay(base: SeedBundle, overlay: CnStatsOverlay, policy: C
   const provenance = `HexBuddy CN · ${overlay.patch}${transition} · weight=${policy.weight}`
   const hasAugment = (id: string) => Boolean(base.augments[id]) && !base.excludedAugmentIds?.includes(id)
   const hasItem = (id: string) => Boolean(base.items[id])
-  let highDimensionsChanged = false
+  let highDimensionsChanged = mergeCnStyleItems(base, next, overlay, provenance)
   for (const [heroId, prior] of Object.entries(base.heroes)) {
     highDimensionsChanged = mergeHighDimensions(base, next, overlay, heroId, policy, provenance, primary) || highDimensionsChanged
     if (!policy.full) continue
@@ -111,12 +122,13 @@ function mergeSingleOverlay(base: SeedBundle, overlay: CnStatsOverlay, policy: C
     const observedHero = overlay.heroes[heroId]
     if (observedHero?.[0]) {
       const [games, wins] = fuseCnCounts(prior.games, prior.wins, ...observedHero)
-      Object.assign(hero, { games, wins, winRate: wins / games, smoothedWinRate: smoothWinRate(wins, games, prior.smoothedWinRate) })
+      Object.assign(hero, { games, wins, ...fuseWithPriorCap(prior.games, prior.wins, ...observedHero, CN_PRIOR_CAP, policy.weight) })
     }
     const augments = mergeRows((base.heroAugments[heroId] ?? []).map(([id, g, w]) => [id, g, w]),
-      overlay.heroAugments[heroId] ?? [], hasAugment)
+      overlay.heroAugments[heroId] ?? [], hasAugment, policy.weight, next.cnCalibratedWinRates, `augment:${heroId}`)
     next.heroAugments[heroId] = augments.map(([id, games, wins]) => [id, games, wins, games < 1000 ? 1 : 0])
-    next.heroItems[heroId] = mergeRows(base.heroItems[heroId] ?? [], overlay.heroItems[heroId] ?? [], hasItem)
+    next.heroItems[heroId] = mergeRows(base.heroItems[heroId] ?? [], overlay.heroItems[heroId] ?? [], hasItem,
+      policy.weight, next.cnCalibratedWinRates, `item:${heroId}`)
     next.heroSpells[heroId] = mergeRows(base.heroSpells[heroId] ?? [], overlay.heroSpells[heroId] ?? [], () => true)
     const boots = (overlay.heroBoots[heroId] ?? []).filter(([id, games]) => hasItem(id) &&
       base.items[id].types.includes('Boots') && games >= 30).sort((a, b) => b[1] - a[1] || b[2] / b[1] - a[2] / a[1]).slice(0, 2)

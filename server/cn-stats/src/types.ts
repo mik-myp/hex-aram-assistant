@@ -19,6 +19,7 @@ export interface Match {
   participants: Participant[]
 }
 export type Row = [string, number, number]
+export type BuildStyle = 'AP' | 'AD_CRIT' | 'AD_ONHIT' | 'AD_CASTER' | 'TANK' | 'SUPPORT'
 export interface OverlaySummary {
   schemaVersion: 1
   patch: string
@@ -42,6 +43,7 @@ export interface Overlay {
   heroAugmentCombos: Record<string, Array<{ augmentIds: [string, string]; games: number; wins: number }>>
   heroBoots: Record<string, Row[]>
   heroAugmentItems?: Record<string, Record<string, Row[]>>
+  styleAugmentItems?: Partial<Record<BuildStyle, Record<string, Row[]>>>
   heroItems: Record<string, Row[]>
   heroSpells: Record<string, Row[]>
   coreBuilds: Record<string, Array<{ items: string[]; games: number; wins: number }>>

@@ -255,7 +255,7 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
     })
     expect(migrated.schemaVersion).toBe(CURRENT_CONFIG_SCHEMA_VERSION)
     expect(migrated.favoriteHeroIds).toEqual(['10', '54'])
-    expect(migrated.preferredRoles).toEqual(['mage'])
+    expect(migrated).not.toHaveProperty('preferredRoles')
     expect(migrated.hudScale).toBe(1.3)
     expect(migrated.hudOffsetX).toBe(-8)
     expect(migrated.hudOffsetY).toBe(8)

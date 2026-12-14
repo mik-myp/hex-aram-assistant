@@ -14,6 +14,9 @@ const LIMIT = 16 * 1024
 const uuid = (value: unknown): value is string => typeof value === 'string' &&
   /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(value)
 class HttpError extends Error { status: number; constructor(status: number) { super('Request rejected'); this.status = status } }
+function hasErrorCode(error: unknown, code: string): boolean {
+  return typeof error === 'object' && error !== null && 'code' in error && error.code === code
+}
 function json(res: ServerResponse, status: number, payload: object): void {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff' })
@@ -76,11 +79,23 @@ export function createCnStatsServer(config: Config) {
       return Boolean(match && Number(match[1] ?? 1) > 0)
     })
     let bytes: Buffer
-    try { bytes = await readFile(join(config.outDir, `${name}${useGzip ? '.gz' : ''}`)) } catch { throw new HttpError(404) }
+    const overlay = name === 'latest.json' || name.endsWith('cn-overlay.json')
+    const extended = req.headers['x-hexbuddy-stats-features'] === 'styleAugmentItems'
+    const suffix = useGzip ? '.gz' : ''
+    try {
+      bytes = await readFile(join(config.outDir, `${name}${overlay && !extended ? '.legacy' : ''}${suffix}`))
+    } catch (error) {
+      if (!overlay || extended || !hasErrorCode(error, 'ENOENT')) throw new HttpError(404)
+      try {
+        bytes = await readFile(join(config.outDir, `${name}${suffix}`))
+      } catch {
+        throw new HttpError(404)
+      }
+    }
     const etag = `"${createHash('sha256').update(bytes).digest('hex')}"`
     res.setHeader('ETag', etag)
     res.setHeader('Cache-Control', `public, max-age=${name.endsWith('summary.json') || name === 'index.json' ? 300 : 1800}`)
-    res.setHeader('Vary', 'Accept-Encoding')
+    res.setHeader('Vary', `Accept-Encoding${overlay ? ', X-HexBuddy-Stats-Features' : ''}`)
     res.setHeader('Content-Type', 'application/json; charset=utf-8')
     res.setHeader('X-Content-Type-Options', 'nosniff')
     if (useGzip) res.setHeader('Content-Encoding', 'gzip')

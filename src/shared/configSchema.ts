@@ -1,6 +1,5 @@
 import type {
   AppSettings,
-  HeroRole,
   HudDensityMode,
   OcrEngineMode,
   OverlayOpacityMode,
@@ -11,7 +10,6 @@ import { DEFAULT_CN_STATS_ENDPOINT, parseCnStatsEndpoint } from './cnStatsEndpoi
 
 export const CURRENT_CONFIG_SCHEMA_VERSION = 4
 
-const VALID_ROLES = new Set<HeroRole>(['mage', 'marksman', 'tank', 'fighter', 'assassin', 'support'])
 const VALID_OPACITY = new Set<OverlayOpacityMode>(['solid', 'glass', 'clear'])
 const VALID_DENSITY = new Set<HudDensityMode>(['detailed', 'compact'])
 const VALID_FONT_SCALE = new Set<UiFontScale>(['normal', 'comfortable', 'large'])
@@ -19,9 +17,7 @@ const VALID_OCR_MODE = new Set<OcrEngineMode>(['auto', 'tesseract'])
 
 export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   schemaVersion: CURRENT_CONFIG_SCHEMA_VERSION,
-  augmentPreferenceMode: 'balanced',
   uiFontScale: 'comfortable',
-  preferredRoles: [],
   favoriteHeroIds: [],
   favoriteAugmentIds: [],
   blacklistedAugmentIds: [],
@@ -84,16 +80,6 @@ export function hasOlderConfigSchema(raw: unknown): boolean {
 export function sanitizeUserPreferences(raw: unknown): UserPreferences {
   const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
   const hasOlderSchema = hasOlderConfigSchema(raw)
-
-  const preferredRoles = Array.isArray(src.preferredRoles)
-    ? Array.from(
-        new Set(
-          src.preferredRoles.filter(
-            (r): r is HeroRole => typeof r === 'string' && VALID_ROLES.has(r as HeroRole)
-          )
-        )
-      )
-    : [...DEFAULT_USER_PREFERENCES.preferredRoles]
 
   const favoriteHeroIds = Array.isArray(src.favoriteHeroIds)
     ? Array.from(
@@ -166,9 +152,6 @@ export function sanitizeUserPreferences(raw: unknown): UserPreferences {
   return {
     schemaVersion: CURRENT_CONFIG_SCHEMA_VERSION,
     uiFontScale,
-    augmentPreferenceMode: src.augmentPreferenceMode === 'fun' || src.augmentPreferenceMode === 'winrate'
-      ? src.augmentPreferenceMode : 'balanced',
-    preferredRoles,
     favoriteHeroIds,
     favoriteAugmentIds,
     blacklistedAugmentIds,
@@ -267,7 +250,7 @@ export function parseConfigBackupJson(jsonText: string): { prefs: UserPreference
     throw new Error('配置文件 settings 字段格式无效')
   }
   const hasEnvelope = 'prefs' in parsed || 'settings' in parsed
-  if (!hasEnvelope && !Object.keys(parsed).some((k) => KNOWN_PREF_KEYS.has(k))) {
+  if (!hasEnvelope && !Object.keys(parsed).some((k) => KNOWN_PREF_KEYS.has(k) || ['augmentPreferenceMode', 'preferredRoles'].includes(k))) {
     throw new Error('未在文件中识别到有效的 HexBuddy 配置项')
   }
 

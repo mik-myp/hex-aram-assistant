@@ -221,7 +221,7 @@ export const GeneralSection: React.FC<GeneralSectionProps> = ({
             <div className="min-w-0 flex-1">
               <div className="text-xs font-semibold text-foreground">恢复出厂默认设置</div>
               <p className="text-2xs text-muted-foreground mt-0.5">
-                将 HUD 缩放、透明度、坐标微调偏移、常玩定位偏好及全局快捷键重置为初始推荐值
+                将 HUD 缩放、透明度、坐标微调偏移及全局快捷键重置为初始推荐值
               </p>
             </div>
 
@@ -233,7 +233,7 @@ export const GeneralSection: React.FC<GeneralSectionProps> = ({
               <AlertDialogContent>
                 <AlertDialogTitle>确认恢复出厂默认设置？</AlertDialogTitle>
                 <AlertDialogDescription>
-                  此操作会将 HUD 缩放、透明度、坐标微调偏移、常玩定位偏好及全局快捷键重置为初始推荐状态。
+                  此操作会将 HUD 缩放、透明度、坐标微调偏移及全局快捷键重置为初始推荐状态。
                 </AlertDialogDescription>
                 <div className="flex justify-end gap-2 pt-2">
                   <AlertDialogClose render={<Button variant="secondary" />}>取消</AlertDialogClose>

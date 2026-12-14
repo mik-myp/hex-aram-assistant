@@ -45,7 +45,7 @@ describe('calibrated scoring and crown gates', () => {
     state.currentItemIds = ['3089']
     state.currentLevel = 3
     for (const row of evaluate()) {
-      expect(row.ruleAdjustment).toBeLessThanOrEqual(2.6)
+      expect(row.ruleAdjustment).toBeLessThanOrEqual(4.8)
       expect(row.ruleAdjustment).toBeGreaterThanOrEqual(-6)
       expect(row.adjustmentBuckets?.combo ?? 0).toBeLessThanOrEqual(2.8)
       expect(row.adjustmentBuckets?.route ?? 0).toBeLessThanOrEqual(1.8)

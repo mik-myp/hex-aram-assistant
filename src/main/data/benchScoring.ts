@@ -32,7 +32,6 @@ export function computeBenchSuggestions(
   const myHero = myHeroId ? bundle.heroes[myHeroId] : null
   const myWr = myHero ? myHero.smoothedWinRate : 0.5
   const favSet = new Set(prefs?.favoriteHeroIds || [])
-  const prefRoles = new Set(prefs?.preferredRoles || [])
 
   // Exclude the player's current champion so comp balance evaluates the ACTUAL post-swap 5-man team!
   let removedSelf = false
@@ -59,7 +58,6 @@ export function computeBenchSuggestions(
       if (!h) return null
       const delta = h.smoothedWinRate - myWr
       const isFavorite = favSet.has(id)
-      const matchesPreferredRole = prefRoles.size > 0 && h.roles.some((r) => prefRoles.has(r))
       const isMayhemBonusHero =
         MAYHEM_DIVIDEND_HERO_IDS.has(id) || (h.tier === 'T0' && h.smoothedWinRate >= 0.545)
 
@@ -77,7 +75,6 @@ export function computeBenchSuggestions(
         if (!isFavorite) shortTag = `${h.tier} 强势`
       }
 
-      if (matchesPreferredRole) reasons.push('常玩定位')
 
       let compBonus = 0
       if (otherTankCount === 0 && h.roles.includes('tank')) {
@@ -110,9 +107,8 @@ export function computeBenchSuggestions(
       const score =
         h.smoothedWinRate +
         (isFavorite ? 0.045 : 0) +
-        (matchesPreferredRole ? 0.02 : 0) +
         compBonus
-      const primaryStyle = bundle.heroBuildPaths?.[id]?.slice().sort((a, b) => b.games - a.games)[0]?.style ?? defaultBuildStyle(h, bundle)
+      const primaryStyle = defaultBuildStyle(h, bundle)
 
       return {
         heroId: id,
@@ -121,7 +117,6 @@ export function computeBenchSuggestions(
         winRate: h.smoothedWinRate,
         deltaVsCurrent: Number(delta.toFixed(4)),
         isFavorite,
-        matchesPreferredRole,
         isMayhemBonusHero,
         score: Number(score.toFixed(4)),
         shortTag,

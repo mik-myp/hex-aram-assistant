@@ -35,6 +35,15 @@ beforeEach(() => {
 })
 
 describe('manual OCR IPC boundaries', () => {
+  it('passes no software masks to OCR when Windows capture exclusion is enabled', async () => {
+    const spy = vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
+    try {
+      mocks.runtime.currentPrefs.excludeHudFromCapture = true
+      mocks.runtime.hudCaptureMaskRects = [{ xRatio: 0.2, yRatio: 0.1, widthRatio: 0.2, heightRatio: 0.2 }]
+      await mocks.handlers.get('ocr:capture-screen')!(undefined)
+      expect(mocks.capture.mock.calls[0][3]).toMatchObject({ hudCaptureMaskRects: [] })
+    } finally { spy.mockRestore() }
+  })
   it('routes the screen button through the same cache reset and closure path as the hotkey', async () => {
     const returned = await mocks.handlers.get('ocr:capture-screen')!(undefined)
     expect(returned).toEqual(result)

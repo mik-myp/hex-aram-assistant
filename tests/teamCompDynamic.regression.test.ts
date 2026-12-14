@@ -66,7 +66,7 @@ describe('live ten-player context and dynamic counter planner', () => {
     expect(team.allies.find(p => p.heroId === '54')?.style).toBe('AP')
     expect(team.allyHasNoTank).toBe(true)
   })
-  it('shifts a mixed hero toward the damage type missing from a real four-player ally comp', () => {
+  it('does not let a derived single-item route manufacture a team build alternative', () => {
     const bundle = readSeedBundle()
     const allies = ['22', '81', '145', '10', '54']
     const state = makeGameState({ myHeroId: '22', allyHeroIds: allies, allyPlayers: allies.map(heroId => ({
@@ -74,9 +74,8 @@ describe('live ten-player context and dynamic counter planner', () => {
       itemIds: heroId === '22' ? [] : ['3089', '4645']
     })) })
     const advice = computeLocalTacticalAdvice(bundle, state, '22')
-    expect(advice.route.style).toBe('AD_ONHIT')
-    expect(advice.route.source).toBe('team')
-    expect(advice.route.evidence.join(' ')).toContain('4+ AP')
+    expect(advice.route.style).toBe('AP')
+    expect(advice.route.source).toBe('hero-default')
   })
   it('does not classify Mercury Treads or Plated Steelcaps as magic/armor stacking', () => {
     const bundle = readSeedBundle()

@@ -33,6 +33,8 @@
     "tests/**/*"
   ],
   "exclude": [
+    "tests/borderlessGuide.v104.test.tsx",
+    "tests/hudDrawerIdleTimer.v104.test.ts",
     "tests/historySession.v103.test.ts",
     "tests/hudSession.v102.test.ts",
     "tests/v102Presentation.render.regression.test.tsx",

@@ -1,6 +1,5 @@
 import type {
   AugmentRarity,
-  AugmentPreferenceMode,
   RerollAction,
   RerollOfferAdvice,
   SeedBundle,
@@ -24,8 +23,7 @@ export function evaluateRerollAdvice(
   bundle: SeedBundle,
   pickedAugmentIds: string[],
   candidates: SituationalAugmentEval[],
-  referenceCandidates: SituationalAugmentEval[],
-  mode: AugmentPreferenceMode = 'balanced'
+  referenceCandidates: SituationalAugmentEval[]
 ): {
   annotatedCandidates: SituationalAugmentEval[]
   rerollAdvice: RerollOfferAdvice | null
@@ -63,13 +61,13 @@ export function evaluateRerollAdvice(
       rerollReason = ev.excluded ? '结算口径失真，无可靠统计；请按实际机制自行判断'
         : ev.hasConflict ? '机制冲突，建议优先刷掉' : '个人避坑名单，建议优先刷掉'
     } else if (ev.referenceOnly || ev.lowSampleRelative) {
-      if (ev.funSignal?.level === 'high' && (mode === 'fun' || ev.comboName)) {
+      if (ev.funSignal?.level === 'high' && ev.comboName) {
         rerollAction = 'keep'
         rerollReason = `${ev.funSignal.label}：${ev.funSignal.reason}；小样本机制提示，非联合胜率`
       } else {
         rerollReason = '样本不足，仅供参考，不据此强推保留或刷新'
       }
-    } else if (ev.comboName || ev.userPreference === 'favorite' || (mode === 'fun' && ev.funSignal?.level === 'high')) {
+    } else if (ev.comboName || ev.userPreference === 'favorite' || (ev.funSignal?.level === 'high' && ev.ruleAdjustment >= 1.5)) {
       rerollAction = 'keep'
       rerollReason = ev.comboName ? '机制组合匹配，优先保留；未验证组合胜率'
         : ev.userPreference === 'favorite' ? '符合心愿单偏好，优先保留'
@@ -79,7 +77,7 @@ export function evaluateRerollAdvice(
     } else if (ev.rankingScore >= Math.max(reference.upperQuartile, reference.average + 1.8)) {
       rerollAction = 'keep'
       rerollReason = '推荐分位于同阶参考前列，可优先保留'
-    } else if (ev.funSignal?.level === 'high' || (mode === 'fun' && ev.funSignal?.level === 'medium')) {
+    } else if (ev.funSignal?.level === 'high') {
       rerollAction = 'consider'
       rerollReason = `${ev.funSignal.label}：${ev.funSignal.reason}；机制提示，非联合胜率`
     } else if (ev.rankingScore < reference.average - 0.4 && higherCount >= 4) {

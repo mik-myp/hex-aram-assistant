@@ -54,7 +54,7 @@ describe('background overlay cache, startup and consent boundaries', () => {
     stubLegacyCnFetch( fetcher)
     expect(await client.refresh('https://stats.example.com', () => true, false, true)).toBe(true)
     expect(await client.refresh('https://stats.example.com', () => true, false, true)).toBe(false)
-    expect(fetcher.mock.calls[1][1]?.headers).toEqual({ 'If-None-Match': '"first"' })
+    expect(fetcher.mock.calls[1][1]?.headers).toMatchObject({ 'If-None-Match': '"first"', 'X-HexBuddy-Stats-Features': 'styleAugmentItems' })
     expect(fetcher.mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal)
     await client.refresh('https://stats.example.com', () => false, false, true)
     expect(fetcher).toHaveBeenCalledTimes(2)
@@ -89,7 +89,7 @@ describe('background overlay cache, startup and consent boundaries', () => {
     fetcher.mockResolvedValueOnce(new Response(JSON.stringify(incoming), { headers: { ETag: '"new-ten"' } }))
     expect(await client.refresh('https://stats.example.com', () => true, false, true)).toBe(true)
     expect(client.overlay?.patch).toBe('16.24')
-    expect(fetcher.mock.calls[2][1]?.headers).toEqual({ 'If-None-Match': '"old"' })
+    expect(fetcher.mock.calls[2][1]?.headers).toMatchObject({ 'If-None-Match': '"old"' })
     expect(JSON.parse(await readFile(join(paths.directory, 'cn-overlay-meta.json'), 'utf8')).etag).toBe('"new-ten"')
   })
   it('retries a failed overlay after five minutes instead of applying the normal thirty-minute interval', async () => {

@@ -9,6 +9,7 @@ import type {
 } from '@shared/types'
 import { deriveHeroArchetypes } from './archetypeBuilder'
 import { smoothWinRate } from '@shared/statistics'
+import { cnRate } from './cnPriorCalibration'
 
 export { computeBenchSuggestions } from './benchScoring'
 export { smoothWinRate } from '@shared/statistics'
@@ -88,13 +89,13 @@ export function buildHeroDetailGuide(bundle: SeedBundle, heroId: string): HeroDe
       const all = allRows.find(row => row[0] === augId)
       const allPrior = bundle.heroBaseRatesAll?.[heroId] ?? hero.smoothedWinRate
       const globalDelta = all ? smoothWinRate(all[2], all[1], allPrior) - allPrior : 0
-      const bandRate = smoothWinRate(wins, games, hero.smoothedWinRate, BAYES_K)
+      const bandRate = cnRate(bundle, `augment:${heroId}:${augId}`, smoothWinRate(wins, games, hero.smoothedWinRate, BAYES_K))
       const bandWeight = games / (games + 1000)
       const provisional = bundle.provisionalAugments?.[augId]
       const prior = provisional ? smoothWinRate(provisional.wins, provisional.games, hero.smoothedWinRate) : hero.smoothedWinRate
-      const swr = all && bundle.meta.activeBand === 'high'
+      const swr = cnRate(bundle, `augment:${heroId}:${augId}`, all && bundle.meta.activeBand === 'high'
         ? hero.smoothedWinRate + (bandRate - hero.smoothedWinRate) * bandWeight + globalDelta * (1 - bandWeight)
-        : provisional ? smoothWinRate(wins, games, prior, BAYES_K) : bandRate
+        : provisional ? smoothWinRate(wins, games, prior, BAYES_K) : bandRate)
       const delta = swr - hero.smoothedWinRate
       const boundRaw = boundMap[augId] || []
       const boundItems = boundRaw.map(([itemId, name, bGames, bWins, evidence]) => ({
@@ -102,7 +103,7 @@ export function buildHeroDetailGuide(bundle: SeedBundle, heroId: string): HeroDe
         itemId,
         name: name || bundle.items[itemId]?.name || itemId,
         games: bGames,
-        winRate: Number((bWins / Math.max(1, bGames)).toFixed(4))
+        winRate: Number(cnRate(bundle, `augment-item:${heroId}:${augId}:${itemId}`, bWins / Math.max(1, bGames)).toFixed(4))
       }))
       return {
         augmentId: augId,
@@ -143,7 +144,7 @@ export function buildHeroDetailGuide(bundle: SeedBundle, heroId: string): HeroDe
         itemId,
         name: name || bundle.items[itemId]?.name || itemId,
         games: bGames,
-        winRate: Number((bWins / Math.max(1, bGames)).toFixed(4))
+        winRate: Number(cnRate(bundle, `augment-item:${heroId}:${augId}:${itemId}`, bWins / Math.max(1, bGames)).toFixed(4))
       }))
     }))
     .filter((p) => p.items.length > 0 && bundle.augments[p.augmentId])
@@ -166,7 +167,7 @@ export function buildHeroDetailGuide(bundle: SeedBundle, heroId: string): HeroDe
   const coreItemSet = new Set(coreBuilds[0]?.items || [])
   const situationalItems = (bundle.heroItems[heroId] || [])
     .map(([itemId, games, wins]) => {
-      const wr = smoothWinRate(wins, games, hero.smoothedWinRate, 200)
+      const wr = cnRate(bundle, `item:${heroId}:${itemId}`, smoothWinRate(wins, games, hero.smoothedWinRate, 200))
       return {
         itemId,
         games,
@@ -214,7 +215,7 @@ export function buildAugmentReverseDetail(
     totalWins += wins
     if (games < 80) continue
 
-    const swr = smoothWinRate(wins, games, hero.smoothedWinRate, BAYES_K)
+    const swr = cnRate(bundle, `augment:${heroId}:${augmentId}`, smoothWinRate(wins, games, hero.smoothedWinRate, BAYES_K))
     const delta = swr - hero.smoothedWinRate
     const { verdict } = classifyAugmentVerdict(delta, games, 5, Boolean(hit[3]))
     fits.push({

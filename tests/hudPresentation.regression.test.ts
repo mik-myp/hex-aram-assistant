@@ -54,14 +54,14 @@ describe('HUD shopping and selection precedence', () => {
     expect(shouldShowShoppingDrawer(session.gameState!, session.drawerPreference, true)).toBe(false)
   })
 
-  it('ends a manual expansion on respawn and stays closed on the next death', () => {
+  it('keeps a manual expansion across respawn until the idle timer or player closes it', () => {
     let session = hudSessionReducer(INITIAL_HUD_SESSION, { type: 'game-state', state: confirmedState() })
     session = hudSessionReducer(session, { type: 'set-drawer', expanded: true })
     session = hudSessionReducer(session, { type: 'game-state', state: confirmedState(false) })
-    expect(session.drawerPreference).toBe('auto')
-    expect(shouldShowShoppingDrawer(session.gameState!, session.drawerPreference, true)).toBe(false)
+    expect(session.drawerPreference).toBe('expanded')
+    expect(shouldShowShoppingDrawer(session.gameState!, session.drawerPreference, true)).toBe(true)
     session = hudSessionReducer(session, { type: 'game-state', state: confirmedState() })
-    expect(shouldShowShoppingDrawer(session.gameState!, session.drawerPreference, true)).toBe(false)
+    expect(shouldShowShoppingDrawer(session.gameState!, session.drawerPreference, true)).toBe(true)
   })
 
   it.each(['offered'] as const)(

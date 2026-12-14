@@ -4,14 +4,15 @@ vi.mock('../src/main/game/win32Native', () => ({ getWin32: native.get,
   hwndAddr: (value: unknown) => typeof value === 'bigint' ? value : 0n, queryExePathByPid: native.exe,
   PROCESS_QUERY_INFORMATION: 1, PROCESS_QUERY_LIMITED_INFORMATION: 2, TOKEN_ELEVATION_CLASS: 3, TOKEN_QUERY: 4 }))
 vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: vi.fn() }))
-import { getActiveLeagueWindow } from '../src/main/game/windowTracker'
-const api = { FindWindowW: vi.fn(), IsWindowVisible: vi.fn(), IsIconic: vi.fn(), GetClientRect: vi.fn(),
+import { getActiveLeagueWindow, findLeagueClientUxProcessInfo } from '../src/main/game/windowTracker'
+const api = { FindWindowW: vi.fn(), FindWindowExW: vi.fn(), IsWindowVisible: vi.fn(), IsIconic: vi.fn(), GetClientRect: vi.fn(),
   ClientToScreen: vi.fn(), GetForegroundWindow: vi.fn(), GetWindowThreadProcessId: vi.fn() }
 beforeEach(() => {
   vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
   native.get.mockReturnValue(api)
   native.exe.mockReturnValue('C:\\Windows\\explorer.exe')
   api.FindWindowW.mockImplementation((name: string) => name === 'RiotWindowClass' ? 11n : 0n)
+  api.FindWindowExW.mockReturnValue(0n)
   api.IsWindowVisible.mockReturnValue(1); api.IsIconic.mockReturnValue(0)
   api.GetClientRect.mockImplementation((_h, rect) => { Object.assign(rect, { right: 1920, bottom: 1080 }); return 1 })
   api.ClientToScreen.mockReturnValue(1)
@@ -20,6 +21,19 @@ beforeEach(() => {
 })
 afterEach(() => vi.restoreAllMocks())
 describe('Win32 transient foreground tolerance', () => {
+  it('enumerates past the hidden zero-size RCLIENT to the visible main window', () => {
+    api.FindWindowW.mockReturnValue(0n)
+    api.FindWindowExW.mockImplementation((_parent, previous) => previous == null ? 31n : previous === 31n ? 32n : 0n)
+    api.IsWindowVisible.mockImplementation(hwnd => hwnd === 32n ? 1 : 0)
+    api.GetClientRect.mockImplementation((hwnd, rect) => {
+      Object.assign(rect, { right: hwnd === 32n ? 1280 : 0, bottom: hwnd === 32n ? 720 : 0 }); return 1
+    })
+    api.GetWindowThreadProcessId.mockImplementation((hwnd, pid) => { pid[0] = hwnd === 32n ? 200 : 100; return 1 })
+    expect(getActiveLeagueWindow()).toMatchObject({ kind: 'client', physicalBounds: { width: 1280, height: 720 } })
+    expect(findLeagueClientUxProcessInfo()?.pid).toBe(200)
+    api.IsWindowVisible.mockReturnValue(0)
+    expect(findLeagueClientUxProcessInfo()?.pid).toBe(100)
+  })
   it.each(['textinputhost.exe', 'ctfmon.exe', 'shellexperiencehost.exe', 'searchhost.exe',
     'leagueclientuxrender.exe', 'riotclientux.exe', 'riotclientuxrender.exe'])
   ('retains visible League foreground under %s', exe => {

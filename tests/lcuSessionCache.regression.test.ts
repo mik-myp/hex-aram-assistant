@@ -1,9 +1,9 @@
 import { EventEmitter } from 'node:events'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LcuChampSelectSnapshot } from '../src/main/game/lcuWatcher'
-const mocks = vi.hoisted(() => ({ request: vi.fn(), credentials: vi.fn(), sockets: [] as EventEmitter[] }))
+const mocks = vi.hoisted(() => ({ request: vi.fn(), credentials: vi.fn(), invalidate: vi.fn(), sockets: [] as EventEmitter[] }))
 vi.mock('node:https', () => ({ default: { Agent: class {}, request: mocks.request } }))
-vi.mock('../src/main/game/lcuCredentials', () => ({ detectLcuCredentials: mocks.credentials, invalidateLcuCredentials: vi.fn() }))
+vi.mock('../src/main/game/lcuCredentials', () => ({ detectLcuCredentials: mocks.credentials, invalidateLcuCredentials: mocks.invalidate }))
 vi.mock('ws', () => ({ default: class extends EventEmitter {
   static OPEN = 1
   static CONNECTING = 0
@@ -18,7 +18,7 @@ import { parseSession } from '../src/main/game/lcuReadOnly'
 const creds = { port: '12345', token: 'private' }
 const session = (hero = 22, id = 123) => ({ gameId: id, localPlayerCellId: 1,
   myTeam: [{ cellId: 1, championId: hero }], benchChampions: [{ championId: 99 }] })
-let flow: unknown, lobby: unknown, current: ReturnType<typeof session> | null, phase: string, updates: Array<LcuChampSelectSnapshot | null>
+let flow: unknown, lobby: unknown, current: ReturnType<typeof session> | null, phase: string | null, updates: Array<LcuChampSelectSnapshot | null>
 let watcher: ReadOnlyLcuWatcher
 let pollTimes: number[]
 const send = (data: unknown, eventType = 'Update') => mocks.sockets.at(-1)!.emit('message',
@@ -48,14 +48,16 @@ beforeEach(() => {
 })
 
 describe('bounded unknown champ-select retries', () => {
-  it('probes at 800/1600/2500ms intervals only three times, preserving the regular poll', async () => {
+  it('extends quick retries through 11.8 seconds and keeps the regular poll alive', async () => {
     flow = null
     watcher.start(); await vi.advanceTimersByTimeAsync(0)
     expect(updates.at(-1)).toMatchObject({ gameId: '123', modeSupport: { status: 'unknown' } })
-    await vi.advanceTimersByTimeAsync(799)
+    await vi.advanceTimersByTimeAsync(599)
     expect(pollTimes).toEqual([100000])
-    await vi.advanceTimersByTimeAsync(9701)
-    expect(pollTimes.map(time => time - 100000)).toEqual([0, 800, 2400, 3500, 4900, 7000, 10500])
+    await vi.advanceTimersByTimeAsync(16901)
+    const offsets = pollTimes.map(time => time - 100000)
+    expect(offsets.slice(0, 3)).toEqual([0, 600, 1800])
+    expect(offsets).toEqual(expect.arrayContaining([3500, 3800, 7000, 10500, 11800, 14000, 17500]))
   })
   it.each(['supported', 'unsupported'] as const)('cancels pending retries on %s evidence and resets the budget', async status => {
     flow = null
@@ -70,7 +72,7 @@ describe('bounded unknown champ-select retries', () => {
     await vi.advanceTimersByTimeAsync(1100)
     expect(updates.at(-1)?.modeSupport?.status).toBe('unknown')
     const count = pollTimes.length
-    await vi.advanceTimersByTimeAsync(799)
+    await vi.advanceTimersByTimeAsync(599)
     expect(pollTimes).toHaveLength(count)
     await vi.advanceTimersByTimeAsync(1)
     expect(pollTimes).toHaveLength(count + 1)
@@ -114,6 +116,21 @@ describe('bounded unknown champ-select retries', () => {
 afterEach(() => { watcher.stop(); vi.useRealTimers() })
 
 describe('LCU WS admission cache and ordered updates', () => {
+  it('expires credentials and disconnects after two null phase GETs, then probes the new port', async () => {
+    watcher.start(); await vi.advanceTimersByTimeAsync(0)
+    const oldSocket = mocks.sockets[0] as EventEmitter & { close: ReturnType<typeof vi.fn> }
+    phase = null
+    await vi.advanceTimersByTimeAsync(3500)
+    expect(mocks.invalidate).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(3500)
+    expect(mocks.invalidate).toHaveBeenCalledOnce()
+    expect(oldSocket.close).toHaveBeenCalledOnce()
+    expect(updates.at(-1)).toBeNull()
+    mocks.credentials.mockResolvedValue({ ...creds, port: '23456' }); phase = 'ChampSelect'
+    await vi.advanceTimersByTimeAsync(3500)
+    expect(mocks.sockets).toHaveLength(2)
+    expect(updates.at(-1)?.modeSupport?.status).toBe('supported')
+  })
   it('emits new hero/bench from WS synchronously before any GET can complete', async () => {
     watcher.start(); await vi.advanceTimersByTimeAsync(0)
     expect(updates.at(-1)?.modeSupport?.status).toBe('supported')

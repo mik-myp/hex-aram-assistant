@@ -34,7 +34,7 @@ const TEXT_FEATURES: Array<[ItemFeature, RegExp]> = [
   ['antiHeal', /重伤|降低治疗效果|降低生命回复|grievous wounds/i],
   ['antiShield', /破盾|破除护盾|护盾.{0,8}(?:穿透|摧毁|移除|削减|降低)|(?:穿透|摧毁|移除|削减|降低).{0,8}护盾/],
   ['activeOrProcCd', /主动.{0,8}冷却|装备技能|触发.{0,8}冷却|内置冷却/],
-  ['multiplierCap', /法术强度.{0,8}提升\s*\d+\s*%|暴击伤害.{0,8}提升\s*\d+\s*%|每\s*1\s*%暴击/]
+  ['multiplierCap', /额外(?:攻击力|生命值|法力值|法术强度|护甲).{0,18}(?:技能急速|攻击力|法强|护甲)|相当于.{0,12}%额外|(?:至多|提升|提高)\s*\d+\s*%(?:攻击力|法术强度)|法术强度.{0,8}提升\s*\d+\s*%|暴击伤害.{0,8}提升\s*\d+\s*%|每\s*1\s*%暴击/]
 ]
 
 const text = (item: ItemMeta): string => `${item.name} ${item.brief} ${item.fullDesc}`.replace(/<[^>]*>/g, ' ')
@@ -59,9 +59,11 @@ export function deriveItemFeatures(item: ItemMeta, constraint?: ItemConstraint):
   if (constraint?.hasOnHit) set('onHit', 1)
   if (constraint?.hasHeal) set('lifesteal', 0.8)
   if (constraint?.hasAntiHeal) set('antiHeal', 1)
+  if (['3084', '2502', '6692', '6610', '6655', '3107', '3190'].includes(item.id)) set('activeOrProcCd', 1)
   const coreSignals = ['ap', 'ad', 'crit', 'attackSpeed', 'onHit', 'haste', 'health', 'armor', 'mr', 'mana']
     .filter(feature => result[feature as ItemFeature] > 0).length
-  if (item.totalGold >= 2000 && item.totalGold <= 3200 && coreSignals >= 2) set('standaloneStarter', 0.65)
+  if (['2517', '2501', '3089', '3031'].includes(item.id)) set('multiplierCap', 0.9)
+  if (item.totalGold >= 2000 && item.totalGold <= 3450 && coreSignals >= 2 && result.multiplierCap < 0.85) set('standaloneStarter', 0.65)
   if (result.multiplierCap > 0) set('multiplierCap', Math.max(result.multiplierCap, 0.9))
   return result
 }

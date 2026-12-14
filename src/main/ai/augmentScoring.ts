@@ -1,5 +1,5 @@
 import { buildHeroDetailGuide } from '../data/synergyEngine'
-import type { ArchetypeCard, AugmentPreferenceMode, GameLiveState, HeroDetailGuide, SeedBundle, SituationalAugmentEval, ThreatRadar } from '@shared/types'
+import type { ArchetypeCard, GameLiveState, HeroDetailGuide, SeedBundle, SituationalAugmentEval, ThreatRadar } from '@shared/types'
 import { analyzeMatchContext, type GlobalMatchContext } from './matchContext'
 import { inferBuildRoute } from './playstyleEngine'
 import { selectBoundFirstItem } from '../data/boundItemSelection'
@@ -8,7 +8,6 @@ import { scoreFactors } from './augmentScoreFactors'
 import { buildAugmentActionDirective } from './augmentActionDirective'
 
 export interface AugmentScoringOptions {
-  augmentPreferenceMode?: AugmentPreferenceMode
   activeArchetype?: ArchetypeCard | null
   favoriteAugmentIds?: string[]
   blacklistedAugmentIds?: string[]
@@ -19,10 +18,9 @@ export function evaluateSituationalAugments(bundle: SeedBundle, state: GameLiveS
   precomputedCtx?: GlobalMatchContext, options?: AugmentScoringOptions): SituationalAugmentEval[] {
   const guide = precomputedGuide ?? buildHeroDetailGuide(bundle, heroId)
   if (!guide) return []
-  const ctx = precomputedCtx ?? analyzeMatchContext(bundle, state, heroId)
-  // Manual shopping choices must never alter augment ranking or team-rule inputs.
-  const scoringCtx = state.selectedArchetypeId
-    ? analyzeMatchContext(bundle, { ...state, selectedArchetypeId: null }, heroId) : ctx
+  const cleanState = { ...state, selectedArchetypeId: null }
+  const scoringCtx = state.selectedArchetypeId || !precomputedCtx
+    ? analyzeMatchContext(bundle, cleanState, heroId) : precomputedCtx
   const statMap = new Map(guide.augments.map(s => [s.augmentId, s]))
   const slotMap = new Map(state.cardSlots.map(slot => [slot.augmentId, slot.slotIndex]))
   const maxSample = Math.max(0, ...candidateIds.map(id => statMap.get(id)?.games ?? 0))
@@ -34,14 +32,14 @@ export function evaluateSituationalAugments(bundle: SeedBundle, state: GameLiveS
     const { baseline, hasStage, rarityRank } = scoringBaseline(bundle, state, heroId, id, guide, stat)
     const preference = options?.blacklistedAugmentIds?.includes(id) ? 'blacklisted'
       : options?.favoriteAugmentIds?.includes(id) ? 'favorite' : undefined
-    const result = scoreFactors(bundle, state, scoringCtx, meta, baseline, hasStage, undefined, preference, options?.augmentPreferenceMode)
+    const result = scoreFactors(bundle, cleanState, scoringCtx, meta, baseline, hasStage, undefined, preference)
     const lowSampleRelative = (stat?.games ?? 0) < 200 || ((stat?.games ?? 0) < 500 && (stat?.games ?? 0) < maxSample * 0.08)
     const reasons = excluded ? ['任务替换卡·无可靠结算统计，不参与评分与首选']
       : result.factors.map(f => f.reason)
     if (!stat && !excluded) reasons.unshift('暂无有效单卡统计，仅供机制参考')
     if (lowSampleRelative) reasons.unshift('样本偏少，谨防虚高（低于200场或相对同屏样本偏少）')
     const preview = options?.includeRoutePreview === false || excluded ? null : inferBuildRoute(bundle, {
-      ...state, pickedAugmentIds: [...new Set([...state.pickedAugmentIds, id])]
+      ...cleanState, pickedAugmentIds: [...new Set([...state.pickedAugmentIds, id])]
     }, guide.hero)
     const topBound = preview && selectBoundFirstItem(stat?.boundItems, preview.style, bundle)
     return [{ augmentId: id, slotIndex: slotMap.get(id), excluded, lowSampleRelative, rarityRank,
@@ -66,6 +64,6 @@ export function evaluateSituationalAugments(bundle: SeedBundle, state: GameLiveS
     .sort((a, b) => b.rankingScore - a.rankingScore)
   return raw.map(ev => {
     const evaluated = { ...ev, isRecommendedPick: raw.length >= 2 && ev.augmentId === reliable[0]?.augmentId }
-    return { ...evaluated, actionDirective: buildAugmentActionDirective(bundle, evaluated, ctx, guide) }
+    return { ...evaluated, actionDirective: buildAugmentActionDirective(bundle, evaluated, scoringCtx, guide, cleanState) }
   })
 }

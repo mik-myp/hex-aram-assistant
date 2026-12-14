@@ -82,7 +82,7 @@ export function cnMatchFingerprintInput(match: Omit<SanitizedMayhemMatch, 'match
 export function parseCnStatsOverlay(v: unknown): CnStatsOverlay | null {
   if (!cnRecord(v) || !exact(v, ['schemaVersion', 'patch', 'generatedAt', 'matchesCount', 'playerSamples',
     'heroes', 'heroAugments', 'heroAugmentStages', 'heroAugmentCombos', 'heroBoots', 'heroItems', 'heroSpells', 'coreBuilds',
-    ...(Object.hasOwn(v, 'heroAugmentItems') ? ['heroAugmentItems'] : [])]) ||
+    ...['heroAugmentItems', 'styleAugmentItems'].filter(key => Object.hasOwn(v, key))]) ||
     v.schemaVersion !== 1 || !patch(v.patch) || typeof v.generatedAt !== 'string' ||
     !/^\d{4}-\d\d-\d\dT/.test(v.generatedAt) || !Number.isFinite(Date.parse(v.generatedAt)) ||
     !uint(v.matchesCount) || v.matchesCount > 100_000_000 || v.playerSamples !== v.matchesCount * 10) return null
@@ -90,12 +90,16 @@ export function parseCnStatsOverlay(v: unknown): CnStatsOverlay | null {
   const map = (value: unknown, check: (row: unknown) => boolean) => cnRecord(value) && Object.keys(value).length <= 1000 &&
     Object.entries(value).every(([id, row]) => cnId(id) && check(row))
   const list = (value: unknown, check: (row: unknown) => boolean) => Array.isArray(value) && value.length <= 20_000 && value.every(check)
-  const triples = (value: unknown, spell = false) => list(value, row => Array.isArray(row) && row.length === 3 &&
-    (spell ? typeof row[0] === 'string' && /^[1-9]\d{0,6}_[1-9]\d{0,6}$/.test(row[0]) : cnId(row[0])) && counts(row[1], row[2], max)) &&
+  const triples = (value: unknown, spell = false, limit = max) => list(value, row => Array.isArray(row) && row.length === 3 &&
+    (spell ? typeof row[0] === 'string' && /^[1-9]\d{0,6}_[1-9]\d{0,6}$/.test(row[0]) : cnId(row[0])) && counts(row[1], row[2], limit)) &&
     new Set((value as unknown[][]).map(row => row[0])).size === (value as unknown[]).length
   if (!map(v.heroes, row => Array.isArray(row) && row.length === 2 && counts(row[0], row[1], max)) ||
     !map(v.heroAugments, row => triples(row)) || !map(v.heroBoots, row => triples(row)) ||
     (v.heroAugmentItems !== undefined && !map(v.heroAugmentItems, row => map(row, triples))) ||
+    (v.styleAugmentItems !== undefined && (!cnRecord(v.styleAugmentItems) ||
+      !Object.entries(v.styleAugmentItems).every(([style, rows]) =>
+        ['AP', 'AD_CRIT', 'AD_ONHIT', 'AD_CASTER', 'TANK', 'SUPPORT'].includes(style) &&
+        map(rows, r => triples(r, false, Number(v.playerSamples)))))) ||
     !map(v.heroItems, row => triples(row)) || !map(v.heroSpells, row => triples(row, true)) ||
     !map(v.heroAugmentStages, row => cnRecord(row) && Object.entries(row).every(([stage, rows]) => /^[1-4]$/.test(stage) && triples(rows))) ||
     !map(v.heroAugmentCombos, row => list(row, r => cnRecord(r) && exact(r, ['augmentIds', 'games', 'wins']) &&

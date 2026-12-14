@@ -9,7 +9,6 @@ export type { GameModeSupport } from './gameMode'
 export type { AugmentSelectionState, BoundItemRecommendation, BoundItemRow, BuildRouteDecision,
   EffectiveBuildStyle, ShoppingAvailability } from './buildTypes'
 
-export type AugmentPreferenceMode = 'balanced' | 'fun' | 'winrate'
 
 export type AugmentRarity = 'silver' | 'gold' | 'prismatic'
 
@@ -193,9 +192,7 @@ export interface SeedBundle extends SeedBundleV2Extensions {
 
 export interface UserPreferences {
   schemaVersion: number
-  augmentPreferenceMode?: AugmentPreferenceMode
   uiFontScale: UiFontScale
-  preferredRoles: HeroRole[]
   favoriteHeroIds: string[]
   favoriteAugmentIds?: string[]
   blacklistedAugmentIds?: string[]
@@ -229,7 +226,6 @@ export interface BenchSuggestion {
   winRate: number
   deltaVsCurrent: number
   isFavorite: boolean
-  matchesPreferredRole: boolean
   isMayhemBonusHero: boolean
   score: number
   shortTag: string

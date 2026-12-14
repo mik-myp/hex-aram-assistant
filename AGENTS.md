@@ -9,7 +9,7 @@
   pnpm check:win
   ```
 - `pnpm check:win` 会按顺序执行：
-  1. `pnpm check:arch`（架构分层、行数上限、零 `any`、独立服务端路径隔离，含 `path.win32` 跨平台规则）
+  1. `pnpm check:arch`（架构分层、零显式 `any`、独立服务端路径隔离，含 `path.win32` 跨平台规则）
   2. `pnpm typecheck`（`tsconfig.node.json` 与 `tsconfig.web.json` 严格检查）
   3. `vitest run`（注入 `HEXBUDDY_TARGET_PLATFORM=win32`，强制在 `process.platform === 'win32'` 下运行全量单元测试与回归测试，拦截所有在 macOS 上短路的 Win32 分支与漏导出 Mock）
   4. `pnpm build`（Electron 主进程、Preload 与渲染层生产构建）
@@ -32,4 +32,4 @@
 2. **第二步（再发 `vX.Y.Z` 标签）**：确认 `main` 上 Windows CI 全绿后，再更新 `package.json` 版本号与 `CHANGELOG.md` 对应章节，提交并推送 `vX.Y.Z` 标签触发 `Build Windows (.exe)` 正式打包与 GitHub Release 发布。
 3. **禁止在同一轮把未经 Windows CI 验证的新功能代码与 `v*` 发布标签一并直接推送**。
 
-更多架构分层、文件行数预算、合规只读红线与发布说明格式，见 [CONTRIBUTING.md](./CONTRIBUTING.md)。
+模块按单一职责与可读性自然拆分，不设机械行数硬上限；严禁为了凑行数挤压多条语句到同一行或过度切碎高内聚代码。更多架构分层、合规只读红线与发布说明格式，见 [CONTRIBUTING.md](./CONTRIBUTING.md)。

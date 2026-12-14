@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { SeedBundle } from '../src/shared/types'
 import { availableBuildStyles, defaultBuildStyle, routeId, routeItems, supportsApRoute } from '../src/main/ai/buildProfiles'
+import { effectiveBuildPathStyle, isDerivedBuildPath, selectPrimaryBuildPath } from '../src/main/ai/heroItemPool'
 import { inferBuildRoute } from '../src/main/ai/playstyleEngine'
 import { canRecommendItem, itemConstraint } from '../src/main/ai/itemConstraints'
 import { analyzeMatchContext } from '../src/main/ai/matchContext'
@@ -54,7 +55,8 @@ describe('all-hero offline data-driven builds', () => {
     for (const [heroId, paths] of multi) {
       const styles = availableBuildStyles(seed.heroes[heroId], seed)
       expect(styles[0]).toBe(defaultBuildStyle(seed.heroes[heroId], seed))
-      expect(new Set(styles)).toEqual(new Set([defaultBuildStyle(seed.heroes[heroId], seed), ...paths.map(path => path.style)]))
+      expect(new Set(styles)).toEqual(new Set([defaultBuildStyle(seed.heroes[heroId], seed),
+        ...paths.map(path => effectiveBuildPathStyle(seed, path))]))
     }
     for (const heroId of ['110', '24', '64', '12']) {
       const advice = computeLocalTacticalAdvice(seed, makeGameState({ myHeroId: heroId }), heroId)
@@ -67,24 +69,36 @@ describe('all-hero offline data-driven builds', () => {
     }
   })
 
-  it.each(['53', '12'])('uses high-sample AP alternatives occupying at least 20% of paths for %s in a 4 AD team', heroId => {
-    expect(seed.heroBuildPaths![heroId].some(path => path.style === 'AP' && path.games >= 500)).toBe(true)
+  it('does not use Alistar’s derived AP inventory as a measured team alternative', () => {
+    const heroId = '12'
+    expect(seed.heroBuildPaths!['12'].some(path => path.style === 'AP' && path.games >= 500)).toBe(true)
     const state = makeGameState({ myHeroId: heroId, allyHeroIds: [heroId, '22', '238', '11', '67'] })
-    expect(inferBuildRoute(seed, state, seed.heroes[heroId])).toMatchObject({ style: 'AP', source: 'team' })
+    expect(selectPrimaryBuildPath(seed, seed.heroes['12'], 'AP')?.id).toBe('12-ap-derived')
+    expect(inferBuildRoute(seed, state, seed.heroes['12'])).toMatchObject({ style: 'TANK', source: 'hero-default' })
   })
 
-  it.each(['54', '5'])('offers a damage-balance hint without forcing a minority AP route for %s', heroId => {
-    const paths = seed.heroBuildPaths![heroId]
-    expect(paths.filter(path => path.style === 'AP').reduce((n, path) => n + path.games, 0))
-      .toBeLessThan(paths.reduce((n, path) => n + path.games, 0) * 0.2)
-    const route = inferBuildRoute(seed, makeGameState({ myHeroId: heroId, allyHeroIds: [heroId, '22', '238', '11', '67'] }), seed.heroes[heroId])
+  it('does not attribute the tank hero’s own AP default to a team shift', () => {
+    const heroId = '54'
+    const route = inferBuildRoute(seed, makeGameState({ myHeroId: heroId,
+      allyHeroIds: [heroId, '22', '238', '11', '67'] }), seed.heroes[heroId])
+    expect(route.style).toBe(defaultBuildStyle(seed.heroes[heroId], seed))
     expect(route.source).toBe('hero-default')
-    expect(route.playstyleTip).toContain('手动选择副路线补位')
+  })
+
+  it('offers AP as a team alternative when its share of real paths exceeds twenty percent', () => {
+    const heroId = '5'
+    const paths = seed.heroBuildPaths![heroId].filter(path => !isDerivedBuildPath(path))
+    expect(paths.filter(path => effectiveBuildPathStyle(seed, path) === 'AP').reduce((n, path) => n + path.games, 0))
+      .toBeGreaterThan(paths.reduce((n, path) => n + path.games, 0) * 0.2)
+    expect(inferBuildRoute(seed, makeGameState({ myHeroId: heroId,
+      allyHeroIds: [heroId, '22', '238', '11', '67'] }), seed.heroes[heroId]))
+      .toMatchObject({ style: 'AP', source: 'team' })
   })
 
   it('selects the highest-sample actual AD substyle in a 4 AP team and preserves manual/item commitments', () => {
     const heroId = '41'
-    const paths = seed.heroBuildPaths![heroId].filter(path => path.style.startsWith('AD_') && path.games >= 500)
+    const paths = seed.heroBuildPaths![heroId].filter(path => !isDerivedBuildPath(path) &&
+      effectiveBuildPathStyle(seed, path).startsWith('AD_') && path.games >= 500)
     const expected = [...paths].sort((a, b) => b.games - a.games)[0].style
     const state = makeGameState({ myHeroId: heroId, allyHeroIds: [heroId, '1', '63', '99', '101'] })
     expect(inferBuildRoute(seed, state, seed.heroes[heroId])).toMatchObject({ style: expected, source: 'team' })

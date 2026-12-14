@@ -39,10 +39,11 @@ function withinMagnitude(delta: number, expected: number, floor: number): boolea
   return expected > 0 && delta >= Math.max(floor, expected * 0.8) - 1e-8 && delta <= expected * 1.2 + 1e-8
 }
 
-function deltaMatches(before: LiveChampionStats, after: LiveChampionStats, text: string): boolean {
+function deltaMatches(before: LiveChampionStats, after: LiveChampionStats, text: string, leveledUp: boolean): boolean {
   // Keep comma-linked conditions together ("击杀时，获得…" is never an immediate grant).
   const sentences = text.replace(/<[^>]*>/g, '').split(/[。；;！!\n]/)
   return RULES.some(rule => {
+    if (leveledUp && !['critChance', 'abilityHaste', 'abilityPower', 'moveSpeed'].includes(rule.key)) return false
     const oldValue = before[rule.key], newValue = after[rule.key]
     if (oldValue === undefined || newValue === undefined || !Number.isFinite(oldValue) || !Number.isFinite(newValue)) return false
     const oldStat = rule.key === 'critChance' ? normalizeCritChance(oldValue) : oldValue
@@ -63,7 +64,7 @@ function deltaMatches(before: LiveChampionStats, after: LiveChampionStats, text:
       if (magnitude.percent) {
         if (rule.relativeBase === undefined || oldStat < rule.relativeBase) return false
         const expected = oldStat * magnitude.amount / 100
-        return withinMagnitude(delta, expected, Math.min(rule.threshold, expected * 0.8))
+        return withinMagnitude(delta, expected, leveledUp ? rule.threshold : Math.min(rule.threshold, expected * 0.8))
       }
       return withinMagnitude(delta, magnitude.amount, rule.threshold)
     })
@@ -75,13 +76,14 @@ export function matchUniqueAugmentStatDelta(
   bundle: SeedBundle,
   candidateIds: readonly string[],
   before: LiveChampionStats | undefined,
-  after: LiveChampionStats | undefined
+  after: LiveChampionStats | undefined,
+  leveledUp = false
 ): string | null {
   if (!before || !after || candidateIds.length < 3 || candidateIds.length > 4 ||
       new Set(candidateIds).size !== candidateIds.length || candidateIds.some(id => !bundle.augments[id])) return null
   const matches = candidateIds.filter(id => {
     const augment = bundle.augments[id]
-    return Boolean(augment && deltaMatches(before, after, augment.desc))
+    return Boolean(augment && deltaMatches(before, after, augment.desc, leveledUp))
   })
   return matches.length === 1 ? matches[0] : null
 }

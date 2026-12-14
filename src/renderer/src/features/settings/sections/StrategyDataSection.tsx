@@ -5,7 +5,6 @@ import type {
   CacheStatsInfo,
   DatasetMetadata,
   HeroMeta,
-  HeroRole,
   ItemMeta,
   UserPreferences
 } from '@shared/types'
@@ -30,15 +29,6 @@ import {
 import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
-
-const ROLE_OPTIONS: Array<{ key: HeroRole; label: string }> = [
-  { key: 'mage', label: '法师' },
-  { key: 'marksman', label: '射手' },
-  { key: 'fighter', label: '战士' },
-  { key: 'tank', label: '坦克' },
-  { key: 'assassin', label: '刺客' },
-  { key: 'support', label: '辅助' }
-]
 
 function formatBytesToMb(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
@@ -101,42 +91,9 @@ export const StrategyDataSection: React.FC<StrategyDataSectionProps> = ({
       <div>
         <h1 className="text-base font-bold text-foreground">攻略偏好、分段口径与本地缓存</h1>
         <p className="text-xs text-muted-foreground mt-0.5">
-          定制选人替补席常玩定位加权、商店复制习惯，以及统计数据分段与缓存空间。
+          管理统计数据来源、分段口径与本地缓存空间。
         </p>
       </div>
-
-      <Card>
-        <CardHeader>
-          <div>
-            <CardTitle>选人偏好与商店快捷体验</CardTitle>
-            <CardDescription>
-              局内出装与海克斯统一按综合全局最优自动推演，也支持在泉水面板按英雄一键切换流派路线。
-            </CardDescription>
-          </div>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-4">
-          <div className="flex flex-col gap-2">
-            <span className="text-xs font-medium text-foreground">
-              选人替补席 · 我的常玩定位加权（多选，替补席出现时优先提分）
-            </span>
-            <ToggleGroup
-              multiple
-              className="flex-wrap"
-              value={prefs.preferredRoles}
-              onValueChange={(vals) => onPatchPref({ preferredRoles: vals as HeroRole[] })}
-            >
-              {ROLE_OPTIONS.map((ro) => (
-                <ToggleGroupItem key={ro.key} value={ro.key}>
-                  {ro.label}
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
-          </div>
-
-          <Separator />
-
-        </CardContent>
-      </Card>
 
       <Card>
         <CardHeader>

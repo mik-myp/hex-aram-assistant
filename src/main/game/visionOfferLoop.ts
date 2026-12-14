@@ -1,4 +1,5 @@
 import { syncAugmentClickObserver } from './augmentClickObserver'
+import { hudOcrCaptureMasks } from './hudOcrCapturePolicy'
 import {
   trackOffer,
   trackResidual,
@@ -228,7 +229,7 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
             runtime.midGameRecovery.consecutiveOfferMisses === 0 &&
             (runtime.gameState.unrecognizedCardSlots?.length ?? 0) === 0,
           trackedPhysicalBounds: runtime.lastTrackedPhysicalBounds,
-          hudCaptureMaskRects: runtime.hudCaptureMaskRects
+          hudCaptureMaskRects: hudOcrCaptureMasks(runtime.hudCaptureMaskRects, runtime.currentPrefs.excludeHudFromCapture)
         }
       )
       if (token !== selectionToken(runtime.gameState)) return
@@ -261,7 +262,7 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
         mode: 'auto-poll',
         skipIfUnchanged: pendingOpenOfferKey === '',
         trackedPhysicalBounds: runtime.lastTrackedPhysicalBounds,
-        hudCaptureMaskRects: runtime.hudCaptureMaskRects
+        hudCaptureMaskRects: hudOcrCaptureMasks(runtime.hudCaptureMaskRects, runtime.currentPrefs.excludeHudFromCapture)
       }
     )
     if (result.diagnosticReason) logOcrDiagnostic(result.diagnosticReason, result)

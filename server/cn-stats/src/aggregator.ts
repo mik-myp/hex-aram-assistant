@@ -4,7 +4,8 @@ import { join } from 'node:path'
 import { setImmediate } from 'node:timers/promises'
 import type { DatabaseSync } from 'node:sqlite'
 import { latestPatches } from './db.ts'
-import type { OverlaySummary, Participant, Row } from './types.ts'
+import type { BuildStyle, OverlaySummary, Participant, Row } from './types.ts'
+import { StyleAugmentItemCounts } from './styleAugmentItems.ts'
 import { publishLatest, writeIndex, writeOverlay, type OverlayData, type OverlayMetadata } from './overlayWriter.ts'
 
 export const MIN_LATEST_MATCHES = 30
@@ -19,7 +20,7 @@ export function selectActivePatch<T extends { patch: string; matchesCount: numbe
     ordered.reduce<T | null>((best, row) => !best || row.matchesCount > best.matchesCount ? row : best, null)
 }
 
-interface ItemCatalog { patch: string; boots: string[]; completedItems: string[] }
+interface ItemCatalog { patch: string; boots: string[]; completedItems: string[]; itemStyles?: Record<string, BuildStyle> }
 const catalog: ItemCatalog = JSON.parse(readFileSync(new URL('../data/item-catalog.json', import.meta.url), 'utf8'))
 export const CATALOG_PATCH = catalog.patch
 let catalogMismatchWarned = false
@@ -40,6 +41,7 @@ function combinations(values: string[], size: number): string[][] {
 }
 const triples = (table: Counts): Row[] => [...table].sort(([a], [b]) => a.localeCompare(b)).map(([id, [g, w]]) => [id, g, w])
 async function* aggregateHeroes(db: DatabaseSync, patch: string, cancelled: () => boolean): AsyncGenerator<OverlayData> {
+  const styleItems = new StyleAugmentItemCounts()
   const augmentItems: Counts = new Map()
   const augments: Counts = new Map(), stages: Counts = new Map(), pairs: Counts = new Map()
   const boots: Counts = new Map(), items: Counts = new Map(), spells: Counts = new Map(), cores: Counts = new Map()
@@ -96,6 +98,7 @@ async function* aggregateHeroes(db: DatabaseSync, patch: string, cancelled: () =
     const uniqueItems = [...new Set(p.items)]
     for (const id of uniqueItems.filter(id => bootIds.has(id))) add(boots, id, win)
     const complete = uniqueItems.filter(id => itemIds.has(id) && !bootIds.has(id)).sort()
+    styleItems.add(p, complete, catalog.itemStyles ?? {})
     for (const id of complete) add(items, id, win)
     for (const augmentId of new Set(p.augments)) for (const itemId of complete) add(augmentItems, `${augmentId}:${itemId}`, win)
     // Final inventories provide unordered co-occurrence evidence, never a purchase sequence.
@@ -104,6 +107,8 @@ async function* aggregateHeroes(db: DatabaseSync, patch: string, cancelled: () =
     if (++samples % 1000 === 0) await setImmediate()
   }
   if (hero) yield flushHero()
+  yield { heroes: {}, heroAugments: {}, heroAugmentStages: {}, heroAugmentCombos: {}, heroBoots: {},
+    heroItems: {}, heroSpells: {}, coreBuilds: {}, styleAugmentItems: styleItems.rows() }
 }
 export async function aggregate(db: DatabaseSync, outDir: string, cancelled: () => boolean = () => false,
   minimum = MIN_LATEST_MATCHES): Promise<OverlayMetadata | null> {

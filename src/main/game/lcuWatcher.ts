@@ -3,15 +3,14 @@ import type { GameModeSupport } from '@shared/types'
 import { assessChampSelectModeWithFallback, parseGameflowMode, parseLobbyMode } from './gameflowMode'
 import { detectLcuCredentials, invalidateLcuCredentials, type LcuCredentials } from './lcuCredentials'
 import { lcuReadOnlyGet, parseSession, type RawChampSelectSession } from './lcuReadOnly'
-import { logDiag } from '../logger/diagLogger'
+import { logUnknownChampSelectMode } from './lcuModeDiagnostics'
 export { lcuReadOnlyGet } from './lcuReadOnly'
 export { detectLcuCredentials, type LcuCredentials } from './lcuCredentials'
 
 const DELAYED_CHAMP_SELECT_PHASES = new Set(['ReadyCheck', 'Matchmaking', 'Lobby'])
 const TERMINAL_LOBBY_PHASES = new Set(['InProgress', 'EndOfGame', 'None'])
 const LOBBY_MODE_MAX_AGE_MS = 60_000
-const QUICK_RETRY_DELAYS = [800, 1600, 2500] as const
-
+const QUICK_RETRY_DELAYS = [600, 1200, 2000, 3200, 4800] as const
 export interface LcuChampSelectSnapshot {
   inChampSelect: boolean
   gameId?: string | null
@@ -20,7 +19,10 @@ export interface LcuChampSelectSnapshot {
   allyHeroIds: string[]
   benchHeroIds: string[]
 }
-const gameId = (value: unknown): string | null => /^[1-9]\d{0,19}$/.test(String(value)) ? String(value) : null
+const gameId = (value: unknown): string | null => {
+  const normalized = String(value)
+  return /^[1-9]\d{0,19}$/.test(normalized) ? normalized : null
+}
 
 export class ReadOnlyLcuWatcher {
   private timer: NodeJS.Timeout | null = null
@@ -34,6 +36,7 @@ export class ReadOnlyLcuWatcher {
   private sessionRevision = 0
   private latestSession: RawChampSelectSession | null = null
   private currentPhase: string | null = null
+  private phaseFailures = 0
   private lastLobbyMode: ReturnType<typeof parseLobbyMode> = null
   private quickRetryTimer: NodeJS.Timeout | null = null
   private quickRetryCount = 0
@@ -75,10 +78,15 @@ export class ReadOnlyLcuWatcher {
   }
   private phaseChanged(phase: unknown, creds: LcuCredentials): void {
     this.currentPhase = typeof phase === 'string' ? phase : null
-    if (typeof phase === 'string' && TERMINAL_LOBBY_PHASES.has(phase)) this.lastLobbyMode = null
+    if (typeof phase === 'string' && TERMINAL_LOBBY_PHASES.has(phase)) {
+      this.lastLobbyMode = null
+    }
     if (typeof phase === 'string' && phase !== 'ChampSelect' && !DELAYED_CHAMP_SELECT_PHASES.has(phase)) {
       this.clearSession(TERMINAL_LOBBY_PHASES.has(phase))
-      if (this.hadActiveSession) { this.hadActiveSession = false; this.emitIfChanged(null) }
+      if (this.hadActiveSession) {
+        this.hadActiveSession = false
+        this.emitIfChanged(null)
+      }
     }
     this.onPhase?.(typeof phase === 'string' ? phase : null, creds)
   }
@@ -96,8 +104,10 @@ export class ReadOnlyLcuWatcher {
     if (this.quickRetryTimer) clearTimeout(this.quickRetryTimer)
     this.quickRetryTimer = null
   }
-  constructor(private onUpdate: (snapshot: LcuChampSelectSnapshot | null) => void,
-    private onPhase?: (phase: string | null, credentials: LcuCredentials | null) => void) {}
+  constructor(
+    private onUpdate: (snapshot: LcuChampSelectSnapshot | null) => void,
+    private onPhase?: (phase: string | null, credentials: LcuCredentials | null) => void
+  ) {}
 
   start(): void {
     if (this.timer) return
@@ -113,16 +123,22 @@ export class ReadOnlyLcuWatcher {
     this.pendingPoll = false
     this.clearSession(true)
     this.currentPhase = null
-    if (this.timer) {
-      clearInterval(this.timer)
-      this.timer = null
-    }
+    this.phaseFailures = 0
+    if (this.timer) clearInterval(this.timer)
+    this.timer = null
     this.closeWs()
   }
 
   private emitIfChanged(snap: LcuChampSelectSnapshot | null): void {
     const key = snap
-      ? `${snap.inChampSelect ? 1 : 0}|${snap.gameId ?? ''}|${snap.myHeroId || ''}|${snap.allyHeroIds.join(',')}|${snap.benchHeroIds.join(',')}|${JSON.stringify(snap.modeSupport)}`
+      ? [
+          snap.inChampSelect ? '1' : '0',
+          snap.gameId ?? '',
+          snap.myHeroId || '',
+          snap.allyHeroIds.join(','),
+          snap.benchHeroIds.join(','),
+          JSON.stringify(snap.modeSupport)
+        ].join('|')
       : 'null'
     if (key === this.lastSnapKey) return
     this.lastSnapKey = key
@@ -160,6 +176,7 @@ export class ReadOnlyLcuWatcher {
       const creds = await detectLcuCredentials()
       if (!this.running) return
       if (!creds) {
+        this.phaseFailures = 0
         this.clearSession(true)
         this.onPhase?.(null, null)
         this.closeWs()
@@ -175,12 +192,20 @@ export class ReadOnlyLcuWatcher {
         (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)
       const portChanged = this.currentPort !== creds.port
       if (portChanged || !wsAlive) {
-        if (portChanged) this.clearSession(true)
+        if (portChanged) {
+          this.clearSession(true)
+          this.phaseFailures = 0
+        }
         this.connectWs(creds)
       }
 
       const phase = await lcuReadOnlyGet<unknown>(creds, '/lol-gameflow/v1/gameflow-phase')
       if (!this.running) return
+      this.phaseFailures = phase === null ? this.phaseFailures + 1 : 0
+      if (this.phaseFailures >= 2) {
+        this.expireCredentials()
+        return
+      }
       this.phaseChanged(phase, creds)
       if (typeof phase === 'string' && DELAYED_CHAMP_SELECT_PHASES.has(phase)) {
         const lobby = await lcuReadOnlyGet<unknown>(creds, '/lol-lobby/v2/lobby')
@@ -206,11 +231,13 @@ export class ReadOnlyLcuWatcher {
         }
         return
       }
-      if (snap.gameId && this.quickRetryGameId && snap.gameId !== this.quickRetryGameId) this.resetQuickRetries()
+      if (snap.gameId && this.quickRetryGameId && snap.gameId !== this.quickRetryGameId) {
+        this.resetQuickRetries()
+      }
       if (snap.gameId) this.quickRetryGameId = snap.gameId
       const flow = await lcuReadOnlyGet<unknown>(creds, '/lol-gameflow/v1/session')
       if (!this.running || !this.isChampSelectCandidatePhase(this.currentPhase) ||
-          revision !== this.sessionRevision && !this.latestSession) return
+        revision !== this.sessionRevision && !this.latestSession) return
       const flowEvidence = parseGameflowMode(flow)
       let lobbyRaw: unknown = null
       let lobbyEvidence = this.freshLobbyMode()
@@ -240,17 +267,17 @@ export class ReadOnlyLcuWatcher {
       }
       // A delayed WS hero/reroll update during the GET does not invalidate the verified mode.
       currentSnap.modeSupport = assessed.status === 'unknown' && !this.lobbyRejectsMayhem(lobbyEvidence)
-        ? this.cachedMode(currentSession) ?? assessed : assessed
+        ? this.cachedMode(currentSession) ?? assessed
+        : assessed
       if (currentSnap.modeSupport.status === 'unknown') {
-        const flowWhy = flowEvidence ? `flowPhase=${flowEvidence.phase},flowQueue=${flowEvidence.queueId},flowCustom=${flowEvidence.customGame}` : 'flow=null'
-        const lobbyWhy = lobbyEvidence ? `lobbyQueue=${lobbyEvidence.queueId},lobbyCustom=${lobbyEvidence.customGame}` : 'lobby=null'
-        if (Date.now() - this.lastUnknownModeLogAt >= 15_000) {
-          this.lastUnknownModeLogAt = Date.now()
-          logDiag('LCU', `ChampSelect mode=unknown (${flowWhy},${lobbyWhy})`)
-        }
+        this.lastUnknownModeLogAt = logUnknownChampSelectMode(flowEvidence, lobbyEvidence, this.lastUnknownModeLogAt)
         this.scheduleQuickRetry()
-      } else this.resetQuickRetries()
-      if (this.sessionRevision === revision) this.latestSession = null
+      } else {
+        this.resetQuickRetries()
+      }
+      if (this.sessionRevision === revision) {
+        this.latestSession = null
+      }
       this.hadActiveSession = true
       this.emitIfChanged(currentSnap)
     } catch {
@@ -264,6 +291,18 @@ export class ReadOnlyLcuWatcher {
     }
   }
 
+  private expireCredentials(): void {
+    invalidateLcuCredentials()
+    this.closeWs()
+    this.clearSession(true)
+    this.phaseFailures = 0
+    this.currentPhase = null
+    this.onPhase?.(null, null)
+    if (this.hadActiveSession) {
+      this.hadActiveSession = false
+      this.emitIfChanged(null)
+    }
+  }
   private connectWs(creds: LcuCredentials): void {
     if (!this.running) return
     this.closeWs(true)
@@ -323,7 +362,9 @@ export class ReadOnlyLcuWatcher {
             if (snap.modeSupport) {
               this.hadActiveSession = true
               this.emitIfChanged(snap)
-            } else this.cachedChampSelectMode = null
+            } else {
+              this.cachedChampSelectMode = null
+            }
             void this.pollOnce()
           }
         }

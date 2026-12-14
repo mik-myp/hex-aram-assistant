@@ -12,6 +12,7 @@ import type {
 import { TEN_BENCH_TEST_IDS } from './hudConstants'
 import { adviceContextKey, hudSessionReducer, INITIAL_HUD_SESSION, reconcileBenchSuggestions } from './hudPresentation'
 import { ipcErrorMessage } from '@/lib/ipcError'
+import { useHudDrawerIdleTimer } from './useHudDrawerIdleTimer'
 
 export interface CustomScreenshotState {
   url: string
@@ -39,6 +40,8 @@ export function useHudSession() {
   const modeConfirmInFlight = useRef(false)
   const [modeConfirmBusy, setModeConfirmBusy] = useState(false)
   const [hoveredBar, setHoveredBar] = useState(false)
+  const collapseDrawer = useCallback(() => dispatchHud({ type: 'set-drawer', expanded: false }), [])
+  useHudDrawerIdleTimer(gameState, drawerPreference, hoveredBar, collapseDrawer)
   const lastGameStateTs = useRef(0)
 
   const [hostSize, setHostSize] = useState<{ w: number; h: number }>({
@@ -159,7 +162,6 @@ export function useHudSession() {
         gameState.allyHeroIds.join(','),
         gameState.benchHeroIds.join(','),
         (prefs?.favoriteHeroIds || []).join(','),
-        (prefs?.preferredRoles || []).join(',')
       ].join('|')
     : ''
   const showActionError = (message: string | null): void => {
