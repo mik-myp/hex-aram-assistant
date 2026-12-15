@@ -150,9 +150,7 @@ export function useHudSession() {
           Math.round((gameState.liveStats?.stats.attackRange ?? 0) / 25),
           gameState.pickedAugmentIds.join(','),
           gameState.candidateAugmentIds.join(','),
-          gameState.currentItemIds.join(','),
-          (prefs?.favoriteAugmentIds || []).join(','),
-          (prefs?.blacklistedAugmentIds || []).join(',')
+          gameState.currentItemIds.join(',')
         ].join('|')
       : ''
   const benchFingerprint = gameState

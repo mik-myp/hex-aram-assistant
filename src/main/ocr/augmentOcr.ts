@@ -229,7 +229,7 @@ export async function captureScreenAndRecognizeAugments(
         rawTexts: [],
         confidence: 0,
         elapsedMs: Date.now() - start,
-        error: '未获取到屏幕画面（macOS 请开启屏幕录制权限，或使用原位 HUD 演练场导入截图验证）'
+        error: '未获取到屏幕画面（请在游戏视频设置中使用无边框模式，或在原位 HUD 演练场导入截图验证）'
       }
     }
 

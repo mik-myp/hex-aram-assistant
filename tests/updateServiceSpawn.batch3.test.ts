@@ -2,12 +2,12 @@ import { EventEmitter } from 'node:events'
 import { win32 } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const mocks = vi.hoisted(() => ({ spawn: vi.fn(), quit: vi.fn(), write: vi.fn(), valid: vi.fn() }))
+const mocks = vi.hoisted(() => ({ spawn: vi.fn(), quit: vi.fn(), write: vi.fn(), valid: vi.fn(), reveal: vi.fn() }))
 vi.mock('node:child_process', () => ({ spawn: mocks.spawn }))
 vi.mock('node:fs', () => ({ existsSync: () => true }))
-vi.mock('node:fs/promises', () => ({ mkdir: vi.fn(), rename: vi.fn(), rm: vi.fn(), writeFile: mocks.write }))
+vi.mock('node:fs/promises', () => ({ mkdir: vi.fn(), open: vi.fn(), rename: vi.fn(), rm: vi.fn(), writeFile: mocks.write }))
 vi.mock('electron', () => ({ app: { getVersion: () => '1.0.4', getPath: () => 'C:\\Temp', quit: mocks.quit },
-  shell: { openExternal: vi.fn() } }))
+  shell: { openExternal: vi.fn(), showItemInFolder: mocks.reveal } }))
 vi.mock('../src/main/updater/updateIntegrity', () => ({ isValidUpdateAsset: mocks.valid, publishedSha256: vi.fn() }))
 import { AppUpdateService } from '../src/main/updater/updateService'
 
@@ -31,9 +31,7 @@ beforeEach(() => {
 })
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllEnvs() })
 
-describe.each([false, true])('installer startup acknowledgement (portable=%s)', portable => {
-  beforeEach(() => { if (portable) vi.stubEnv('PORTABLE_EXECUTABLE_FILE', win32.join('D:\\', 'HexBuddy.exe')) })
-
+describe('setup installer startup acknowledgement', () => {
   it('waits for spawn before unref, preparing quit, reporting success and quitting', async () => {
     const prepareQuit = vi.fn()
     let settled = false
@@ -107,5 +105,52 @@ describe.each([false, true])('installer startup acknowledgement (portable=%s)', 
     child.emit('spawn')
     await expect(first).resolves.toEqual({ ok: true })
     expect(prepareQuit).toHaveBeenCalledOnce()
+  })
+})
+
+describe('portable manual replacement', () => {
+  beforeEach(() => {
+    vi.stubEnv('PORTABLE_EXECUTABLE_FILE', win32.join('D:\\', 'HexBuddy.exe'))
+    updater = new AppUpdateService()
+    Object.assign(updater, { state: { ...updater.getState(), phase: 'downloaded', downloadedFilePath: filePath },
+      selectedAsset: { name: 'HexBuddy-Portable-1.0.5.exe', size: 123, browser_download_url: 'https://example.invalid/update.exe' } })
+  })
+
+  it('reveals the revalidated package without scripts, child processes, or quitting and permits repeated opens', async () => {
+    const prepareQuit = vi.fn()
+    await expect(updater.installDownloadedUpdate(prepareQuit)).resolves.toEqual({ ok: true,
+      message: '新版本便携包已校验就绪并打开所在目录，请关闭当前 HexBuddy 后直接替换旧版文件。' })
+    expect(mocks.valid).toHaveBeenCalledWith(filePath, updater['selectedAsset'])
+    expect(mocks.reveal).toHaveBeenCalledExactlyOnceWith(filePath)
+    expect(mocks.spawn).not.toHaveBeenCalled()
+    expect(mocks.write).not.toHaveBeenCalled()
+    expect(prepareQuit).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(mocks.quit).not.toHaveBeenCalled()
+    expect(updater['installing']).toBe(false)
+    await expect(updater.installDownloadedUpdate(prepareQuit)).resolves.toMatchObject({ ok: true })
+    expect(mocks.reveal).toHaveBeenCalledTimes(2)
+  })
+
+  it('rejects a changed package before revealing its directory', async () => {
+    mocks.valid.mockResolvedValue(false)
+    const prepareQuit = vi.fn()
+    await expect(updater.installDownloadedUpdate(prepareQuit)).resolves.toMatchObject({ ok: false, message: '更新包校验失败，请重新下载' })
+    expect(updater.getState()).toMatchObject({ phase: 'error', downloadedFilePath: null })
+    expect(mocks.reveal).not.toHaveBeenCalled()
+    expect(mocks.spawn).not.toHaveBeenCalled()
+    expect(mocks.write).not.toHaveBeenCalled()
+    expect(prepareQuit).not.toHaveBeenCalled()
+    expect(mocks.quit).not.toHaveBeenCalled()
+    expect(updater['installing']).toBe(false)
+  })
+
+  it('holds the reentry lock while the second integrity check is pending', async () => {
+    const prepareQuit = vi.fn()
+    const first = updater.installDownloadedUpdate(prepareQuit)
+    await expect(updater.installDownloadedUpdate(prepareQuit)).resolves.toMatchObject({ ok: false })
+    await expect(first).resolves.toMatchObject({ ok: true })
+    expect(mocks.reveal).toHaveBeenCalledOnce()
+    expect(mocks.spawn).not.toHaveBeenCalled()
   })
 })

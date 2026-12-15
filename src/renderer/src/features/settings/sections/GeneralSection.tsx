@@ -1,13 +1,11 @@
 import React, { useState } from 'react'
-import { AlertTriangle, FileDown, FileUp, RotateCcw, ShieldAlert } from 'lucide-react'
+import { FileDown, FileUp, RotateCcw } from 'lucide-react'
 import type {
   AppSettings,
-  DiagnosticSummary,
   ShortcutStatusMap,
   UiFontScale,
   UserPreferences
 } from '@shared/types'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import {
   AlertDialog,
   AlertDialogClose,
@@ -23,7 +21,6 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 
 interface GeneralSectionProps {
   prefs: UserPreferences
-  diag: DiagnosticSummary | null
   onPatchPref: (patch: Partial<UserPreferences>) => Promise<boolean>
   onResetAll: () => Promise<string>
   onImportedConfig: (payload: {
@@ -36,7 +33,6 @@ interface GeneralSectionProps {
 
 export const GeneralSection: React.FC<GeneralSectionProps> = ({
   prefs,
-  diag,
   onPatchPref,
   onResetAll,
   onImportedConfig,
@@ -49,36 +45,9 @@ export const GeneralSection: React.FC<GeneralSectionProps> = ({
       <div>
         <h1 className="text-base font-bold text-foreground">常规与系统行为</h1>
         <p className="text-xs text-muted-foreground mt-0.5">
-          管理 Windows 开机静默待命、窗口内存深度休眠、权限对等性以及个人配置迁移。
+          管理 Windows 开机静默待命、窗口内存深度休眠与个人配置迁移。
         </p>
       </div>
-
-      {diag?.isWindows && !diag.isSelfElevated && (
-        <Alert variant={diag.leagueElevatedMismatch ? 'warning' : 'default'}>
-          {diag.leagueElevatedMismatch ? (
-            <AlertTriangle className="text-amber-400 mt-0.5" />
-          ) : (
-            <ShieldAlert className="text-primary mt-0.5" />
-          )}
-          <div className="flex-1 flex items-center justify-between gap-3 flex-wrap">
-            <div>
-              <AlertTitle>
-                {diag.leagueElevatedMismatch
-                  ? '检测到英雄联盟正以管理员权限运行（WeGame 默认模式）'
-                  : '当前以标准普通权限运行'}
-              </AlertTitle>
-              <AlertDescription>
-                {diag.leagueElevatedMismatch
-                  ? '由于 Windows UIPI 隔离机制，普通权限下局内全局热键会被游戏拦截，建议一键切换管理员权限。'
-                  : '若你通过 WeGame 启动游戏且遇到局内热键无响应，可随时以管理员身份重启。'}
-              </AlertDescription>
-            </div>
-            <Button size="sm" onClick={() => window.hexbuddy.relaunchAsAdmin()}>
-              以管理员身份重启
-            </Button>
-          </div>
-        </Alert>
-      )}
 
       <Card>
         <CardHeader>

@@ -1,6 +1,6 @@
 import type { GameLiveState } from '@shared/types'
 import { modeRestriction } from '@shared/gameMode'
-import { augmentMilestone, getAugmentSelection } from '@shared/augmentSelection'
+import { getAugmentSelection } from '@shared/augmentSelection'
 import { broadcastGameState, runtime, syncService } from '../state/runtimeStore'
 import { applyTrackedPick, createPickTracker } from './augmentPickTracker'
 import { dismissAugmentOffer } from './augmentSelection'
@@ -19,13 +19,6 @@ function publish(state: GameLiveState): GameLiveState {
   runtime.gameState = state
   broadcastGameState()
   return state
-}
-export function addManualPickedAugment(id: string): GameLiveState {
-  const state = assertLive()
-  validateId(id)
-  if (state.pickedAugmentIds.includes(id) || state.pickedAugmentIds.length >= 6) throw new Error('记录重复或已满，请先校正')
-  return publish(applyTrackedPick(state, { augmentId: id, milestone: augmentMilestone(state.currentLevel),
-    source: 'user-confirmed', confidence: 1, evidence: '玩家手动补录', pickedAt: Date.now() }))
 }
 export function confirmLiveAugmentPick(id: string, offerId?: string): GameLiveState {
   const state = assertLive()
@@ -51,18 +44,6 @@ export function removeLiveAugmentPick(id: string): GameLiveState {
   return publish({ ...state, pickedAugmentIds: state.pickedAugmentIds.filter(aid => aid !== id),
     suppressedInferredAugmentIds: [...(state.suppressedInferredAugmentIds ?? []), id],
     pickedAugments: state.pickedAugments?.filter(row => row.augmentId !== id) })
-}
-export function replaceLiveAugmentPick(oldId: string, newId: string): GameLiveState {
-  const state = assertLive()
-  validateId(newId)
-  if (!state.pickedAugmentIds.includes(oldId) || state.pickedAugmentIds.includes(newId)) throw new Error('记录不存在或重复')
-  recordPickPerceptionStat('manualRemoved')
-  const old = state.pickedAugments?.find(row => row.augmentId === oldId)
-  return publish({ ...state, suppressedInferredAugmentIds: [...(state.suppressedInferredAugmentIds ?? []), oldId],
-    pickedAugmentIds: state.pickedAugmentIds.map(id => id === oldId ? newId : id),
-    pickedAugments: [...(state.pickedAugments ?? []).filter(row => row.augmentId !== oldId),
-      { augmentId: newId, milestone: old?.milestone ?? augmentMilestone(state.currentLevel),
-        source: 'user-confirmed', confidence: 1, evidence: '玩家纠正记录', pickedAt: Date.now() }] })
 }
 export function skipLiveAugmentConfirmation(offerId: string): GameLiveState {
   const state = assertLive()

@@ -69,15 +69,17 @@ describe('calibrated scoring and crown gates', () => {
     expect(staged.adjustmentBuckets?.timing).toBe(0)
     expect(staged.baselineScore).toBeGreaterThan(late.baselineScore!)
   })
-  it('shrinks a tiny high-band sample toward all-player observations', () => {
+  it('uses one smoothed cohort even when legacy high-band metadata is present', () => {
     const { bundle } = setup()
-    bundle.meta.activeBand = 'high'
     bundle.heroAugments['22'] = [['1048', 20, 20, 1]]
+    const defaultStat = buildHeroDetailGuide(bundle, '22')!.augments[0]
+    bundle.meta.activeBand = 'high'
     bundle.heroAugmentsAll = { '22': [['1048', 8000, 4000, 0]] }
     bundle.heroBaseRatesAll = { '22': 0.5 }
     const guide = buildHeroDetailGuide(bundle, '22')!
     const stat = guide.augments[0]
-    expect(stat.smoothedWinRate).toBeLessThan(0.51)
+    expect(stat).toEqual(defaultStat)
+    expect(stat.smoothedWinRate).toBeLessThan(0.6)
     expect(stat.rawWinRate).toBe(1)
   })
 })

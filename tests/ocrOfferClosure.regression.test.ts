@@ -17,10 +17,6 @@ vi.mock('electron', () => ({
 vi.mock('../src/main/state/runtimeStore', () => ({
   runtime: mocks.runtime, syncService: { getBundle: mocks.getBundle, getSeedBundle: mocks.getBundle }, broadcastGameState: vi.fn()
 }))
-vi.mock('../src/main/data/matchHistoryStore', () => ({ appendLocalMatchRecord: vi.fn() }))
-vi.mock('../src/main/data/matchHistoryReconcilerRuntime', () => ({
-  matchHistoryReconciler: { onLocalRecordSaved: vi.fn() }
-}))
 vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: vi.fn() }))
 vi.mock('../src/main/window/windowManager', () => ({
   clearHudIdleDestroyTimer: vi.fn(), ensureHudTopmost: vi.fn(), isLeagueCurrentlyForeground: () => true,
@@ -88,12 +84,11 @@ beforeEach(async () => {
   vi.clearAllMocks()
   Object.assign(mocks.runtime, {
     pickTracker: createPickTracker(), simulatorActive: false, latestLive: null, latestLcu: null, gameState: makeGameState(),
-    wasLiveInGame: false, wasInChampSelect: false, wasDeadInLive: false, lastLiveMatchStats: null,
+    wasLiveInGame: false, wasInChampSelect: false, wasDeadInLive: false,
     lastRespawnedAt: 0, closedOfferMilestones: new Set(), closedOfferAt: new Map(),
     midGameRecovery: createMidGameRecoveryState(Date.now()), milestoneAttempts: new Map(),
     currentPrefs: { autoOcrOnMilestone: true, releaseMainOnMatch: false },
-    hudWindow: null, mainWindow: null, lastOcrScanAt: 0, ocrBusy: false, emptyOfferScans: 0,
-    matchEnteredAt: Date.now(), manuallyHiddenHud: false, hudCaptureMaskRects: []
+    hudWindow: null, mainWindow: null, lastOcrScanAt: 0, ocrBusy: false, emptyOfferScans: 0, manuallyHiddenHud: false, hudCaptureMaskRects: []
   })
   recomputeRealGameState()
   mocks.getBundle.mockReturnValue(readSeedBundle())
@@ -102,8 +97,7 @@ beforeEach(async () => {
   mocks.runtime.latestLive = {
     modeSupport: { status: 'supported', queueId: 2400, gameId: '123', ruleset: 'unverified', reason: 'Mayhem fixture' },
     inGame: true, myHeroId: '22', allyHeroIds: ['22'], enemyHeroIds: [], enemyPlayers: [],
-    currentLevel: 7, currentGold: 1400, isDead: true, isAugmentMilestone: true, currentItemIds: [],
-    myKills: 0, myDeaths: 1, myAssists: 0, gameTimeSec: 300, matchResult: 'unknown'
+    currentLevel: 7, currentGold: 1400, isDead: true, isAugmentMilestone: true, currentItemIds: [], gameTimeSec: 300
   }
   recomputeRealGameState()
   resetVisionOfferPollingState()

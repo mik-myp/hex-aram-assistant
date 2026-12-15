@@ -34,7 +34,6 @@ import {
   smoothWinRate
 } from '../src/main/data/synergyEngine'
 import { computeLocalTacticalAdvice } from '../src/main/ai/tacticalEngine'
-import { summarizeMatchHistoryRecords } from '../src/main/data/matchHistoryStore'
 import { normalizeIntegerBounds } from '../src/main/window/windowManager'
 import { isPointInsideInteractiveRects } from '../src/main/window/hudInteraction'
 import { buildDiagnosticSummary, logDiag } from '../src/main/logger/diagLogger'

@@ -6,14 +6,13 @@ import type { AppSettings, ShortcutStatusMap, UserPreferences } from '../src/sha
 const mocks = vi.hoisted(() => ({
   handlers: new Map<string, (event?: unknown, value?: unknown) => unknown>(),
   write: vi.fn(), rename: vi.fn(), read: vi.fn(), startup: vi.fn(), register: vi.fn(), recording: vi.fn(),
-  open: vi.fn(), toggle: vi.fn(), relaunch: vi.fn(), quit: vi.fn(), releaseLock: vi.fn(), requestLock: vi.fn()
+  open: vi.fn(), toggle: vi.fn()
 }))
 vi.mock('node:fs', async original => ({ ...await original<typeof import('node:fs')>(), existsSync: () => false }))
 vi.mock('node:fs/promises', async original => ({ ...await original<typeof import('node:fs/promises')>(),
   mkdir: vi.fn(), writeFile: mocks.write, rename: mocks.rename, readFile: mocks.read }))
 vi.mock('electron', () => ({
-  app: { getPath: () => 'C:\\HexBuddyTest', quit: mocks.quit, releaseSingleInstanceLock: mocks.releaseLock,
-    requestSingleInstanceLock: mocks.requestLock },
+  app: { getPath: () => 'C:\\HexBuddyTest' },
   clipboard: { writeText: vi.fn() }, dialog: { showOpenDialog: mocks.open, showSaveDialog: vi.fn() },
   ipcMain: { handle: (name: string, fn: (event?: unknown, value?: unknown) => unknown) => mocks.handlers.set(name, fn), on: vi.fn() },
   session: { defaultSession: { clearCache: vi.fn() } }, shell: { openPath: vi.fn() }
@@ -24,11 +23,9 @@ vi.mock('../src/main/updater/updateService', () => ({ AppUpdateService: class {}
 vi.mock('../src/main/system/windowsStartupTask', () => ({ updateWindowsStartupTask: mocks.startup }))
 vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: vi.fn(), getLogDirPath: vi.fn(), buildDiagnosticSummary: vi.fn() }))
 vi.mock('../src/main/game/visionLoop', () => ({ triggerManualHudOcr: vi.fn() }))
-vi.mock('../src/main/game/gameDisplayConfig', () => ({ applyLeagueBorderlessMode: vi.fn(), detectLeagueDisplayMode: vi.fn() }))
-vi.mock('../src/main/game/windowTracker', () => ({ checkWindowsElevationParity: vi.fn(), relaunchAsWindowsAdmin: mocks.relaunch,
+vi.mock('../src/main/game/windowTracker', () => ({ checkWindowsElevationParity: vi.fn(),
   hasActiveGameWindow: vi.fn() }))
 vi.mock('../src/main/game/lcuWatcher', () => ({ lcuReadOnlyGet: vi.fn() }))
-vi.mock('../src/main/data/matchHistoryStore', () => ({ readLocalMatchHistory: vi.fn() }))
 vi.mock('../src/main/ocr/augmentOcr', () => ({ getOcrDiagnosticStatus: vi.fn() }))
 vi.mock('../src/main/ocr/winrtOcrAdapter', () => ({ getWinrtOcrBackend: vi.fn() }))
 vi.mock('../src/main/ocr/win32ScreenCapture', () => ({ isExclusiveFullscreenSuspected: vi.fn() }))
@@ -40,7 +37,6 @@ import { runtime } from '../src/main/state/runtimeStore'
 import { registerSystemAndPrefsIpc } from '../src/main/ipc/registerSystemAndPrefsIpc'
 
 interface ConfigResult { ok?: boolean; message?: string; prefs: UserPreferences; settings: AppSettings; shortcutStatus: ShortcutStatusMap }
-const originalArgv = process.argv
 const invoke = (name: string, value?: unknown): Promise<ConfigResult> => Promise.resolve(mocks.handlers.get(name)!(undefined, value)) as Promise<ConfigResult>
 
 beforeEach(() => {
@@ -51,14 +47,13 @@ beforeEach(() => {
   mocks.write.mockResolvedValue(undefined)
   mocks.rename.mockResolvedValue(undefined)
   mocks.startup.mockResolvedValue(true)
-  mocks.relaunch.mockReturnValue(true)
   mocks.open.mockResolvedValue({ canceled: false, filePaths: [win32.join('C:\\', 'backup.json')] })
   runtime.currentPrefs = { ...DEFAULT_USER_PREFERENCES }
   runtime.currentSettings = { ...DEFAULT_APP_SETTINGS }
   runtime.mainWindow = null; runtime.hudWindow = null; runtime.isQuitting = false
   registerSystemAndPrefsIpc()
 })
-afterEach(() => { process.argv = originalArgv; vi.restoreAllMocks(); vi.unstubAllEnvs() })
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs() })
 
 describe('reset/import preserve other configuration when only the startup task fails', () => {
   it('restores all other defaults and shortcuts while retaining enabled startup and reporting the partial result', async () => {
@@ -133,22 +128,4 @@ it('re-registers the manual HUD hotkey with the user-initiated flag', async () =
   await invoke('settings:save', { shortcutOverlay: 'Alt+H' })
   mocks.register.mock.calls[0][0].onToggleHud()
   expect(mocks.toggle).toHaveBeenCalledWith(undefined, true)
-})
-
-it('strips only --hidden when relaunching an installed app as administrator', async () => {
-  process.argv = [process.execPath, win32.join('C:\\', 'HexBuddy', 'app.asar'), '--hidden', '--custom', '--hidden=value', '--hidden']
-  await invoke('system:relaunch-admin')
-  expect(mocks.relaunch).toHaveBeenCalledWith(process.execPath, [process.argv[1], '--custom', '--hidden=value'])
-  expect(mocks.releaseLock).toHaveBeenCalledOnce()
-  expect(mocks.quit).toHaveBeenCalledOnce()
-})
-
-it('keeps portable relaunch arguments empty and reacquires the lock on failure', async () => {
-  const executable = win32.join('D:\\', 'Apps', 'HexBuddy.exe')
-  vi.stubEnv('PORTABLE_EXECUTABLE_FILE', executable)
-  mocks.relaunch.mockReturnValue(false)
-  await invoke('system:relaunch-admin')
-  expect(mocks.relaunch).toHaveBeenCalledWith(executable, [])
-  expect(mocks.requestLock).toHaveBeenCalledOnce()
-  expect(mocks.quit).not.toHaveBeenCalled()
 })

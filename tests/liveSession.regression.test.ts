@@ -9,8 +9,6 @@ import { makeGameState, readSeedBundle } from './helpers/regressionFixtures'
 const mocks = vi.hoisted(() => ({
   runtime: {} as typeof import('../src/main/state/runtimeStore').runtime,
   capture: vi.fn(),
-  appendRecord: vi.fn().mockResolvedValue(undefined),
-  recordSaved: vi.fn(),
   request: vi.fn(),
   hasWindow: vi.fn(() => true),
   elevationParity: vi.fn(() => ({ isSelfElevated: false, leagueElevatedMismatch: false })),
@@ -27,10 +25,6 @@ vi.mock('../src/main/state/runtimeStore', () => ({
 vi.mock('../src/main/ocr/augmentOcr', () => ({
   captureScreenAndRecognizeAugments: mocks.capture,
   resetAutoOcrVisualCache: vi.fn()
-}))
-vi.mock('../src/main/data/matchHistoryStore', () => ({ appendLocalMatchRecord: mocks.appendRecord }))
-vi.mock('../src/main/data/matchHistoryReconcilerRuntime', () => ({
-  matchHistoryReconciler: { onLocalRecordSaved: mocks.recordSaved }
 }))
 vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: mocks.diag }))
 vi.mock('../src/main/window/windowManager', () => ({
@@ -82,8 +76,7 @@ function liveSnapshot(heroId = '222'): LiveMatchSnapshot {
     modeSupport: { status: 'supported', queueId: 2400, gameId: '123', ruleset: 'unverified', reason: 'Mayhem fixture' },
     inGame: true, myHeroId: heroId, allyHeroIds: [heroId], enemyHeroIds: [], enemyPlayers: [],
     currentLevel: 7, currentGold: 1400, isDead: false, isAugmentMilestone: true,
-    currentItemIds: [], myKills: 2, myDeaths: 1, myAssists: 3, gameTimeSec: 300,
-    matchResult: 'unknown'
+    currentItemIds: [], gameTimeSec: 300
   }
 }
 
@@ -127,12 +120,12 @@ beforeEach(() => {
   Object.assign(mocks.runtime, {
     pickTracker: createPickTracker(), simulatorActive: false, latestLive: null, latestLcu: null,
     gameState: makeGameState(), wasLiveInGame: false, wasInChampSelect: false,
-    wasDeadInLive: false, lastLiveMatchStats: null, lastRespawnedAt: 0,
+    wasDeadInLive: false, lastRespawnedAt: 0,
     closedOfferAt: new Map(), hudCaptureMaskRects: [],
     closedOfferMilestones: new Set(), milestoneAttempts: new Map(),
     currentPrefs: { autoOcrOnMilestone: true, releaseMainOnMatch: false },
     hudWindow: null, mainWindow: null, lastOcrScanAt: 0, ocrBusy: false,
-    emptyOfferScans: 0, matchEnteredAt: Date.now()
+    emptyOfferScans: 0
   })
   recomputeRealGameState() // Reset the production loop's module-local pending confirmations.
   mocks.getBundle.mockReturnValue(readSeedBundle())
@@ -207,26 +200,15 @@ describe('OCR confirmation and live session regressions', () => {
     expect(mocks.runtime.gameState.pickedAugmentIds).toEqual([])
     expect(mocks.runtime.gameState.selectedArchetypeId).toBeNull()
     expect(mocks.runtime.liveGameId).toBe('124')
-    expect(mocks.appendRecord).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ gameId: '123', pickedAugmentIds: ['1205'] }))
   })
 
-  it('archives the local game ID before clearing the completed session and does not duplicate history', () => {
+  it('clears the completed session and live game ID exactly once', () => {
     mocks.runtime.latestLive = liveSnapshot('22'); recomputeRealGameState()
     mocks.runtime.gameState.pickedAugmentIds = ['1134']
     mocks.runtime.latestLive = null; recomputeRealGameState(); recomputeRealGameState()
-    expect(mocks.appendRecord).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      gameId: '123', heroId: '22', durationSec: 300, pickedAugmentIds: ['1134'] }))
+    expect(mocks.runtime.gameState.connectionMode).toBe('disconnected')
+    expect(mocks.runtime.gameState.pickedAugmentIds).toEqual([])
     expect(mocks.runtime.liveGameId).toBeNull()
-  })
-
-  it('wakes local reconciliation only after the completed history record is saved', async () => {
-    mocks.runtime.latestLive = liveSnapshot('22'); recomputeRealGameState()
-    mocks.runtime.gameState.pickedAugmentIds = ['1134']
-    mocks.appendRecord.mockResolvedValueOnce(true)
-    mocks.runtime.latestLive = null; recomputeRealGameState()
-    await vi.advanceTimersByTimeAsync(0)
-    expect(mocks.appendRecord).toHaveBeenCalledOnce()
-    expect(mocks.recordSaved).toHaveBeenCalledOnce()
   })
 
   it('counts three distinct stable Live samples over three seconds, without counting LCU recomputations', async () => {
@@ -263,16 +245,6 @@ describe('OCR confirmation and live session regressions', () => {
       data.gameData.gameTime += 1.5; await vi.advanceTimersByTimeAsync(1500)
       expect(onUpdate).toHaveBeenCalledTimes(settledCalls)
     } finally { watcher.stop() }
-  })
-
-  it('does not add non-Mayhem games to local Mayhem history', () => {
-    mocks.runtime.latestLive = liveSnapshot('22')
-    mocks.runtime.latestLive.modeSupport = { status: 'unsupported', queueId: 450,
-      gameId: '123', ruleset: 'unverified', reason: '当前模式不支持海克斯推荐' }
-    recomputeRealGameState()
-    mocks.runtime.latestLive = null
-    recomputeRealGameState()
-    expect(mocks.appendRecord).not.toHaveBeenCalled()
   })
 
   it('uses the exact full Riot ID instead of an earlier player with the same display name', async () => {

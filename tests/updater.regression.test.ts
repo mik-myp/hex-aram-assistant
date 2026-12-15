@@ -1,13 +1,14 @@
 import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, win32 } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const paths = vi.hoisted(() => ({ temp: '', spawn: vi.fn() }))
+const paths = vi.hoisted(() => ({ temp: '', downloads: '', spawn: vi.fn(), reveal: vi.fn(), quit: vi.fn() }))
 vi.mock('electron', () => ({
-  app: { getVersion: () => '0.5.2', getPath: () => paths.temp, quit: vi.fn() }, shell: { openExternal: vi.fn() }
+  app: { getVersion: () => '0.5.2', getPath: (name: string) => name === 'downloads' ? paths.downloads : paths.temp, quit: paths.quit },
+  shell: { openExternal: vi.fn(), showItemInFolder: paths.reveal }
 }))
 vi.mock('node:child_process', () => ({ spawn: paths.spawn }))
 import { AppUpdateService } from '../src/main/updater/updateService'
@@ -17,25 +18,29 @@ const digest = `sha256:${createHash('sha256').update(original).digest('hex')}`
 
 beforeEach(async () => {
   vi.clearAllMocks()
+  vi.stubEnv('PORTABLE_EXECUTABLE_FILE', '')
   paths.spawn.mockImplementation(() => {
     const child = Object.assign(new EventEmitter(), { unref: vi.fn() })
     void Promise.resolve().then(() => child.emit('spawn'))
     return child
   })
   paths.temp = await mkdtemp(join(tmpdir(), 'hexbuddy-update-test-'))
+  paths.downloads = join(paths.temp, 'Downloads')
   await mkdir(join(paths.temp, 'hexbuddy-updates'))
 })
 afterEach(async () => {
   vi.clearAllTimers()
   vi.useRealTimers()
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
+  vi.restoreAllMocks()
   await rm(paths.temp, { recursive: true, force: true })
 })
 
-function mockRelease(): void {
+function mockRelease(name = assetName): void {
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
     tag_name: 'v0.5.3', html_url: 'https://github.com/mik-myp/hex-aram-assistant/releases/tag/v0.5.3',
-    assets: [{ name: assetName, size: original.length, digest, browser_download_url: 'https://example.invalid/setup.exe' }]
+    assets: [{ name, size: original.length, digest, browser_download_url: 'https://example.invalid/setup.exe' }]
   }))))
 }
 
@@ -178,4 +183,115 @@ describe('updater cache validation', () => {
     expect(fallbackState.hasUpdate).toBe(true)
     expect(fallbackState.hasVerifiedDigest).toBe(false)
   })
+})
+
+describe('portable manual replacement', () => {
+  const portableAsset = 'HexBuddy-Portable-0.5.3.exe'
+
+  function mockPortableDownload(body = original): void {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.includes('api.github.com')) return new Response(JSON.stringify({
+        tag_name: 'v0.5.3', assets: [{ name: portableAsset, size: original.length, digest,
+          browser_download_url: 'https://example.invalid/portable.exe' }]
+      }))
+      return new Response(body)
+    }))
+  }
+
+  beforeEach(() => {
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
+  })
+
+  it('downloads beside the current executable, reuses the verified cache and only reveals the new file', async () => {
+    const directory = join(paths.temp, 'portable')
+    const currentFile = join(directory, 'HexBuddy-Portable-0.5.2.exe')
+    await mkdir(directory)
+    await writeFile(currentFile, 'running-version')
+    vi.stubEnv('PORTABLE_EXECUTABLE_FILE', currentFile)
+    mockPortableDownload()
+    const updater = new AppUpdateService()
+    await updater.checkForUpdates()
+    const state = await updater.downloadUpdate()
+    const downloadedFile = join(directory, portableAsset)
+    expect(state).toMatchObject({ phase: 'downloaded', downloadedFilePath: downloadedFile, downloadPercent: 100 })
+    expect(await readFile(downloadedFile)).toEqual(original)
+    expect(await readdir(directory)).toEqual(['HexBuddy-Portable-0.5.2.exe', portableAsset])
+    const cached = await new AppUpdateService().checkForUpdates()
+    expect(cached).toMatchObject({ phase: 'downloaded', downloadedFilePath: downloadedFile })
+    const prepareQuit = vi.fn()
+    await expect(updater.installDownloadedUpdate(prepareQuit)).resolves.toEqual({
+      ok: true, message: '新版本便携包已校验就绪并打开所在目录，请关闭当前 HexBuddy 后直接替换旧版文件。'
+    })
+    expect(paths.reveal).toHaveBeenCalledWith(downloadedFile)
+    expect(prepareQuit).not.toHaveBeenCalled()
+    expect(paths.quit).not.toHaveBeenCalled()
+    expect(paths.spawn).not.toHaveBeenCalled()
+    expect(await readFile(currentFile, 'utf8')).toBe('running-version')
+  })
+
+  it('adds a new suffix instead of overwriting a running executable named like the release', async () => {
+    const currentFile = join(paths.temp, portableAsset)
+    await writeFile(currentFile, 'running-version')
+    vi.stubEnv('PORTABLE_EXECUTABLE_FILE', currentFile)
+    mockPortableDownload()
+    const updater = new AppUpdateService()
+    const state = await updater.downloadUpdate()
+    const renamedFile = join(paths.temp, portableAsset.replace('.exe', '-new.exe'))
+    expect(state).toMatchObject({ phase: 'downloaded', downloadedFilePath: renamedFile })
+    expect(await readFile(currentFile, 'utf8')).toBe('running-version')
+    expect(await readFile(renamedFile)).toEqual(original)
+    expect(await new AppUpdateService().checkForUpdates()).toMatchObject({
+      phase: 'downloaded', downloadedFilePath: renamedFile
+    })
+  })
+
+  it.each(['downloads', 'temp'] as const)('falls back to %s when earlier directories cannot create a partial file', async fallback => {
+    const currentDirectory = join(paths.temp, 'portable')
+    await mkdir(currentDirectory)
+    await mkdir(join(currentDirectory, portableAsset + '.part'))
+    vi.stubEnv('PORTABLE_EXECUTABLE_FILE', join(currentDirectory, 'current.exe'))
+    if (fallback === 'temp') await writeFile(paths.downloads, 'blocked-directory')
+    mockPortableDownload()
+    const updater = new AppUpdateService()
+    const directory = fallback === 'downloads' ? paths.downloads : join(paths.temp, 'hexbuddy-updates')
+    const downloadedFile = join(directory, portableAsset)
+    expect(await updater.downloadUpdate()).toMatchObject({ phase: 'downloaded', downloadedFilePath: downloadedFile })
+    expect(await readFile(downloadedFile)).toEqual(original)
+    expect(await readdir(directory)).toEqual([portableAsset])
+    expect(await new AppUpdateService().checkForUpdates()).toMatchObject({
+      phase: 'downloaded', downloadedFilePath: downloadedFile
+    })
+  })
+
+  it('removes partial files after verification fails and never opens a corrupted replacement', async () => {
+    vi.stubEnv('PORTABLE_EXECUTABLE_FILE', join(paths.temp, 'current.exe'))
+    mockPortableDownload(Buffer.alloc(original.length))
+    const updater = new AppUpdateService()
+    expect(await updater.downloadUpdate()).toMatchObject({ phase: 'error', downloadedFilePath: null })
+    expect((await readdir(paths.temp)).filter(name => name.endsWith('.part') || name.endsWith('.exe'))).toEqual([])
+    const downloadedFile = join(paths.temp, portableAsset)
+    await writeFile(downloadedFile, original)
+    mockRelease(portableAsset)
+    expect(await updater.checkForUpdates()).toMatchObject({ phase: 'downloaded', downloadedFilePath: downloadedFile })
+    await writeFile(downloadedFile, Buffer.alloc(original.length))
+    const prepareQuit = vi.fn()
+    expect(await updater.installDownloadedUpdate(prepareQuit)).toMatchObject({ ok: false, message: '更新包校验失败，请重新下载' })
+    expect(paths.reveal).not.toHaveBeenCalled()
+    expect(paths.spawn).not.toHaveBeenCalled()
+    expect(paths.quit).not.toHaveBeenCalled()
+    expect(prepareQuit).not.toHaveBeenCalled()
+  })
+
+  it.each([win32.join('C:\\', 'Portable'), win32.join('\\\\server', 'share', 'Portable')])(
+    'normalizes Windows target %s and rejects unsafe names on the host platform', directory => {
+      const target = win32.join(directory, portableAsset.toUpperCase())
+      vi.stubEnv('PORTABLE_EXECUTABLE_FILE', target)
+      const updater = new AppUpdateService()
+      const destinations = updater['updateAssetPaths'](portableAsset)
+      expect(destinations[0]).toBe(win32.join(directory, portableAsset.replace('.exe', '-new.exe')))
+      for (const unsafe of ['../escape.exe', '..\\escape.exe', 'C:\\escape.exe', 'folder/escape.exe']) {
+        expect(updater['updateAssetPaths'](unsafe)).toEqual([])
+      }
+    }
+  )
 })

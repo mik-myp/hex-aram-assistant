@@ -6,7 +6,6 @@ import {
   Copy,
   Eye,
   FlaskConical,
-  History,
   Minus,
   Search,
   Settings,
@@ -107,10 +106,6 @@ export const SimulatorBar: React.FC<SimulatorBarProps> = ({
                 <BookMarked />
                 <span>海克斯百科反查</span>
               </TabsTrigger>
-              <TabsTrigger value="history">
-                <History />
-                <span>个人战绩本</span>
-              </TabsTrigger>
               <TabsTrigger value="settings">
                 <Settings />
                 <span>助手设置</span>
@@ -158,7 +153,7 @@ export const SimulatorBar: React.FC<SimulatorBarProps> = ({
                 {updateState.phase === 'downloading'
                   ? `下载更新 ${updateState.downloadPercent}%`
                   : updateState.phase === 'downloaded'
-                    ? `v${updateState.latestVersion} 已就绪·点击安装`
+                    ? updateState.isPortable ? `v${updateState.latestVersion} 已下载·查看替换` : `v${updateState.latestVersion} 已就绪·点击安装`
                     : `新版本 v${updateState.latestVersion}`}
               </span>
             </Button>

@@ -148,9 +148,6 @@ vi.mock('../src/main/ai/teamCompAnalyzer', () => ({ analyzeTeamComposition: () =
 vi.mock('../src/main/ai/buildPathTracker', () => ({ trackBuildPath: () => undefined }))
 vi.mock('../src/main/game/itemAcquisitionTracker', () => ({ updateItemAcquisitionOrder: mocks.recordOrder }))
 vi.mock('../src/main/game/augmentClickObserver', () => ({ syncAugmentClickObserver: vi.fn() }))
-vi.mock('../src/main/data/matchHistoryStore', () => ({ appendLocalMatchRecord: mocks.appendMatch }))
-vi.mock('../src/main/data/matchHistoryReconcilerRuntime', () => ({ matchHistoryReconciler: { onLocalRecordSaved: vi.fn() } }))
-vi.mock('../src/main/game/matchHistoryContext', () => ({ matchHistoryContext: () => ({}) }))
 vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: vi.fn() }))
 vi.mock('../src/main/ocr/ocrEngineRouter', () => ({ prewarmWindowsNativeOcr: vi.fn() }))
 vi.mock('../src/main/game/elevationParityCache', () => ({ cachedWindowsElevationMismatch: () => false }))
@@ -219,8 +216,7 @@ function setupRuntime(overrides: Partial<GameLiveState> = {}): void {
     milestoneAttempts: new Map<number, number>(), midGameRecovery: undefined,
     pickTracker: undefined, ocrBusy: false, lastOcrScanAt: 0, emptyOfferScans: 0,
     manuallyHiddenHud: false, userPinnedHudWhileDisconnected: false, wasLiveInGame: false,
-    wasInChampSelect: false, wasDeadInLive: false, liveGameId: null, eligibleMatchForHistory: false,
-    matchEnteredAt: 0, lastLiveMatchStats: null, lastTrackedDipBounds: undefined,
+    wasInChampSelect: false, wasDeadInLive: false, liveGameId: null, lastTrackedDipBounds: undefined,
     lastTrackedPhysicalBounds: undefined, hudCaptureMaskRects: [], hudCaptureExclusionActive: false,
     elevationMismatchActive: false, manualModeSignature: '', manualChampModeSignature: '',
     lastRespawnedAt: 0, currentPrefs: { autoHideWhenUnfocused: false, releaseMainOnMatch: false,

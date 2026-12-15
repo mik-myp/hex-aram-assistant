@@ -128,28 +128,6 @@ export function useWorkspaceBootstrap() {
     }
   }
 
-  const handleSwitchDataset = async (path: string, band: 'all' | 'high'): Promise<void> => {
-    const seq = ++syncSeqRef.current
-    setSyncing(true)
-    try {
-      const res = await window.hexbuddy.switchDataset(path, band)
-      if (seq !== syncSeqRef.current) return
-      if (!res.ok) { showNotice(res.message); return }
-      setMeta(res.meta)
-      setHeroes(res.heroes)
-      setAugments(res.augments)
-      setItems(res.items)
-      setCatalogRevision(revision => revision + 1)
-      showNotice(res.message)
-    } catch (err) {
-      if (seq === syncSeqRef.current) {
-        showNotice(`切换数据集失败：${err instanceof Error ? err.message : String(err)}`)
-      }
-    } finally {
-      if (seq === syncSeqRef.current) setSyncing(false)
-    }
-  }
-
   const handleCacheCleared = (payload: {
     meta: DatasetMetadata
     heroes: Record<string, HeroMeta>
@@ -198,7 +176,6 @@ export function useWorkspaceBootstrap() {
     toast,
     showNotice,
     handleSyncNow,
-    handleSwitchDataset,
     handleCacheCleared,
     handleToggleFavoriteHero
   }

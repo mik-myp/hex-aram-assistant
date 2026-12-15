@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { computeLocalTacticalAdvice } from '../src/main/ai/tacticalEngine'
 import { buildAugmentReverseDetail, classifyAugmentVerdict } from '../src/main/data/synergyEngine'
 import { SpatialCardBadge } from '../src/renderer/src/features/hud/components/SpatialCardBadge'
-import type { AugmentMeta, SeedBundle, UserPreferences } from '../src/shared/types'
+import type { AugmentMeta, SeedBundle } from '../src/shared/types'
 import { makeGameState, readSeedBundle } from './helpers/regressionFixtures'
 
 function fixture(): SeedBundle {
@@ -20,22 +20,19 @@ function fixture(): SeedBundle {
   return bundle
 }
 
-function adviceFor(bundle: SeedBundle, prefs?: Pick<UserPreferences,
-  'favoriteAugmentIds' | 'blacklistedAugmentIds'>) {
+function adviceFor(bundle: SeedBundle) {
   return computeLocalTacticalAdvice(bundle, makeGameState({ myHeroId: '1',
-    candidateAugmentIds: ['a', 'b'] }), '1', prefs)
+    candidateAugmentIds: ['a', 'b'] }), '1')
 }
 
 describe('recommendation scores and statistical evidence', () => {
-  it('keeps observed evidence unchanged when a preference changes recommendation points', () => {
+  it('publishes observed evidence independently from recommendation scores', () => {
     const bundle = fixture()
     bundle.heroAugments['1'][0] = ['a', 5000, 2600, 0]
     const normal = adviceFor(bundle).situationalCandidates[0]
-    const favorite = adviceFor(bundle, { favoriteAugmentIds: ['a'] }).situationalCandidates[0]
     expect(normal).toHaveProperty('statistics.observedWinRate', 0.52)
-    expect(favorite.statistics).toEqual(normal.statistics)
-    expect(favorite.rankingScore).toBeGreaterThan(normal.rankingScore)
-    expect(favorite.ruleAdjustment).toBeGreaterThan(normal.ruleAdjustment)
+    expect(normal.statistics?.games).toBe(5000)
+    expect(Number.isFinite(normal.rankingScore)).toBe(true)
     expect(normal).not.toHaveProperty('baseWinRate')
     expect(normal).not.toHaveProperty('situationalScore')
   })
@@ -65,7 +62,7 @@ describe('recommendation scores and statistical evidence', () => {
   it('keeps HUD points and evidence warnings concise without a probability display', () => {
     const bundle = fixture()
     bundle.heroAugments['1'][0] = ['a', 5000, 2600, 0]
-    const candidate = adviceFor(bundle, { favoriteAugmentIds: ['a'] }).situationalCandidates[0]
+    const candidate = adviceFor(bundle).situationalCandidates[0]
     const html = renderToStaticMarkup(createElement(SpatialCardBadge, {
       meta: bundle.augments.a, ev: candidate, isBest: true, isTrap: false,
       opacityMode: 'glass', densityMode: 'detailed'
@@ -76,8 +73,10 @@ describe('recommendation scores and statistical evidence', () => {
     expect(html).not.toContain('全局+')
   })
 
-  it('compares the remaining reference cards using the same preference scoring', () => {
-    const result = adviceFor(fixture(), { favoriteAugmentIds: ['c', 'd', 'e', 'f', 'g', 'h'] })
+  it('compares the remaining reference cards using the same scoring', () => {
+    const bundle = fixture()
+    for (const row of bundle.heroAugments['1'].slice(2)) row[2] = 3000
+    const result = adviceFor(bundle)
     expect(result.rerollAdvice?.shouldReroll).toBe(true)
     expect(result.rerollAdvice).toHaveProperty('basis', 'heuristic-ranking')
   })
@@ -132,13 +131,6 @@ describe('recommendation scores and statistical evidence', () => {
     expect(result.rerollAdvice?.shouldReroll).toBe(false)
   })
 
-  it('excludes personal blacklists from the reference instead of advertising unavailable preferences', () => {
-    const result = adviceFor(fixture(), { blacklistedAugmentIds: ['c', 'd', 'e', 'f', 'g', 'h'] })
-    expect(result.rerollAdvice?.referencePoolSize).toBe(0)
-    expect(result.rerollAdvice?.poolAverageScore).toBeNull()
-    expect(result.rerollAdvice?.shouldReroll).toBe(false)
-  })
-
   it('excludes conflicting references and recommends a usable card even if a conflict has more points', () => {
     const bundle = fixture()
     bundle.augments.sealed = { ...bundle.augments.a, id: 'sealed', name: '回归基本功' }
@@ -152,14 +144,6 @@ describe('recommendation scores and statistical evidence', () => {
     expect(conflict.isRecommendedPick).toBe(false)
     expect(usable.isRecommendedPick).toBe(true)
     expect(result.rerollAdvice?.referencePoolSize).toBe(0)
-  })
-
-  it('does not crown a blacklisted card when every offer is blacklisted', () => {
-    const result = adviceFor(fixture(), { blacklistedAugmentIds: ['a', 'b'] })
-    expect(result.situationalCandidates.every((c) => !c.isRecommendedPick)).toBe(true)
-    expect(result.rerollAdvice?.shouldReroll).toBe(true)
-    expect(result.rerollAdvice?.summary).toContain('个人避坑')
-    expect(result.rerollAdvice?.summary).not.toMatch(/低于|均分/)
   })
 
   it('shows no inferred probability when a candidate has no evidence', () => {

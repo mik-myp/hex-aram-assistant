@@ -1,6 +1,5 @@
-import React, { useEffect, useState } from 'react'
-import { CheckCircle2, FlaskConical, Monitor, ShieldAlert, Sparkles, X } from 'lucide-react'
-import type { DiagnosticSummary } from '@shared/types'
+import React from 'react'
+import { CheckCircle2, FlaskConical, Monitor, Sparkles, X } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 
@@ -17,12 +16,6 @@ export const OnboardingBanner: React.FC<OnboardingBannerProps> = ({
   enableCnStatsContribution,
   onOpenCnStats
 }) => {
-  const [diag, setDiag] = useState<DiagnosticSummary | null>(null)
-
-  useEffect(() => {
-    window.hexbuddy.getDiagnostics().then(setDiag).catch(() => {})
-  }, [])
-
   return (
     <div className="px-4 py-2.5 bg-gradient-to-r from-[#0c1a2e] via-[#0d1728] to-[#131d30] border-b border-primary/30 flex items-center justify-between gap-4 flex-wrap shrink-0">
       <div className="flex items-center gap-3 flex-wrap text-xs">
@@ -40,23 +33,11 @@ export const OnboardingBanner: React.FC<OnboardingBannerProps> = ({
 
         <span className="text-white/20">|</span>
 
-        {diag?.leagueElevatedMismatch ? (
-          <span className="inline-flex items-center gap-1.5 text-amber-200">
-            <ShieldAlert className="size-3.5 text-amber-400" />
-            <span>② 检测到 WeGame 管理员运行，建议提权以防热键失灵</span>
-            <Button
-              size="xs"
-              onClick={() => window.hexbuddy.relaunchAsAdmin()}
-            >
-              一键管理员重启
-            </Button>
-          </span>
-        ) : (
-          <span className="inline-flex items-center gap-1.5 text-[#c8c1b2]">
-            <CheckCircle2 className="size-3.5 text-emerald-400" />
-            <span>② 进入海克斯大乱斗自动唤醒 HUD，打完自动休眠</span>
-          </span>
-        )}
+        <span className="inline-flex items-center gap-1.5 text-[#c8c1b2]">
+          <CheckCircle2 className="size-3.5 text-emerald-400" />
+          <span>② 进入海克斯大乱斗自动唤醒 HUD，打完自动休眠</span>
+        </span>
+
         <span className="text-white/20">|</span>
         <span className="inline-flex items-center gap-1.5 text-[#c8c1b2]">
           <span>{enableCnStatsContribution

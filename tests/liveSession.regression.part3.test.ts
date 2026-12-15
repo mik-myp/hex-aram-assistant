@@ -9,7 +9,6 @@ import { makeGameState, readSeedBundle } from './helpers/regressionFixtures'
 const mocks = vi.hoisted(() => ({
   runtime: {} as typeof import('../src/main/state/runtimeStore').runtime,
   capture: vi.fn(),
-  appendRecord: vi.fn().mockResolvedValue(undefined),
   request: vi.fn(),
   hasWindow: vi.fn(() => true),
   elevationParity: vi.fn(() => ({ isSelfElevated: false, leagueElevatedMismatch: false })),
@@ -26,10 +25,6 @@ vi.mock('../src/main/state/runtimeStore', () => ({
 vi.mock('../src/main/ocr/augmentOcr', () => ({
   captureScreenAndRecognizeAugments: mocks.capture,
   resetAutoOcrVisualCache: vi.fn()
-}))
-vi.mock('../src/main/data/matchHistoryStore', () => ({ appendLocalMatchRecord: mocks.appendRecord }))
-vi.mock('../src/main/data/matchHistoryReconcilerRuntime', () => ({
-  matchHistoryReconciler: { onLocalRecordSaved: vi.fn() }
 }))
 vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: mocks.diag }))
 vi.mock('../src/main/window/windowManager', () => ({
@@ -81,8 +76,7 @@ function liveSnapshot(heroId = '222'): LiveMatchSnapshot {
     modeSupport: { status: 'supported', queueId: 2400, gameId: '123', ruleset: 'unverified', reason: 'Mayhem fixture' },
     inGame: true, myHeroId: heroId, allyHeroIds: [heroId], enemyHeroIds: [], enemyPlayers: [],
     currentLevel: 7, currentGold: 1400, isDead: false, isAugmentMilestone: true,
-    currentItemIds: [], myKills: 2, myDeaths: 1, myAssists: 3, gameTimeSec: 300,
-    matchResult: 'unknown'
+    currentItemIds: [], gameTimeSec: 300
   }
 }
 
@@ -126,12 +120,12 @@ beforeEach(() => {
   Object.assign(mocks.runtime, {
     pickTracker: createPickTracker(), simulatorActive: false, latestLive: null, latestLcu: null,
     gameState: makeGameState(), wasLiveInGame: false, wasInChampSelect: false,
-    wasDeadInLive: false, lastLiveMatchStats: null, lastRespawnedAt: 0,
+    wasDeadInLive: false, lastRespawnedAt: 0,
     closedOfferAt: new Map(), hudCaptureMaskRects: [],
     closedOfferMilestones: new Set(), milestoneAttempts: new Map(),
     currentPrefs: { autoOcrOnMilestone: true, releaseMainOnMatch: false },
     hudWindow: null, mainWindow: null, lastOcrScanAt: 0, ocrBusy: false,
-    emptyOfferScans: 0, matchEnteredAt: Date.now()
+    emptyOfferScans: 0
   })
   recomputeRealGameState() // Reset the production loop's module-local pending confirmations.
   mocks.getBundle.mockReturnValue(readSeedBundle())
@@ -163,7 +157,7 @@ describe('OCR confirmation and live session regressions', () => {
   })
 
   it.each(['empty', 'malformed', 'http-error', 'timeout'])(
-    'BUG-004 preserves the same session across a temporary %s response, records it once after exit',
+    'BUG-004 preserves the same session across a temporary %s response and resets after exit',
     async (failure) => {
       let failNext = false
       const data = liveDataFixture()
@@ -176,39 +170,39 @@ describe('OCR confirmation and live session regressions', () => {
         watcher.start()
         await vi.advanceTimersByTimeAsync(0)
         mocks.runtime.gameState.pickedAugmentIds = ['chosen']
-        const enteredAt = mocks.runtime.matchEnteredAt
+        const gameId = mocks.runtime.liveGameId
         failNext = true
         await vi.advanceTimersByTimeAsync(1500)
-        expect(mocks.appendRecord).not.toHaveBeenCalled()
         expect(mocks.runtime.gameState.connectionMode).toBe('live-in-game')
         expect(mocks.runtime.gameState.modeSupport?.status).toBe('supported')
         expect(mocks.runtime.gameState.pickedAugmentIds).toEqual(['chosen'])
         failNext = false
         await vi.advanceTimersByTimeAsync(1500)
-        expect(mocks.runtime.matchEnteredAt).toBe(enteredAt)
-        // One missing window poll is also insufficient evidence of an ended match.
+        expect(mocks.runtime.liveGameId).toBe(gameId)
         mocks.hasWindow.mockReturnValue(false)
         await vi.advanceTimersByTimeAsync(1500)
-        expect(mocks.appendRecord).not.toHaveBeenCalled()
+        expect(mocks.runtime.liveGameId).toBe(gameId)
         mocks.hasWindow.mockReturnValue(true)
         await vi.advanceTimersByTimeAsync(1500)
         expect(mocks.runtime.gameState.pickedAugmentIds).toEqual(['chosen'])
         mocks.hasWindow.mockReturnValue(false)
         await vi.advanceTimersByTimeAsync(9000)
-        expect(mocks.appendRecord).toHaveBeenCalledTimes(1)
-        expect(mocks.appendRecord.mock.calls[0][0].pickedAugmentIds).toEqual(['chosen'])
         expect(mocks.runtime.gameState.connectionMode).toBe('disconnected')
+        expect(mocks.runtime.liveGameId).toBeNull()
+        expect(mocks.runtime.gameState.pickedAugmentIds).toEqual([])
       } finally { watcher.stop() }
     }
   )
 
-  it.each([['Win', 'win'], ['', 'unknown']] as const)(
-    'BUG-004 finalizes GameEnd result "%s" once and preserves the final clock before the next match', async (result, outcome) => {
+  it.each(['Win', ''])(
+    'BUG-004 closes GameEnd result "%s" once and preserves the final clock before the next match', async (result) => {
     const data = liveDataFixture()
     data.activePlayer.level = 18
     data.gameData.gameTime = 1200
     mockLiveEndpoint(() => data)
+    const snapshots: Array<LiveMatchSnapshot | null> = []
     const watcher = new ReadOnlyLiveWatcher(() => readSeedBundle().heroes, (snap) => {
+      snapshots.push(snap)
       mocks.runtime.latestLive = snap
       recomputeRealGameState()
     }, readModeFixture)
@@ -219,12 +213,11 @@ describe('OCR confirmation and live session regressions', () => {
       data.events.Events.push({ EventName: 'GameEnd', Result: result })
       data.gameData.gameTime = 1230
       await vi.advanceTimersByTimeAsync(1500)
-      expect(mocks.appendRecord).toHaveBeenCalledTimes(1)
-      expect(mocks.appendRecord.mock.calls[0][0]).toMatchObject({
-        result: outcome, kills: 10, durationSec: 1230, pickedAugmentIds: ['chosen']
-      })
-      await vi.advanceTimersByTimeAsync(9000) // The endpoint keeps returning the same cumulative GameEnd.
-      expect(mocks.appendRecord).toHaveBeenCalledTimes(1)
+      expect(snapshots.at(-2)).toMatchObject({ gameEnded: true, gameTimeSec: 1230 })
+      expect(snapshots.at(-1)).toBeNull()
+      const completedSnapshotCount = snapshots.length
+      await vi.advanceTimersByTimeAsync(9000)
+      expect(snapshots).toHaveLength(completedSnapshotCount)
       expect(mocks.runtime.gameState.connectionMode).toBe('disconnected')
       data.events.Events = []
       data.gameData.gameTime = 1
@@ -242,7 +235,7 @@ describe('OCR confirmation and live session regressions', () => {
       modeSupport: { status: 'unsupported', queueId: 450, gameId: '999', ruleset: 'unverified', reason: '当前模式不支持海克斯推荐，已暂停局内识屏与推荐' },
       myHeroId: '22', allyHeroIds: ['22'], enemyHeroIds: ['1'], enemyPlayers: [],
       currentLevel: 3, currentGold: 1400, isDead: false, isAugmentMilestone: true,
-      currentItemIds: [], myKills: 0, myDeaths: 0, myAssists: 0, gameTimeSec: 10, matchResult: 'unknown'
+      currentItemIds: [], gameTimeSec: 10
     }
     recomputeRealGameState()
     expect(mocks.toggleHud).toHaveBeenCalledWith(false, false)

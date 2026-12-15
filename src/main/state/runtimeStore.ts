@@ -15,7 +15,6 @@ import type {
   CacheStatsInfo,
   GameLiveState,
   HudCaptureMaskRect,
-  MatchOutcome,
   SeedBundle,
   ShortcutStatusMap,
   UserPreferences,
@@ -69,18 +68,9 @@ export const runtime = {
   manualModeSignature: '',
   manualChampModeSignature: '',
   liveGameId: null as string | null,
-  eligibleMatchForHistory: false,
   wasInChampSelect: false,
   wasDeadInLive: false,
   lastRespawnedAt: 0,
-  matchEnteredAt: 0,
-  lastLiveMatchStats: null as {
-    kills: number
-    deaths: number
-    assists: number
-    gameTimeSec: number
-    result: MatchOutcome
-  } | null,
   lastTrackedDipBounds: undefined as WindowBoundsRect | undefined,
   lastTrackedPhysicalBounds: undefined as WindowBoundsRect | undefined,
   hudCaptureMaskRects: [] as HudCaptureMaskRect[],

@@ -9,8 +9,6 @@ import { buildAugmentActionDirective } from './augmentActionDirective'
 
 export interface AugmentScoringOptions {
   activeArchetype?: ArchetypeCard | null
-  favoriteAugmentIds?: string[]
-  blacklistedAugmentIds?: string[]
   includeRoutePreview?: boolean
 }
 export function evaluateSituationalAugments(bundle: SeedBundle, state: GameLiveState, heroId: string,
@@ -30,9 +28,7 @@ export function evaluateSituationalAugments(bundle: SeedBundle, state: GameLiveS
     const excluded = bundle.excludedAugmentIds?.includes(id) ?? false
     const stat = excluded ? undefined : statMap.get(id)
     const { baseline, hasStage, rarityRank } = scoringBaseline(bundle, state, heroId, id, guide, stat)
-    const preference = options?.blacklistedAugmentIds?.includes(id) ? 'blacklisted'
-      : options?.favoriteAugmentIds?.includes(id) ? 'favorite' : undefined
-    const result = scoreFactors(bundle, cleanState, scoringCtx, meta, baseline, hasStage, undefined, preference)
+    const result = scoreFactors(bundle, cleanState, scoringCtx, meta, baseline, hasStage)
     const lowSampleRelative = (stat?.games ?? 0) < 200 || ((stat?.games ?? 0) < 500 && (stat?.games ?? 0) < maxSample * 0.08)
     const reasons = excluded ? ['任务替换卡·无可靠结算统计，不参与评分与首选']
       : result.factors.map(f => f.reason)
@@ -45,7 +41,7 @@ export function evaluateSituationalAugments(bundle: SeedBundle, state: GameLiveS
     return [{ augmentId: id, slotIndex: slotMap.get(id), excluded, lowSampleRelative, rarityRank,
       isRecommendedPick: false, referenceOnly: (stat?.games ?? 0) < 200,
       funSignal: result.funSignal, routeFitTag: result.routeFitTag,
-      hasConflict: result.hasConflict, comboName: result.comboName, userPreference: preference,
+      hasConflict: result.hasConflict, comboName: result.comboName,
       comboPartnerName: result.comboPartnerName,
       statistics: stat ? { games: stat.games, wins: stat.wins, observedWinRate: stat.rawWinRate,
         smoothedWinRate: stat.smoothedWinRate, deltaFromHero: stat.deltaWinRate, lowSample: stat.lowSample } : null,
@@ -60,7 +56,7 @@ export function evaluateSituationalAugments(bundle: SeedBundle, state: GameLiveS
         style: preview.style } : undefined,
       pivotItem: topBound ? { itemId: topBound.itemId, name: topBound.name, winRate: topBound.winRate } : undefined }]
   })
-  const reliable = raw.filter(ev => !ev.excluded && !ev.hasConflict && ev.userPreference !== 'blacklisted' && (ev.statistics?.games ?? 0) >= 200)
+  const reliable = raw.filter(ev => !ev.excluded && !ev.hasConflict && (ev.statistics?.games ?? 0) >= 200)
     .sort((a, b) => b.rankingScore - a.rankingScore)
   return raw.map(ev => {
     const evaluated = { ...ev, isRecommendedPick: raw.length >= 2 && ev.augmentId === reliable[0]?.augmentId }

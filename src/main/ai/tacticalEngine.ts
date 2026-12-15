@@ -7,8 +7,7 @@ import type {
   DynamicBuildStep,
   GameLiveState,
   SeedBundle,
-  TacticalAdvice,
-  UserPreferences
+  TacticalAdvice
 } from '@shared/types'
 import { computeStatAnvilFocus } from './augmentCombos'
 import { evaluateSituationalAugments } from './augmentScoring'
@@ -21,8 +20,7 @@ export { evaluateSituationalAugments }
 export function computeLocalTacticalAdvice(
   bundle: SeedBundle,
   state: GameLiveState,
-  selectedHeroId: string | null,
-  prefs?: Pick<UserPreferences, 'favoriteAugmentIds' | 'blacklistedAugmentIds'>
+  selectedHeroId: string | null
 ): TacticalAdvice {
   const heroId = selectedHeroId || state.myHeroId || Object.keys(bundle.heroes)[0]
   const guide = buildHeroDetailGuide(bundle, heroId)
@@ -43,9 +41,6 @@ export function computeLocalTacticalAdvice(
 
   const { recommendedShoe, dynamicBuildPlan, immediateNextItem, fountainShopping, counterItemIds } = planDynamicItems(bundle, state, guide, ctx)
 
-  const scoringOptions = {
-    favoriteAugmentIds: prefs?.favoriteAugmentIds,
-    blacklistedAugmentIds: prefs?.blacklistedAugmentIds }
   const rawSituationalCandidates = evaluateSituationalAugments(
     bundle,
     state,
@@ -53,8 +48,7 @@ export function computeLocalTacticalAdvice(
     threatRadar,
     state.candidateAugmentIds,
     guide,
-    ctx,
-    scoringOptions
+    ctx
   )
   const offerRarities = new Set(rawSituationalCandidates.map((c) => bundle.augments[c.augmentId]?.rarity))
   const excluded = new Set([...state.pickedAugmentIds, ...state.candidateAugmentIds])
@@ -62,7 +56,7 @@ export function computeLocalTacticalAdvice(
     .filter((s) => s.games > 0 && !excluded.has(s.augmentId) &&
       offerRarities.has(bundle.augments[s.augmentId]?.rarity)).map((s) => s.augmentId)
   const referenceCandidates = referenceIds.length ? evaluateSituationalAugments(bundle, state, heroId,
-    threatRadar, referenceIds, guide, ctx, { ...scoringOptions, includeRoutePreview: false }) : []
+    threatRadar, referenceIds, guide, ctx, { includeRoutePreview: false }) : []
   const { annotatedCandidates: situationalCandidates, rerollAdvice } = evaluateRerollAdvice(
     bundle,
     state.pickedAugmentIds,
@@ -112,7 +106,6 @@ export function computeLocalTacticalAdvice(
     anvilFocus,
     nextAugmentFocus: headline,
     playstyleTips: playstyleTips.slice(0, 2),
-    dataScopeNotice: state.connectionMode === 'live-in-game' || state.connectionMode === 'lcu-champ-select'
-      ? `活动规则未自动核验；统计仅参考所选资料 ${bundle.meta.patch} · ${bundle.meta.modeLabel}${bundle.componentSources?.core?.includes('reused_from') ? '；三件套含上游跨版本沿用，仅供参考' : ''}` : undefined
+    dataScopeNotice: `统计参考当前版本 ${bundle.meta.patch} · ${bundle.meta.modeLabel}`
   }
 }

@@ -1,51 +1,30 @@
-import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import { win32 } from 'node:path'
-import { promisify } from 'node:util'
 import { findLeagueClientUxProcessInfo } from './windowTracker'
-import {
-  createLcuProbeBackoffState,
-  isLcuCliProbeDue,
-  recordLcuCliProbeFailure,
-  recordLcuCliProbeSuccess
-} from './lcuProbeBackoff'
-
-const execFileAsync = promisify(execFile)
 
 export interface LcuCredentials {
   port: string
   token: string
 }
 
-// Cache credentials per LeagueClientUx PID so we NEVER repeatedly spawn child processes!
 let cachedPid = 0
 let cachedCreds: LcuCredentials | null = null
-let cachedSource: 'lockfile' | 'cli' | null = null
 let rejectedPid = 0
 const LOCKFILE_REJECT_TTL_MS = 12_000
 const rejectedLockfileKeys = new Map<string, number>()
-let cliProbeBackoff = createLcuProbeBackoffState()
 
 function credentialKey(creds: LcuCredentials): string {
   return `${creds.port}:${creds.token}`
 }
 
-function resetDiscoveryState(nextPid = 0): void {
+function resetDiscoveryState(): void {
   cachedPid = 0
   cachedCreds = null
-  cachedSource = null
   rejectedPid = 0
   rejectedLockfileKeys.clear()
-  cliProbeBackoff = createLcuProbeBackoffState(nextPid)
 }
 
-/**
- * 100% STRICT READ-ONLY LCU credential discovery (Zero-PowerShell fast path!):
- *  1. On Windows, checks `FindWindowW("RCLIENT")` via `koffi` (<0.01ms). If League Client isn't open, returns `null` immediately!
- *  2. Reads Riot's standard `lockfile` (`LeagueClient:pid:port:token:https`) directly from the client folder (`0` child processes!).
- *  3. Only if `lockfile` is absent or previously invalidated for this PID, runs ONE cached command-line lookup for that PID.
- */
 export async function detectLcuCredentials(): Promise<LcuCredentials | null> {
   try {
     if (process.platform === 'win32') {
@@ -58,11 +37,10 @@ export async function detectLcuCredentials(): Promise<LcuCredentials | null> {
       if (info.pid === cachedPid && cachedCreds) {
         return cachedCreds
       }
-      if (info.pid !== cliProbeBackoff.pid) {
-        resetDiscoveryState(info.pid)
+      if (info.pid !== cachedPid) {
+        resetDiscoveryState()
       }
 
-      // Fast Path 1: Read Riot's plain-text `lockfile` directly (0 processes spawned!)
       const lockfiles = await Promise.all(getLockfileCandidates(info.exePath).map(async candidate => {
         if (!existsSync(candidate)) return null
         const [content, metadata] = await Promise.all([
@@ -84,56 +62,12 @@ export async function detectLcuCredentials(): Promise<LcuCredentials | null> {
       if (lockfile) {
         cachedPid = info.pid
         cachedCreds = { port: lockfile.port, token: lockfile.token }
-        cachedSource = 'lockfile'
-        cliProbeBackoff = recordLcuCliProbeSuccess(info.pid)
         return cachedCreds
       }
 
-      // Fallback Path 2: probe immediately for every new PID, then back off 2s → 5s → 10s.
-      if (!isLcuCliProbeDue(cliProbeBackoff, info.pid, now)) return null
-
-      let commandLine = ''
-      try {
-        const res = await execFileAsync(
-          'powershell.exe',
-          [
-            '-NoLogo',
-            '-NoProfile',
-            '-NonInteractive',
-            '-Command',
-            `(Get-CimInstance Win32_Process -Filter "ProcessId = ${info.pid}").CommandLine`
-          ],
-          { timeout: 3500, windowsHide: true }
-        )
-        commandLine = res.stdout
-      } catch {
-        cliProbeBackoff = recordLcuCliProbeFailure(cliProbeBackoff, info.pid, Date.now())
-        return null
-      }
-      const portMatch = commandLine.match(/--app-port=(\d+)/)
-      const tokenMatch = commandLine.match(/--remoting-auth-token=([\w-]+)/)
-      if (portMatch && tokenMatch) {
-        cachedPid = info.pid
-        cachedCreds = { port: portMatch[1], token: tokenMatch[1] }
-        cachedSource = 'cli'
-        cliProbeBackoff = recordLcuCliProbeSuccess(info.pid)
-        return cachedCreds
-      }
-      cliProbeBackoff = recordLcuCliProbeFailure(cliProbeBackoff, info.pid, Date.now())
       return null
     }
 
-    // macOS / Linux dev fallback
-    const res = await execFileAsync('ps', ['-Ao', 'args'], { timeout: 2500 })
-    const stdout = res.stdout
-      .split('\n')
-      .filter((line) => line.includes('LeagueClientUx'))
-      .join('\n')
-    const portMatch = stdout.match(/--app-port=(\d+)/)
-    const tokenMatch = stdout.match(/--remoting-auth-token=([\w-]+)/)
-    if (portMatch && tokenMatch) {
-      return { port: portMatch[1], token: tokenMatch[1] }
-    }
     return null
   } catch {
     return null
@@ -165,7 +99,6 @@ export function getLockfileCandidates(exePath: string): string[] {
   return [...new Set(candidates)]
 }
 
-
 export function invalidateLcuCredentials(creds?: LcuCredentials | null): void {
   const target = creds ?? cachedCreds
   if (target && cachedPid) {
@@ -174,10 +107,6 @@ export function invalidateLcuCredentials(creds?: LcuCredentials | null): void {
       rejectedLockfileKeys.clear()
     }
     rejectedLockfileKeys.set(credentialKey(target), Date.now())
-    if (cachedSource === 'cli') {
-      cliProbeBackoff = recordLcuCliProbeFailure(cliProbeBackoff, cachedPid, Date.now())
-    }
   }
   cachedCreds = null
-  cachedSource = null
 }

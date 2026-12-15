@@ -9,7 +9,6 @@ import { makeGameState, readSeedBundle } from './helpers/regressionFixtures'
 const mocks = vi.hoisted(() => ({
   runtime: {} as typeof import('../src/main/state/runtimeStore').runtime,
   capture: vi.fn(),
-  appendRecord: vi.fn().mockResolvedValue(undefined),
   request: vi.fn(),
   hasWindow: vi.fn(() => true),
   elevationParity: vi.fn(() => ({ isSelfElevated: false, leagueElevatedMismatch: false })),
@@ -26,10 +25,6 @@ vi.mock('../src/main/state/runtimeStore', () => ({
 vi.mock('../src/main/ocr/augmentOcr', () => ({
   captureScreenAndRecognizeAugments: mocks.capture,
   resetAutoOcrVisualCache: vi.fn()
-}))
-vi.mock('../src/main/data/matchHistoryStore', () => ({ appendLocalMatchRecord: mocks.appendRecord }))
-vi.mock('../src/main/data/matchHistoryReconcilerRuntime', () => ({
-  matchHistoryReconciler: { onLocalRecordSaved: vi.fn() }
 }))
 vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: mocks.diag }))
 vi.mock('../src/main/window/windowManager', () => ({
@@ -83,8 +78,7 @@ function liveSnapshot(heroId = '222'): LiveMatchSnapshot {
     modeSupport: { status: 'supported', queueId: 2400, gameId: '123', ruleset: 'unverified', reason: 'Mayhem fixture' },
     inGame: true, myHeroId: heroId, allyHeroIds: [heroId], enemyHeroIds: [], enemyPlayers: [],
     currentLevel: 7, currentGold: 1400, isDead: false, isAugmentMilestone: true,
-    currentItemIds: [], myKills: 2, myDeaths: 1, myAssists: 3, gameTimeSec: 300,
-    matchResult: 'unknown'
+    currentItemIds: [], gameTimeSec: 300
   }
 }
 
@@ -128,12 +122,12 @@ beforeEach(() => {
   Object.assign(mocks.runtime, {
     pickTracker: createPickTracker(), simulatorActive: false, latestLive: null, latestLcu: null,
     gameState: makeGameState(), wasLiveInGame: false, wasInChampSelect: false,
-    wasDeadInLive: false, lastLiveMatchStats: null, lastRespawnedAt: 0,
+    wasDeadInLive: false, lastRespawnedAt: 0,
     closedOfferAt: new Map(), hudCaptureMaskRects: [],
     closedOfferMilestones: new Set(), milestoneAttempts: new Map(),
     currentPrefs: { autoOcrOnMilestone: true, releaseMainOnMatch: false },
     hudWindow: null, mainWindow: null, lastOcrScanAt: 0, ocrBusy: false,
-    emptyOfferScans: 0, matchEnteredAt: Date.now()
+    emptyOfferScans: 0
   })
   recomputeRealGameState() // Reset the production loop's module-local pending confirmations.
   mocks.getBundle.mockReturnValue(readSeedBundle())

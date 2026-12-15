@@ -50,7 +50,6 @@ export async function buildDiagnosticSummary(extra: {
   isSelfElevated: boolean
   leagueElevatedMismatch: boolean
   exclusiveFullscreenSuspected?: boolean
-  localMatchesRecorded?: number
   connectionMode: GameLiveState['connectionMode']
   trackedWindowSummary: string
   ocrEngineSummary: string
@@ -86,7 +85,7 @@ export async function buildDiagnosticSummary(extra: {
     })`,
     `系统: ${process.platform} ${process.arch} | 主进程 RSS: ${memMb} MB`,
     `权限状态: 当前管理员=${extra.isSelfElevated ? '是' : '否'} | 游戏提权不匹配(UIPI)=${
-      extra.leagueElevatedMismatch ? '⚠️是(建议管理员重启)' : '正常'
+      extra.leagueElevatedMismatch ? '⚠️是(请以管理员身份运行)' : '正常'
     }`,
     `显示器: ${displays.join(', ') || '未知'}`,
     `连接状态: ${extra.connectionMode} | 追踪客户区: ${extra.trackedWindowSummary}`,
@@ -94,7 +93,7 @@ export async function buildDiagnosticSummary(extra: {
       extra.exclusiveFullscreenSuspected
         ? '⚠️疑似独占全屏(局部抓屏黑屏，建议游戏改为无边框模式)'
         : '正常(无边框/窗口化)'
-    } | 本地战绩记录: ${extra.localMatchesRecorded ?? 0} 局`,
+    }`,
     `OCR状态: ${extra.ocrEngineSummary}`,
     `WinRT后端: ${extra.winrtOcrBackend ?? 'none'}`,
     `数据集: ${extra.datasetSummary}`,
@@ -109,7 +108,6 @@ export async function buildDiagnosticSummary(extra: {
     isSelfElevated: extra.isSelfElevated,
     leagueElevatedMismatch: extra.leagueElevatedMismatch,
     exclusiveFullscreenSuspected: Boolean(extra.exclusiveFullscreenSuspected),
-    localMatchesRecorded: extra.localMatchesRecorded ?? 0,
     connectionMode: extra.connectionMode,
     trackedWindowSummary: extra.trackedWindowSummary,
     ocrEngineSummary: extra.ocrEngineSummary,

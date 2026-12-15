@@ -3,10 +3,8 @@ import { SimulatorBar } from './components/SimulatorBar'
 import { TierRadar } from './components/TierRadar'
 import { AugmentDex } from './components/AugmentDex'
 import { HeroGuide } from './components/HeroGuide'
-import { MatchHistoryView } from './components/MatchHistoryView'
 import { CommandPalette } from './components/CommandPalette'
 import { OnboardingBanner } from './components/OnboardingBanner'
-import { BorderlessGuideBanner } from './components/BorderlessGuideBanner'
 import { MiniOverlay } from './features/hud/MiniOverlay'
 import { SettingsCenter } from './features/settings/SettingsCenter'
 import { useWorkspaceBootstrap } from './hooks/useWorkspaceBootstrap'
@@ -103,7 +101,6 @@ const MainWorkspace: React.FC = () => {
         }}
       />
 
-      <BorderlessGuideBanner gameState={ws.gameState} />
       {!ws.prefs.onboardingDismissed && (
         <OnboardingBanner
           onStartSimDemo={() => handleLaunchSimDemo('level-7-pick')}
@@ -133,7 +130,6 @@ const MainWorkspace: React.FC = () => {
           activeSection={settingsSection}
           focusCnStats={focusCnStats}
           onSelectSection={section => { setSettingsSection(section); setFocusCnStats(false) }}
-          onSwitchDataset={ws.handleSwitchDataset}
           onSyncNow={ws.handleSyncNow}
           onUpdatePrefs={updatePrefs}
           onUpdateSettings={async (nextSettings) => {
@@ -158,23 +154,10 @@ const MainWorkspace: React.FC = () => {
           onOpenSimPreview={() => handleLaunchSimDemo('level-7-pick')}
           onNotify={ws.showNotice}
         />
-      ) : mainView === 'history' ? (
-        <MatchHistoryView
-          heroes={ws.heroes}
-          augments={ws.augments}
-          items={ws.items}
-          onJumpToHero={(hid) => { ws.setSelectedHeroId(hid); setMainView('heroes') }}
-          onJumpToAugment={jumpToAugment}
-          onOpenCnStats={() => { setFocusCnStats(true); setSettingsSection('data'); setMainView('settings') }}
-          onNotify={ws.showNotice}
-        />
       ) : mainView === 'augments' ? (
         <AugmentDex
           augments={ws.augments}
           heroes={ws.heroes}
-          favoriteAugmentIds={ws.prefs.favoriteAugmentIds || []}
-          blacklistedAugmentIds={ws.prefs.blacklistedAugmentIds || []}
-          onUpdatePrefs={async (patch) => { await updatePrefs(patch) }}
           initialAugmentId={dexFocus?.id ?? null}
           focusSeq={dexFocus?.seq ?? 0}
           onJumpToHero={(hid) => { ws.setSelectedHeroId(hid); setMainView('heroes') }}

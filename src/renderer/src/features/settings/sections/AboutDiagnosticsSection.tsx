@@ -124,14 +124,14 @@ export const AboutDiagnosticsSection: React.FC<AboutDiagnosticsSectionProps> = (
                         onClick={async () => {
                           try {
                             const res = await window.hexbuddy.installUpdate()
-                            if (!res.ok && res.message) onNotify?.(res.message)
+                            if (res.message) onNotify?.(res.message)
                           } catch {
                             onNotify?.('启动更新安装失败，请尝试前往发布页手动下载')
                           }
                         }}
                       >
-                        <Rocket data-icon="inline-start" />
-                        立即重启并升级
+                        {updateState.isPortable ? <FolderOpen data-icon="inline-start" /> : <Rocket data-icon="inline-start" />}
+                        {updateState.isPortable ? '打开新版本目录（手动替换）' : '立即重启并升级'}
                       </Button>
                     ) : updateState.hasVerifiedDigest === false ? (
                       <Button
@@ -163,6 +163,12 @@ export const AboutDiagnosticsSection: React.FC<AboutDiagnosticsSectionProps> = (
                       </Button>
                     )}
                   </div>
+
+                  {updateState.phase === 'downloaded' && updateState.isPortable && (
+                    <p className="text-2xs text-muted-foreground">
+                      SHA-256 校验已通过。请打开新版本目录，关闭当前 HexBuddy 后手动替换旧版文件。
+                    </p>
+                  )}
 
                   {updateState.hasVerifiedDigest === false && (
                     <p className="text-2xs text-amber-200/90">
@@ -314,7 +320,7 @@ export const AboutDiagnosticsSection: React.FC<AboutDiagnosticsSectionProps> = (
                     ? diag.isSelfElevated
                       ? '当前已运行在管理员权限'
                       : '标准用户权限运行中'
-                    : 'macOS / 桌面开发预览环境'}
+                    : '非 Windows 开发预览环境'}
                 </p>
               </div>
             </div>

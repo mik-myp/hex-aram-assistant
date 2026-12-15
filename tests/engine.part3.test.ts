@@ -34,7 +34,6 @@ import {
   smoothWinRate
 } from '../src/main/data/synergyEngine'
 import { computeLocalTacticalAdvice } from '../src/main/ai/tacticalEngine'
-import { summarizeMatchHistoryRecords } from '../src/main/data/matchHistoryStore'
 import { normalizeIntegerBounds } from '../src/main/window/windowManager'
 import { isPointInsideInteractiveRects } from '../src/main/window/hudInteraction'
 import { buildDiagnosticSummary, logDiag } from '../src/main/logger/diagLogger'
@@ -59,60 +58,11 @@ import { createMockBundle } from './helpers/engineFixtures'
 
 describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
 
-  it('aggregates local match history top heroes/augments with W/L stats and flags suspected exclusive fullscreen in diagnostics', async () => {
-    const summary = summarizeMatchHistoryRecords([
-      {
-        id: '1',
-        endedAt: '2026-11-28T10:00:00Z',
-        durationSec: 840,
-        heroId: '1',
-        playstyleMode: 'steady',
-        finalLevel: 15,
-        pickedAugmentIds: ['1045', '1030'],
-        finalItemIds: ['6653', '2503'],
-        kills: 14,
-        deaths: 5,
-        assists: 19,
-        result: 'win'
-      },
-      {
-        id: '2',
-        endedAt: '2026-11-28T10:30:00Z',
-        durationSec: 720,
-        heroId: '1',
-        playstyleMode: 'yolo',
-        finalLevel: 14,
-        pickedAugmentIds: ['1045', '1048'],
-        finalItemIds: ['3118'],
-        kills: 8,
-        deaths: 9,
-        assists: 11,
-        result: 'loss'
-      },
-      {
-        id: '3',
-        endedAt: '2026-11-28T11:00:00Z',
-        durationSec: 650,
-        heroId: '54',
-        playstyleMode: 'team',
-        finalLevel: 12,
-        pickedAugmentIds: ['1041'],
-        finalItemIds: ['3084']
-      }
-    ])
-
-    expect(summary.totalMatches).toBe(3)
-    expect(summary.wins).toBe(1)
-    expect(summary.losses).toBe(1)
-    expect(summary.decidedMatches).toBe(2)
-    expect(summary.topHeroes[0]).toEqual({ heroId: '1', count: 2, wins: 1, decided: 2 })
-    expect(summary.topAugments[0]).toEqual({ augmentId: '1045', count: 2, wins: 1, decided: 2 })
-
+  it('flags suspected exclusive fullscreen and the active OCR backend in diagnostics', async () => {
     const diag = await buildDiagnosticSummary({
       isSelfElevated: false,
       leagueElevatedMismatch: false,
       exclusiveFullscreenSuspected: true,
-      localMatchesRecorded: 3,
       connectionMode: 'live-in-game',
       trackedWindowSummary: 'game 1920x1080 @(0,0)',
       ocrEngineSummary: `GDI局部抓屏 + 图标指纹(${Object.keys(readSeedBundle().augments).length}张)`,
@@ -120,7 +70,6 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
       datasetSummary: readSeedBundle().meta.patch
     })
     expect(diag.exclusiveFullscreenSuspected).toBe(true)
-    expect(diag.localMatchesRecorded).toBe(3)
     expect(diag.winrtOcrBackend).toBe('native-helper')
     expect(diag.formattedReport).toContain('WinRT后端: native-helper')
     expect(diag.formattedReport).toContain('疑似独占全屏')

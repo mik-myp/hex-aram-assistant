@@ -33,7 +33,7 @@ export function evaluateRerollAdvice(
   const excluded = new Set([...pickedAugmentIds, ...candidates.map((c) => c.augmentId)])
   const references = [...new Map(referenceCandidates.map((c) => [c.augmentId, c])).values()]
     .filter((c) => !excluded.has(c.augmentId) && c.statistics &&
-      !c.excluded && !c.hasConflict && c.userPreference !== 'blacklisted' && Number.isFinite(c.rankingScore))
+      !c.excluded && !c.hasConflict && Number.isFinite(c.rankingScore))
   const cache = new Map<AugmentRarity, ReferenceScores>()
   const getReference = (rarity: AugmentRarity): ReferenceScores => {
     const cached = cache.get(rarity)
@@ -56,10 +56,10 @@ export function evaluateRerollAdvice(
     let rerollAction: RerollAction = 'consider'
     let rerollReason = '推荐分接近同阶参考，结合路线与剩余刷新次数决定'
 
-    if (ev.excluded || ev.hasConflict || ev.userPreference === 'blacklisted') {
+    if (ev.excluded || ev.hasConflict) {
       rerollAction = 'reroll'
       rerollReason = ev.excluded ? '结算口径失真，无可靠统计；请按实际机制自行判断'
-        : ev.hasConflict ? '机制冲突，建议优先刷掉' : '个人避坑名单，建议优先刷掉'
+        : '机制冲突，建议优先刷掉'
     } else if (ev.referenceOnly || ev.lowSampleRelative) {
       if (ev.funSignal?.level === 'high' && ev.comboName) {
         rerollAction = 'keep'
@@ -67,11 +67,10 @@ export function evaluateRerollAdvice(
       } else {
         rerollReason = '样本不足，仅供参考，不据此强推保留或刷新'
       }
-    } else if (ev.comboName || ev.userPreference === 'favorite' || (ev.funSignal?.level === 'high' && ev.ruleAdjustment >= 1.5)) {
+    } else if (ev.comboName || (ev.funSignal?.level === 'high' && ev.ruleAdjustment >= 1.5)) {
       rerollAction = 'keep'
       rerollReason = ev.comboName ? '机制组合匹配，优先保留；未验证组合胜率'
-        : ev.userPreference === 'favorite' ? '符合心愿单偏好，优先保留'
-          : `${ev.funSignal!.label}：${ev.funSignal!.reason}；机制提示，非联合胜率`
+        : `${ev.funSignal!.label}：${ev.funSignal!.reason}；机制提示，非联合胜率`
     } else if (reference.scores.length < 4 || reference.average === null || reference.upperQuartile === null) {
       rerollReason = '同阶参考不足，不能据此判断刷新收益'
     } else if (ev.rankingScore >= Math.max(reference.upperQuartile, reference.average + 1.8)) {
@@ -87,7 +86,7 @@ export function evaluateRerollAdvice(
     return { ...ev, rerollAction, rerollReason }
   })
 
-  const usable = annotatedCandidates.filter((c) => !c.excluded && !c.hasConflict && c.userPreference !== 'blacklisted')
+  const usable = annotatedCandidates.filter((c) => !c.excluded && !c.hasConflict)
   const ranked = [...(usable.length ? usable : annotatedCandidates)]
     .sort((a, b) => b.rankingScore - a.rankingScore)
   const best = ranked[0]
@@ -102,12 +101,12 @@ export function evaluateRerollAdvice(
   const weakestName = bundle.augments[weakest.augmentId]?.name || '较弱候选'
   let summary: string
   if (!usable.length) {
-    summary = '个人避坑名单或机制冲突，结合剩余刷新次数处理'
+    summary = '候选存在统计排除或机制冲突，结合剩余刷新次数处理'
   } else if (shouldReroll && reference.average !== null) {
     summary = `建议刷新：本轮均低于同阶均分，优先刷【${weakestName}】`
   } else if (best.rerollAction === 'keep') {
     const shortKeepReason = best.comboName ? '连招已成型' : best.funSignal?.level === 'high' ? best.funSignal.label
-      : best.userPreference === 'favorite' ? '符合个人偏好' : '同阶推荐分靠前'
+      : '同阶推荐分靠前'
     summary = `直接锁【${bestName}】 · ${shortKeepReason}`
   } else if (reference.scores.length < 4) {
     summary = `参考不足，按机制考虑【${bestName}】`

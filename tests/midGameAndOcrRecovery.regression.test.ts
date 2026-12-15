@@ -15,12 +15,6 @@ import {
   shouldRetainOfferAfterMiss
 } from '../src/main/game/midGameRecovery'
 import {
-  createLcuProbeBackoffState,
-  isLcuCliProbeDue,
-  recordLcuCliProbeFailure,
-  recordLcuCliProbeSuccess
-} from '../src/main/game/lcuProbeBackoff'
-import {
   createOcrSlotRecoveryPlan,
   DEFAULT_OCR_ALIASES,
   normalizeOcrAlias,
@@ -169,21 +163,5 @@ describe('OCR layout and recovery pipeline', () => {
     expect(masked).not.toBe(source)
     expect(masked.subarray(4, 12)).toEqual(Buffer.from([0, 0, 0, 255, 0, 0, 0, 255]))
     expect(masked.subarray(0, 4)).toEqual(Buffer.from([100, 100, 100, 100]))
-  })
-})
-
-describe('LCU process probe backoff', () => {
-  it('probes immediately for a new PID then backs off at 2, 5, and 10 seconds', () => {
-    let state = createLcuProbeBackoffState()
-    expect(isLcuCliProbeDue(state, 42, 1_000)).toBe(true)
-    state = recordLcuCliProbeFailure(state, 42, 1_000)
-    expect(isLcuCliProbeDue(state, 42, 2_999)).toBe(false)
-    expect(isLcuCliProbeDue(state, 42, 3_000)).toBe(true)
-    state = recordLcuCliProbeFailure(state, 42, 3_000)
-    expect(state.nextProbeAt).toBe(8_000)
-    state = recordLcuCliProbeFailure(state, 42, 8_000)
-    expect(state.nextProbeAt).toBe(18_000)
-    expect(isLcuCliProbeDue(state, 43, 8_001)).toBe(true)
-    expect(recordLcuCliProbeSuccess(42)).toEqual(createLcuProbeBackoffState(42))
   })
 })

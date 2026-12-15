@@ -11,7 +11,7 @@ import { readLiveSignals } from '../src/main/game/liveApiData'
 
 const mocks = vi.hoisted(() => ({ runtime: {} as typeof import('../src/main/state/runtimeStore').runtime, getBundle: vi.fn(), broadcast: vi.fn() }))
 vi.mock('../src/main/state/runtimeStore', () => ({ runtime: mocks.runtime, syncService: { getBundle: mocks.getBundle }, broadcastGameState: mocks.broadcast }))
-import { addManualPickedAugment, confirmLiveAugmentPick, removeLiveAugmentPick, replaceLiveAugmentPick, skipLiveAugmentConfirmation } from '../src/main/game/liveAugmentActions'
+import { confirmLiveAugmentPick, removeLiveAugmentPick, skipLiveAugmentConfirmation } from '../src/main/game/liveAugmentActions'
 import { selectBuildArchetype } from '../src/main/game/gameplayActions'
 
 const now = 10_000
@@ -151,7 +151,7 @@ describe('live correction and dynamic build integration', () => {
     expect(mocks.broadcast).toHaveBeenCalledOnce()
   })
 
-  it('records, replaces, removes and confirms picks, invalidating stale offer tokens', () => {
+  it('confirms and removes picks, invalidating stale offer tokens', () => {
     const { bundle, state, tracker } = setup(['1318', '1048'])
     Object.assign(mocks.runtime, { gameState: closeTrackedOffer(bundle, state, tracker, now), pickTracker: tracker })
     mocks.getBundle.mockReturnValue(bundle)
@@ -159,12 +159,9 @@ describe('live correction and dynamic build integration', () => {
     expect(next.pickedAugments?.[0]).toMatchObject({ source: 'user-confirmed', augmentId: '1318' })
     expect(computeLocalTacticalAdvice(bundle, next, '22').dynamicBuildPlan[0].itemId).toBe('3157')
     expect(() => confirmLiveAugmentPick('1048', 'old')).toThrow('刷新')
-    replaceLiveAugmentPick('1318', '1205')
-    expect(computeLocalTacticalAdvice(bundle, mocks.runtime.gameState, '22').route.style).toBe('AP')
-    removeLiveAugmentPick('1205')
-    addManualPickedAugment('1048')
-    expect(mocks.runtime.gameState.pickedAugmentIds).toEqual(['1048'])
-    expect(mocks.broadcast).toHaveBeenCalledTimes(4)
+    removeLiveAugmentPick('1318')
+    expect(mocks.runtime.gameState.pickedAugmentIds).toEqual([])
+    expect(mocks.broadcast).toHaveBeenCalledTimes(2)
   })
   it('clears the matching auto-inference guard when a player removes that pick', () => {
     const { bundle, state, tracker } = setup([])
@@ -200,7 +197,7 @@ describe('live correction and dynamic build integration', () => {
     skipLiveAugmentConfirmation(tracker.offerId)
     expect(mocks.runtime.gameState.pickedAugmentIds).toEqual([])
     mocks.runtime.gameState = makeGameState()
-    expect(() => addManualPickedAugment('1318')).toThrow('实战')
+    expect(() => confirmLiveAugmentPick('1318', tracker.offerId)).toThrow('实战')
   })
 })
 

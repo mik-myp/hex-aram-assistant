@@ -37,7 +37,6 @@ export interface SettingsCenterProps {
   activeSection: SettingsSectionId
   focusCnStats?: boolean
   onSelectSection: (section: SettingsSectionId) => void
-  onSwitchDataset: (path: string, band: 'all' | 'high') => void
   onSyncNow: () => void
   onUpdatePrefs: (patch: Partial<UserPreferences>) => Promise<boolean>
   onUpdateSettings: (next: Partial<AppSettings>) => Promise<void>
@@ -66,7 +65,7 @@ const SECTION_NAV: Array<{
   { id: 'general', label: '常规与系统', desc: '自启、内存休眠与备份', icon: SlidersHorizontal },
   { id: 'hud', label: '原位 HUD 外观与校准', desc: '缩放、透明度与实时预览', icon: ScanEye },
   { id: 'hotkeys', label: '识屏与快捷键', desc: '按键录制与 OCR 策略', icon: Keyboard },
-  { id: 'data', label: '攻略偏好与数据口径', desc: '常玩定位、高玩分段与缓存', icon: Database },
+  { id: 'data', label: '攻略数据与缓存', desc: '最新全量统计与本地缓存', icon: Database },
   { id: 'about', label: '版本更新与环境自检', desc: '在线升级、诊断与开源协议', icon: ShieldCheck }
 ]
 
@@ -80,7 +79,6 @@ export const SettingsCenter: React.FC<SettingsCenterProps> = ({
   activeSection,
   focusCnStats,
   onSelectSection,
-  onSwitchDataset,
   onSyncNow,
   onUpdatePrefs,
   onUpdateSettings,
@@ -207,7 +205,6 @@ export const SettingsCenter: React.FC<SettingsCenterProps> = ({
           {activeSection === 'general' && (
             <GeneralSection
               prefs={prefs}
-              diag={diag}
               onPatchPref={patchPref}
               onResetAll={onResetAll}
               onImportedConfig={onImportedConfig}
@@ -241,7 +238,6 @@ export const SettingsCenter: React.FC<SettingsCenterProps> = ({
               cacheStats={cacheStats}
               syncing={syncing}
               onPatchPref={patchPref}
-              onSwitchDataset={onSwitchDataset}
               onSyncNow={onSyncNow}
               onRefreshCacheStats={(stats, payload) => {
                 setCacheStats(stats)

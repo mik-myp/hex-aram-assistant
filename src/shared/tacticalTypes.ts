@@ -3,7 +3,7 @@ import type {
   AugmentVerdict,
   GameLiveState
 } from './types'
-import type { BuildRouteDecision, EffectiveBuildStyle, ShoppingAvailability } from './buildTypes'
+import type { BuildRouteDecision, ShoppingAvailability } from './buildTypes'
 
 export interface ThreatRadar {
   damageEstimateBasis?: string
@@ -169,7 +169,6 @@ export interface SituationalAugmentEval {
   primaryTag: string
   comboName?: string
   comboPartnerName?: string
-  userPreference?: 'favorite' | 'blacklisted'
   rerollAction?: RerollAction
   rerollReason?: string
   situationReasons: string[]
@@ -229,61 +228,6 @@ export interface TacticalAdvice {
   playstyleTips: string[]
 }
 
-export type MatchOutcome = 'win' | 'loss' | 'unknown'
-
-export interface LocalMatchHistoryRecord {
-  id: string
-  gameId?: string
-  verifiedByLcu?: boolean
-  endedAt: string
-  durationSec: number
-  heroId: string
-  playstyleMode?: string
-  finalLevel: number
-  pickedAugmentIds: string[]
-  finalItemIds: string[]
-  kills?: number
-  deaths?: number
-  assists?: number
-  result?: MatchOutcome
-  patch?: string
-  buildStyle?: EffectiveBuildStyle
-  routeTitle?: string
-  enemyHeroIds?: string[]
-  allyHeroIds?: string[]
-  enemyApRatio?: number
-  enemyTankCount?: number
-  enemyHealThreat?: number
-  enemyShieldThreat?: number
-  allyHasAntiHeal?: boolean
-  goldenComboNames?: string[]
-}
-
-export interface MatchRecapTag {
-  tone: 'highlight' | 'tip' | 'warn'
-  label: string
-  detail: string
-}
-
-export interface MatchRecapInsight {
-  headline: string
-  tags: MatchRecapTag[]
-  matchedWishlistIds: string[]
-}
-
-export interface LocalMatchHistorySummary {
-  totalMatches: number
-  wins: number
-  losses: number
-  decidedMatches: number
-  records: LocalMatchHistoryRecord[]
-  topHeroes: Array<{ heroId: string; count: number; wins: number; decided: number }>
-  topAugments: Array<{ augmentId: string; count: number; wins: number; decided: number }>
-  recapsById: Record<string, MatchRecapInsight>
-  availablePatches: string[]
-  wishlistStats: Array<{ augmentId: string; count: number; wins: number; decided: number }>
-}
-
 export interface PickPerceptionStats {
   apiVerified: number
   clickInferred: number
@@ -295,12 +239,11 @@ export interface PickPerceptionStats {
 
 export interface DiagnosticSummary {
   pickPerceptionStats?: PickPerceptionStats
-  winrtOcrBackend?: 'native-helper' | 'powershell' | 'none'
+  winrtOcrBackend?: 'native-helper' | 'none'
   isWindows: boolean
   isSelfElevated: boolean
   leagueElevatedMismatch: boolean
   exclusiveFullscreenSuspected?: boolean
-  localMatchesRecorded?: number
   connectionMode: GameLiveState['connectionMode']
   trackedWindowSummary: string
   ocrEngineSummary: string

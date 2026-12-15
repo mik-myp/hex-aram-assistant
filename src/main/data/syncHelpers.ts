@@ -48,8 +48,6 @@ export function resolveCachedBundlePath(): string {
 
 export interface RawDatasetPayload {
   rawMeta?: unknown
-  rawHeroesAll?: Record<string, RawHeroRow>
-  rawHeroAugmentsAll?: Record<string, Record<string, { games: number; wins: number; low_sample?: boolean }>>
   rawHeroes: Record<string, RawHeroRow>
   rawAugments: Record<string, RawAugmentRow>
   rawHeroAugments: Record<string, Record<string, { games: number; wins: number; low_sample?: boolean }>>

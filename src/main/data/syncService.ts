@@ -1,11 +1,11 @@
 import { existsSync } from 'node:fs'
 import { readFile, rm } from 'node:fs/promises'
 import { parseSeedBundle } from '@shared/seedBundleSchema'
-import type { DatasetMetadata, DatasetOption, SeedBundle } from '@shared/types'
+import type { DatasetMetadata, SeedBundle } from '@shared/types'
 import { CnOverlayCoordinator } from './cnOverlayCoordinator'
 import { getCachedBundleBytes, readBundledFromDisk, writeCachedBundle } from './datasetCache'
 import { restoreBoundItemEvidence } from './boundItemMigration'
-import { fetchDatasetPayload, remoteExtensions, type RemoteLatestManifest, type RemoteIndexManifest } from './remoteDataset'
+import { fetchDatasetPayload, remoteExtensions, type RemoteLatestManifest } from './remoteDataset'
 import {
   isSafeDatasetPath,
   materializeDatasetTables,
@@ -47,7 +47,8 @@ export class DataSyncService {
     const bundled = await readBundledFromDisk()
 
     let cached: SeedBundle | null = null
-    if (existsSync(cachedPath)) {
+    const hasCachedFile = existsSync(cachedPath)
+    if (hasCachedFile) {
       try {
         cached = parseSeedBundle(JSON.parse(await readFile(cachedPath, 'utf-8')))
       } catch (err) {
@@ -55,13 +56,17 @@ export class DataSyncService {
       }
     }
 
-    if (cached && (!bundled || cached.meta.seq >= bundled.meta.seq)) {
+    const isDefaultCache = cached && (cached.meta.activeBand === undefined || cached.meta.activeBand === 'all') &&
+      (!bundled || (cached.meta.mode === bundled.meta.mode && (cached.meta.seq > bundled.meta.seq ||
+        (cached.meta.seq === bundled.meta.seq && cached.meta.patch === bundled.meta.patch))))
+    if (cached && isDefaultCache) {
       this.bundle = {
         ...restoreBoundItemEvidence(cached, bundled),
         meta: { ...cached.meta, fromSource: 'cache' }
       }
     } else if (bundled) {
       this.bundle = bundled
+      if (hasCachedFile) void this.enqueue(() => writeCachedBundle(bundled)).catch(() => {})
     } else {
       throw new Error('未找到内置种子数据包，请先执行 pnpm fetch-seed')
     }
@@ -111,114 +116,6 @@ export class DataSyncService {
     return null
   }
 
-  async switchDataset(
-    datasetPath: string,
-    band: 'all' | 'high' = 'all'
-  ): Promise<{ ok: boolean; meta: DatasetMetadata; message: string }> {
-    return this.enqueue(async () => {
-      const current = this.getBundle()
-      if (!this.cnStats.canSync()) return { ok: false, meta: current.meta, message: '对局期间暂停数据同步，继续使用当前离线数据' }
-      if (!isSafeDatasetPath(datasetPath)) {
-        return { ok: false, meta: current.meta, message: '非法的数据集路径' }
-      }
-      const reqBand: 'all' | 'high' = band === 'high' ? 'high' : 'all'
-      const diskBundled = await readBundledFromDisk()
-      const bundledPath = diskBundled
-        ? `patches/${diskBundled.meta.patch}/${diskBundled.meta.mode}`
-        : null
-      const targetOption = (current.meta.availableDatasets || []).find((d) => d.path === datasetPath)
-
-      if (!targetOption && datasetPath !== bundledPath) {
-        return { ok: false, meta: current.meta, message: '目标数据集不在可用列表中' }
-      }
-
-      if (
-        diskBundled &&
-        datasetPath === bundledPath &&
-        reqBand === 'all' &&
-        diskBundled.meta.seq >= current.meta.seq
-      ) {
-        const restored: SeedBundle = {
-          ...diskBundled,
-          meta: {
-            ...diskBundled.meta,
-            availableDatasets: current.meta.availableDatasets?.length
-              ? current.meta.availableDatasets
-              : diskBundled.meta.availableDatasets
-          }
-        }
-        await writeCachedBundle(restored)
-        this.bundle = restored
-        await this.cnStats.applyBase(this.bundle)
-        return {
-          ok: true,
-          meta: this.bundle.meta,
-          message: `已切换至 ${this.bundle.meta.patch} · ${this.bundle.meta.modeLabel}（全体样本）`
-        }
-      }
-
-      const mirror = await this.pickMirror()
-      if (!mirror) {
-        return {
-          ok: false,
-          meta: current.meta,
-          message: '当前离线无法拉取其他规则/分段数据集，保持当前离线数据包'
-        }
-      }
-
-      const effectiveBand = reqBand === 'high' && targetOption?.bandsAvailable ? 'high' : 'all'
-      const subPrefix = effectiveBand === 'high' ? `${datasetPath}/bands/high` : datasetPath
-
-      const missingTables: string[] = []
-      const fetchJson = async <T>(relPath: string, allowMissing = false): Promise<T> => {
-        const res = await this.fetchRemote(`${mirror.baseUrl}/${relPath}`, {
-          signal: AbortSignal.timeout(25000)
-        })
-        if (allowMissing && res.status === 404) {
-          missingTables.push(relPath.split('/').at(-1) || relPath)
-          return {} as T
-        }
-        if (!res.ok) throw new Error(`HTTP ${res.status} for ${relPath}`)
-        return (await res.json()) as T
-      }
-
-      const raw = await fetchDatasetPayload(fetchJson, datasetPath, subPrefix)
-      const refBundle = diskBundled || current
-      const tables = await materializeDatasetTables(refBundle, raw)
-      const extensions = await remoteExtensions(refBundle, targetOption?.patch ?? refBundle.meta.patch,
-        targetOption?.mode ?? 'normal', effectiveBand, raw, tables)
-
-      const validated = parseSeedBundle({
-        meta: {
-          ...refBundle.meta,
-          availableDatasets: current.meta.availableDatasets,
-          patch: targetOption?.patch || refBundle.meta.patch,
-          mode: targetOption?.mode || 'normal',
-          modeLabel: targetOption?.modeLabel || '常规',
-          activeBand: effectiveBand,
-          bandsAvailable: Boolean(targetOption?.bandsAvailable),
-          matchesValid: targetOption?.matchesValid || refBundle.meta.matchesValid,
-          snapshotAt: targetOption?.snapshotAt || refBundle.meta.snapshotAt,
-          syncedAt: new Date().toISOString(),
-          fromSource: mirror.source
-        },
-        ...tables, ...extensions
-      })
-      if (!validated) throw new Error('目标数据集结构校验失败')
-      await writeCachedBundle(validated)
-      this.bundle = validated
-      await this.cnStats.applyBase(this.bundle)
-
-      return {
-        ok: true,
-        meta: this.bundle.meta,
-        message: `已切换至 ${this.bundle.meta.patch} · ${this.bundle.meta.modeLabel}（${
-          effectiveBand === 'high' ? '前 5% 高玩分段' : '全体样本'
-        }）${missingTables.length > 0 ? `；目标口径缺少 ${missingTables.sort().join('、')}，相关统计已留空` : ''}`
-      }
-    })
-  }
-
   async checkAndSync(force = false): Promise<{
     updated: boolean
     meta: DatasetMetadata
@@ -237,46 +134,16 @@ export class DataSyncService {
         }
       }
 
-      const [latestJson, indexJson] = await Promise.all([
-        this.fetchRemote(`${chosenMirror.baseUrl}/latest.json`, { signal: AbortSignal.timeout(10000) }).then(
-          async (r) => {
-            if (!r.ok) throw new Error(`拉取 latest.json 失败: HTTP ${r.status}`)
-            return (await r.json()) as RemoteLatestManifest
-          }
-        ),
-        this.fetchRemote(`${chosenMirror.baseUrl}/index.json`, { signal: AbortSignal.timeout(10000) })
-          .then((r) => (r.ok ? (r.json() as Promise<RemoteIndexManifest>) : { datasets: [] }))
-          .catch(() => ({ datasets: [] } as RemoteIndexManifest))
-      ])
+      const response = await this.fetchRemote(
+        chosenMirror.baseUrl + '/latest.json', { signal: AbortSignal.timeout(10000) })
+      if (!response.ok) throw new Error('拉取 latest.json 失败: HTTP ' + response.status)
+      const latestJson = await response.json() as RemoteLatestManifest
 
       if (!isSafeDatasetPath(latestJson?.path)) {
         throw new Error('远程数据集路径非法')
       }
 
-      const availableDatasets: DatasetOption[] = (indexJson.datasets || [])
-        .filter((ds) => isSafeDatasetPath(ds.path))
-        .slice(0, 4)
-        .map((ds) => ({
-          id: `${ds.patch}-${ds.mode}`,
-          patch: ds.patch,
-          mode: ds.mode,
-          modeLabel: ds.mode_label || (ds.mode === 'normal' ? '常规' : ds.mode),
-          path: ds.path,
-          bandsAvailable: Boolean(ds.bands),
-          activeBand: 'all',
-          matchesValid: ds.matches_detail?.valid || ds.matches || 0,
-          snapshotAt: ds.snapshot_at
-        }))
-
       if (!force && latestJson.seq <= current.meta.seq) {
-        const latestCurrent = this.getBundle()
-        if (availableDatasets.length > 0) {
-          this.bundle = {
-            ...latestCurrent,
-            meta: { ...latestCurrent.meta, availableDatasets }
-          }
-          this.cnStats.updateMeta(this.bundle.meta)
-        }
         return {
           updated: false,
           meta: this.getMeta(),
@@ -299,10 +166,10 @@ export class DataSyncService {
         return JSON.parse(buf.toString('utf-8')) as T
       }
 
-      const raw = await fetchDatasetPayload(fetchVerifiedJson, latestJson.path, latestJson.path)
+      const raw = await fetchDatasetPayload(fetchVerifiedJson, latestJson.path)
       const refBundle = (await readBundledFromDisk()) || current
       const tables = await materializeDatasetTables(refBundle, raw)
-      const extensions = await remoteExtensions(refBundle, latestJson.patch, latestJson.mode, 'all', raw, tables)
+      const extensions = await remoteExtensions(refBundle, latestJson.patch, latestJson.mode, raw, tables)
 
       const updatedBundle = parseSeedBundle({
         meta: {
@@ -317,9 +184,7 @@ export class DataSyncService {
           sourceRepo: 'https://github.com/czgreat/aramhex-data',
           license: 'CC BY-NC 4.0',
           syncedAt: new Date().toISOString(),
-          fromSource: chosenMirror.source,
-          availableDatasets:
-            availableDatasets.length > 0 ? availableDatasets : current.meta.availableDatasets
+          fromSource: chosenMirror.source
         },
         ...tables, ...extensions
       })

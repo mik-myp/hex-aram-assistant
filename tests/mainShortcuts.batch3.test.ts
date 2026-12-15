@@ -9,7 +9,6 @@ vi.mock('electron', () => ({ app: { commandLine: { appendSwitch: vi.fn() }, requ
   session: { defaultSession: { webRequest: { onHeadersReceived: vi.fn() } } } }))
 vi.mock('../src/main/game/lcuWatcher', () => ({ ReadOnlyLcuWatcher: class { start = vi.fn(); stop = vi.fn() } }))
 vi.mock('../src/main/game/liveWatcher', () => ({ ReadOnlyLiveWatcher: class { start = vi.fn(); stop = vi.fn() } }))
-vi.mock('../src/main/data/matchHistoryReconcilerRuntime', () => ({ matchHistoryReconciler: { onPhase: vi.fn(), suspend: vi.fn(), stop: vi.fn() } }))
 vi.mock('../src/main/game/modeProbe', () => ({ readGameflowMode: vi.fn() }))
 vi.mock('../src/main/game/visionLoop', () => ({ recomputeRealGameState: vi.fn(), shouldTrackPreciseLiveStats: vi.fn(),
   tickSpatialVisionAndCursor: vi.fn(), triggerManualHudOcr: vi.fn() }))

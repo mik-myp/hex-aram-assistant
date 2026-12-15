@@ -1,28 +1,29 @@
 import { existsSync } from 'node:fs'
 import { app } from 'electron'
 import type { AugmentMeta } from '@shared/types'
-import { matchWordsAdaptiveColumns, type StripGeometryHint } from './ocrColumnMatcher'
+import { matchWordsAdaptiveColumns, type ParsedOcrPass, type StripGeometryHint } from './ocrColumnMatcher'
 import {
   getNativeOcrSupportState, isNativeOcrWorkerAlive, recognizeNativeOcr, terminateNativeOcrWorker
 } from './winrtNativeHelper'
 import { resolveNativeOcrHelperPath } from './winrtNativeProtocol'
-import * as powershell from './winrtPowerShellHelper'
 
 export { matchWordsAdaptiveColumns, type ParsedOcrPass, type StripGeometryHint } from './ocrColumnMatcher'
-export type { WinNativeOcrOutcome } from './winrtPowerShellHelper'
-type Backend = 'native-helper' | 'powershell' | 'none'
+export interface WinNativeOcrOutcome {
+  status: 'ok' | 'unsupported' | 'error'
+  pass?: ParsedOcrPass
+  errorCode?: string
+}
+type Backend = 'native-helper' | 'none'
 
 function selectBackend(): { backend: Backend; path: string | null } {
   if (process.platform !== 'win32') return { backend: 'none', path: null }
   const isPackaged = app.isPackaged === true
-  const forced = process.env.HEXBUDDY_WINRT_BACKEND
   const path = resolveNativeOcrHelperPath({
     isPackaged, resourcesPath: process.resourcesPath ?? '',
     appPath: app.getAppPath?.() ?? process.cwd(), cwd: process.cwd(), exists: existsSync
   })
-  if (forced === 'powershell' && !isPackaged) return { backend: 'powershell', path: null }
   if (path) return { backend: 'native-helper', path }
-  return { backend: isPackaged || forced === 'native' ? 'none' : 'powershell', path: null }
+  return { backend: 'none', path: null }
 }
 
 export function getWinrtOcrBackend(): Backend {
@@ -30,28 +31,23 @@ export function getWinrtOcrBackend(): Backend {
 }
 
 export function getWinNativeOcrSupportState(): boolean | null {
-  const backend = getWinrtOcrBackend()
-  return backend === 'native-helper' ? getNativeOcrSupportState()
-    : backend === 'powershell' ? powershell.getWinNativeOcrSupportState() : null
+  return getNativeOcrSupportState()
 }
 
 export function isWinrtWorkerAlive(): boolean {
-  return isNativeOcrWorkerAlive() || powershell.isWinrtWorkerAlive()
+  return isNativeOcrWorkerAlive()
 }
 
 export async function terminateWinrtOcrWorker(): Promise<void> {
-  await Promise.all([terminateNativeOcrWorker(), powershell.terminateWinrtOcrWorker()])
+  await terminateNativeOcrWorker()
 }
 
 export async function tryWindowsNativeOcrOnBuffer(
   pngBuf: Buffer, stripWidthHint: number, augments: Record<string, AugmentMeta>,
   onActivity?: () => void, geomHint?: StripGeometryHint
-): Promise<powershell.WinNativeOcrOutcome> {
+): Promise<WinNativeOcrOutcome> {
   if (process.platform !== 'win32') return { status: 'unsupported' }
-  const { backend, path } = selectBackend()
-  if (backend === 'powershell') {
-    return powershell.tryWindowsNativeOcrOnBuffer(pngBuf, stripWidthHint, augments, onActivity, geomHint)
-  }
+  const { path } = selectBackend()
   if (!path) return { status: 'error', errorCode: 'helper-missing' }
   onActivity?.()
   const line = await recognizeNativeOcr(pngBuf, path)

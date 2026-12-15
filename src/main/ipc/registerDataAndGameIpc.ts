@@ -1,11 +1,7 @@
-import { confirmLiveAugmentPick, addManualPickedAugment, replaceLiveAugmentPick, removeLiveAugmentPick, skipLiveAugmentConfirmation } from '../game/liveAugmentActions'
+import { confirmLiveAugmentPick, removeLiveAugmentPick, skipLiveAugmentConfirmation } from '../game/liveAugmentActions'
 import { ipcMain, screen } from 'electron'
 import type { AugmentOfferSlotIndex } from '@shared/types'
 import { computeLocalTacticalAdvice } from '../ai/tacticalEngine'
-import {
-  clearLocalMatchHistory,
-  getLocalMatchHistorySummary
-} from '../data/matchHistoryStore'
 import {
   buildAugmentReverseDetail,
   buildHeroDetailGuide,
@@ -37,8 +33,6 @@ const VALID_SIM_SCENES = new Set(['off', 'champ-select', 'level-7-pick', 'founta
 
 export function registerDataAndGameplayIpc(): void {
   ipcMain.handle('game:confirm-live-augment', (_, id: string, offerId: string) => confirmLiveAugmentPick(id, offerId))
-  ipcMain.handle('game:add-live-augment', (_, id: string) => addManualPickedAugment(id))
-  ipcMain.handle('game:replace-live-augment', (_, oldId: string, newId: string) => replaceLiveAugmentPick(oldId, newId))
   ipcMain.handle('game:remove-live-augment', (_, id: string) => removeLiveAugmentPick(id))
   ipcMain.handle('game:skip-live-confirmation', (_, offerId: string) => skipLiveAugmentConfirmation(offerId))
   ipcMain.handle('game:confirm-mayhem-mode', () => confirmCurrentMayhemMode())
@@ -100,16 +94,6 @@ export function registerDataAndGameplayIpc(): void {
     const b = syncService.getBundle()
     healMissingIconFingerprints(b.augments).catch(() => {})
     broadcastCatalogUpdated()
-    return { ...res, heroes: b.heroes, augments: b.augments, items: b.items }
-  })
-
-  ipcMain.handle('data:switch-dataset', async (_, datasetPath: string, band: 'all' | 'high') => {
-    const res = await syncService.switchDataset(datasetPath, band)
-    const b = syncService.getBundle()
-    if (res.ok) {
-      healMissingIconFingerprints(b.augments).catch(() => {})
-      broadcastCatalogUpdated()
-    }
     return { ...res, heroes: b.heroes, augments: b.augments, items: b.items }
   })
 
@@ -200,12 +184,7 @@ export function registerDataAndGameplayIpc(): void {
     computeLocalTacticalAdvice(
       syncService.getBundle(),
       runtime.gameState,
-      selectedHeroId,
-      runtime.currentPrefs
+      selectedHeroId
     )
   )
-
-  ipcMain.handle('history:get-summary', () => getLocalMatchHistorySummary(
-    syncService.getSeedBundle(), runtime.currentPrefs.favoriteAugmentIds))
-  ipcMain.handle('history:clear', () => clearLocalMatchHistory())
 }

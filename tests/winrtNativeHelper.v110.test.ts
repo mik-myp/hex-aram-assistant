@@ -223,11 +223,14 @@ describe('native helper with a real binary-protocol child process', () => {
 })
 
 describe('native conversion, pipe failures and production routing', () => {
-  it.each(['default', 'powershell', 'native'])('never starts PowerShell when a packaged helper is missing (%s)', async forced => {
+  it.each([false, true])('never starts a process when a helper is missing in dev or packaged mode (packaged=%s)', async packaged => {
+    mocks.packaged = packaged
     mocks.exists = false
-    if (forced !== 'default') vi.stubEnv('HEXBUDDY_WINRT_BACKEND', forced)
-    expect(adapter.getWinrtOcrBackend()).toBe('none')
-    expect(await request()).toEqual({ status: 'error', errorCode: 'helper-missing' })
+    for (const forced of ['default', 'powershell', 'native']) {
+      vi.stubEnv('HEXBUDDY_WINRT_BACKEND', forced)
+      expect(adapter.getWinrtOcrBackend()).toBe('none')
+      expect(await request()).toEqual({ status: 'error', errorCode: 'helper-missing' })
+    }
     expect(mocks.spawn).not.toHaveBeenCalled()
     expect(mocks.createFromBuffer).not.toHaveBeenCalled()
   })
@@ -248,15 +251,15 @@ describe('native conversion, pipe failures and production routing', () => {
     expect(mocks.spawn).not.toHaveBeenCalled()
   })
 
-  it('allows the existing development fallback and explicit backend selection', () => {
+  it('uses only helper availability in development regardless of obsolete backend overrides', () => {
     mocks.packaged = false; mocks.exists = false
-    expect(adapter.getWinrtOcrBackend()).toBe('powershell')
+    expect(adapter.getWinrtOcrBackend()).toBe('none')
     vi.stubEnv('HEXBUDDY_WINRT_BACKEND', 'native')
     expect(adapter.getWinrtOcrBackend()).toBe('none')
     mocks.exists = true
     expect(adapter.getWinrtOcrBackend()).toBe('native-helper')
     vi.stubEnv('HEXBUDDY_WINRT_BACKEND', 'powershell')
-    expect(adapter.getWinrtOcrBackend()).toBe('powershell')
+    expect(adapter.getWinrtOcrBackend()).toBe('native-helper')
   })
 
   it('short-circuits a non-Windows platform without starting a helper', async () => {

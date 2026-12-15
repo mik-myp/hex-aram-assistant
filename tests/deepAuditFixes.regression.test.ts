@@ -9,7 +9,6 @@ vi.mock('electron', () => ({
 
 import { isSafeReleaseAssetName, sanitizeReleasePageUrl } from '../src/main/updater/changelogFallback'
 import { isSafeDatasetPath } from '../src/main/data/syncService'
-import { quoteWin32Arg } from '../src/main/game/windowTracker'
 import { matchWordsAdaptiveColumns } from '../src/main/ocr/ocrColumnMatcher'
 import { mergeIconAndOcrPasses } from '../src/main/ocr/iconFusionPass'
 import { matchAugmentsFromOcrText } from '../src/shared/pinyin'
@@ -73,12 +72,6 @@ describe('P0 security and validation regressions', () => {
     expect(isSafeDatasetPath('patches/../secret')).toBe(false)
     expect(isSafeDatasetPath('patches/26.7/normal/../../x')).toBe(false)
     expect(isSafeDatasetPath('https://evil.example/data')).toBe(false)
-  })
-
-  it('quotes Windows CommandLineToArgvW arguments safely', () => {
-    expect(quoteWin32Arg('--hidden')).toBe('--hidden')
-    expect(quoteWin32Arg('C:\\Program Files\\HexBuddy\\')).toBe('"C:\\Program Files\\HexBuddy\\\\"')
-    expect(quoteWin32Arg('a "quoted" arg')).toBe('"a \\"quoted\\" arg"')
   })
 })
 

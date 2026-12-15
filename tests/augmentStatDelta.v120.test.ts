@@ -13,7 +13,7 @@ vi.mock('../src/main/state/runtimeStore', () => ({ runtime: mocks.runtime,
 vi.mock('electron', () => ({ app: { getVersion: () => 'test' }, screen: { getAllDisplays: () => [] } }))
 vi.mock('node:fs/promises', () => ({ appendFile: mocks.writes, mkdir: mocks.writes, rename: mocks.writes,
   stat: vi.fn(), readFile: vi.fn().mockResolvedValue('') }))
-import { addManualPickedAugment, confirmLiveAugmentPick, removeLiveAugmentPick, replaceLiveAugmentPick } from '../src/main/game/liveAugmentActions'
+import { confirmLiveAugmentPick, removeLiveAugmentPick } from '../src/main/game/liveAugmentActions'
 import { buildDiagnosticSummary } from '../src/main/logger/diagLogger'
 
 const seed = readSeedBundle()
@@ -153,19 +153,16 @@ describe('Phase 5 zero-PII in-memory perception counters', () => {
     expect(getPickPerceptionStats().pendingFallbackShown).toBe(1)
   })
 
-  it('counts real user add/confirm/correction/removal actions, but not failures or no-op removals', () => {
+  it('counts real user confirmations and removals, but not failures or no-op removals', () => {
     const { state, tracker } = offer()
     Object.assign(mocks.runtime, { gameState: state, pickTracker: tracker })
     mocks.getBundle.mockReturnValue(seed)
     confirmLiveAugmentPick('1007', tracker.offerId)
-    expect(() => addManualPickedAugment('1007')).toThrow()
-    addManualPickedAugment('1097')
-    replaceLiveAugmentPick('1097', '1404')
-    removeLiveAugmentPick('1404')
-    removeLiveAugmentPick('1404')
-    expect(() => replaceLiveAugmentPick('missing', '1097')).toThrow()
+    expect(() => confirmLiveAugmentPick('1007', tracker.offerId)).toThrow()
+    removeLiveAugmentPick('1007')
+    removeLiveAugmentPick('1007')
     expect(getPickPerceptionStats()).toEqual({ apiVerified: 0, clickInferred: 0,
-      userConfirmed: 3, pendingFallbackShown: 0, manualRemoved: 2 })
+      userConfirmed: 1, pendingFallbackShown: 0, manualRemoved: 1 })
     expect(mocks.writes).not.toHaveBeenCalled()
   })
 

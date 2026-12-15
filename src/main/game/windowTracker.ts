@@ -45,30 +45,6 @@ const TRANSIENT_OVERLAY_EXE_NAMES = new Set([
   'riotclientux.exe', 'riotclientuxrender.exe'
 ])
 
-export function quoteWin32Arg(arg: string): string {
-  if (arg.length === 0) return '""'
-  if (!/[\s"]/u.test(arg)) return arg
-  let out = '"'
-  let backslashes = 0
-  for (let i = 0; i < arg.length; i++) {
-    const ch = arg[i]
-    if (ch === '\\') {
-      backslashes++
-    } else if (ch === '"') {
-      out += '\\'.repeat(backslashes * 2 + 1) + '"'
-      backslashes = 0
-    } else {
-      if (backslashes > 0) {
-        out += '\\'.repeat(backslashes)
-        backslashes = 0
-      }
-      out += ch
-    }
-  }
-  if (backslashes > 0) out += '\\'.repeat(backslashes * 2)
-  return `${out}"`
-}
-
 export function startLeagueWindowTracker(): void {
   getWin32()
 }
@@ -301,17 +277,5 @@ export function checkWindowsElevationParity(): {
     return { isSelfElevated: false, leagueElevatedMismatch: false }
   } catch {
     return { isSelfElevated: false, leagueElevatedMismatch: false }
-  }
-}
-
-export function relaunchAsWindowsAdmin(execPath: string, args: string[]): boolean {
-  const api = getWin32()
-  if (!api) return false
-  try {
-    const paramStr = args.map(quoteWin32Arg).join(' ')
-    const res = api.ShellExecuteW(null, 'runas', execPath, paramStr || null, null, 1)
-    return hwndAddr(res) > 32n
-  } catch {
-    return false
   }
 }

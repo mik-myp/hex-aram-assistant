@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -60,26 +60,29 @@ afterEach(async () => {
   await rm(paths.userData, { recursive: true, force: true })
 })
 
-describe('BUG-005 consistent dataset switching', () => {
+describe('latest default dataset sync and cache migration', () => {
   it.each([{}, { meta: { seq: 999999 } }, { meta: { seq: 999999 }, heroes: null }])(
     'BUG-012 falls back to bundled data for structurally invalid cached JSON (%j)', async (invalid) => {
       await writeFile(join(paths.userData, 'cached-seed-bundle-v2.json'), JSON.stringify(invalid))
-      const restored = await new DataSyncService().init()
+      const restoredService = new DataSyncService()
+      const restored = await restoredService.init()
       expect(restored.meta.fromSource).toBe('bundled')
       expect(Object.keys(restored.heroes).length).toBeGreaterThan(0)
+      await restoredService['opQueue']
     }
   )
-  it.each([['all', 200], ['high', 100]] as const)(
-    'switches every recommendation table to the selected %s cohort', async (band, n) => {
-      const result = await service.switchDataset(datasetPath, band)
-      expect(result.ok).toBe(true)
+  it('syncs every recommendation table from latest.json using the default cohort only', async () => {
+      prepareMechanicsSync('regression')
+      const result = await service.checkAndSync()
+      expect(result.updated).toBe(true)
+      const n = 200
       const next = service.getBundle()
       expect(next.meta.patch).toBe('regression')
       expect(next.excludedAugmentIds).toEqual(['1337'])
       expect(next.componentSources?.core).toContain('16.22')
       expect(next.heroAugmentStages).toBeUndefined()
-      if (band === 'high') expect(next.heroAugmentsAll?.['222']).toEqual([['1001', 200, 100, 0]])
-      expect(next.meta.activeBand).toBe(band)
+      expect(next.meta.activeBand).toBe('all')
+      expect(vi.mocked(fetch).mock.calls.every(([url]) => !/index\.json|bands\/high/.test(String(url)))).toBe(true)
       expect(Object.keys(next.heroes)).toEqual(['222'])
       expect(next.heroAugments['222']).toEqual([['1001', n, n / 2, 0]])
       expect(next.coreBuilds['222'][0].games).toBe(n)
@@ -89,28 +92,57 @@ describe('BUG-005 consistent dataset switching', () => {
       expect(next.heroAugmentItems['222']).toEqual({ '1001': [['3031', '无尽之刃', n, n / 2]] })
       expect(Object.keys(next.heroSpells)).toHaveLength(1)
       expect(next.heroSpells['222']).toEqual([['4_32', n, n / 2]])
-    }
-  )
+  })
 
-  it('clears unavailable cohort tables and explicitly reports missing data instead of reusing all-player stats', async () => {
+  it('clears unavailable optional tables instead of retaining stale stats', async () => {
+    prepareMechanicsSync()
     const files = ['core_builds.json', 'hero_items.json', 'hero_augment_items.json', 'hero_spells.json']
-    for (const file of files) missing.add(`${datasetPath}/bands/high/${file}`)
-    const result = await service.switchDataset(datasetPath, 'high')
+    for (const file of files) missing.add(`${datasetPath}/${file}`)
+    await service.checkAndSync()
     const next = service.getBundle()
     expect(Object.keys(next.coreBuilds)).toHaveLength(0)
     expect(Object.keys(next.heroItems)).toHaveLength(0)
     expect(Object.keys(next.heroAugmentItems)).toHaveLength(0)
     expect(Object.keys(next.heroSpells)).toHaveLength(0)
-    expect(result.message).toContain('缺少')
   })
 
   it('keeps the previous bundle intact when a table has a network/server error', async () => {
     const previous = service.getBundle()
-    broken.add(`${datasetPath}/bands/high/hero_items.json`)
-    const error: unknown = await service.switchDataset(datasetPath, 'high').then(() => null, err => err)
-    expect(error).toBeInstanceOf(Error)
-    expect((error as Error).message).toContain('503')
+    prepareMechanicsSync()
+    broken.add(`${datasetPath}/hero_items.json`)
+    await expect(service.checkAndSync()).rejects.toThrow('503')
     expect(service.getBundle()).toBe(previous)
+  })
+
+  it.each(['high', 'old-patch', 'old-sequence', 'other-mode'] as const)(
+    'discards an obsolete %s cache and repairs it with the bundled default dataset', async kind => {
+      const bundled = structuredClone(service.getBundle())
+      const cached = structuredClone(bundled)
+      if (kind === 'high') { cached.meta.activeBand = 'high'; cached.meta.seq += 100 }
+      if (kind === 'old-patch') cached.meta.patch = '1.0'
+      if (kind === 'old-sequence') cached.meta.seq -= 1
+      if (kind === 'other-mode') { cached.meta.mode = 'event'; cached.meta.seq += 100 }
+      const cachedPath = join(paths.userData, 'cached-seed-bundle-v2.json')
+      await writeFile(cachedPath, JSON.stringify(cached))
+      const restoredService = new DataSyncService()
+      const restored = await restoredService.init()
+      expect(restored.meta).toMatchObject({ patch: bundled.meta.patch, seq: bundled.meta.seq,
+        mode: bundled.meta.mode, fromSource: 'bundled' })
+      expect(restored.meta.activeBand).not.toBe('high')
+      await restoredService['opQueue']
+      const persisted = JSON.parse(await readFile(cachedPath, 'utf-8'))
+      expect(persisted.meta).toMatchObject({ patch: bundled.meta.patch, seq: bundled.meta.seq, mode: bundled.meta.mode })
+      expect(persisted.meta.activeBand).not.toBe('high')
+    }
+  )
+
+  it.each([undefined, 'all'] as const)('retains a newer default cache with activeBand=%s', async activeBand => {
+    const cached = structuredClone(service.getBundle())
+    cached.meta.activeBand = activeBand
+    cached.meta.seq += 1
+    await writeFile(join(paths.userData, 'cached-seed-bundle-v2.json'), JSON.stringify(cached))
+    const restored = await new DataSyncService().init()
+    expect(restored.meta).toMatchObject({ seq: cached.meta.seq, fromSource: 'cache' })
   })
 })
 
@@ -135,7 +167,7 @@ function nextMinorPatch(patch: string): string {
 }
 
 describe('Batch 1A mechanics survive remote materialization and caching', () => {
-  it('preserves recipes and rebuilds same-patch paths through sync, high-band switching and restart', async () => {
+  it('preserves recipes and rebuilds same-patch paths through sync and restart', async () => {
     const previous = service.getBundle()
     prepareMechanicsSync()
     expect((await service.checkAndSync()).updated).toBe(true)
@@ -148,21 +180,6 @@ describe('Batch 1A mechanics survive remote materialization and caching', () => 
     expect(restored.itemRecipes).toEqual(synced.itemRecipes)
     expect(restored.heroBuildPaths).toEqual(synced.heroBuildPaths)
 
-    expect((await service.switchDataset(datasetPath, 'high')).ok).toBe(true)
-    const high = service.getBundle()
-    expect(high.itemRecipes).toEqual(previous.itemRecipes)
-    expect(high.heroBuildPaths?.['222'].find(path => !path.id.endsWith('-derived')))
-      .toMatchObject({ coreItems: ['3031', '3032', '6675'], games: 100 })
-    const restoredHigh = await new DataSyncService().init()
-    expect(restoredHigh.meta.activeBand).toBe('high')
-    expect(restoredHigh.itemRecipes).toEqual(high.itemRecipes)
-    expect(restoredHigh.heroBuildPaths).toEqual(high.heroBuildPaths)
-
-    expect((await service.switchDataset(`patches/${previous.meta.patch}/${previous.meta.mode}`, 'all')).ok).toBe(true)
-    const restoredAll = await new DataSyncService().init()
-    expect(restoredAll.meta.activeBand).toBe('all')
-    expect(restoredAll.itemRecipes).toEqual(previous.itemRecipes)
-    expect(restoredAll.heroBuildPaths).toEqual(previous.heroBuildPaths)
   })
 
   it('builds cross-patch mechanics from new heroes/builds and persists supplemented recipe components without mutating ref', async () => {
@@ -189,7 +206,7 @@ describe('Batch 1A mechanics survive remote materialization and caching', () => 
     const tables = { ...previous, items: { ...previous.items },
       heroes: { '9999': { ...previous.heroes['222'], id: '9999' } },
       coreBuilds: { '9999': [{ items: ['3031', '3032', '6675'], ordered: true, games: 300, winRate: 0.6, pickRate: 0.1 }] } }
-    await remoteExtensions(previous, nextMinorPatch(previous.meta.patch), 'normal', 'all', {
+    await remoteExtensions(previous, nextMinorPatch(previous.meta.patch), 'normal', {
       rawHeroes: {}, rawAugments: {}, rawHeroAugments: {}, rawCoreBuilds: {},
       rawHeroItems: {}, rawHeroAugmentItems: {}, rawHeroSpells: {}
     }, tables)
@@ -259,7 +276,7 @@ describe('Batch 1A mechanics survive remote materialization and caching', () => 
     }
     const originalRef = fingerprint(ref)
     const originalTables = fingerprint(tables)
-    const next = await remoteExtensions(ref, nextMinorPatch(ref.meta.patch), 'normal', 'all', {
+    const next = await remoteExtensions(ref, nextMinorPatch(ref.meta.patch), 'normal', {
       rawHeroes: {}, rawAugments: {}, rawHeroAugments: {}, rawCoreBuilds: {},
       rawHeroItems: {}, rawHeroAugmentItems: {}, rawHeroSpells: {}
     }, tables)

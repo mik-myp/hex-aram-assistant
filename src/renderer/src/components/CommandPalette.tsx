@@ -62,15 +62,15 @@ const QUICK_SETTINGS_ENTRIES: Array<{
   },
   {
     section: 'general',
-    title: '开机静默自启、托盘休眠与 WeGame 管理员权限',
+    title: '开机静默自启、托盘休眠与配置备份',
     subtitle: '管理低内存休眠、配置备份导入导出与恢复出厂设置',
-    keywords: 'wegame admin tuopan kaiji beifen 自启 托盘 内存 权限 备份 重置'
+    keywords: 'startup tray memory backup 开机 自启 托盘 内存 备份 重置'
   },
   {
     section: 'data',
-    title: '常玩定位、前 5% 高玩分段与缓存清理',
-    subtitle: '设置替补席常玩定位加权与大乱斗数据集口径',
-    keywords: 'data dingwei gaowan huancun 定位 高玩 分段 缓存'
+    title: '最新全量统计、数据热更与缓存清理',
+    subtitle: '查看当前统计版本、有效对局数与缓存空间',
+    keywords: 'data sync update cache 数据 统计 热更 版本 缓存'
   },
   {
     section: 'about',

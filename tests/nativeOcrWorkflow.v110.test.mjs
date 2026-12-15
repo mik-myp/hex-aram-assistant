@@ -51,19 +51,19 @@ describe('effective electron-builder platform resources', () => {
     })
   }
 
-  it.each(['win', 'mac'])('copies the complete offline seed exactly once on %s', platform => {
-    const matchers = resources(platform)
+  it('copies the complete offline seed exactly once on Windows', () => {
+    const matchers = resources('win')
     const seed = matchers.filter(matcher => matcher.from === join(root, 'resources', 'seed-data'))
     expect(seed).toHaveLength(1)
-    expect(seed[0].to).toBe(join(root, 'release', platform, 'resources', 'seed-data'))
+    expect(seed[0].to).toBe(join(root, 'release', 'win', 'resources', 'seed-data'))
     expect(seed[0].patterns).toEqual([]) // Unfiltered directory copy retains every seed asset.
   })
 
-  it('places the helper outside app.asar on Windows and excludes it from macOS resources', () => {
+  it('places the helper outside app.asar and only configures Windows packaging', () => {
     const helper = resources('win').filter(matcher => matcher.from === join(root, 'resources', 'native', 'hexbuddy-ocr.exe'))
     expect(helper).toHaveLength(1)
     expect(helper[0].to).toBe(join(root, 'release', 'win', 'resources', 'native', 'hexbuddy-ocr.exe'))
-    expect(resources('mac').some(matcher => matcher.from.endsWith('hexbuddy-ocr.exe'))).toBe(false)
+    expect(build.mac).toBeUndefined()
     expect(build.files).toContain('!resources/native/**/*')
   })
 })

@@ -98,7 +98,7 @@ try {
     else await rm(prefsPath, { force: true })
   }
   const report = { runId, version: manifest.version, platform: process.platform, checks,
-    pending: ['真实游戏与当前模式样本', '高 DPI／多屏与输入穿透', '真实在线更新交互及便携版替换脚本'] }
+    pending: ['真实游戏与当前模式样本', '高 DPI／多屏与输入穿透', '真实在线更新交互及便携版手动替换流程'] }
   await mkdir(reportDir, { recursive: true })
   await writeFile(join(reportDir, 'report.json'), JSON.stringify(report, null, 2))
   console.log(JSON.stringify(report, null, 2))

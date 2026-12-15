@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { app, clipboard, dialog, ipcMain, session, shell } from 'electron'
+import { clipboard, dialog, ipcMain, session, shell } from 'electron'
 import {
   buildConfigBackupJson,
   DEFAULT_APP_SETTINGS,
@@ -10,9 +10,7 @@ import {
 } from '@shared/configSchema'
 import type { AppSettings, HudCaptureMaskRect, UserPreferences, WindowBoundsRect } from '@shared/types'
 import { triggerManualHudOcr } from '../game/visionLoop'
-import { applyLeagueBorderlessMode, detectLeagueDisplayMode } from '../game/gameDisplayConfig'
-import { checkWindowsElevationParity, relaunchAsWindowsAdmin } from '../game/windowTracker'
-import { readLocalMatchHistory } from '../data/matchHistoryStore'
+import { checkWindowsElevationParity } from '../game/windowTracker'
 import { buildDiagnosticSummary, getLogDirPath, logDiag } from '../logger/diagLogger'
 import { getOcrDiagnosticStatus } from '../ocr/augmentOcr'
 import { getWinrtOcrBackend } from '../ocr/winrtOcrAdapter'
@@ -219,31 +217,16 @@ export function registerSystemAndPrefsIpc(): void {
     if (typeof text === 'string' && text) return clipboard.writeText(text)
   })
 
-  ipcMain.handle('system:get-game-display-mode', () => detectLeagueDisplayMode())
-  ipcMain.handle('system:apply-borderless', event => {
-    if (!runtime.mainWindow || event.sender !== runtime.mainWindow.webContents) {
-      return { ok: false, message: '请在主界面主动确认设置' }
-    }
-    const inMatch = () => runtime.latestLive?.inGame === true || runtime.gameState.connectionMode === 'live-in-game'
-    return applyLeagueBorderlessMode(inMatch(), inMatch)
-  })
-
   ipcMain.handle('system:get-diagnostics', async () => {
     const elev = checkWindowsElevationParity()
     const meta = syncService.getMeta()
-    const historyCount = (await readLocalMatchHistory()).length
-    const display = await detectLeagueDisplayMode()
-    if (runtime.mainWindow && !runtime.mainWindow.isDestroyed()) {
-      runtime.mainWindow.webContents.send('system:game-display-mode-updated', display)
-    }
     const trackedStr = runtime.lastTrackedDipBounds
       ? `${runtime.gameState.targetWindowKind || 'game'} ${runtime.lastTrackedDipBounds.width}x${runtime.lastTrackedDipBounds.height} @(${runtime.lastTrackedDipBounds.x},${runtime.lastTrackedDipBounds.y})`
       : '未锁定游戏窗口'
     return buildDiagnosticSummary({
       isSelfElevated: elev.isSelfElevated,
       leagueElevatedMismatch: elev.leagueElevatedMismatch,
-      exclusiveFullscreenSuspected: display.isExclusiveFullscreen || isExclusiveFullscreenSuspected(),
-      localMatchesRecorded: historyCount,
+      exclusiveFullscreenSuspected: isExclusiveFullscreenSuspected(),
       connectionMode: runtime.gameState.connectionMode,
       trackedWindowSummary: trackedStr,
       ocrEngineSummary: getOcrDiagnosticStatus(runtime.currentPrefs.ocrEngineMode),
@@ -253,19 +236,4 @@ export function registerSystemAndPrefsIpc(): void {
   })
 
   ipcMain.handle('system:open-log-dir', () => shell.openPath(getLogDirPath()))
-
-  ipcMain.handle('system:relaunch-admin', () => {
-    if (process.platform !== 'win32') return false
-    const targetExe = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath
-    const args = process.env.PORTABLE_EXECUTABLE_FILE ? [] : process.argv.slice(1).filter(arg => arg !== '--hidden')
-    app.releaseSingleInstanceLock()
-    const launched = relaunchAsWindowsAdmin(targetExe, args)
-    if (launched) {
-      runtime.isQuitting = true
-      app.quit()
-    } else {
-      app.requestSingleInstanceLock()
-    }
-    return launched
-  })
 }

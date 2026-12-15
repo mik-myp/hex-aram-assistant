@@ -7,9 +7,6 @@ import { createPickTracker, inferredPick, applyTrackedPick, refreshPreDismissBas
 import { augmentMilestone as currentActiveMilestone, getAugmentSelection } from '@shared/augmentSelection'
 import { unknownGameMode } from '@shared/gameMode'
 import { unobservedSelection } from './augmentSelection'
-import { appendLocalMatchRecord } from '../data/matchHistoryStore'
-import { matchHistoryReconciler } from '../data/matchHistoryReconcilerRuntime'
-import { matchHistoryContext } from './matchHistoryContext'
 import { logDiag } from '../logger/diagLogger'
 import { observeMidGameProgress, createMidGameRecoveryState } from './midGameRecovery'
 import { resetVisionOfferPollingState, tickSpatialOfferRecognition } from './visionOfferLoop'
@@ -31,33 +28,6 @@ import { resolveManualChampSelectMode, resolveManualMode } from './manualModeCon
 import { recordPickPerceptionTransition, resetPickPerceptionStats } from './pickPerceptionStats'
 
 let lastSeenMilestone = 0
-
-function flushCompletedMatchHistory(): void {
-  if (!runtime.wasLiveInGame || !runtime.eligibleMatchForHistory || !runtime.gameState.myHeroId) {
-    return
-  }
-  const wallSec = Math.max(0, Math.round((Date.now() - runtime.matchEnteredAt) / 1000))
-  const stats = runtime.lastLiveMatchStats
-  const durationSec = stats && stats.gameTimeSec > 0 ? stats.gameTimeSec : wallSec
-  let context = {}
-  try { context = matchHistoryContext(runtime.gameState, syncService.getSeedBundle()) }
-  catch { logDiag('HISTORY', 'Seed context unavailable; archiving base record') }
-  appendLocalMatchRecord({
-    ...context,
-    gameId: runtime.liveGameId ?? undefined,
-    durationSec,
-    heroId: runtime.gameState.myHeroId,
-    finalLevel: runtime.gameState.currentLevel,
-    pickedAugmentIds: [...runtime.gameState.pickedAugmentIds],
-    finalItemIds: [...runtime.gameState.currentItemIds],
-    kills: stats?.kills,
-    deaths: stats?.deaths,
-    assists: stats?.assists,
-    result: stats?.result ?? 'unknown'
-  }).then(saved => { if (saved) matchHistoryReconciler.onLocalRecordSaved() }).catch(() => {})
-  runtime.lastLiveMatchStats = null
-  runtime.eligibleMatchForHistory = false
-}
 
 export { triggerManualHudOcr } from './manualHudOcr'
 
@@ -101,13 +71,9 @@ export function recomputeRealGameState(): void {
     if (enteredNewMatch) {
       resetPickPerceptionStats()
       runtime.manuallyHiddenHud = false
-      if (runtime.wasLiveInGame) flushCompletedMatchHistory()
       runtime.manualModeSignature = ''
       runtime.pickTracker = createPickTracker()
       runtime.liveGameId = null
-      runtime.eligibleMatchForHistory = false
-      runtime.matchEnteredAt = Date.now()
-      runtime.lastLiveMatchStats = null
       runtime.lastOcrScanAt = 0
       runtime.emptyOfferScans = 0
       runtime.lastRespawnedAt = 0
@@ -159,27 +125,11 @@ export function recomputeRealGameState(): void {
     runtime.wasLiveInGame = true
 
     if (support.gameId) runtime.liveGameId = support.gameId
-    if (support.status === 'supported') runtime.eligibleMatchForHistory = true
-    if (support.status === 'unsupported') runtime.eligibleMatchForHistory = false
     if (support.status === 'supported' && (enteredNewMatch || becameSupported || !runtime.hudWindow || runtime.hudWindow.isDestroyed())) {
       hudVisibilityAction = 'show'
       synchronizeHudBounds = true
     } else if (support.status === 'unsupported' && (enteredNewMatch || runtime.gameState.modeSupport?.status !== 'unsupported')) {
       hudVisibilityAction = 'hide'
-    }
-
-    runtime.lastLiveMatchStats = {
-      kills: runtime.latestLive.myHeroId ? runtime.latestLive.myKills : (runtime.lastLiveMatchStats?.kills ?? 0),
-      deaths: runtime.latestLive.myHeroId ? runtime.latestLive.myDeaths : (runtime.lastLiveMatchStats?.deaths ?? 0),
-      assists: runtime.latestLive.myHeroId ? runtime.latestLive.myAssists : (runtime.lastLiveMatchStats?.assists ?? 0),
-      gameTimeSec: Math.max(
-        runtime.lastLiveMatchStats?.gameTimeSec ?? 0,
-        runtime.latestLive.gameTimeSec
-      ),
-      result:
-        runtime.latestLive.matchResult !== 'unknown'
-          ? runtime.latestLive.matchResult
-          : (runtime.lastLiveMatchStats?.result ?? 'unknown')
     }
 
     const newRangeObservation = enteredNewMatch || runtime.gameState.liveStats !== runtime.latestLive.liveStats
@@ -239,7 +189,6 @@ export function recomputeRealGameState(): void {
       runtime.gameState.augmentSelection = unobservedSelection(runtime.latestLive.currentLevel)
     }
   } else if (runtime.latestLcu?.inChampSelect) {
-    flushCompletedMatchHistory()
     runtime.pickTracker = createPickTracker()
     runtime.manualModeSignature = ''
     runtime.wasLiveInGame = false
@@ -292,12 +241,10 @@ export function recomputeRealGameState(): void {
       cardSlots: []
     }
   } else {
-    flushCompletedMatchHistory()
     runtime.pickTracker = createPickTracker()
     runtime.manualModeSignature = ''
     runtime.wasLiveInGame = false
     runtime.liveGameId = null
-    runtime.eligibleMatchForHistory = false
     runtime.wasInChampSelect = false
     runtime.wasDeadInLive = false
     lastSeenMilestone = 0

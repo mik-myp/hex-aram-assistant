@@ -1,7 +1,6 @@
 import { app, globalShortcut, Menu, session } from 'electron'
 import { ReadOnlyLcuWatcher } from './game/lcuWatcher'
 import { ReadOnlyLiveWatcher } from './game/liveWatcher'
-import { matchHistoryReconciler } from './data/matchHistoryReconcilerRuntime'
 import { readGameflowMode } from './game/modeProbe'
 import {
   recomputeRealGameState,
@@ -115,7 +114,6 @@ if (!gotSingleInstanceLock) {
       runtime.latestLcu = snap
       recomputeRealGameState()
     }, (phase, credentials) => {
-      matchHistoryReconciler.onPhase(phase, credentials)
       cnStatsCollector.onPhase(phase, credentials)
       if (cnStatsCollector.canSync()) void syncService.refreshCnStats()
       else syncService.suspendCnStats()
@@ -123,10 +121,9 @@ if (!gotSingleInstanceLock) {
     runtime.liveWatcher = new ReadOnlyLiveWatcher(
       () => syncService.getBundle().heroes,
       (snap) => {
-        if (snap?.inGame) { matchHistoryReconciler.suspend(); cnStatsCollector.suspend(); syncService.suspendCnStats() }
+        if (snap?.inGame) { cnStatsCollector.suspend(); syncService.suspendCnStats() }
         runtime.latestLive = snap
         recomputeRealGameState()
-        if (snap === null) matchHistoryReconciler.requestReconcile()
       },
       readGameflowMode,
       shouldTrackPreciseLiveStats
@@ -192,7 +189,6 @@ app.on('will-quit', (event) => {
   stopLeagueWindowTracker()
   runtime.lcuWatcher?.stop()
   cnStatsCollector.stop()
-  matchHistoryReconciler.stop()
   syncService.suspendCnStats()
   runtime.liveWatcher?.stop()
   runtime.tray?.destroy()

@@ -19,8 +19,6 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   schemaVersion: CURRENT_CONFIG_SCHEMA_VERSION,
   uiFontScale: 'comfortable',
   favoriteHeroIds: [],
-  favoriteAugmentIds: [],
-  blacklistedAugmentIds: [],
   overlayOpacity: 'solid',
   hudScale: 1,
   hudDensity: 'compact',
@@ -91,29 +89,6 @@ export function sanitizeUserPreferences(raw: unknown): UserPreferences {
       ).slice(0, 200)
     : [...DEFAULT_USER_PREFERENCES.favoriteHeroIds]
 
-  const favoriteAugmentIds = Array.isArray(src.favoriteAugmentIds)
-    ? Array.from(
-        new Set(
-          src.favoriteAugmentIds
-            .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
-            .map((id) => id.trim())
-        )
-      ).slice(0, 120)
-    : []
-  const favAugSet = new Set(favoriteAugmentIds)
-  const blacklistedAugmentIds = Array.isArray(src.blacklistedAugmentIds)
-    ? Array.from(
-        new Set(
-          src.blacklistedAugmentIds
-            .filter(
-              (id): id is string =>
-                typeof id === 'string' && id.trim().length > 0 && !favAugSet.has(id.trim())
-            )
-            .map((id) => id.trim())
-        )
-      ).slice(0, 120)
-    : []
-
   const overlayOpacity =
     typeof src.overlayOpacity === 'string' && VALID_OPACITY.has(src.overlayOpacity as OverlayOpacityMode)
       ? (src.overlayOpacity as OverlayOpacityMode)
@@ -153,8 +128,6 @@ export function sanitizeUserPreferences(raw: unknown): UserPreferences {
     schemaVersion: CURRENT_CONFIG_SCHEMA_VERSION,
     uiFontScale,
     favoriteHeroIds,
-    favoriteAugmentIds,
-    blacklistedAugmentIds,
     overlayOpacity,
     hudScale,
     hudDensity,
@@ -250,7 +223,7 @@ export function parseConfigBackupJson(jsonText: string): { prefs: UserPreference
     throw new Error('配置文件 settings 字段格式无效')
   }
   const hasEnvelope = 'prefs' in parsed || 'settings' in parsed
-  if (!hasEnvelope && !Object.keys(parsed).some((k) => KNOWN_PREF_KEYS.has(k) || ['augmentPreferenceMode', 'preferredRoles'].includes(k))) {
+  if (!hasEnvelope && !Object.keys(parsed).some((k) => KNOWN_PREF_KEYS.has(k) || ['augmentPreferenceMode', 'preferredRoles', 'favoriteAugmentIds', 'blacklistedAugmentIds'].includes(k))) {
     throw new Error('未在文件中识别到有效的 HexBuddy 配置项')
   }
 

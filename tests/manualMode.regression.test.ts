@@ -31,7 +31,7 @@ describe('temporary human mode confirmation', () => {
     const live: LiveMatchSnapshot = { inGame: true, playerCount: 10, modeSupport: unknownGameMode(), myHeroId: '22',
       allyHeroIds: ['22', '1', '2', '3', '4'], enemyHeroIds: ['5', '6', '7', '8', '9'],
       enemyPlayers: [], currentItemIds: [], currentLevel: 7, currentGold: 1000, isDead: false,
-      isAugmentMilestone: true, myKills: 0, myDeaths: 0, myAssists: 0, gameTimeSec: 100, matchResult: 'unknown' }
+      isAugmentMilestone: true, gameTimeSec: 100 }
     Object.assign(mocks.runtime, { latestLive: live, gameState: makeGameState(),
       midGameRecovery: createMidGameRecoveryState(), simulatorActive: false, manualModeSignature: '' })
     expect(confirmCurrentMayhemMode().modeSupport?.manualConfirmed).toBe(true)
@@ -50,8 +50,7 @@ describe('temporary human mode confirmation', () => {
   it('accepts at least six known heroes when the Live API reports the full player count', () => {
     const live: LiveMatchSnapshot = { inGame: true, playerCount: 10, modeSupport: unknownGameMode(), myHeroId: '22',
       allyHeroIds: ['22', '1', '2'], enemyHeroIds: ['5', '6', '7'], enemyPlayers: [], currentItemIds: [],
-      currentLevel: 11, currentGold: 900, isDead: false, isAugmentMilestone: true,
-      myKills: 0, myDeaths: 0, myAssists: 0, gameTimeSec: 500, matchResult: 'unknown' }
+      currentLevel: 11, currentGold: 900, isDead: false, isAugmentMilestone: true, gameTimeSec: 500 }
     Object.assign(mocks.runtime, { latestLive: live, gameState: makeGameState(),
       midGameRecovery: createMidGameRecoveryState(), simulatorActive: false, manualModeSignature: '' })
     expect(confirmCurrentMayhemMode().modeSupport?.manualConfirmed).toBe(true)

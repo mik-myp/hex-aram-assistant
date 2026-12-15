@@ -1,7 +1,5 @@
 import { contextBridge, ipcRenderer, webFrame } from 'electron'
 import type { CnStatsFlushResult, CnStatsStatus } from '@shared/cnStatsTypes'
-import type { ShareImageApi } from '@shared/shareTypes'
-import type { LeagueBorderlessResult, LeagueDisplayMode } from '@shared/gameDisplayTypes'
 import type {
   AppSettings,
   AppUpdateState,
@@ -17,7 +15,6 @@ import type {
   HeroDetailGuide,
   HeroMeta,
   ItemMeta,
-  LocalMatchHistorySummary,
   OcrRecognizeResult,
   ShortcutStatusMap,
   TacticalAdvice,
@@ -25,10 +22,7 @@ import type {
   WindowBoundsRect
 } from '@shared/types'
 
-export interface HexBuddyApi extends ShareImageApi {
-  getGameDisplayMode: () => Promise<LeagueDisplayMode>
-  applyLeagueBorderlessMode: () => Promise<LeagueBorderlessResult>
-  onGameDisplayModeUpdated: (cb: (mode: LeagueDisplayMode) => void) => () => void
+export interface HexBuddyApi {
   flushCnStats: () => Promise<CnStatsFlushResult>
   getCnStatsStatus: () => Promise<CnStatsStatus>
   clearCnStatsContribution: () => Promise<CnStatsStatus>
@@ -66,23 +60,10 @@ export interface HexBuddyApi extends ShareImageApi {
     augments: Record<string, AugmentMeta>
     items: Record<string, ItemMeta>
   }>
-  switchDataset: (
-    datasetPath: string,
-    band: 'all' | 'high'
-  ) => Promise<{
-    ok: boolean
-    meta: DatasetMetadata
-    message: string
-    heroes: Record<string, HeroMeta>
-    augments: Record<string, AugmentMeta>
-    items: Record<string, ItemMeta>
-  }>
   setSimulator: (
     scene: 'off' | 'champ-select' | 'level-7-pick' | 'fountain-buy'
   ) => Promise<GameLiveState>
   confirmLiveAugmentPick: (id: string, offerId: string) => Promise<GameLiveState>
-  addManualPickedAugment: (id: string) => Promise<GameLiveState>
-  replaceLiveAugmentPick: (oldId: string, newId: string) => Promise<GameLiveState>
   removeLiveAugmentPick: (id: string) => Promise<GameLiveState>
   skipLiveAugmentConfirmation: (offerId: string) => Promise<GameLiveState>
   confirmCurrentMayhemMode: () => Promise<GameLiveState>
@@ -138,10 +119,6 @@ export interface HexBuddyApi extends ShareImageApi {
   copyText: (text: string) => Promise<void>
   getDiagnostics: () => Promise<DiagnosticSummary>
   openLogDir: () => Promise<void>
-  relaunchAsAdmin: () => Promise<boolean>
-  getMatchHistorySummary: () => Promise<LocalMatchHistorySummary>
-  clearMatchHistory: () => Promise<LocalMatchHistorySummary>
-  onHistoryUpdated: (cb: () => void) => () => void
   getUpdateState: () => Promise<AppUpdateState>
   checkForUpdates: () => Promise<AppUpdateState>
   downloadUpdate: () => Promise<AppUpdateState>
@@ -162,16 +139,6 @@ export interface HexBuddyApi extends ShareImageApi {
 }
 
 const api: HexBuddyApi = {
-  getGameDisplayMode: () => ipcRenderer.invoke('system:get-game-display-mode'),
-  applyLeagueBorderlessMode: () => ipcRenderer.invoke('system:apply-borderless'),
-  onGameDisplayModeUpdated: cb => {
-    const handler = (_: unknown, mode: LeagueDisplayMode): void => cb(mode)
-    ipcRenderer.on('system:game-display-mode-updated', handler)
-    return () => ipcRenderer.removeListener('system:game-display-mode-updated', handler)
-  },
-  fetchShareAssetDataUrls: urls => ipcRenderer.invoke('share:fetch-asset-data-urls', urls),
-  copyShareImagePng: dataUrl => ipcRenderer.invoke('share:copy-image-png', dataUrl),
-  saveShareImagePng: (dataUrl, suggestedName) => ipcRenderer.invoke('share:save-image-png', dataUrl, suggestedName),
   flushCnStats: () => ipcRenderer.invoke('cn-stats:flush-now'),
   getCnStatsStatus: () => ipcRenderer.invoke('cn-stats:get-status'),
   clearCnStatsContribution: () => ipcRenderer.invoke('cn-stats:clear'),
@@ -189,12 +156,8 @@ const api: HexBuddyApi = {
   getBenchSuggestions: (myHeroId, allyIds, benchIds) =>
     ipcRenderer.invoke('data:get-bench-suggestions', myHeroId, allyIds, benchIds),
   syncNow: (force) => ipcRenderer.invoke('data:sync-now', force),
-  switchDataset: (datasetPath, band) =>
-    ipcRenderer.invoke('data:switch-dataset', datasetPath, band),
   setSimulator: (scene) => ipcRenderer.invoke('game:set-simulator', scene),
   confirmLiveAugmentPick: (id, offerId) => ipcRenderer.invoke('game:confirm-live-augment', id, offerId),
-  addManualPickedAugment: id => ipcRenderer.invoke('game:add-live-augment', id),
-  replaceLiveAugmentPick: (oldId, newId) => ipcRenderer.invoke('game:replace-live-augment', oldId, newId),
   removeLiveAugmentPick: id => ipcRenderer.invoke('game:remove-live-augment', id),
   skipLiveAugmentConfirmation: offerId => ipcRenderer.invoke('game:skip-live-confirmation', offerId),
   confirmCurrentMayhemMode: () => ipcRenderer.invoke('game:confirm-mayhem-mode'),
@@ -226,14 +189,6 @@ const api: HexBuddyApi = {
   copyText: (text) => ipcRenderer.invoke('system:copy-text', text),
   getDiagnostics: () => ipcRenderer.invoke('system:get-diagnostics'),
   openLogDir: () => ipcRenderer.invoke('system:open-log-dir'),
-  relaunchAsAdmin: () => ipcRenderer.invoke('system:relaunch-admin'),
-  getMatchHistorySummary: () => ipcRenderer.invoke('history:get-summary'),
-  clearMatchHistory: () => ipcRenderer.invoke('history:clear'),
-  onHistoryUpdated: (cb) => {
-    const handler = (): void => cb()
-    ipcRenderer.on('history:updated', handler)
-    return () => ipcRenderer.removeListener('history:updated', handler)
-  },
   getUpdateState: () => ipcRenderer.invoke('updater:get-state'),
   checkForUpdates: () => ipcRenderer.invoke('updater:check'),
   downloadUpdate: () => ipcRenderer.invoke('updater:download'),

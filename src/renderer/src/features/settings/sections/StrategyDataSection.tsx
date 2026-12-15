@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react'
+import React, { useState } from 'react'
 import { RefreshCw, Trash2 } from 'lucide-react'
 import type {
   AugmentMeta,
@@ -18,17 +18,8 @@ import {
   CardHeader,
   CardTitle
 } from '@/components/ui/card'
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue
-} from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 
 function formatBytesToMb(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
@@ -42,7 +33,6 @@ interface StrategyDataSectionProps {
   cacheStats: CacheStatsInfo | null
   syncing: boolean
   onPatchPref: (patch: Partial<UserPreferences>) => Promise<boolean>
-  onSwitchDataset: (path: string, band: 'all' | 'high') => void
   onSyncNow: () => void
   onRefreshCacheStats: (
     stats: CacheStatsInfo,
@@ -62,43 +52,25 @@ export const StrategyDataSection: React.FC<StrategyDataSectionProps> = ({
   cacheStats,
   syncing,
   onPatchPref,
-  onSwitchDataset,
   onSyncNow,
   onRefreshCacheStats,
   onNotify
 }) => {
   const [clearingCache, setClearingCache] = useState(false)
 
-  const datasetItems = useMemo(() => {
-    const avail = meta.availableDatasets || []
-    if (avail.length === 0) {
-      const fallbackPath = `patches/${meta.patch}/${meta.mode}`
-      return [{ value: fallbackPath, label: `${meta.patch} 版本 · ${meta.modeLabel}` }]
-    }
-    return avail.map((ds) => ({
-      value: ds.path,
-      label: `${ds.patch} 版本 · ${ds.modeLabel}（${ds.matchesValid.toLocaleString()} 场）`
-    }))
-  }, [meta])
-
-  const currentDatasetPath =
-    meta.availableDatasets?.find((d) => d.patch === meta.patch && d.mode === meta.mode)?.path ||
-    datasetItems[0]?.value ||
-    `patches/${meta.patch}/${meta.mode}`
-
   return (
     <>
       <div>
-        <h1 className="text-base font-bold text-foreground">攻略偏好、分段口径与本地缓存</h1>
+        <h1 className="text-base font-bold text-foreground">攻略数据与本地缓存</h1>
         <p className="text-xs text-muted-foreground mt-0.5">
-          管理统计数据来源、分段口径与本地缓存空间。
+          查看最新版本全量统计、管理热更与本地缓存空间。
         </p>
       </div>
 
       <Card>
         <CardHeader>
           <div>
-            <CardTitle>大乱斗统计数据源与分段口径</CardTitle>
+            <CardTitle>当前生效的全量统计数据</CardTitle>
             <CardDescription>
               当前生效：{meta.patch} · {meta.modeLabel}（{meta.matchesValid.toLocaleString()}{' '}
               场有效对局 · 序列 #{meta.seq}）
@@ -115,47 +87,26 @@ export const StrategyDataSection: React.FC<StrategyDataSectionProps> = ({
           </CardAction>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
-          <div className="flex items-center gap-3 flex-wrap">
-            <div className="flex-1 min-w-56">
-              <Select
-                disabled={syncing}
-                items={datasetItems}
-                value={currentDatasetPath}
-                onValueChange={(val) => {
-                  if (val && !syncing) onSwitchDataset(val as string, meta.activeBand)
-                }}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    {datasetItems.map((ds) => (
-                      <SelectItem key={ds.value} value={ds.value}>
-                        {ds.label}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
+          <dl className="grid grid-cols-2 gap-3 text-xs">
+            <div>
+              <dt className="text-muted-foreground">版本</dt>
+              <dd className="mt-1 font-semibold">{meta.patch} · {meta.modeLabel}</dd>
             </div>
-
-            {meta.bandsAvailable && (
-              <ToggleGroup
-                disabled={syncing}
-                value={[meta.activeBand]}
-                onValueChange={(vals) => {
-                  const nextBand = vals[0] as 'all' | 'high' | undefined
-                  if (nextBand && nextBand !== meta.activeBand && !syncing) {
-                    onSwitchDataset(currentDatasetPath, nextBand)
-                  }
-                }}
-              >
-                <ToggleGroupItem value="all">全体玩家样本</ToggleGroupItem>
-                <ToggleGroupItem value="high">前 5% 高玩样本</ToggleGroupItem>
-              </ToggleGroup>
-            )}
-          </div>
+            <div>
+              <dt className="text-muted-foreground">有效对局数</dt>
+              <dd className="mt-1 tabular-nums">{meta.matchesValid.toLocaleString()} 场</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">统计序列</dt>
+              <dd className="mt-1 tabular-nums">#{meta.seq}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">来源</dt>
+              <dd className="mt-1">
+                {meta.fromSource === 'bundled' ? '内置种子' : meta.fromSource === 'cache' ? '本地缓存' : meta.fromSource === 'mirror' ? '镜像热更' : 'GitHub 热更'}
+              </dd>
+            </div>
+          </dl>
 
           <Separator />
 

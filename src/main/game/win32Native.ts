@@ -55,14 +55,6 @@ export interface Win32Bindings {
     TokenInformationLength: number,
     ReturnLength: [number]
   ) => number
-  ShellExecuteW: (
-    hwnd: unknown,
-    lpOperation: string | null,
-    lpFile: string,
-    lpParameters: string | null,
-    lpDirectory: string | null,
-    nShowCmd: number
-  ) => unknown
 }
 
 export const PROCESS_QUERY_INFORMATION = 0x0400
@@ -106,7 +98,6 @@ export function getWin32(): Win32Bindings | null {
     const user32 = koffi.load('user32.dll')
     const kernel32 = koffi.load('kernel32.dll')
     const advapi32 = koffi.load('advapi32.dll')
-    const shell32 = koffi.load('shell32.dll')
 
     try {
       const shcore = koffi.load('shcore.dll')
@@ -163,10 +154,7 @@ export function getWin32(): Win32Bindings | null {
       ) as Win32Bindings['OpenProcessToken'],
       GetTokenInformation: advapi32.func(
         'int32 __stdcall GetTokenInformation(void *TokenHandle, int32 TokenInformationClass, void *TokenInformation, uint32 TokenInformationLength, _Out_ uint32 *ReturnLength)'
-      ) as Win32Bindings['GetTokenInformation'],
-      ShellExecuteW: shell32.func(
-        'void * __stdcall ShellExecuteW(void *hwnd, str16 lpOperation, str16 lpFile, str16 lpParameters, str16 lpDirectory, int32 nShowCmd)'
-      ) as Win32Bindings['ShellExecuteW']
+      ) as Win32Bindings['GetTokenInformation']
     }
     return win32
   } catch (err) {

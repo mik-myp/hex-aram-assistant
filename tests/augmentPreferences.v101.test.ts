@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { computeLocalTacticalAdvice } from '../src/main/ai/tacticalEngine'
-import { sanitizeUserPreferences, buildConfigBackupJson, parseConfigBackupJson, DEFAULT_APP_SETTINGS } from '../src/shared/configSchema'
+import { sanitizeUserPreferences, buildConfigBackupJson, parseConfigBackupJson, DEFAULT_APP_SETTINGS, CURRENT_CONFIG_SCHEMA_VERSION } from '../src/shared/configSchema'
 import { makeGameState, readSeedBundle } from './helpers/regressionFixtures'
 import { scoringBaseline } from '../src/main/ai/scoringBaseline'
 import { buildHeroDetailGuide } from '../src/main/data/synergyEngine'
@@ -16,6 +16,27 @@ describe('v1.0.1 augment preference and honest ranking', () => {
       expect(parseConfigBackupJson(JSON.stringify(raw)).prefs).not.toHaveProperty('preferredRoles')
       expect(parseConfigBackupJson(buildConfigBackupJson(clean, DEFAULT_APP_SETTINGS)).prefs).toEqual({ ...clean, enableCnStatsContribution: false })
     }
+  })
+  it('drops retired augment lists from flat and enveloped backups while preserving hero favorites and contribution opt-out', () => {
+    const raw = { favoriteAugmentIds: ['1048'], blacklistedAugmentIds: ['1030'],
+      favoriteHeroIds: ['22', '81'], enableCnStatsContribution: false }
+    const clean = sanitizeUserPreferences(raw)
+    expect(clean.favoriteHeroIds).toEqual(['22', '81'])
+    expect(clean.enableCnStatsContribution).toBe(false)
+    expect(clean).not.toHaveProperty('favoriteAugmentIds')
+    expect(clean).not.toHaveProperty('blacklistedAugmentIds')
+    const envelope = JSON.parse(buildConfigBackupJson(clean, DEFAULT_APP_SETTINGS))
+    envelope.prefs = raw
+    for (const backup of [raw, envelope, { favoriteAugmentIds: [], blacklistedAugmentIds: [] }]) {
+      const parsed = parseConfigBackupJson(JSON.stringify(backup))
+      expect(parsed.prefs).not.toHaveProperty('favoriteAugmentIds')
+      expect(parsed.prefs).not.toHaveProperty('blacklistedAugmentIds')
+      if ('favoriteHeroIds' in backup || 'prefs' in backup) {
+        expect(parsed.prefs.favoriteHeroIds).toEqual(['22', '81'])
+        expect(parsed.prefs.enableCnStatsContribution).toBe(false)
+      }
+    }
+    expect(CURRENT_CONFIG_SCHEMA_VERSION).toBe(4)
   })
   it('does not let route or shared tags hijack ranking', () => {
     const bundle = readSeedBundle()
@@ -87,7 +108,7 @@ describe('v1.0.1 augment preference and honest ranking', () => {
       }
     }
   })
-  it('respects blacklist over funSignal, preserves keep for top-quartile fun cards, flags no-CC traps, upgrade items, and health-stacker text', () => {
+  it('preserves top-quartile fun cards and flags no-CC traps, upgrade items, and health-stacker text', () => {
     const b = readSeedBundle(); b.heroAugmentStages = {}; b.heroAugmentCombos = {}
     const jewel = Object.values(b.augments).find(row => row.name === '珠光护手')!
     const colossus = Object.values(b.augments).find(row => row.name === '巨像的勇气') ?? {
@@ -108,12 +129,9 @@ describe('v1.0.1 augment preference and honest ranking', () => {
       [buster.id, 10000, 5100, 0],
       ...peers.map((p, i) => [p.id, 10000, 4800 + i * 30, 0] as [string, number, number, number])
     ]
-    // Top-quartile card with high funSignal stays 'keep' in balanced mode; blacklisted fun card still becomes 'reroll'.
     const baseState = makeGameState({ myHeroId: '81', candidateAugmentIds: [jewel.id, peers[0].id] })
     const topKeep = computeLocalTacticalAdvice(b, baseState, '81')
     expect(topKeep.situationalCandidates[0].rerollAction).toBe('keep')
-    const blacklisted = computeLocalTacticalAdvice(b, baseState, '81', { blacklistedAugmentIds: [jewel.id] })
-    expect(blacklisted.situationalCandidates[0].rerollAction).toBe('reroll')
     // Zero-hard-CC Ezreal gets a soft conflict warning on 巨像的勇气.
     b.heroCombatProfiles!['81'].hasHardCc = false
     const noCc = computeLocalTacticalAdvice(b, makeGameState({ myHeroId: '81', candidateAugmentIds: [colossus.id, peers[0].id] }), '81')

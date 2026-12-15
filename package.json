@@ -30,9 +30,7 @@
     "audit:deps": "pnpm audit --registry=https://registry.npmjs.org --audit-level=low",
     "check": "pnpm check:arch && pnpm typecheck && pnpm test",
     "check:win": "node scripts/verify-windows-precommit.mjs",
-    "pack:mac": "electron-vite build && electron-builder --mac --dir",
-    "dist:win": "electron-vite build && electron-builder --win --publish never",
-    "dist:mac": "electron-vite build && electron-builder --mac --publish never"
+    "dist:win": "electron-vite build && electron-builder --win --publish never"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
@@ -79,19 +77,6 @@
     "asarUnpack": [
       "**/*.node"
     ],
-    "mac": {
-      "extraResources": [
-        {
-          "from": "resources/seed-data",
-          "to": "seed-data"
-        }
-      ],
-      "category": "public.app-category.utilities",
-      "identity": "-",
-      "hardenedRuntime": false,
-      "target": "dmg",
-      "artifactName": "${productName}-${version}-mac-${arch}.${ext}"
-    },
     "win": {
       "requestedExecutionLevel": "requireAdministrator",
       "icon": "resources/icon.png",

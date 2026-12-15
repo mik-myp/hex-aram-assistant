@@ -7,7 +7,7 @@ import { ReactHookHarness } from './helpers/reactHookHarness'
 
 type Catalog = Pick<ReturnType<typeof readSeedBundle>, 'meta' | 'heroes' | 'augments' | 'items'>
 const mocks = vi.hoisted(() => ({ hooks: null as unknown as ReactHookHarness, bootstrap: vi.fn(), guide: vi.fn(),
-  sync: vi.fn(), switchDataset: vi.fn(), unsubscribe: vi.fn(),
+  sync: vi.fn(), unsubscribe: vi.fn(),
   catalog: null as ((catalog: Catalog) => void) | null, prefs: null as ((prefs: UserPreferences) => void) | null }))
 vi.mock('react', async original => ({ ...await original<typeof import('react')>(),
   useState: (initial: unknown) => mocks.hooks.useState(initial),
@@ -28,9 +28,8 @@ beforeEach(async () => {
   mocks.bootstrap.mockResolvedValue({ ...catalog, gameState: makeGameState(), settings: DEFAULT_APP_SETTINGS,
     prefs: DEFAULT_USER_PREFERENCES, shortcutStatus: {}, updateState: null })
   mocks.sync.mockResolvedValue({ ...catalog, updated: true, message: 'synced' })
-  mocks.switchDataset.mockResolvedValue({ ...catalog, ok: true, message: 'switched' })
   vi.stubGlobal('window', { hexbuddy: {
-    getBootstrap: mocks.bootstrap, getHeroGuide: mocks.guide, syncNow: mocks.sync, switchDataset: mocks.switchDataset,
+    getBootstrap: mocks.bootstrap, getHeroGuide: mocks.guide, syncNow: mocks.sync,
     onCatalogUpdated: (callback: (value: Catalog) => void) => { mocks.catalog = callback; return mocks.unsubscribe },
     onPrefsUpdated: (callback: (value: UserPreferences) => void) => { mocks.prefs = callback; return mocks.unsubscribe },
     onGameStateUpdated: () => mocks.unsubscribe, onSettingsUpdated: () => mocks.unsubscribe,
@@ -65,21 +64,15 @@ it('refreshes on every catalog revision even when all metadata is unchanged', as
   expect(mocks.guide).toHaveBeenCalledTimes(4)
 })
 
-it.each(['handleSyncNow', 'handleSwitchDataset'] as const)('refreshes after %s succeeds with unchanged metadata', async method => {
-  if (method === 'handleSyncNow') await workspace.handleSyncNow()
-  else await workspace.handleSwitchDataset('historical-dataset', 'high')
+it('refreshes after manual sync succeeds with unchanged metadata', async () => {
+  await workspace.handleSyncNow()
   await mocks.hooks.flush(useWorkspaceBootstrap)
   expect(mocks.guide).toHaveBeenCalledTimes(2)
 })
 
-it.each(['handleSyncNow', 'handleSwitchDataset'] as const)('keeps the guide when %s fails', async method => {
-  if (method === 'handleSyncNow') {
-    mocks.sync.mockRejectedValueOnce(new Error('offline'))
-    await workspace.handleSyncNow()
-  } else {
-    mocks.switchDataset.mockRejectedValueOnce(new Error('offline'))
-    await workspace.handleSwitchDataset('historical-dataset', 'high')
-  }
+it('keeps the guide when manual sync fails', async () => {
+  mocks.sync.mockRejectedValueOnce(new Error('offline'))
+  await workspace.handleSyncNow()
   await mocks.hooks.flush(useWorkspaceBootstrap)
   expect(mocks.guide).toHaveBeenCalledOnce()
 })
@@ -102,13 +95,6 @@ it('does not overwrite a refreshed guide with a late response from an older cata
 it('releases all subscriptions on unmount', () => {
   mocks.hooks.unmount()
   expect(mocks.unsubscribe).toHaveBeenCalledTimes(5)
-})
-
-it('keeps the current guide when switching datasets returns an explicit failure', async () => {
-  mocks.switchDataset.mockResolvedValueOnce({ ...catalog, ok: false, message: 'dataset unavailable' })
-  await workspace.handleSwitchDataset('missing-dataset', 'high')
-  await mocks.hooks.flush(useWorkspaceBootstrap)
-  expect(mocks.guide).toHaveBeenCalledOnce()
 })
 
 it('refreshes the guide after clearing the cache even if fallback metadata is unchanged', async () => {

@@ -26,7 +26,7 @@ export type UiFontScale = 'normal' | 'comfortable' | 'large'
 
 export type OcrEngineMode = 'auto' | 'tesseract'
 
-export type MainViewTab = 'heroes' | 'augments' | 'history' | 'settings'
+export type MainViewTab = 'heroes' | 'augments' | 'settings'
 
 export type SettingsSectionId =
   | 'general'
@@ -166,8 +166,8 @@ export interface DatasetMetadata {
   patch: string
   mode: string
   modeLabel: string
-  activeBand: 'all' | 'high'
-  bandsAvailable: boolean
+  activeBand?: 'all' | 'high'
+  bandsAvailable?: boolean
   seq: number
   matchesValid: number
   snapshotAt: string
@@ -194,8 +194,6 @@ export interface UserPreferences {
   schemaVersion: number
   uiFontScale: UiFontScale
   favoriteHeroIds: string[]
-  favoriteAugmentIds?: string[]
-  blacklistedAugmentIds?: string[]
   overlayOpacity: OverlayOpacityMode
   hudScale: number
   hudDensity: HudDensityMode
@@ -314,11 +312,6 @@ export type {
   DynamicBuildStep,
   EffectiveItemCost,
   FountainShoppingPlan,
-  LocalMatchHistoryRecord,
-  LocalMatchHistorySummary,
-  MatchOutcome,
-  MatchRecapInsight,
-  MatchRecapTag,
   RecipeNode,
   RerollAction,
   RerollOfferAdvice,

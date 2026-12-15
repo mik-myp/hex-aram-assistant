@@ -16,6 +16,12 @@ describe('renderer API after model removal', () => {
     expect(api).not.toHaveProperty('askLlmAdvisor')
     expect(api).not.toHaveProperty('testAiConnection')
     expect(api).not.toHaveProperty('searchAugments')
+    for (const removed of ['getMatchHistorySummary', 'clearMatchHistory', 'onHistoryUpdated',
+      'fetchShareAssetDataUrls', 'copyShareImagePng', 'saveShareImagePng', 'getGameDisplayMode',
+      'applyLeagueBorderlessMode', 'onGameDisplayModeUpdated', 'switchDataset', 'addManualPickedAugment',
+      'replaceLiveAugmentPick', 'relaunchAsAdmin']) {
+      expect(api).not.toHaveProperty(removed)
+    }
     await api.flushCnStats()
     expect(mocks.invoke).toHaveBeenLastCalledWith('cn-stats:flush-now')
     await api.getTacticalAdvice('22')
@@ -25,16 +31,17 @@ describe('renderer API after model removal', () => {
       shortcutOverlay: 'Ctrl+H', shortcutOcr: 'Alt+S', shortcutCommand: 'CommandOrControl+K'
     })
   })
-  it('subscribes to payload-free history updates and removes exactly its own listener', async () => {
+  it('subscribes to catalog updates and removes exactly its own listener', async () => {
     vi.resetModules()
     await import('../src/preload/index')
     const api = mocks.expose.mock.calls[0][1] as HexBuddyApi
-    const changed = vi.fn(), dispose = api.onHistoryUpdated(changed)
-    expect(mocks.on).toHaveBeenLastCalledWith('history:updated', expect.any(Function))
+    const changed = vi.fn(), dispose = api.onCatalogUpdated(changed)
+    expect(mocks.on).toHaveBeenLastCalledWith('data:catalog-updated', expect.any(Function))
     const listener = mocks.on.mock.calls.at(-1)![1] as (...args: unknown[]) => void
-    listener({}, { puuid: 'PRIVATE', summonerName: 'PRIVATE' })
-    expect(changed).toHaveBeenCalledExactlyOnceWith()
+    const payload = { meta: { patch: 'fixture' }, heroes: {}, augments: {}, items: {} }
+    listener({}, payload)
+    expect(changed).toHaveBeenCalledExactlyOnceWith(payload)
     dispose()
-    expect(mocks.removeListener).toHaveBeenLastCalledWith('history:updated', listener)
+    expect(mocks.removeListener).toHaveBeenLastCalledWith('data:catalog-updated', listener)
   })
 })

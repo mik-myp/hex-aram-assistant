@@ -1,7 +1,7 @@
 import { resolveHeroIdFromPlayer, readLiveSignals, readLiveRoster, liveItemIds, type RawLiveAllGameData } from './liveApiData'
 import https from 'node:https'
 import { hasActiveGameWindow } from './windowTracker'
-import type { AllyPlayerLiveInfo, EnemyPlayerLiveInfo, GameModeSupport, HeroMeta, MatchOutcome, LivePickSignals } from '@shared/types'
+import type { AllyPlayerLiveInfo, EnemyPlayerLiveInfo, GameModeSupport, HeroMeta, LivePickSignals } from '@shared/types'
 import { assessLiveMode, type GameflowModeEvidence } from './gameflowMode'
 import { unknownGameMode } from '@shared/gameMode'
 import { findLocalPlayer } from './liveIdentity'
@@ -21,12 +21,9 @@ export interface LiveMatchSnapshot {
   isDead: boolean
   isAugmentMilestone: boolean
   currentItemIds: string[]
-  myKills: number
-  myDeaths: number
-  myAssists: number
   gameTimeSec: number
+  gameEnded?: boolean
   liveStats?: LivePickSignals
-  matchResult: MatchOutcome
 }
 
 const httpsAgent = new https.Agent({
@@ -135,7 +132,6 @@ export class ReadOnlyLiveWatcher {
           snap.currentItemIds.join(','),
           snap.allyHeroIds.join(','),
           JSON.stringify(snap.allyPlayers), snap.lastKillerHeroId,
-          `${snap.myKills}/${snap.myDeaths}/${snap.myAssists}:${snap.matchResult}`,
           snap.enemyPlayers
             .map((e) => `${e.heroId}:${e.kills}/${e.deaths}:${e.itemIds.join('.')}`)
             .join(';')
@@ -200,9 +196,6 @@ export class ReadOnlyLiveWatcher {
       const currentGold = Math.round(active?.currentGold ?? 1400)
       const isDead = Boolean(mePlayer?.isDead)
       const currentItemIds = liveItemIds(mePlayer)
-      const myKills = mePlayer?.scores?.kills ?? 0
-      const myDeaths = mePlayer?.scores?.deaths ?? 0
-      const myAssists = mePlayer?.scores?.assists ?? 0
       const gameTimeSec = Math.max(0, Math.round(data.gameData?.gameTime ?? 0))
       const modeSupport = assessLiveMode(beforeMode, await this.readMode().catch(() => null), {
         heroIds: [...allyHeroIds, ...enemyHeroIds], playerCount: data.allPlayers.length,
@@ -210,16 +203,12 @@ export class ReadOnlyLiveWatcher {
         gameMode: data.gameData?.gameMode, mapNumber: data.gameData?.mapNumber
       })
 
-      let matchResult: MatchOutcome = 'unknown'
       let gameEnded = false
       const events = data.events?.Events
       if (Array.isArray(events)) {
         for (let i = events.length - 1; i >= 0; i--) {
           if (events[i]?.EventName === 'GameEnd') {
             gameEnded = true
-            const r = String(events[i]?.Result || '').toLowerCase()
-            if (r === 'win') matchResult = 'win'
-            else if (r === 'lose') matchResult = 'loss'
             break
           }
         }
@@ -242,12 +231,9 @@ export class ReadOnlyLiveWatcher {
         isDead,
         isAugmentMilestone: AUGMENT_LEVELS.has(level) || (isDead && level >= 7),
         currentItemIds,
-        myKills,
-        myDeaths,
-        myAssists,
         gameTimeSec,
-        liveStats: readLiveSignals(data, mePlayer),
-        matchResult
+        gameEnded,
+        liveStats: readLiveSignals(data, mePlayer)
       }, gameEnded) // Always retain final duration, even if only the clock changed.
       if (gameEnded) {
         this.hadActiveGame = false

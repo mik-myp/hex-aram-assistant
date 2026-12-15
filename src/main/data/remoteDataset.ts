@@ -10,28 +10,20 @@ export interface RemoteLatestManifest {
   patch: string; mode: string; mode_label?: string; bands?: boolean; seq: number; matches: number
   snapshot_at: string; path: string; files?: Record<string, { sha256: string; size: number }>
 }
-export interface RemoteIndexManifest {
-  datasets?: Array<{
-    patch: string; mode: string; mode_label?: string; path: string; bands?: boolean; matches?: number
-    matches_detail?: { valid?: number }; snapshot_at?: string; files?: Record<string, { sha256: string; size: number }>
-  }>
-}
 export type DatasetReader = <T>(path: string, optional?: boolean) => Promise<T>
 
-export async function fetchDatasetPayload(read: DatasetReader, root: string, prefix: string): Promise<RawDatasetPayload> {
-  const [rawHeroes, rawAugments, rawHeroAugments, rawCoreBuilds, rawHeroItems, rawHeroAugmentItems, rawHeroSpells, rawMeta, all, allHeroes] = await Promise.all([
-    read<RawDatasetPayload['rawHeroes']>(`${prefix}/heroes.json`),
+export async function fetchDatasetPayload(read: DatasetReader, root: string): Promise<RawDatasetPayload> {
+  const [rawHeroes, rawAugments, rawHeroAugments, rawCoreBuilds, rawHeroItems, rawHeroAugmentItems, rawHeroSpells, rawMeta] = await Promise.all([
+    read<RawDatasetPayload['rawHeroes']>(`${root}/heroes.json`),
     read<RawDatasetPayload['rawAugments']>(`${root}/augments.json`),
-    read<RawDatasetPayload['rawHeroAugments']>(`${prefix}/hero_augments.json`),
-    read<RawDatasetPayload['rawCoreBuilds']>(`${prefix}/core_builds.json`, true),
-    read<RawDatasetPayload['rawHeroItems']>(`${prefix}/hero_items.json`, true),
-    read<RawDatasetPayload['rawHeroAugmentItems']>(`${prefix}/hero_augment_items.json`, true),
-    read<RawDatasetPayload['rawHeroSpells']>(`${prefix}/hero_spells.json`, true),
-    read<unknown>(`${root}/meta.json`, true),
-    prefix === root ? Promise.resolve(undefined) : read<RawDatasetPayload['rawHeroAugments']>(`${root}/hero_augments.json`),
-    prefix === root ? Promise.resolve(undefined) : read<RawDatasetPayload['rawHeroes']>(`${root}/heroes.json`)
+    read<RawDatasetPayload['rawHeroAugments']>(`${root}/hero_augments.json`),
+    read<RawDatasetPayload['rawCoreBuilds']>(`${root}/core_builds.json`, true),
+    read<RawDatasetPayload['rawHeroItems']>(`${root}/hero_items.json`, true),
+    read<RawDatasetPayload['rawHeroAugmentItems']>(`${root}/hero_augment_items.json`, true),
+    read<RawDatasetPayload['rawHeroSpells']>(`${root}/hero_spells.json`, true),
+    read<unknown>(`${root}/meta.json`, true)
   ])
-  return { rawHeroes, rawAugments, rawHeroAugments, rawCoreBuilds, rawHeroItems, rawHeroAugmentItems, rawHeroSpells, rawMeta, rawHeroAugmentsAll: all, rawHeroesAll: allHeroes }
+  return { rawHeroes, rawAugments, rawHeroAugments, rawCoreBuilds, rawHeroItems, rawHeroAugmentItems, rawHeroSpells, rawMeta }
 }
 
 function cachedMechanics(ref: SeedBundle, draft: SeedBundle, samePatch: boolean): SeedBundleV2Extensions {
@@ -61,14 +53,10 @@ function cachedMechanics(ref: SeedBundle, draft: SeedBundle, samePatch: boolean)
   }
 }
 
-export async function remoteExtensions(ref: SeedBundle, patch: string, mode: string, band: 'all' | 'high',
+export async function remoteExtensions(ref: SeedBundle, patch: string, mode: string,
   raw: RawDatasetPayload, tables: Omit<SeedBundle, 'meta'>) {
   const draft: SeedBundle = { ...ref, ...tables, items: { ...tables.items } }
-  const extension = datasetExtensions(raw.rawMeta, patch, `${mode}/${band}`)
-  if (raw.rawHeroAugmentsAll) extension.heroAugmentsAll = Object.fromEntries(Object.entries(raw.rawHeroAugmentsAll).map(([id, table]) =>
-    [id, Object.entries(table).map(([aid, row]) => [aid, row.games, row.wins, row.low_sample ? 1 : 0])]))
-  if (raw.rawHeroesAll) extension.heroBaseRatesAll = Object.fromEntries(Object.entries(raw.rawHeroesAll).map(([id, row]) =>
-    [id, (row.wins + 150) / (row.games + 300)]))
+  const extension = datasetExtensions(raw.rawMeta, patch, `${mode}/all`)
   const fallback = () => ({ ...cachedMechanics(ref, draft, patch === ref.meta.patch), ...extension,
     items: draft.items,
     extensionSources: [...extension.extensionSources ?? [], ...ref.extensionSources?.filter(s => s.source.includes('riotgames')) ?? []] })

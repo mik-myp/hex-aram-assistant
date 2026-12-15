@@ -1,4 +1,4 @@
-import type { ArchetypeCard, AugmentMeta, GameLiveState, SeedBundle } from '@shared/types'
+import type { AugmentMeta, GameLiveState, SeedBundle } from '@shared/types'
 import { evaluateSpecialConflicts, findGoldenAugmentCombo } from './augmentCombos'
 import type { GlobalMatchContext } from './matchContext'
 import { evaluateAugmentFunSignal } from './augmentFunSignals'
@@ -10,7 +10,7 @@ import { classifyCardTraits, type ScoreBucket, type ScoreFactor } from './augmen
 const clamp = (n: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, n))
 
 export function scoreFactors(bundle: SeedBundle, state: GameLiveState, ctx: GlobalMatchContext, meta: AugmentMeta,
-  baseline: number, hasStage: boolean, _activeArchetype?: ArchetypeCard | null, preference?: 'favorite' | 'blacklisted') {
+  baseline: number, hasStage: boolean) {
   const tags = [...new Set([...meta.tags, ...bundle.augmentEffects?.[meta.id]?.synergyTags ?? []])]
   const traits = classifyCardTraits(meta, tags)
   const factors: ScoreFactor[] = []
@@ -49,8 +49,6 @@ export function scoreFactors(bundle: SeedBundle, state: GameLiveState, ctx: Glob
   if (ctx.builtTankCount >= 2 && traits.isFragilePenalty) {
     add('route', -1.2, '减生命机制背离已有坦克投入', '与肉装背离', 65)
   }
-  if (preference === 'favorite') add('route', 0.8, '个人心愿单偏好', undefined, 30)
-  if (preference === 'blacklisted') add('route', -2.5, '个人避坑名单', '⊘ 个人避坑名单', 90)
   if (!hasStage && traits.isScalingQuest) {
     if (state.currentLevel < 7) add('timing', 1.2, '早期有更多时间完成成长或任务；机制参考', '前期成长空间', 48)
     if (state.currentLevel >= 14) add('timing', -1.5, '本轮剩余成长时间有限；机制参考', '后期慢热风险', 58)

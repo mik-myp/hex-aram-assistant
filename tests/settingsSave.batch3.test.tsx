@@ -108,7 +108,7 @@ it('passes the partial-reset message from IPC through App and GeneralSection to 
   mocks.reset.mockResolvedValue({ message, settings: DEFAULT_APP_SETTINGS, prefs: DEFAULT_USER_PREFERENCES, shortcutStatus: {} })
   const props = appSettings()
   const harness = newHarness()
-  const tree = harness.render(() => GeneralSection({ prefs: props.prefs, diag: null, onPatchPref: props.onUpdatePrefs,
+  const tree = harness.render(() => GeneralSection({ prefs: props.prefs, onPatchPref: props.onUpdatePrefs,
     onResetAll: props.onResetAll, onImportedConfig: props.onImportedConfig, onNotify: props.onNotify }) as ReactNode)
   await button(tree, '确认重置').props.onClick?.(clickEvent)
   expect(mocks.notice).toHaveBeenCalledWith(message)
