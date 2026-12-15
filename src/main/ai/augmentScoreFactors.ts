@@ -6,6 +6,7 @@ import { itemToAugmentSynergy } from './itemToAugmentSynergy'
 import { completedItemIds } from './itemConstraints'
 import { smoothWinRate } from '../data/synergyEngine'
 import { cnRate } from '../data/cnPriorCalibration'
+import { currentAugmentStage } from './scoringBaseline'
 import { classifyCardTraits, type ScoreBucket, type ScoreFactor } from './augmentTraits'
 const clamp = (n: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, n))
 
@@ -16,6 +17,10 @@ export function scoreFactors(bundle: SeedBundle, state: GameLiveState, ctx: Glob
   const factors: ScoreFactor[] = []
   const add = (bucket: ScoreBucket, deltaPoints: number, reason: string, tag?: string, priority = 50): void => {
     factors.push({ bucket, deltaPoints, reason, tag, priority })
+  }
+  const stage = currentAugmentStage(state)
+  if (hasStage && bundle.componentSources?.[`cn-stage:${ctx.myHero?.id}:${stage}:${meta.id}`]) {
+    add('timing', 0, `第 ${stage} 轮国服实测胜率`, '国服分轮观测', 70)
   }
   const hasHardCc = ctx.myHero ? bundle.heroCombatProfiles?.[ctx.myHero.id]?.hasHardCc : undefined
   const conflict = ctx.myHero && evaluateSpecialConflicts(ctx.pickedMetas, meta, ctx.myHero, ctx.isManalessHero, hasHardCc)

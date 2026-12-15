@@ -24,6 +24,8 @@ describe('renderer API after model removal', () => {
     }
     await api.flushCnStats()
     expect(mocks.invoke).toHaveBeenLastCalledWith('cn-stats:flush-now')
+    await api.exportDiagnostics()
+    expect(mocks.invoke).toHaveBeenLastCalledWith('system:export-diagnostics')
     await api.getTacticalAdvice('22')
     expect(mocks.invoke).toHaveBeenLastCalledWith('game:get-tactical-advice', '22')
     await api.saveSettings({ shortcutOverlay: 'Ctrl+H', shortcutOcr: 'Alt+S', shortcutCommand: 'CommandOrControl+K' })

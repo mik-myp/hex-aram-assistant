@@ -1,4 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import {
   computeGameAugmentCardBoxesForCount, computeOcrTitleStripCropRect
 } from '../src/shared/layoutGeometry'
@@ -6,13 +9,19 @@ import type { AugmentOfferSlotIndex } from '../src/shared/types'
 import { readSeedBundle } from './helpers/regressionFixtures'
 
 const worker = vi.hoisted(() => ({ recognize: vi.fn(), terminate: vi.fn() }))
+const paths = vi.hoisted(() => ({ userData: '' }))
+vi.mock('electron', () => ({ app: { getPath: () => paths.userData } }))
 vi.mock('tesseract.js', () => ({ createWorker: vi.fn(async () => worker) }))
+vi.mock('../src/main/ocr/tesseractLangData', () => ({ ensureTesseractLangData: vi.fn(async () => ({ gzip: false })) }))
 import { runTesseractPassOnBuffer, terminateTesseractWorker } from '../src/main/ocr/tesseractOcrAdapter'
 import { matchWordsAdaptiveColumns } from '../src/main/ocr/ocrColumnMatcher'
 import { mergeIconAndOcrPasses } from '../src/main/ocr/iconFusionPass'
 import type { IconBandMatchPass } from '../src/main/ocr/iconFusionPass'
 
+const userDataPath = mkdtempSync(join(tmpdir(), 'hex-ocr-regression-'))
+paths.userData = userDataPath
 afterEach(() => terminateTesseractWorker())
+afterAll(() => rmSync(userDataPath, { recursive: true, force: true }))
 
 describe('BUG-002 spatial OCR', () => {
   it.each([

@@ -48,7 +48,7 @@ describe('isolated CN stats HTTP, SQLite, quotas and aggregation', () => {
     disk.close()
   })
   for (const mode of ['allWin', 'splitTeam', 'duplicateHero', 'wrongQueue', 'noAugments', 'badId', 'slots', 'duration',
-    'fraction', 'patch', 'hash', 'extraPII', 'extraParticipantPII', 'creation', 'count', 'duplicateAugment']) {
+    'fraction', 'patch', 'hash', 'extraPII', 'extraParticipantPII', 'creation', 'count', 'duplicateAugment', 'badSkillOrder']) {
     it(`rejects poisoning: ${mode}`, async () => {
       const match = fixture()
       if (mode === 'allWin') for (const p of match.participants) p.win = true
@@ -66,11 +66,33 @@ describe('isolated CN stats HTTP, SQLite, quotas and aggregation', () => {
       if (mode === 'creation') match.gameCreationBucket = 0
       if (mode === 'count') match.participants.pop()
       if (mode === 'duplicateAugment') match.participants[0].augments = ['1048', '1048']
+      if (mode === 'badSkillOrder') Object.assign(match.participants[0], { skillOrder: 'QQE' })
       match.matchHash = mode === 'hash' ? '0'.repeat(64) : matchHash(match)
       assert.equal((await post(match)).status, 400)
       assert.equal(service.db.prepare('SELECT count(*) n FROM matches').get()?.n, 0)
     })
   }
+  it('freezes v1 match hashes while accepting only whitelisted skill orders', () => {
+    const match = fixture()
+    const frozenHash = matchHash(match)
+    match.participants[0].skillOrder = 'QWE'
+    match.matchHash = frozenHash
+    assert.equal(matchHash(match), frozenHash)
+    assert.equal(validateMatch(match)?.participants[0].skillOrder, 'QWE')
+    Object.assign(match.participants[0], { internalNote: 'private' })
+    assert.equal(validateMatch(match), null)
+  })
+  it('enriches an existing duplicate with newly observed skill orders without charging quota', () => {
+    const original = fixture()
+    assert.equal(ingest(service.db, original, clientId), 'inserted')
+    const enriched = fixture()
+    enriched.participants[0].skillOrder = 'QWE'
+    assert.equal(enriched.matchHash, original.matchHash)
+    assert.equal(ingest(service.db, enriched, clientId), 'duplicate')
+    const stored = JSON.parse(String(service.db.prepare('SELECT payload_json FROM matches').get()?.payload_json))
+    assert.equal(stored.participants[0].skillOrder, 'QWE')
+    assert.equal(service.db.prepare('SELECT count FROM client_quota').get()?.count, 1)
+  })
   it('rejects leading zeros and forged future patches before ingestion, leaving the real pool intact after aggregation', async () => {
     for (let i = 0; i < 30; i++) ingest(service.db, fixture(i, CATALOG_PATCH), randomUUID())
     for (const patch of ['26.06', '00.1', '99.1', '99.2', '99.3', '50.1']) {
@@ -182,6 +204,13 @@ describe('isolated CN stats HTTP, SQLite, quotas and aggregation', () => {
     assert.equal((await fetch(`${base}/api/v1/stats/%2e%2e/matches.db`)).status, 404)
     assert(validateMatch(fixture()))
   })
+  it('advertises additive ingest and overlay features without exposing private fields', async () => {
+    const response = await fetch(base + '/api/v1/health')
+    const health = await response.json()
+    assert.deepEqual(health.ingestFeatures, ['skillOrder'])
+    assert.deepEqual(health.overlayFeatures, ['styleAugmentItems', 'heroSkillOrders'])
+    assert(!/client|192\.|participants|payload/.test(JSON.stringify(health)))
+  })
   it('publishes a consistent snapshot in cooperative batches without blocking health responses', async () => {
     for (let i = 0; i < 250; i++) ingest(service.db, fixture(i), randomUUID())
     const work = service.runAggregation()
@@ -230,7 +259,36 @@ describe('isolated CN stats HTTP, SQLite, quotas and aggregation', () => {
     assert.deepEqual(await readFile(join(directory, 'stats/summary.json.gz')), summaryGz)
     assert.deepEqual(await readFile(join(directory, 'stats/16.23/summary.json')), summary)
     assert.deepEqual((await readdir(join(directory, 'stats/16.23'))).sort(),
-      ['cn-overlay.json', 'cn-overlay.json.gz', 'cn-overlay.json.legacy', 'cn-overlay.json.legacy.gz', 'summary.json', 'summary.json.gz'])
+      ['cn-overlay.json', 'cn-overlay.json.gz', 'cn-overlay.json.legacy', 'cn-overlay.json.legacy.gz',
+        'cn-overlay.json.v1', 'cn-overlay.json.v1.gz', 'cn-overlay.json.v2', 'cn-overlay.json.v2.gz',
+        'summary.json', 'summary.json.gz'])
+  })
+  it('publishes and negotiates legacy, v1 and v2 overlay representations', async () => {
+    for (let i = 0; i < 30; i++) {
+      const match = fixture(i)
+      match.participants[0].skillOrder = 'QWE'
+      ingest(service.db, match, clientId)
+    }
+    await service.runAggregation()
+    const representations = [
+      { headers: { 'Accept-Encoding': 'identity' }, style: false, skills: false },
+      { headers: { 'Accept-Encoding': 'identity', 'X-HexBuddy-Stats-Features': 'styleAugmentItems' }, style: true, skills: false },
+      { headers: { 'Accept-Encoding': 'identity', 'X-HexBuddy-Stats-Features-V2': 'heroSkillOrders' }, style: true, skills: true }
+    ]
+    for (const expected of representations) {
+      const response = await getStats('latest.json', { headers: expected.headers })
+      assert.equal(response.status, 200)
+      assert.equal(response.headers.get('vary'), 'Accept-Encoding, X-HexBuddy-Stats-Features, X-HexBuddy-Stats-Features-V2')
+      const overlay = await response.json()
+      assert.equal(Object.hasOwn(overlay, 'styleAugmentItems'), expected.style)
+      assert.equal(Object.hasOwn(overlay, 'heroSkillOrders'), expected.skills)
+      if (expected.skills) assert.deepEqual(overlay.heroSkillOrders['22'], [['QWE', 30, 30]])
+    }
+    for (const suffix of ['legacy', 'v1', 'v2']) {
+      const path = join(directory, 'stats/16.23/cn-overlay.json.' + suffix)
+      assert((await readFile(path)).byteLength > 0)
+      assert((await readFile(path + '.gz')).byteLength > 0)
+    }
   })
   it('publishes exact streaming summary counts at the item=5, pair=20 and stage=30 boundaries', async () => {
     let inserted = 0

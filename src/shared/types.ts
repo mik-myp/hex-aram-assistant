@@ -127,6 +127,7 @@ export interface HeroDetailGuide {
   augmentPivotBuilds: AugmentPivotBuild[]
   situationalItems: Array<{ itemId: string; winRate: number; deltaWinRate: number; games: number }>
   archetypes: ArchetypeCard[]
+  readonly referenceBootIds?: string[]
 }
 
 export interface AugmentHeroFit {
@@ -303,6 +304,7 @@ export type {
   ChampSelectBrief,
   ChaseAugmentPick,
   DiagnosticSummary,
+  OcrTelemetryStats,
   PickPerceptionStats,
   DynamicBuildStep,
   EffectiveItemCost,

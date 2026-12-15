@@ -4,7 +4,7 @@ import type { CnStatsFlushResult } from '@shared/cnStatsTypes'
 import type { UserPreferences } from '@shared/types'
 import type { LcuCredentials } from '../game/lcuCredentials'
 import { CnStatsState } from './cnStatsState'
-import { sanitizeLcuMatchDetail } from './cnStatsSanitizer'
+import { extractLcuSkillOrders, sanitizeLcuMatchDetail } from './cnStatsSanitizer'
 import { classifyNetworkError } from './networkError'
 
 interface CollectorDependencies {
@@ -35,6 +35,7 @@ export class CnStatsCollector {
   private retryCount = 0
   private needsFollowup = false
   private lastReason = ''
+  private ingestCapabilities = new Map<string, { expiresAt: number; features: string[] }>()
   constructor(private deps: CollectorDependencies) { this.state = new CnStatsState(deps.statePath) }
   async init(): Promise<void> {
     await this.state.load()
@@ -143,7 +144,7 @@ export class CnStatsCollector {
       `/lol-match-history/v1/products/lol/current-summoner/matches?begIndex=0&endIndex=${limit}`)
     if (!allowed()) return 0
     if (!cnRecord(history) || !cnRecord(history.games) || !Array.isArray(history.games.games)) throw new ScanFailure('history-null')
-    let uploaded = 0
+    let uploaded = 0, features: string[] | null = null
     for (const game of history.games.games.slice(0, limit)) {
       if (!allowed()) return uploaded
       if (!cnRecord(game) || game.queueId !== 2400 || !/^[1-9]\d{0,19}$/.test(String(game.gameId))) continue
@@ -152,15 +153,40 @@ export class CnStatsCollector {
       if (raw === null) throw new ScanFailure('detail-null')
       const match = sanitizeLcuMatchDetail(raw)
       if (!match) continue
+      if (!this.state.value.uploadedHashes.includes(match.matchHash)) {
+        features ??= await this.getIngestFeatures(endpoint)
+        if (!allowed()) return uploaded
+        if (features.includes('skillOrder')) {
+          const timeline = await this.deps.read(credentials, `/lol-match-history/v1/game-timelines/${game.gameId}`).catch(() => null)
+          if (!allowed()) return uploaded
+          const orders = extractLcuSkillOrders(timeline, raw)
+          for (const player of match.participants) {
+            const order = orders[`${player.teamId}:${player.championId}`]
+            if (order) player.skillOrder = order
+          }
+        }
+      }
       this.state.value.lastPreviewMatch = match
       await this.state.save()
       if (!allowed()) return uploaded
       if (this.state.value.uploadedHashes.includes(match.matchHash)) continue
       const controller = this.controller = new AbortController()
-      const response = await (this.deps.fetch ?? fetch)(`${endpoint}/api/v1/matches/ingest`, {
+      const post = () => (this.deps.fetch ?? fetch)(`${endpoint}/api/v1/matches/ingest`, {
         method: 'POST', headers: { 'Content-Type': 'application/json', 'X-HexBuddy-Client': this.state.value.installId },
         body: JSON.stringify(match), redirect: 'error', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)])
       })
+      let response = await post()
+      if (!allowed()) return uploaded
+      if (response.status === 400 && match.participants.some(player => player.skillOrder)) {
+        await response.body?.cancel()
+        this.ingestCapabilities.delete(endpoint)
+        features = []
+        for (const player of match.participants) delete player.skillOrder
+        this.state.value.lastPreviewMatch = match
+        await this.state.save()
+        if (!allowed()) return uploaded
+        response = await post()
+      }
       if (!allowed()) return uploaded
       if (!response.ok) throw new ScanFailure(`http-${response.status}`)
       const result: unknown = await response.json()
@@ -171,5 +197,21 @@ export class CnStatsCollector {
       await this.state.save()
     }
     return uploaded
+  }
+  private async getIngestFeatures(endpoint: string): Promise<string[]> {
+    const cached = this.ingestCapabilities.get(endpoint)
+    if (cached && cached.expiresAt > Date.now()) return cached.features
+    const controller = this.controller = new AbortController()
+    let features: string[] = []
+    try {
+      const response = await (this.deps.fetch ?? fetch)(`${endpoint}/api/v1/health`, {
+        method: 'GET', redirect: 'error', credentials: 'omit',
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]) })
+      if (!response.ok) await response.body?.cancel().catch(() => {})
+      const data: unknown = response.ok ? await response.json() : null
+      if (cnRecord(data) && Array.isArray(data.ingestFeatures) && data.ingestFeatures.includes('skillOrder')) features = ['skillOrder']
+    } catch {}
+    if (!controller.signal.aborted) this.ingestCapabilities.set(endpoint, { expiresAt: Date.now() + 30 * 60_000, features })
+    return features
   }
 }

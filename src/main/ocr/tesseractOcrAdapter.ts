@@ -4,6 +4,8 @@ import { app, type NativeImage } from 'electron'
 import { createWorker, type Worker } from 'tesseract.js'
 import type { AugmentMeta } from '@shared/types'
 import { matchWordsAdaptiveColumns, type ParsedOcrPass } from './ocrColumnMatcher'
+import { ensureTesseractLangData } from './tesseractLangData'
+export { ensureTesseractLangData } from './tesseractLangData'
 
 const OCR_IDLE_RELEASE_MS = 18_000
 
@@ -42,11 +44,11 @@ function resolveTesseractCachePath(): string | undefined {
 async function getOcrWorker(): Promise<Worker> {
   if (!ocrWorkerPromise) {
     const cachePath = resolveTesseractCachePath()
-    ocrWorkerPromise = createWorker('chi_sim', 1, {
-      langPath: 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/chi_sim/4.0.0_best_int',
-      ...(cachePath ? { cachePath } : {}),
-      logger: () => {}
-    }).catch((err) => {
+    ocrWorkerPromise = (async () => {
+      if (!cachePath) throw new Error('OCR language cache unavailable')
+      const { gzip } = await ensureTesseractLangData({ cachePath })
+      return createWorker('chi_sim', 1, { langPath: cachePath, cachePath, gzip, logger: () => {} })
+    })().catch((err) => {
       ocrWorkerPromise = null
       throw err
     })

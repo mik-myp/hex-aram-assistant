@@ -28,11 +28,12 @@ if (testsOnly) {
   process.exit(0)
 }
 
-runStep('1/4 架构与跨平台隔离门禁 (check:arch)', ['check:arch'])
-runStep('2/4 TypeScript 双端类型检查 (typecheck)', ['typecheck'])
-runStep('3/4 Windows (win32) 平台全量回归测试 (vitest)', ['exec', 'vitest', 'run'], {
+runStep('1/5 架构与跨平台隔离门禁 (check:arch)', ['check:arch'])
+runStep('2/5 补丁数据规则巡检 (check:rules)', ['check:rules'])
+runStep('3/5 TypeScript 双端类型检查 (typecheck)', ['typecheck'])
+runStep('4/5 Windows (win32) 平台全量回归测试 (vitest)', ['exec', 'vitest', 'run'], {
   HEXBUDDY_TARGET_PLATFORM: 'win32'
 })
-runStep('4/4 Electron 生产构建验证 (build)', ['build'])
+runStep('5/5 Electron 生产构建验证 (build)', ['build'])
 
 console.log('\n✓ [check:win] Windows 提交前全量验证通过。')

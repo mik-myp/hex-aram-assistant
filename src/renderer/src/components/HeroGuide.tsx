@@ -4,6 +4,7 @@ import React, { useMemo, useState } from 'react'
 import { ArrowRight, Search } from 'lucide-react'
 import { matchesSearchQuery } from '@shared/pinyin'
 import { HeroGuideIdentity } from './HeroGuideIdentity'
+import { resolveHeroGuideShoe } from '@shared/heroGuideUtils'
 import type {
   AugmentMeta,
   AugmentVerdict,
@@ -64,7 +65,8 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
 
   const { hero } = guide
   const primaryBuild = guide.coreBuilds[0]
-  const topShoe = hero.topShoes?.[0] ? items[hero.topShoes[0].itemId] : null
+  const resolvedShoe = resolveHeroGuideShoe(guide, items)
+  const topShoe = resolvedShoe?.item ?? null
 
   return (
     <div className="flex-1 flex flex-col min-h-0 bg-[#070B12] relative">
@@ -111,7 +113,7 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
               className="flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-[#121D30] border border-[#C8AA6E]/25 cursor-help"
             >
               <img src={topShoe.iconUrl} alt={topShoe.name} className="w-6 h-6 rounded" />
-              <span className="text-xs text-[#C8C1B2]">{topShoe.name}</span>
+              <span className="text-xs text-[#C8C1B2]">{topShoe.name}{!resolvedShoe?.observed ? ' · 常规流派参考鞋（待国服样本补齐）' : ''}</span>
             </div>
           )}
 

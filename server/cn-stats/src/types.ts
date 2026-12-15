@@ -1,4 +1,5 @@
 // Standalone wire contract. Do not import the Electron application, including its shared directory.
+export type SkillOrder = 'QWE' | 'QEW' | 'WQE' | 'WEQ' | 'EQW' | 'EWQ'
 export interface Participant {
   teamId: 100 | 200
   championId: string
@@ -6,6 +7,7 @@ export interface Participant {
   spells: [string, string]
   items: string[]
   augments: string[]
+  skillOrder?: SkillOrder
 }
 export interface Match {
   schemaVersion: 1
@@ -42,6 +44,7 @@ export interface Overlay {
   heroAugmentStages: Record<string, Partial<Record<'1' | '2' | '3' | '4', Row[]>>>
   heroAugmentCombos: Record<string, Array<{ augmentIds: [string, string]; games: number; wins: number }>>
   heroBoots: Record<string, Row[]>
+  heroSkillOrders?: Record<string, Row[]>
   heroAugmentItems?: Record<string, Record<string, Row[]>>
   styleAugmentItems?: Partial<Record<BuildStyle, Record<string, Row[]>>>
   heroItems: Record<string, Row[]>

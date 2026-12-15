@@ -52,8 +52,10 @@ it('keeps 136 old / 4 new matches stable across all public contracts, then switc
       'If-None-Match': indexResponse.headers.get('etag')! } })).status, 304)
     const head = await get('stats/index.json', { method: 'HEAD', headers: { 'Accept-Encoding': 'identity' } })
     assert.equal(head.headers.get('etag'), indexResponse.headers.get('etag')); assert.equal(await head.text(), '')
-    assert.deepEqual(await (await get('health')).json(), { ok: true, schemaVersion: 1, patch: '16.23', matchesCount: 136,
-      activePatch: '16.23', latestPatch: '16.24', catalogPatch: CATALOG_PATCH, totalMatchesCount: 140,
+    assert.deepEqual(await (await get('health')).json(), { ok: true, schemaVersion: 1,
+      ingestFeatures: ['skillOrder'], overlayFeatures: ['styleAugmentItems', 'heroSkillOrders'],
+      patch: '16.23', matchesCount: 136, activePatch: '16.23', latestPatch: '16.24',
+      catalogPatch: CATALOG_PATCH, totalMatchesCount: 140,
       patches: [{ patch: '16.24', matchesCount: 4 }, { patch: '16.23', matchesCount: 136 }] })
     for (const name of ['latest.json', 'summary.json']) assert.equal((await (await get(`stats/${name}`)).json()).patch, '16.23')
     assert.equal((await (await get('stats/16.24/cn-overlay.json')).json()).matchesCount, 4)

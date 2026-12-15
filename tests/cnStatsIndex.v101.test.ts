@@ -62,7 +62,8 @@ describe('v1.0.1 untrusted index and double-snapshot client', () => {
       const path = String(url)
       if (path.endsWith('index.json')) return Response.json(index)
       const patch = path.includes('16.24') ? '16.24' : '16.23', tag = `"${patch}"`
-      expect(init?.headers).toEqual({ 'X-HexBuddy-Stats-Features': 'styleAugmentItems', ...(cached ? { 'If-None-Match': tag } : {}) })
+      expect(init?.headers).toEqual({ 'X-HexBuddy-Stats-Features': 'styleAugmentItems',
+        'X-HexBuddy-Stats-Features-V2': 'heroSkillOrders', ...(cached ? { 'If-None-Match': tag } : {}) })
       return cached ? new Response(null, { status: 304 }) : Response.json(snapshot(patch, patch === '16.24' ? 150 : 136), { headers: { ETag: tag } })
     })
     vi.stubGlobal('fetch', fetcher)
@@ -128,14 +129,16 @@ describe('v1.0.1 untrusted index and double-snapshot client', () => {
     let second = false
     const fetcher = vi.fn<typeof fetch>(async (url, init) => {
       if (String(url).endsWith('index.json')) return Response.json(cnIndex(150))
-      expect(init?.headers).toEqual({ 'X-HexBuddy-Stats-Features': 'styleAugmentItems' })
+      expect(init?.headers).toEqual({ 'X-HexBuddy-Stats-Features': 'styleAugmentItems',
+        'X-HexBuddy-Stats-Features-V2': 'heroSkillOrders' })
       return Response.json(snapshot('16.24', 150), { headers: { ETag: '"old"' } })
     })
     vi.stubGlobal('fetch', fetcher)
     // Target 16.25 only has the old 16.24 fallback; target 16.24 requests that path as primary.
     expect(await c.refresh(endpoint, () => true, false, true, '16.25')).toBe(true)
     fetcher.mockImplementation(async (url, init) => {
-      expect(init?.headers).toEqual(String(url).endsWith('index.json') ? {} : { 'X-HexBuddy-Stats-Features': 'styleAugmentItems' })
+      expect(init?.headers).toEqual(String(url).endsWith('index.json') ? {} : {
+        'X-HexBuddy-Stats-Features': 'styleAugmentItems', 'X-HexBuddy-Stats-Features-V2': 'heroSkillOrders' })
       if (String(url).endsWith('index.json')) return Response.json(cnIndex(300))
       if (second) return new Response(' '.repeat(8 * 1024 * 1024 + 1))
       return Response.json(snapshot('16.24', 300))

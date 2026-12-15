@@ -1,4 +1,7 @@
-import type { CnStatsIndex, CnStatsOverlay, CnStatsSummary, SanitizedMayhemMatch, SanitizedParticipant } from './cnStatsTypes'
+import type { CnStatsIndex, CnStatsOverlay, CnStatsSummary, SanitizedMayhemMatch, SanitizedParticipant, SkillOrder } from './cnStatsTypes'
+
+export const isSkillOrder = (value: unknown): value is SkillOrder =>
+  typeof value === 'string' && ['QWE', 'QEW', 'WQE', 'WEQ', 'EQW', 'EWQ'].includes(value)
 
 export const cnRecord = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v)
 export const cnId = (v: unknown): v is string => typeof v === 'string' && /^[1-9]\d{0,6}$/.test(v)
@@ -50,7 +53,9 @@ export function parseCnStatsIndex(v: unknown): CnStatsIndex | null {
 }
 
 export function validCnParticipant(v: unknown): v is SanitizedParticipant {
-  return cnRecord(v) && exact(v, ['teamId', 'championId', 'win', 'spells', 'items', 'augments']) &&
+  return cnRecord(v) && exact(v, ['teamId', 'championId', 'win', 'spells', 'items', 'augments',
+    ...(Object.hasOwn(v, 'skillOrder') ? ['skillOrder'] : [])]) &&
+    (!Object.hasOwn(v, 'skillOrder') || isSkillOrder(v.skillOrder)) &&
     (v.teamId === 100 || v.teamId === 200) && cnId(v.championId) && typeof v.win === 'boolean' &&
     ids(v.spells, 2) && v.spells.length === 2 && ids(v.items, 6) && ids(v.augments, 6) &&
     new Set(v.augments).size === v.augments.length
@@ -82,7 +87,7 @@ export function cnMatchFingerprintInput(match: Omit<SanitizedMayhemMatch, 'match
 export function parseCnStatsOverlay(v: unknown): CnStatsOverlay | null {
   if (!cnRecord(v) || !exact(v, ['schemaVersion', 'patch', 'generatedAt', 'matchesCount', 'playerSamples',
     'heroes', 'heroAugments', 'heroAugmentStages', 'heroAugmentCombos', 'heroBoots', 'heroItems', 'heroSpells', 'coreBuilds',
-    ...['heroAugmentItems', 'styleAugmentItems'].filter(key => Object.hasOwn(v, key))]) ||
+    ...['heroAugmentItems', 'styleAugmentItems', 'heroSkillOrders'].filter(key => Object.hasOwn(v, key))]) ||
     v.schemaVersion !== 1 || !patch(v.patch) || typeof v.generatedAt !== 'string' ||
     !/^\d{4}-\d\d-\d\dT/.test(v.generatedAt) || !Number.isFinite(Date.parse(v.generatedAt)) ||
     !uint(v.matchesCount) || v.matchesCount > 100_000_000 || v.playerSamples !== v.matchesCount * 10) return null
@@ -95,6 +100,10 @@ export function parseCnStatsOverlay(v: unknown): CnStatsOverlay | null {
     new Set((value as unknown[][]).map(row => row[0])).size === (value as unknown[]).length
   if (!map(v.heroes, row => Array.isArray(row) && row.length === 2 && counts(row[0], row[1], max)) ||
     !map(v.heroAugments, row => triples(row)) || !map(v.heroBoots, row => triples(row)) ||
+    (v.heroSkillOrders !== undefined && !map(v.heroSkillOrders, rows => Array.isArray(rows) && rows.length <= 6 &&
+      rows.every(row => Array.isArray(row) && row.length === 3 && isSkillOrder(row[0]) && counts(row[1], row[2], max)) &&
+      new Set(rows.map(row => row[0])).size === rows.length &&
+      rows.reduce((total, row: unknown[]) => total + Number(row[1]), 0) <= max)) ||
     (v.heroAugmentItems !== undefined && !map(v.heroAugmentItems, row => map(row, triples))) ||
     (v.styleAugmentItems !== undefined && (!cnRecord(v.styleAugmentItems) ||
       !Object.entries(v.styleAugmentItems).every(([style, rows]) =>

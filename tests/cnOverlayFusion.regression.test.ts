@@ -7,6 +7,7 @@ import { scoringBaseline } from '../src/main/ai/scoringBaseline'
 import { scoreFactors } from '../src/main/ai/augmentScoreFactors'
 import { analyzeMatchContext } from '../src/main/ai/matchContext'
 import { planDynamicItems } from '../src/main/ai/dynamicItemPlanner'
+import { resolveHeroGuideShoe } from '../src/shared/heroGuideUtils'
 import { makeGameState, readSeedBundle } from './helpers/regressionFixtures'
 import { cnOverlay } from './helpers/cnStatsFixtures'
 
@@ -59,6 +60,31 @@ describe('CN empirical Bayes fusion and recommendation consumers', () => {
     const state = makeGameState({ myHeroId: '22' }), ctx = analyzeMatchContext(bundle, state, '22')
     expect(planDynamicItems(bundle, state, buildHeroDetailGuide(bundle, '22'), ctx).recommendedShoe?.reason).toContain('国服海斗实测常见鞋')
     expect(parseSeedBundle(bundle)).not.toBeNull()
+  })
+  it('provides a valid reference shoe until observed CN shoes replace it', () => {
+    const base = readSeedBundle()
+    base.heroes['22'] = { ...base.heroes['22'], topShoes: [] }
+    const path = base.heroBuildPaths?.['22']?.[0]
+    expect(path).toBeDefined()
+    base.heroBuildPaths = { '22': [{ ...path!, boots: ['1001', '3006', '3158', '3031', '999999'] }] }
+    const referenceGuide = buildHeroDetailGuide(base, '22')!
+    expect(referenceGuide.referenceBootIds).toEqual(['3006', '3158'])
+    expect(resolveHeroGuideShoe(referenceGuide, base.items)).toMatchObject({ item: { id: '3006' }, observed: false })
+
+    const overlay = cnOverlay()
+    overlay.heroes = { '22': [100, 50] }
+    overlay.heroBoots = { '22': [['3158', 60, 35]] }
+    const observedGuide = buildHeroDetailGuide(mergeCnOverlayIntoBundle(base, overlay), '22')!
+    expect(resolveHeroGuideShoe(observedGuide, base.items)).toMatchObject({ item: { id: '3158' }, observed: true })
+  })
+  it('uses the adjacent CN hero sample count as the shoe pick-rate denominator', () => {
+    const base = readSeedBundle()
+    base.heroes['22'] = { ...base.heroes['22'], topShoes: [] }
+    const overlay = cnOverlay('16.23')
+    overlay.heroes = { '22': [40, 20] }
+    overlay.heroBoots = { '22': [['3006', 30, 18]] }
+    const fused = mergeCnOverlayIntoBundle(base, overlay)
+    expect(fused.heroes['22'].topShoes?.[0].pickRate).toBeCloseTo(0.75)
   })
   it('updates augments, items, spells and unordered core builds with safe counts without mutating the prior', () => {
     const base = readSeedBundle(), overlay = cnOverlay()

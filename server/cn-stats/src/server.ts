@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { gunzipSync, gzipSync } from 'node:zlib'
 import { DatabaseSync } from 'node:sqlite'
 import { aggregate, CATALOG_PATCH, selectActivePatch } from './aggregator.ts'
 import { loadConfig, type Config } from './config.ts'
@@ -68,7 +69,8 @@ export function createCnStatsServer(config: Config) {
       const active = selectActivePatch(patches, config.minLatestMatches)
       json(res, 200, { ok: true, schemaVersion: 1, patch: active?.patch ?? null, matchesCount: active?.matchesCount ?? 0,
         activePatch: active?.patch ?? null, latestPatch: patches[0]?.patch ?? null, catalogPatch: CATALOG_PATCH,
-        totalMatchesCount: patches.reduce((total, row) => total + row.matchesCount, 0), patches })
+        totalMatchesCount: patches.reduce((total, row) => total + row.matchesCount, 0), patches,
+        ingestFeatures: ['skillOrder'], overlayFeatures: ['styleAugmentItems', 'heroSkillOrders'] })
       return
     }
     const name = url.pathname.slice('/api/v1/stats/'.length)
@@ -81,13 +83,20 @@ export function createCnStatsServer(config: Config) {
     let bytes: Buffer
     const overlay = name === 'latest.json' || name.endsWith('cn-overlay.json')
     const extended = req.headers['x-hexbuddy-stats-features'] === 'styleAugmentItems'
+    const skillOrders = req.headers['x-hexbuddy-stats-features-v2'] === 'heroSkillOrders'
+    const representation = overlay ? skillOrders ? '.v2' : extended ? '.v1' : '.legacy' : ''
     const suffix = useGzip ? '.gz' : ''
     try {
-      bytes = await readFile(join(config.outDir, `${name}${overlay && !extended ? '.legacy' : ''}${suffix}`))
+      bytes = await readFile(join(config.outDir, `${name}${representation}${suffix}`))
     } catch (error) {
-      if (!overlay || extended || !hasErrorCode(error, 'ENOENT')) throw new HttpError(404)
+      if (!overlay || !hasErrorCode(error, 'ENOENT')) throw new HttpError(404)
       try {
         bytes = await readFile(join(config.outDir, `${name}${suffix}`))
+        const payload = JSON.parse((useGzip ? gunzipSync(bytes) : bytes).toString('utf8')) as Record<string, unknown>
+        if (!skillOrders) delete payload.heroSkillOrders
+        if (!extended && !skillOrders) delete payload.styleAugmentItems
+        const compatible = Buffer.from(JSON.stringify(payload))
+        bytes = useGzip ? gzipSync(compatible) : compatible
       } catch {
         throw new HttpError(404)
       }
@@ -95,7 +104,7 @@ export function createCnStatsServer(config: Config) {
     const etag = `"${createHash('sha256').update(bytes).digest('hex')}"`
     res.setHeader('ETag', etag)
     res.setHeader('Cache-Control', `public, max-age=${name.endsWith('summary.json') || name === 'index.json' ? 300 : 1800}`)
-    res.setHeader('Vary', `Accept-Encoding${overlay ? ', X-HexBuddy-Stats-Features' : ''}`)
+    res.setHeader('Vary', `Accept-Encoding${overlay ? ', X-HexBuddy-Stats-Features, X-HexBuddy-Stats-Features-V2' : ''}`)
     res.setHeader('Content-Type', 'application/json; charset=utf-8')
     res.setHeader('X-Content-Type-Options', 'nosniff')
     if (useGzip) res.setHeader('Content-Encoding', 'gzip')

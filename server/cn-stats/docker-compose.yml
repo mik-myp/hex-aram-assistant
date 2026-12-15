@@ -23,6 +23,7 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - /srv/hexbuddy/site:/srv/hexbuddy/site:ro
       - /srv/hexbuddy/downloads:/srv/hexbuddy/downloads:ro
+      - /srv/hexbuddy/ocr-data:/srv/hexbuddy/ocr-data:ro
       - caddy-data:/data
       - caddy-config:/config
     depends_on:

@@ -237,7 +237,23 @@ export interface PickPerceptionStats {
   manualRemoved: number
 }
 
+export interface OcrTelemetryStats {
+  iconFastHit: number
+  iconFusionHit: number
+  winrtAttempts: number
+  winrtHits: number
+  winrtEmpty: number
+  winrtErrors: number
+  tesseractTriggers: number
+  tesseractHits: number
+  tesseractEmpty: number
+  tesseractFailures: number
+  tesseractTimeouts: number
+  tesseractLangSource: 'unused' | 'local-cache' | 'mirror' | 'jsdelivr' | 'failed'
+}
+
 export interface DiagnosticSummary {
+  ocrTelemetry?: OcrTelemetryStats
   pickPerceptionStats?: PickPerceptionStats
   winrtOcrBackend?: 'native-helper' | 'none'
   isWindows: boolean

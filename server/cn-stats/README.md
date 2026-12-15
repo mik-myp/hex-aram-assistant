@@ -28,6 +28,7 @@ SQLite、聚合 JSON 和证书分别存放在独立命名卷。重建镜像不�
 
 | 路径 | 来源 | 缓存与缺失行为 |
 | --- | --- | --- |
+| /ocr-data/<name>.traineddata.gz | 预先创建 /srv/hexbuddy/ocr-data 并只放入可信 OCR 语言文件 | 只读静态文件，长期不可变缓存；仅允许 gzip 语言文件，其他路径 404，不开放目录浏览 |
 | `/`、`/styles.css`、`/app.js`、`/screenshots/*.png` | `/srv/hexbuddy/site` | `no-cache`，浏览器重新验证；未知路径不回退首页 |
 | `/downloads/latest.json` | `/srv/hexbuddy/downloads/latest.json` | 成功响应缓存 60 秒，缺失返回 404 |
 | `/downloads/HexBuddy-Setup-<ver>.exe`、`Portable` 对应文件 | `/srv/hexbuddy/downloads` | 成功响应长期不可变缓存，缺失返回 404 |

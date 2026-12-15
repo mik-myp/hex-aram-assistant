@@ -1,3 +1,4 @@
+export type SkillOrder = 'QWE' | 'QEW' | 'WQE' | 'WEQ' | 'EQW' | 'EWQ'
 export interface SanitizedParticipant {
   teamId: 100 | 200
   championId: string
@@ -5,6 +6,7 @@ export interface SanitizedParticipant {
   spells: [string, string]
   items: string[]
   augments: string[]
+  skillOrder?: SkillOrder
 }
 
 export interface SanitizedMayhemMatch {
@@ -51,6 +53,7 @@ export interface CnStatsOverlay {
   heroAugmentStages: Record<string, Partial<Record<'1' | '2' | '3' | '4', CnCountRow[]>>>
   heroAugmentCombos: Record<string, Array<{ augmentIds: [string, string]; games: number; wins: number }>>
   heroBoots: Record<string, CnCountRow[]>
+  heroSkillOrders?: Record<string, CnCountRow[]>
   heroAugmentItems?: Record<string, Record<string, CnCountRow[]>>
   styleAugmentItems?: Partial<Record<import('./buildTypes').EffectiveBuildStyle, Record<string, CnCountRow[]>>>
   heroItems: Record<string, CnCountRow[]>

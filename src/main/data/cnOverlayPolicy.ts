@@ -3,6 +3,9 @@ import type { SeedBundle } from '@shared/types'
 
 export const CN_PRIOR_CAP = 600
 export const CN_PRIOR_MINIMUM = 15
+export const cnPriorDecay = (cnGames: number): number => Math.max(0, 1 - Math.max(0, cnGames - 500) / 1000)
+export const cnObservationSource = (source: string, cnGames: number): string =>
+  cnGames >= 1500 ? `${source} · cn-standalone` : source
 
 export interface CnFusionPolicy {
   full: boolean; weight: number; itemMinimum: number; stageMinimum: number; comboMinimum: number; scope: string

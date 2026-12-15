@@ -13,6 +13,7 @@ import type {
   WindowBoundsRect
 } from '@shared/types'
 import { getIconFingerprintCount } from './iconFingerprintStore'
+import { recordOcrTelemetry } from './ocrTelemetry'
 import type { ParsedOcrPass } from './ocrColumnMatcher'
 import {
   mergeIconAndOcrPasses,
@@ -197,6 +198,7 @@ export async function recognizeFromCardBandBgra(params: {
       { count: 0, confidence: 0 }))
   }
   if (isAutoPoll && iconPass.confidentCount >= expectedFull && iconPass.avgScore >= 0.84) {
+    recordOcrTelemetry('iconFastHit')
     const fused = mergeIconAndOcrPasses(iconPass, null)
     return commitCompletedResult(buildResultFromPass(fused, gameW, gameH, startMs, `${sourceTag}图标秒识`, visualChanged, isAutoPoll,
       { count: iconPass.matchedIds.length, confidence: iconConfidence }))
@@ -246,6 +248,7 @@ export async function recognizeFromCardBandBgra(params: {
   }
 
   let fused = mergeIconAndOcrPasses(iconPass, ocrPass)
+  if (iconPass.confidentCount > 0 && (ocrPass?.matchedIds.length ?? 0) > 0) recordOcrTelemetry('iconFusionHit')
   const shortNameOnly = isAutoPoll && fused.matchedIds.length > 0 && fused.matchedIds.length <= 2 &&
     iconPass.matchedIds.length === 0 && fused.matchedIds.every(id => isTwoCharacterAugmentName(augments[id]?.name))
   if (shortNameOnly) return {

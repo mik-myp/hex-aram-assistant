@@ -1,0 +1,202 @@
+import { createHash } from 'node:crypto'
+import { createReadStream } from 'node:fs'
+import * as fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+
+const HASH = /^[a-f\d]{64}$/i
+const safeHost = value => /^[A-Za-z0-9.-]+$/.test(value)
+const safeUser = value => /^[A-Za-z_][A-Za-z0-9_-]*$/.test(value)
+const safeDeployPath = value => /^\/(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]*$/.test(value) &&
+  !value.split('/').includes('..')
+const REQUIRED_SECRETS = ['MIRROR_SSH_HOST', 'MIRROR_SSH_USER', 'MIRROR_SSH_KEY',
+  'MIRROR_SSH_KNOWN_HOSTS', 'MIRROR_DEPLOY_PATH']
+
+export function getMissingMirrorSecrets(env) {
+  return REQUIRED_SECRETS.filter(name => !env[name])
+}
+
+export function normalizePrivateKey(key) {
+  return key.endsWith('\n') ? key : key + '\n'
+}
+
+export function buildReleaseAssetPlan(manifest, releaseTag, { releaseDirectory = 'release', pathApi = path } = {}) {
+  if (manifest.tag !== releaseTag || !/^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?$/.test(releaseTag ?? '')) {
+    throw new Error('Release manifest tag does not match the workflow tag')
+  }
+  if (manifest.version !== releaseTag.slice(1)) throw new Error('Release manifest version does not match the workflow tag')
+  if (!Array.isArray(manifest.assets) || manifest.assets.length !== 2) {
+    throw new Error('Release manifest must contain two assets')
+  }
+  return ['Setup', 'Portable'].map(kind => {
+    const name = 'HexBuddy-' + kind + '-' + manifest.version + '.exe'
+    const asset = manifest.assets.find(row => row.name === name)
+    if (!asset || !HASH.test(asset.sha256) || !Number.isSafeInteger(asset.size) || asset.size <= 0) {
+      throw new Error('Invalid release manifest entry: ' + name)
+    }
+    return { name, hash: asset.sha256.toLowerCase(), size: asset.size,
+      localPath: pathApi.join(releaseDirectory, name) }
+  })
+}
+
+export function assertMirrorArtifactMatches(asset, actual) {
+  if (actual.size !== asset.size || actual.hash !== asset.hash) {
+    throw new Error('Local release artifact mismatch: ' + asset.name)
+  }
+}
+
+export function buildRemoteCleanupCommand(stagePath) {
+  if (typeof stagePath !== 'string' || !stagePath || /[\r\n]/.test(stagePath)) {
+    throw new Error('Invalid remote staging path')
+  }
+  return 'rm -rf -- ' + remoteQuote(stagePath)
+}
+
+function run(command, args, options = {}) {
+  const result = spawnSync(command, args, { encoding: 'utf8', ...options })
+  if (result.error) throw result.error
+  if (result.status !== 0) throw new Error(command + ' exited ' + result.status + ': ' + (result.stderr?.trim() ?? ''))
+  return result.stdout.trim()
+}
+
+async function sha256(filePath) {
+  const hash = createHash('sha256')
+  let size = 0
+  for await (const chunk of createReadStream(filePath)) {
+    size += chunk.byteLength
+    hash.update(chunk)
+  }
+  return { hash: hash.digest('hex'), size }
+}
+
+function remoteQuote(value) {
+  return "'" + value.replaceAll("'", "'\\''") + "'"
+}
+
+function remoteCommand(args, command) {
+  return run('ssh', [...args, command])
+}
+
+async function main() {
+  const missing = getMissingMirrorSecrets(process.env)
+  if (missing.length) {
+    const summaryPath = process.env.GITHUB_STEP_SUMMARY
+    if (summaryPath) await fs.appendFile(summaryPath, 'Mirror sync skipped; missing secrets: ' + missing.join(', ') + '.\n')
+    console.log('Mirror sync skipped; missing secrets: ' + missing.join(', '))
+    return
+  }
+
+  const host = process.env.MIRROR_SSH_HOST
+  const user = process.env.MIRROR_SSH_USER
+  const deployPath = process.env.MIRROR_DEPLOY_PATH
+  const runId = process.env.GITHUB_RUN_ID
+  if (!safeHost(host) || !safeUser(user) || !safeDeployPath(deployPath) || !/^\d+$/.test(runId ?? '')) {
+    throw new Error('Invalid mirror host, user, deploy path, or workflow run ID')
+  }
+  const manifest = JSON.parse(await fs.readFile(path.join('release', 'latest.json'), 'utf8'))
+  const tag = process.env.GITHUB_REF_NAME
+  const plannedAssets = buildReleaseAssetPlan(manifest, tag)
+  const assets = []
+  for (const planned of plannedAssets) {
+    const actual = await sha256(planned.localPath)
+    assertMirrorArtifactMatches(planned, actual)
+    assets.push({ name: planned.name, hash: actual.hash, size: actual.size, localPath: planned.localPath })
+  }
+
+  const keyPath = path.join(os.tmpdir(), 'hexbuddy-mirror-' + runId + '.key')
+  const knownHostsPath = path.join(os.tmpdir(), 'hexbuddy-mirror-' + runId + '.known_hosts')
+  const stagePath = deployPath + '/.tmp.' + runId
+  let sshArgs = []
+  let destination = ''
+  let stageCreated = false
+  let primaryFailure = false
+  try {
+    await fs.writeFile(keyPath, normalizePrivateKey(process.env.MIRROR_SSH_KEY), { mode: 0o600 })
+    await fs.writeFile(knownHostsPath, process.env.MIRROR_SSH_KNOWN_HOSTS, { mode: 0o600 })
+    sshArgs = ['-o', 'StrictHostKeyChecking=yes', '-o', 'UserKnownHostsFile=' + knownHostsPath,
+      '-o', 'BatchMode=yes', '-i', keyPath]
+    destination = user + '@' + host
+    stageCreated = true
+    remoteCommand(sshArgs.concat(destination), 'mkdir -p -- ' + remoteQuote(deployPath) + ' ' + remoteQuote(stagePath))
+
+    for (const asset of assets) {
+      const staged = stagePath + '/' + asset.name
+      run('scp', [...sshArgs, asset.localPath, destination + ':' + staged])
+      const target = deployPath + '/' + asset.name
+      const command = [
+        'source=' + remoteQuote(staged),
+        'target=' + remoteQuote(target),
+        'expected_hash=' + remoteQuote(asset.hash),
+        'expected_size=' + remoteQuote(String(asset.size)),
+        'if [ -e "$target" ]; then',
+        '  existing_hash=$(sha256sum -- "$target" | awk \'{print $1}\')',
+        '  existing_size=$(wc -c < "$target" | tr -d \' \')',
+        '  if [ "$existing_hash" != "$expected_hash" ] || [ "$existing_size" != "$expected_size" ]; then echo "Refusing to overwrite conflicting release asset" >&2; exit 1; fi',
+        '  rm -f -- "$source"',
+        'else',
+        '  mv -nT -- "$source" "$target"',
+        'fi',
+        'actual_hash=$(sha256sum -- "$target" | awk \'{print $1}\')',
+        'actual_size=$(wc -c < "$target" | tr -d \' \')',
+        '[ "$actual_hash" = "$expected_hash" ] && [ "$actual_size" = "$expected_size" ] || { echo "Promoted release asset failed integrity check" >&2; exit 1; }',
+      ].join('\n')
+      remoteCommand(sshArgs.concat(destination), 'bash -c ' + remoteQuote(command))
+    }
+
+    const manifestPath = path.join('release', 'latest.json')
+    const manifestHash = (await sha256(manifestPath)).hash
+    const stagedManifest = stagePath + '/latest.json.tmp.' + runId
+    run('scp', [...sshArgs, manifestPath, destination + ':' + stagedManifest])
+    const promoteManifest = [
+      'source=' + remoteQuote(stagedManifest),
+      'target=' + remoteQuote(deployPath + '/latest.json'),
+      'expected_hash=' + remoteQuote(manifestHash),
+      'actual_hash=$(sha256sum -- "$source" | awk \'{print $1}\')',
+      '[ "$actual_hash" = "$expected_hash" ] || { echo "Uploaded manifest failed integrity check" >&2; exit 1; }',
+      'mv -fT -- "$source" "$target"',
+    ].join('\n')
+    remoteCommand(sshArgs.concat(destination), 'bash -c ' + remoteQuote(promoteManifest))
+
+    remoteCommand(sshArgs.concat(destination), buildRemoteCleanupCommand(stagePath))
+    stageCreated = false
+
+    const downloadedManifest = path.join(os.tmpdir(), 'hexbuddy-mirror-latest-' + runId + '.json')
+    try {
+      run('curl', ['--fail', '--silent', '--show-error', '--max-time', '20',
+        'https://hex.000328.xyz/downloads/latest.json', '--output', downloadedManifest])
+      const online = JSON.parse(await fs.readFile(downloadedManifest, 'utf8'))
+      if (online.tag !== manifest.tag || assets.some(asset =>
+        online.assets?.find(row => row.name === asset.name)?.sha256 !== asset.hash)) {
+        throw new Error('Online mirror manifest does not match the published release')
+      }
+    } finally {
+      await fs.rm(downloadedManifest, { force: true })
+    }
+    console.log('Mirror synchronized and verified: ' + tag)
+  } catch (error) {
+    primaryFailure = true
+    throw error
+  } finally {
+    try {
+      if (stageCreated) {
+        try {
+          remoteCommand(sshArgs.concat(destination), buildRemoteCleanupCommand(stagePath))
+        } catch (cleanupError) {
+          if (!primaryFailure) throw cleanupError
+          console.error('Remote staging cleanup failed: ' + String(cleanupError))
+        }
+      }
+    } finally {
+      await Promise.all([fs.rm(keyPath, { force: true }), fs.rm(knownHostsPath, { force: true })])
+    }
+  }
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch(error => {
+    console.error(error.message)
+    process.exitCode = 1
+  })
+}

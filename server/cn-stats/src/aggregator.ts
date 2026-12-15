@@ -46,6 +46,7 @@ async function* aggregateHeroes(db: DatabaseSync, patch: string, cancelled: () =
   const augmentItems: Counts = new Map()
   const augments: Counts = new Map(), stages: Counts = new Map(), pairs: Counts = new Map()
   const boots: Counts = new Map(), items: Counts = new Map(), spells: Counts = new Map(), cores: Counts = new Map()
+  const skills: Counts = new Map()
   const bootIds = new Set(catalog.boots)
   const itemIds = new Set(catalog.completedItems)
   if (catalog.patch !== patch && !catalogMismatchWarned) {
@@ -59,6 +60,7 @@ async function* aggregateHeroes(db: DatabaseSync, patch: string, cancelled: () =
     overlay.heroes[hero] = [games, wins]
     overlay.heroAugments[hero] = triples(augments)
     overlay.heroBoots[hero] = triples(boots)
+    overlay.heroSkillOrders = { [hero]: triples(skills) }
     overlay.heroItems[hero] = triples(items)
     overlay.heroSpells[hero] = triples(spells)
     for (const [key, [g, w]] of stages) {
@@ -77,7 +79,7 @@ async function* aggregateHeroes(db: DatabaseSync, patch: string, cancelled: () =
       if (g < 5) continue
       ;(overlay.coreBuilds[hero] ??= []).push({ items: core.split('_'), games: g, wins: w })
     }
-    for (const table of [augmentItems, augments, stages, pairs, boots, items, spells, cores]) table.clear()
+    for (const table of [augmentItems, augments, stages, pairs, boots, items, spells, cores, skills]) table.clear()
     games = 0; wins = 0
     return overlay
   }
@@ -93,6 +95,7 @@ async function* aggregateHeroes(db: DatabaseSync, patch: string, cancelled: () =
       hero = p.championId
     }
     games++; wins += Number(win)
+    if (p.skillOrder) add(skills, p.skillOrder, win)
     for (const id of new Set(p.augments)) add(augments, id, win)
     for (let i = 0; i < Math.min(4, p.augments.length); i++) add(stages, `${i + 1}:${p.augments[i]}`, win)
     for (const ids of combinations([...new Set(p.augments)].sort(), 2)) add(pairs, ids.join('_'), win)

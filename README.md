@@ -24,7 +24,7 @@
 
 > **画面模式提示**：为使透明原位 HUD 稳定叠加在游戏画面上方，请保持英雄联盟默认的 **无边框（Borderless）** 或 **窗口化（Windowed）** 模式（传统独占全屏会屏蔽桌面合成层）。
 >
-> **安全校验与 SmartScreen 说明**：下载后建议在 PowerShell 执行 `Get-FileHash .\文件名.exe -Algorithm SHA256` 对照官网清单核验摘要；开源代码签名接入完成前首次运行可能出现 Windows SmartScreen 未知发布者提示，核验摘要无误后即可放心放行。每版更新说明详见 [CHANGELOG.md](./CHANGELOG.md)。
+> **安全校验与 SmartScreen 说明**：下载后建议对照官方发布清单核验 SHA-256，并确认文件来自 GitHub Release 或你信任的镜像。摘要匹配只能确认文件与清单一致，不能证明发布者身份；首次运行仍可能出现 Windows SmartScreen 未知发布者提示。详见[代码签名政策](./SECURITY.md)与 [CHANGELOG.md](./CHANGELOG.md)。
 
 ---
 
@@ -106,6 +106,12 @@ pnpm manifest:release           # 对最终安装包生成 release/latest.json �
 - **强制工程规范**：贡献前请阅读 [AGENTS.md](./AGENTS.md) 与 [CONTRIBUTING.md](./CONTRIBUTING.md)。每次提交自动触发 `pnpm check:win`（零显式 `any`、分层与服务隔离、`path.win32` 跨平台校验）。
 - **Windows-only CI 与两步发版**：[Verify Windows desktop (no release)](.github/workflows/verify-desktop.yml) 仅在 `windows-latest` 执行全量编译（含 C++/WinRT Helper 编译与 `--self-test`）、打包、原生校验与 NSIS/Portable 安装测试；[Build Windows (.exe)](.github/workflows/build-windows.yml) 仅在 `main` 全绿后推送 `v*` 标签触发正式发布；[sync-seed-data.yml](.github/workflows/sync-seed-data.yml) 每周定时巡检新补丁并自动提审草稿 PR。
 - **运维与官网部署**：独立官网见 [site/README.md](./site/README.md)，统计服务与同域名零日志反代部署见 [server/cn-stats/README.md](./server/cn-stats/README.md)。
+
+---
+
+## Windows 代码签名政策
+
+项目正在准备接入 SignPath Foundation 开源签名计划；当前工作流尚未对发布包签名。签名启用后，只会将 GitHub-hosted windows-latest 上由版本标签触发并通过发布门禁的构建提交签名，并按 Committer、Reviewer、Approver 分离职责。首次运行仍可能出现 Windows SmartScreen 未知发布者提示。完整漏洞上报、签名角色与隐私政策见 [SECURITY.md](./SECURITY.md)。
 
 ---
 

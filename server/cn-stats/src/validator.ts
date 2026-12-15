@@ -21,7 +21,9 @@ const id = (v: unknown): v is string => typeof v === 'string' && /^[1-9]\d{0,6}$
 const keys = (v: Record<string, unknown>, fields: string[]) => Object.keys(v).length === fields.length && fields.every(k => Object.hasOwn(v, k))
 const ids = (v: unknown, max: number): v is string[] => Array.isArray(v) && v.length <= max && v.every(id)
 function participant(v: unknown): v is Participant {
-  return record(v) && keys(v, ['teamId', 'championId', 'win', 'spells', 'items', 'augments']) &&
+  return record(v) && keys(v, ['teamId', 'championId', 'win', 'spells', 'items', 'augments',
+    ...(Object.hasOwn(v, 'skillOrder') ? ['skillOrder'] : [])]) &&
+    (!Object.hasOwn(v, 'skillOrder') || typeof v.skillOrder === 'string' && ['QWE', 'QEW', 'WQE', 'WEQ', 'EQW', 'EWQ'].includes(v.skillOrder)) &&
     (v.teamId === 100 || v.teamId === 200) && id(v.championId) && typeof v.win === 'boolean' &&
     ids(v.spells, 2) && v.spells.length === 2 && ids(v.items, 6) && ids(v.augments, 6) && new Set(v.augments).size === v.augments.length
 }

@@ -6,24 +6,24 @@ import type { AppSettings, ShortcutStatusMap, UserPreferences } from '../src/sha
 const mocks = vi.hoisted(() => ({
   handlers: new Map<string, (event?: unknown, value?: unknown) => unknown>(),
   write: vi.fn(), rename: vi.fn(), read: vi.fn(), startup: vi.fn(), register: vi.fn(), recording: vi.fn(),
-  open: vi.fn(), toggle: vi.fn()
+  open: vi.fn(), toggle: vi.fn(), saveDialog: vi.fn(), bundle: vi.fn()
 }))
 vi.mock('node:fs', async original => ({ ...await original<typeof import('node:fs')>(), existsSync: () => false }))
 vi.mock('node:fs/promises', async original => ({ ...await original<typeof import('node:fs/promises')>(),
   mkdir: vi.fn(), writeFile: mocks.write, rename: mocks.rename, readFile: mocks.read }))
 vi.mock('electron', () => ({
   app: { getPath: () => 'C:\\HexBuddyTest' },
-  clipboard: { writeText: vi.fn() }, dialog: { showOpenDialog: mocks.open, showSaveDialog: vi.fn() },
+  clipboard: { writeText: vi.fn() }, dialog: { showOpenDialog: mocks.open, showSaveDialog: mocks.saveDialog },
   ipcMain: { handle: (name: string, fn: (event?: unknown, value?: unknown) => unknown) => mocks.handlers.set(name, fn), on: vi.fn() },
   session: { defaultSession: { clearCache: vi.fn() } }, shell: { openPath: vi.fn() }
 }))
-vi.mock('../src/main/data/syncService', () => ({ DataSyncService: class { cnPreferencesChanged = vi.fn() } }))
+vi.mock('../src/main/data/syncService', () => ({ DataSyncService: class { cnPreferencesChanged = vi.fn(); getMeta = () => ({ patch: '26.24', modeLabel: '海斗', seq: 1, fromSource: 'seed' }) } }))
 vi.mock('../src/main/data/cnStatsCollector', () => ({ CnStatsCollector: class { preferencesChanged = vi.fn() } }))
 vi.mock('../src/main/updater/updateService', () => ({ AppUpdateService: class {} }))
 vi.mock('../src/main/system/windowsStartupTask', () => ({ updateWindowsStartupTask: mocks.startup }))
-vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: vi.fn(), getLogDirPath: vi.fn(), buildDiagnosticSummary: vi.fn() }))
+vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: vi.fn(), getLogDirPath: vi.fn(), buildDiagnosticSummary: vi.fn(), buildSanitizedDiagnosticBundle: mocks.bundle }))
 vi.mock('../src/main/game/visionLoop', () => ({ triggerManualHudOcr: vi.fn() }))
-vi.mock('../src/main/game/windowTracker', () => ({ checkWindowsElevationParity: vi.fn(),
+vi.mock('../src/main/game/windowTracker', () => ({ checkWindowsElevationParity: () => ({ isSelfElevated: false, leagueElevatedMismatch: false }),
   hasActiveGameWindow: vi.fn() }))
 vi.mock('../src/main/game/lcuWatcher', () => ({ lcuReadOnlyGet: vi.fn() }))
 vi.mock('../src/main/ocr/augmentOcr', () => ({ getOcrDiagnosticStatus: vi.fn() }))
@@ -45,6 +45,8 @@ beforeEach(() => {
   vi.stubEnv('PORTABLE_EXECUTABLE_FILE', '')
   mocks.handlers.clear()
   mocks.write.mockResolvedValue(undefined)
+  mocks.saveDialog.mockResolvedValue({ canceled: true })
+  mocks.bundle.mockResolvedValue({ schemaVersion: 1, recentLogs: ['safe'] })
   mocks.rename.mockResolvedValue(undefined)
   mocks.startup.mockResolvedValue(true)
   mocks.open.mockResolvedValue({ canceled: false, filePaths: [win32.join('C:\\', 'backup.json')] })
@@ -128,4 +130,21 @@ it('re-registers the manual HUD hotkey with the user-initiated flag', async () =
   await invoke('settings:save', { shortcutOverlay: 'Alt+H' })
   mocks.register.mock.calls[0][0].onToggleHud()
   expect(mocks.toggle).toHaveBeenCalledWith(undefined, true)
+})
+
+it('exports only the sanitized bundle to the user-selected Windows path', async () => {
+  const filePath = win32.join('C:\\', 'Reports', 'diagnostics.json')
+  mocks.saveDialog.mockResolvedValue({ canceled: false, filePath })
+  expect(await invoke('system:export-diagnostics')).toMatchObject({ ok: true })
+  expect(mocks.write).toHaveBeenCalledWith(filePath, JSON.stringify({ schemaVersion: 1, recentLogs: ['safe'] }, null, 2), 'utf-8')
+  expect(mocks.saveDialog).toHaveBeenCalledWith(expect.objectContaining({ defaultPath: expect.stringMatching(/^hexbuddy-diagnostics-\d{4}-\d{2}-\d{2}\.json$/) }))
+  expect(mocks.bundle).toHaveBeenCalledWith(expect.objectContaining({ prefs: runtime.currentPrefs }))
+})
+
+it('cancels diagnostics export without writing and reports failures without leaking paths', async () => {
+  expect(await invoke('system:export-diagnostics')).toMatchObject({ ok: false, message: '已取消导出' })
+  expect(mocks.write).not.toHaveBeenCalled()
+  mocks.saveDialog.mockResolvedValue({ canceled: false, filePath: win32.join('C:\\', 'private.json') })
+  mocks.write.mockRejectedValueOnce(new Error('C:\\Users\\Private\\private.json'))
+  expect(await invoke('system:export-diagnostics')).toEqual({ ok: false, message: '导出诊断包失败，请检查保存位置后重试' })
 })

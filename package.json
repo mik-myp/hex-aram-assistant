@@ -21,6 +21,7 @@
     "build:ocr-native": "node scripts/build-winrt-ocr-helper.mjs",
     "preview": "electron-vite preview",
     "check:arch": "node scripts/check-architecture.mjs",
+    "check:rules": "node scripts/check-patch-rules.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "vitest run",
     "test:win": "node scripts/verify-windows-precommit.mjs --tests-only",
@@ -28,7 +29,7 @@
     "test:package": "node scripts/verify-packaged-app.mjs",
     "test:install": "node scripts/verify-windows-install.mjs",
     "audit:deps": "pnpm audit --registry=https://registry.npmjs.org --audit-level=low",
-    "check": "pnpm check:arch && pnpm typecheck && pnpm test",
+    "check": "pnpm check:arch && pnpm check:rules && pnpm typecheck && pnpm test",
     "check:win": "node scripts/verify-windows-precommit.mjs",
     "dist:win": "electron-vite build && electron-builder --win --publish never"
   },

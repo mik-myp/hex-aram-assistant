@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { buildSeedMechanics } from '../src/shared/seedMechanics.ts'
+import { extractObservedTopShoes } from '../src/shared/seedMechanics.ts'
 import { validSeedExtensions } from '../src/shared/seedExtensionSchema.ts'
 import { fetchJsonWithFallback } from './seedCatalogHelpers.mjs'
 
@@ -34,7 +35,7 @@ async function fetchChampionDetails(patch, heroIds) {
   return details
 }
 
-export async function enrichSeedBundle(bundle, fetchPatchFile) {
+export async function enrichSeedBundle(bundle, fetchPatchFile, rawHeroItems = {}) {
   const ddVersions = await fetchJsonWithFallback(['https://ddragon.leagueoflegends.com/api/versions.json'])
   const version = ddVersions.find(v => v.startsWith(`${bundle.meta.patch}.`))
   if (!version) throw new Error(`No Data Dragon version matching ${bundle.meta.patch}; refusing mixed-patch mechanics`)
@@ -47,14 +48,30 @@ export async function enrichSeedBundle(bundle, fetchPatchFile) {
     fetchJsonWithFallback([`https://raw.communitydragon.org/${bundle.meta.patch}/cdragon/arena/zh_cn.json`])
       .catch(() => ({ augments: [] }))
   ])
-  // Boots derived from this mode's observed item counts, never the generic MLOL endpoint.
-  const modeItems = await fetchPatchFile('hero_items.json')
-  for (const [heroId, pool] of Object.entries(modeItems)) {
+  let bootsPool = rawHeroItems
+  const hasObservedBoots = pool => Object.entries(pool ?? {}).some(([heroId, rows]) =>
+    Boolean(bundle.heroes[heroId]) && extractObservedTopShoes(rows, bundle.items, bundle.heroes[heroId].games).length > 0)
+  let bootsSource = hasObservedBoots(bootsPool) ? 'hero_items.json' : 'unavailable'
+  if (bootsSource === 'unavailable') {
+    for (const filename of ['hero_items_raw.json', 'hero_item_holdings.json']) {
+      try {
+        const candidate = await fetchPatchFile(filename)
+        if (hasObservedBoots(candidate)) {
+          bootsPool = candidate
+          bootsSource = filename
+          break
+        }
+      } catch {
+        // Optional same-patch item tables do not block seed generation.
+      }
+    }
+  }
+  // Boots come from this mode's observed item counts, never the generic MLOL endpoint.
+  for (const [heroId, pool] of Object.entries(bootsPool ?? {})) {
     const hero = bundle.heroes[heroId]
     if (!hero) continue
-    const boots = Object.entries(pool).filter(([id, row]) => bundle.items[id]?.types.includes('Boots') && row.games >= 80)
-      .sort((a, b) => b[1].games - a[1].games)
-    hero.topShoes = boots.slice(0, 2).map(([itemId, row]) => ({ itemId, pickRate: row.games / Math.max(1, hero.games), winRate: row.wins / row.games }))
+    hero.topShoes = extractObservedTopShoes(pool, bundle.items, hero.games)
+      .map(({ itemId, pickRate, winRate }) => ({ itemId, pickRate, winRate }))
   }
   const mechanics = buildSeedMechanics(bundle, ddItems, ddChampions, championDetails, arenaData)
   const extension = {
@@ -63,8 +80,11 @@ export async function enrichSeedBundle(bundle, fetchPatchFile) {
     excludedAugmentIds: Object.keys(rawMeta.excluded_augments ?? {}),
     ...(rawMeta.provisional_augments && validSeedExtensions({ provisionalAugments: rawMeta.provisional_augments })
       ? { provisionalAugments: rawMeta.provisional_augments } : {}),
-    componentSources: Object.fromEntries(Object.entries(rawMeta.components ?? {}).map(([key, value]) =>
-      [key, typeof value === 'string' ? value : JSON.stringify(value)])),
+    componentSources: {
+      ...Object.fromEntries(Object.entries(rawMeta.components ?? {}).map(([key, value]) =>
+        [key, typeof value === 'string' ? value : JSON.stringify(value)])),
+      boots: bootsSource === 'unavailable' ? 'same-patch source unavailable' : 'same-patch ' + bootsSource
+    },
     extensionSources: [
       { source: bundle.meta.sourceRepo, version: `${bundle.meta.patch}#${bundle.meta.seq}`, scope: `${bundle.meta.mode}/all; final-slot holdings`, license: bundle.meta.license },
       { source: 'https://developer.riotgames.com/docs/lol#data-dragon', version, scope: 'item stats, same-patch from recipe trees and referenced component metadata; damage share is a labeled role prior, not observed damage', license: 'Riot Games Legal Jibber Jabber' },

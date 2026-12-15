@@ -28,6 +28,39 @@ describe('v1.0.4 bounded CN prior and style evidence', () => {
     expect(() => fuseWithPriorCap(10, 11, 100, 60, 600, 2)).toThrow()
     expect(() => fuseWithPriorCap(10, 5, 100, 60, 0, 2)).toThrow()
   })
+  it('preserves the prior curve through 300 games, then fades it to an independent CN estimate by 1500', () => {
+    const legacyFusion = (baseGames: number, baseWins: number, cnGames: number, cnWins: number,
+      priorCap: number, cnWeight: number) => {
+      const priorRate = baseGames > 0 ? baseWins / baseGames : .5
+      const priorGames = cnGames >= 15 ? Math.min(baseGames, priorCap) : Math.max(baseGames, priorCap)
+      const smallSampleCap = cnGames < 15 ? priorGames * .005 : Infinity
+      const effective = Math.min(cnGames * cnWeight, smallSampleCap, Number.MAX_SAFE_INTEGER - priorGames)
+      const total = priorGames + effective
+      const won = priorGames * priorRate + (cnGames > 0 ? cnWins / cnGames * effective : 0)
+      const smoothing = 200
+      return { winRate: total > 0 ? won / total : priorRate,
+        smoothedWinRate: total + smoothing > 0 ? (won + smoothing * priorRate) / (total + smoothing) : priorRate }
+    }
+    for (const games of [14, 15, 100, 300]) {
+      expect(fuseWithPriorCap(2_000_000, 1_000_000, games, Math.floor(games * .7), 600, 2))
+        .toEqual(legacyFusion(2_000_000, 1_000_000, games, Math.floor(games * .7), 600, 2))
+    }
+    const posterior = [500, 750, 1000, 1250, 1500].map(games =>
+      fuseWithPriorCap(2_000_000, 1_000_000, games, games, 600, 2))
+    expect(posterior.map(row => row.smoothedWinRate)).toEqual([...posterior.map(row => row.smoothedWinRate)].sort((a, b) => a - b))
+    expect(posterior[0].smoothedWinRate).toBeLessThan(1)
+    expect(posterior[4]).toEqual({ winRate: 1, smoothedWinRate: 1 })
+
+    const base = readSeedBundle(), overlay = cnOverlay()
+    overlay.patch = base.meta.patch
+    base.heroes['22'] = { ...base.heroes['22'], games: 2_000_000, wins: 1_000_000, winRate: .5, smoothedWinRate: .5 }
+    overlay.matchesCount = 1500
+    overlay.playerSamples = 15_000
+    overlay.heroes = { '22': [1500, 1500] }
+    const merged = mergeCnOverlayIntoBundle(base, overlay)
+    expect(merged.heroes['22'].smoothedWinRate).toBe(1)
+    expect(merged.componentSources?.['cn-hero:22']).toContain('cn-standalone')
+  })
   it('feeds calibrated hero, card and item rates to real consumers while retaining safe counts and idempotence', () => {
     const base = readSeedBundle(), overlay = cnOverlay()
     base.heroes['22'] = { ...base.heroes['22'], games: 2_000_000, wins: 1_000_000, winRate: .5, smoothedWinRate: .5 }

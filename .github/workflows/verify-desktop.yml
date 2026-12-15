@@ -38,6 +38,14 @@ jobs:
       - name: Install locked dependencies
         run: pnpm install --frozen-lockfile --registry=https://registry.npmjs.org
 
+      - name: Verify catalog and isolated server tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/sync-cn-stats-item-catalog.mjs --check
+          pnpm --dir server/cn-stats test
+          node server/cn-stats/scripts/build.mjs
+
       - name: Architecture, types and regression tests
         run: pnpm check
 

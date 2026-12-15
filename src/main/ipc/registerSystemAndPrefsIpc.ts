@@ -11,7 +11,7 @@ import {
 import type { AppSettings, HudCaptureMaskRect, UserPreferences, WindowBoundsRect } from '@shared/types'
 import { triggerManualHudOcr } from '../game/visionLoop'
 import { checkWindowsElevationParity } from '../game/windowTracker'
-import { buildDiagnosticSummary, getLogDirPath, logDiag } from '../logger/diagLogger'
+import { buildDiagnosticSummary, buildSanitizedDiagnosticBundle, getLogDirPath, logDiag, type DiagnosticExtra } from '../logger/diagLogger'
 import { getOcrDiagnosticStatus } from '../ocr/augmentOcr'
 import { getWinrtOcrBackend } from '../ocr/winrtOcrAdapter'
 import { isExclusiveFullscreenSuspected } from '../ocr/win32ScreenCapture'
@@ -40,6 +40,23 @@ async function saveRestoredPrefs(next: Partial<UserPreferences>): Promise<{ pref
     if (!(error instanceof StartupTaskUpdateError)) throw error
     const prefs = await savePrefsToDisk({ ...next, launchAtLogin: runtime.currentPrefs.launchAtLogin })
     return { prefs, message: '其余配置已生效，但开机自启项更新失败，请以管理员身份单独调整' }
+  }
+}
+
+function collectDiagnosticExtra(): DiagnosticExtra {
+  const elev = checkWindowsElevationParity()
+  const meta = syncService.getMeta()
+  const bounds = runtime.lastTrackedDipBounds
+  return {
+    isSelfElevated: elev.isSelfElevated,
+    leagueElevatedMismatch: elev.leagueElevatedMismatch,
+    exclusiveFullscreenSuspected: isExclusiveFullscreenSuspected(),
+    connectionMode: runtime.gameState.connectionMode,
+    trackedWindowSummary: bounds ? `${runtime.gameState.targetWindowKind || 'game'} ${bounds.width}x${bounds.height} @(${bounds.x},${bounds.y})` : '未锁定游戏窗口',
+    ocrEngineSummary: getOcrDiagnosticStatus(runtime.currentPrefs.ocrEngineMode),
+    winrtOcrBackend: getWinrtOcrBackend(),
+    datasetSummary: `${meta.patch} (${meta.modeLabel} · seq#${meta.seq} · ${meta.fromSource})`,
+    prefs: runtime.currentPrefs
   }
 }
 
@@ -218,22 +235,22 @@ export function registerSystemAndPrefsIpc(): void {
     if (typeof text === 'string' && text) return clipboard.writeText(text)
   })
 
-  ipcMain.handle('system:get-diagnostics', async () => {
-    const elev = checkWindowsElevationParity()
-    const meta = syncService.getMeta()
-    const trackedStr = runtime.lastTrackedDipBounds
-      ? `${runtime.gameState.targetWindowKind || 'game'} ${runtime.lastTrackedDipBounds.width}x${runtime.lastTrackedDipBounds.height} @(${runtime.lastTrackedDipBounds.x},${runtime.lastTrackedDipBounds.y})`
-      : '未锁定游戏窗口'
-    return buildDiagnosticSummary({
-      isSelfElevated: elev.isSelfElevated,
-      leagueElevatedMismatch: elev.leagueElevatedMismatch,
-      exclusiveFullscreenSuspected: isExclusiveFullscreenSuspected(),
-      connectionMode: runtime.gameState.connectionMode,
-      trackedWindowSummary: trackedStr,
-      ocrEngineSummary: getOcrDiagnosticStatus(runtime.currentPrefs.ocrEngineMode),
-      winrtOcrBackend: getWinrtOcrBackend(),
-      datasetSummary: `${meta.patch} (${meta.modeLabel} · seq#${meta.seq} · ${meta.fromSource})`
-    })
+  ipcMain.handle('system:get-diagnostics', () => buildDiagnosticSummary(collectDiagnosticExtra()))
+
+  ipcMain.handle('system:export-diagnostics', async () => {
+    try {
+      const options = { title: '导出脱敏诊断包',
+        defaultPath: `hexbuddy-diagnostics-${new Date().toISOString().slice(0, 10)}.json`,
+        filters: [{ name: 'JSON 诊断文件', extensions: ['json'] }] }
+      const owner = runtime.mainWindow && !runtime.mainWindow.isDestroyed() ? runtime.mainWindow : null
+      const result = owner ? await dialog.showSaveDialog(owner, options) : await dialog.showSaveDialog(options)
+      if (result.canceled || !result.filePath) return { ok: false, message: '已取消导出' }
+      const bundle = await buildSanitizedDiagnosticBundle(collectDiagnosticExtra())
+      await writeFile(result.filePath, JSON.stringify(bundle, null, 2), 'utf-8')
+      return { ok: true, message: '已导出脱敏诊断包，可手动附至问题反馈' }
+    } catch {
+      return { ok: false, message: '导出诊断包失败，请检查保存位置后重试' }
+    }
   })
 
   ipcMain.handle('system:open-log-dir', () => shell.openPath(getLogDirPath()))

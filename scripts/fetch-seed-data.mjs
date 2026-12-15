@@ -308,7 +308,7 @@ async function main() {
     heroSpells
   }
 
-  Object.assign(bundle, await enrichSeedBundle(bundle, fetchPatchFile))
+  Object.assign(bundle, await enrichSeedBundle(bundle, fetchPatchFile, rawHeroItems))
 
   await mkdir(OUT_DIR, { recursive: true })
   const outPath = resolve(OUT_DIR, 'seed-bundle.json')

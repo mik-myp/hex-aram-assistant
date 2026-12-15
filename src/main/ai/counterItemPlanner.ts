@@ -29,7 +29,8 @@ export function counterSuggestions(bundle: SeedBundle, state: GameLiveState, ctx
       prior.reason = `${prior.reason}；${reason}`
       if (sourceTag === '专治大爹' || sourceTag === '防秒抗性') prior.sourceTag = sourceTag
       prior.defer ||= defer
-    } else result.push({ itemId, sourceTag, reason, defer })
+    } else result.push({ itemId, sourceTag, reason: bundle.componentSources?.[`cn-item:${heroId}:${itemId}`]
+      ? `${reason}；国服实测出装参考（相关性不代表克制收益）` : reason, defer })
   }
   const healerNames = team.enemies.filter(p => p.isHealer).map(p => p.name).slice(0, 3).join('/')
   if (radar.enemyHealThreat >= 2) {

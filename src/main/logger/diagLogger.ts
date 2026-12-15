@@ -2,8 +2,11 @@ import { existsSync } from 'node:fs'
 import { appendFile, mkdir, readFile, rename, stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { app, screen } from 'electron'
-import type { DiagnosticSummary, GameLiveState } from '@shared/types'
+import type { DiagnosticSummary, GameLiveState, UserPreferences } from '@shared/types'
+import { sanitizeDiagnosticText } from '@shared/diagSanitizer'
 import { getPickPerceptionStats } from '../game/pickPerceptionStats'
+import { getOcrTelemetryStats } from '../ocr/ocrTelemetry'
+import packageJson from '../../../package.json'
 
 const MAX_LOG_BYTES = 1024 * 1024 // 1 MB hard cap with automatic rotation
 const recentMemLines: string[] = []
@@ -46,7 +49,7 @@ export function logDiag(tag: string, message: string): void {
     .catch(() => {})
 }
 
-export async function buildDiagnosticSummary(extra: {
+export interface DiagnosticExtra {
   isSelfElevated: boolean
   leagueElevatedMismatch: boolean
   exclusiveFullscreenSuspected?: boolean
@@ -55,7 +58,10 @@ export async function buildDiagnosticSummary(extra: {
   ocrEngineSummary: string
   winrtOcrBackend?: DiagnosticSummary['winrtOcrBackend']
   datasetSummary: string
-}): Promise<DiagnosticSummary> {
+  prefs?: Partial<UserPreferences>
+}
+
+export async function buildDiagnosticSummary(extra: DiagnosticExtra): Promise<DiagnosticSummary> {
   const displays =
     typeof screen?.getAllDisplays === 'function'
       ? screen.getAllDisplays().map(
@@ -80,7 +86,7 @@ export async function buildDiagnosticSummary(extra: {
   const pickPerceptionStats = getPickPerceptionStats()
   const reportLines = [
     `=== HexBuddy 运行环境诊断摘要 ===`,
-    `版本: v${typeof app?.getVersion === 'function' ? app.getVersion() : '0.3.2'} (${
+    `版本: v${typeof app?.getVersion === 'function' ? app.getVersion() : packageJson.version} (${
       process.env.PORTABLE_EXECUTABLE_FILE ? 'Portable便携版' : 'Setup安装版/开发版'
     })`,
     `系统: ${process.platform} ${process.arch} | 主进程 RSS: ${memMb} MB`,
@@ -99,7 +105,7 @@ export async function buildDiagnosticSummary(extra: {
     `数据集: ${extra.datasetSummary}`,
     `本会话已选感知: 面板核验=${pickPerceptionStats.apiVerified} | 点击推断=${pickPerceptionStats.clickInferred} | 玩家确认=${pickPerceptionStats.userConfirmed} | 待确认兜底生成=${pickPerceptionStats.pendingFallbackShown} | 手动移除=${pickPerceptionStats.manualRemoved}`,
     `--- 最近运行日志 (最新 ${Math.min(30, tailLines.length)} 条) ---`,
-    ...tailLines.slice(-30)
+    ...tailLines.slice(-30).map(line => sanitizeDiagnosticText(line))
   ]
 
   return {
@@ -114,7 +120,45 @@ export async function buildDiagnosticSummary(extra: {
     winrtOcrBackend: extra.winrtOcrBackend,
     datasetSummary: extra.datasetSummary,
     memoryRssMb: memMb,
-    logDirPath: getLogDirPath(),
-    formattedReport: reportLines.join('\n')
+    logDirPath: sanitizeDiagnosticText(getLogDirPath()),
+    ocrTelemetry: getOcrTelemetryStats(),
+    formattedReport: sanitizeDiagnosticText(reportLines.join('\n'))
+  }
+}
+
+export async function buildSanitizedDiagnosticBundle(extra: DiagnosticExtra): Promise<Record<string, unknown>> {
+  await logWriteChain
+  const summary = await buildDiagnosticSummary(extra)
+  let lines = [...recentMemLines]
+  if (lines.length < 80) {
+    const logPath = getLogFilePath()
+    if (existsSync(logPath)) {
+      const content = await readFile(logPath, 'utf-8').catch(() => '')
+      const fileLines = content.split(/\r?\n/).filter(Boolean)
+      if (fileLines.length >= lines.length) lines = fileLines.slice(-80)
+    }
+  }
+  const prefs = extra.prefs ?? {}
+  const safePrefs = Object.fromEntries([
+    'uiFontScale', 'overlayOpacity', 'hudScale', 'hudDensity', 'enableBenchBadges',
+    'enableThreePickBadges', 'enableFountainStrip', 'ocrEngineMode', 'autoOcrOnMilestone',
+    'minimizeToTray', 'badgePosition', 'autoHideWhenUnfocused'
+  ].flatMap(key => key in prefs ? [[key, prefs[key as keyof UserPreferences]]] : []))
+  return {
+    schemaVersion: 1,
+    version: typeof app?.getVersion === 'function' ? app.getVersion() : packageJson.version,
+    distribution: process.env.PORTABLE_EXECUTABLE_FILE ? 'portable' : 'setup-or-development',
+    environment: { isWindows: summary.isWindows, platform: process.platform, arch: process.arch,
+      displays: typeof screen?.getAllDisplays === 'function' ? screen.getAllDisplays().map(display => ({
+        width: display.bounds.width, height: display.bounds.height, scalePercent: Math.round(display.scaleFactor * 100)
+      })) : [], memoryRssMb: summary.memoryRssMb },
+    runtime: { isSelfElevated: summary.isSelfElevated, leagueElevatedMismatch: summary.leagueElevatedMismatch,
+      exclusiveFullscreenSuspected: summary.exclusiveFullscreenSuspected, connectionMode: summary.connectionMode,
+      trackedWindowSummary: sanitizeDiagnosticText(summary.trackedWindowSummary), ocrEngineSummary: sanitizeDiagnosticText(summary.ocrEngineSummary),
+      datasetSummary: sanitizeDiagnosticText(summary.datasetSummary) },
+    ocrTelemetry: summary.ocrTelemetry,
+    preferences: safePrefs,
+    logDirectory: summary.logDirPath,
+    recentLogs: lines.slice(-80).map(line => sanitizeDiagnosticText(line))
   }
 }

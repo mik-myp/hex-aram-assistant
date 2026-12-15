@@ -156,6 +156,9 @@ export function buildHeroDetailGuide(bundle: SeedBundle, heroId: string): HeroDe
   })
 
   const coreBuilds = bundle.coreBuilds[heroId] || []
+  const referenceBootIds = [...new Set((bundle.heroBuildPaths?.[heroId] ?? []).flatMap(buildPath => buildPath.boots))]
+    .filter(itemId => itemId !== '1001' && bundle.items[itemId]?.types.includes('Boots') === true &&
+      bundle.items[itemId].totalGold >= 900)
   const coreItemSet = new Set(coreBuilds[0]?.items || [])
   const situationalItems = (bundle.heroItems[heroId] || [])
     .map(([itemId, games, wins]) => {
@@ -179,7 +182,8 @@ export function buildHeroDetailGuide(bundle: SeedBundle, heroId: string): HeroDe
     coreBuilds,
     augmentPivotBuilds,
     situationalItems,
-    archetypes
+    archetypes,
+    referenceBootIds: referenceBootIds.length ? referenceBootIds : undefined
   }
   byHero.set(heroId, result)
   return result

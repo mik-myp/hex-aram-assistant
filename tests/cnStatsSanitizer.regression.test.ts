@@ -1,10 +1,23 @@
 import { describe, expect, it } from 'vitest'
-import { sanitizeLcuMatchDetail } from '../src/main/data/cnStatsSanitizer'
+import { extractLcuSkillOrders, sanitizeLcuMatchDetail } from '../src/main/data/cnStatsSanitizer'
 import { cnMatchFingerprintInput, parseSanitizedMatch } from '../src/shared/cnStatsSchema'
 import { rawCnMatch } from './helpers/cnStatsFixtures'
 import { createHash } from 'node:crypto'
 
 describe('CN whitelist sanitization and fingerprint', () => {
+  it.each([
+    ['18-level 5/5/5', [3, 2, 1, 1, 1, 1, 1, 3, 3, 3, 3, 2, 2, 2, 2, 4, 4, 4]],
+    ['13-level 5/5/1', [3, 2, 1, 1, 1, 1, 1, 4, 3, 3, 3, 3]]
+  ] as const)('uses the last max-rank upgrade to break %s ties', (_label, skillSlots) => {
+    const detail = { participants: Array.from({ length: 10 }, (_, index) => ({
+      participantId: index + 1, championId: index + 22, teamId: index < 5 ? 100 : 200
+    })) }
+    const timeline = { frames: [{ events: skillSlots.map((skillSlot, timestamp) => ({
+      type: 'SKILL_LEVEL_UP', levelUpType: 'NORMAL', participantId: 1, skillSlot, timestamp
+    })) }] }
+    expect(extractLcuSkillOrders(timeline, detail)['100:22']).toBe('QEW')
+  })
+
   it('removes all identity fields and values, preserves item0..5 and ordered augments, never reads item6', () => {
     const raw = rawCnMatch()
     Object.defineProperty(raw.participants[0].stats, 'item6', { get: () => { throw new Error('item6 must not be read') } })

@@ -7,8 +7,8 @@ const num = (v: unknown): number => typeof v === 'number' && Number.isFinite(v) 
 const ids = (v: unknown): string[] => Array.isArray(v) ? v.map(String) : []
 /** Patch 16.24 deterministic rules, shared by seed generation and cached-bundle fallbacks. */
 export const ITEM_EVOLUTIONS: Readonly<Record<string, readonly string[]>> = {
-  '1001': ['3005', '3047', '3008', '3006', '3009', '3010', '3020', '3111', '3117', '3158'],
-  '3004': ['3042'], '3003': ['3040'], '3119': ['3121'], '3006': ['3172'], '2526': ['2530']
+  '1001': ['3047', '3008', '3006', '3009', '3020', '3111', '3158'],
+  '3004': ['3042'], '3003': ['3040'], '3119': ['3121'], '2526': ['2530']
 }
 export const ITEM_EXCLUSIVE_GROUPS: Readonly<Record<string, readonly string[]>> = {
   sheen: ['3057', '2510', '3078', '3100', '3508', '6662'],
@@ -32,8 +32,28 @@ const FALLBACK_BOOTS: Record<EffectiveBuildStyle, string[]> = {
   SUPPORT: ['3158']
 }
 
+export function isObservedFinishedBoot(itemId: string, item: { types: readonly string[]; totalGold: number } | undefined): boolean {
+  return itemId !== '1001' && Boolean(item?.types.includes('Boots')) && (item?.totalGold ?? 0) >= 900
+}
+
+export function extractObservedTopShoes(
+  pool: Record<string, { games: number; wins: number }>,
+  items: Record<string, { types: readonly string[]; totalGold: number }>,
+  heroGames: number,
+  minGames = 80
+): Array<{ itemId: string; games: number; wins: number; pickRate: number; winRate: number }> {
+  return Object.entries(pool)
+    .filter(([itemId, row]) => isObservedFinishedBoot(itemId, items[itemId]) &&
+      Number.isFinite(row.games) && row.games >= minGames && Number.isFinite(row.wins) && row.wins >= 0)
+    .sort((left, right) => right[1].games - left[1].games ||
+      right[1].wins / right[1].games - left[1].wins / left[1].games)
+    .slice(0, 2)
+    .map(([itemId, row]) => ({ itemId, games: row.games, wins: Math.min(row.games, row.wins),
+      pickRate: row.games / Math.max(1, heroGames), winRate: row.wins / row.games }))
+}
+
 /** Parse descriptive mechanics only. Ordinary recipe `into` edges are NOT evolution edges. */
-const HARD_CC_FALLBACK = new Set(['1','2','3','5','9','12','13','14','16','18','19','20','24','25','26','28','31','32','33','35','37','40','44','45','48','50','53','54','56','57','58','59','60','61','62','63','64','69','72','75','77','78','79','80','85','89','90','92','98','99','103','105','106','110','111','112','113','117','120','126','127','131','134','143','154','157','161','163','164','201','202','222','223','235','245','246','254','266','267','412','516','517','526','555','777','875','901','902','910','950','995'])
+const HARD_CC_FALLBACK = new Set(['1','2','3','5','9','12','13','14','16','18','19','20','24','25','26','28','31','32','33','35','37','40','44','45','48','50','53','54','56','57','58','59','60','61','62','63','64','69','72','75','77','78','79','80','85','89','90','92','98','99','103','105','106','110','111','112','113','117','120','126','127','131','134','143','154','157','161','163','164','201','202','222','223','235','245','246','254','266','267','412','516','517','526','555','777','875','901','902','910','950'])
 const HARD_CC = /晕眩|眩晕|击飞|击退|禁锢|束缚|定身|压制|魅惑|恐惧|沉默|嘲讽|变形|睡眠|击晕|击退|挑飞|昏迷|stun|knock.?up|knockback|airborne|root|snare|suppress|charm|fear|silence|taunt|polymorph|sleep|immobiliz|disarm/i
 function mechanicText(value: unknown): string {
   if (Array.isArray(value)) return value.map(mechanicText).join(' ')

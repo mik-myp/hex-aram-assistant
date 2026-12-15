@@ -13,7 +13,9 @@ async function setup(enabled = DEFAULT_USER_PREFERENCES.enableCnStatsContributio
   const prefs = { ...DEFAULT_USER_PREFERENCES, enableCnStatsContribution: enabled, cnStatsEndpoint: 'https://stats.example.com' }
   const read = vi.fn(async (_credentials: unknown, path: string): Promise<unknown> => path.includes('current-summoner') ?
     { games: { games: [{ gameId: 123, queueId: 2400 }, { gameId: 123, queueId: 2400 }] } } : rawCnMatch())
-  const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ ok: true, deduplicated: false })))
+  const fetcher = vi.fn<typeof fetch>(async url => String(url).endsWith('/health')
+    ? Response.json({ ok: true, ingestFeatures: [] })
+    : Response.json({ ok: true, deduplicated: false }))
   const log = vi.fn()
   const collector = new CnStatsCollector({ statePath: join(directory, 'cn-stats-state.json'), preferences: () => prefs,
     read, fetch: fetcher, log, networkBlocked })
@@ -37,9 +39,10 @@ describe('anonymous collection, game-phase silence and cancellation', () => {
     s.collector.onPhase('Lobby', credentials)
     await s.collector.flush()
     expect(s.read.mock.calls[0][1]).toContain('endIndex=10')
-    expect(s.fetcher).toHaveBeenCalledTimes(1)
-    expect(s.fetcher.mock.calls[0][1]?.method).toBe('POST')
-    const upload = String(s.fetcher.mock.calls[0][1]?.body)
+    expect(s.fetcher).toHaveBeenCalledTimes(2)
+    const uploadCall = s.fetcher.mock.calls.find(([url]) => String(url).endsWith('/matches/ingest'))!
+    expect(uploadCall[1]?.method).toBe('POST')
+    const upload = String(uploadCall[1]?.body)
     expect(upload).not.toMatch(/PRIVATE|summonerName|riotId|accountId|puuid|gameId|"gameCreation"|220013/i)
     expect(JSON.parse(upload).gameCreationBucket).toBe(Math.floor(rawCnMatch().gameCreation / 300_000))
     expect(upload).not.toContain(String(rawCnMatch().gameCreation))
@@ -51,7 +54,7 @@ describe('anonymous collection, game-phase silence and cancellation', () => {
     const another = new CnStatsCollector({ statePath: join(s.directory, 'cn-stats-state.json'), preferences: () => s.prefs,
       read: s.read, fetch: s.fetcher, log: s.log })
     await another.init(); another.onPhase('Lobby', credentials); await another.flush(); another.stop()
-    expect(s.fetcher).toHaveBeenCalledTimes(1)
+    expect(s.fetcher).toHaveBeenCalledTimes(2)
   })
   it('delays end-of-match collection six seconds, and does no collection during InProgress', async () => {
     const s = await setup()
@@ -101,12 +104,15 @@ describe('anonymous collection, game-phase silence and cancellation', () => {
   })
   it('aborts an in-flight POST on opt-out and resets the anonymous installation when cleared', async () => {
     const s = await setup(true)
-    s.fetcher.mockImplementationOnce(async (_url, init) => new Promise((_resolve, reject) => {
-      init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
-    }))
+    s.fetcher.mockImplementation(async (url, init) => String(url).endsWith('/health')
+      ? Response.json({ ok: true, ingestFeatures: [] })
+      : new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
+      }))
     s.collector.onPhase('Lobby', credentials)
-    await vi.waitFor(() => expect(s.fetcher).toHaveBeenCalledTimes(1))
-    const signal = s.fetcher.mock.calls[0][1]?.signal
+    await vi.waitFor(() => expect(s.fetcher).toHaveBeenCalledTimes(2))
+    const uploadCall = s.fetcher.mock.calls.find(([url]) => String(url).endsWith('/matches/ingest'))!
+    const signal = uploadCall[1]?.signal
     const previous = { ...s.prefs }; s.prefs.enableCnStatsContribution = false; s.collector.preferencesChanged(previous)
     await s.collector.flush()
     expect(signal?.aborted).toBe(true)
@@ -123,6 +129,40 @@ describe('anonymous collection, game-phase silence and cancellation', () => {
     expect(s.log).toHaveBeenCalledTimes(1)
     expect(s.collector.state.value.uploadedHashes).toEqual([])
     expect(s.collector.state.value.lastPreviewMatch).not.toBeNull()
+  })
+  it('does not cache capabilities when an in-flight health probe is cancelled', async () => {
+    const s = await setup(true)
+    let firstProbe = true
+    s.fetcher.mockImplementation(async (url, init) => {
+      if (String(url).endsWith('/health')) {
+        if (firstProbe) {
+          firstProbe = false
+          await new Promise<void>(resolve => init?.signal?.addEventListener('abort', () => resolve(), { once: true }))
+        }
+        return Response.json({ ok: true, ingestFeatures: [] })
+      }
+      return Response.json({ ok: true, deduplicated: false })
+    })
+    s.collector.onPhase('Lobby', credentials)
+    await vi.waitFor(() => expect(s.fetcher.mock.calls.some(([url]) => String(url).endsWith('/health'))).toBe(true))
+    const firstHealthCall = s.fetcher.mock.calls.find(([url]) => String(url).endsWith('/health'))!
+    s.collector.onPhase('InProgress', credentials)
+    await s.collector.flush()
+    expect(firstHealthCall[1]?.signal?.aborted).toBe(true)
+    s.collector.onPhase('Lobby', credentials)
+    await s.collector.flush()
+    expect(s.fetcher.mock.calls.filter(([url]) => String(url).endsWith('/health'))).toHaveLength(2)
+  })
+  it('cancels an unsuccessful health response body before falling back to legacy features', async () => {
+    const s = await setup(true)
+    const healthResponse = new Response('unavailable', { status: 503 })
+    const cancelBody = vi.spyOn(healthResponse.body!, 'cancel')
+    s.fetcher.mockImplementation(async url => String(url).endsWith('/health')
+      ? healthResponse : Response.json({ ok: true, deduplicated: false }))
+    s.collector.onPhase('Lobby', credentials)
+    await s.collector.flush()
+    expect(cancelBody).toHaveBeenCalledOnce()
+    expect(s.collector.state.value.totalContributedMatches).toBe(1)
   })
   it('logs a bounded timeout category without including network or identity details', async () => {
     const s = await setup(true)
@@ -159,28 +199,35 @@ describe('history delays, bounded retries and manual scan', () => {
     await vi.advanceTimersByTimeAsync(1)
     await s.collector.flush()
     expect(s.collector.state.value.totalContributedMatches).toBe(1)
-    expect(s.fetcher).toHaveBeenCalledOnce()
+    expect(s.fetcher).toHaveBeenCalledTimes(2)
   })
   it('automatically rescans the new endpoint after the old upload finishes aborting', async () => {
     const s = await setup(true)
     let finishAbort!: () => void
-    s.fetcher.mockImplementationOnce((_url, init) => new Promise((_resolve, reject) => {
-      init?.signal?.addEventListener('abort', () => {
-        finishAbort = () => reject(new DOMException('Upload aborted', 'AbortError'))
-      }, { once: true })
-    }))
+    s.fetcher.mockImplementation(async (url, init) => {
+      if (String(url).endsWith('/health')) return Response.json({ ok: true, ingestFeatures: [] })
+      if (String(url).startsWith('https://stats.example.com')) return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          finishAbort = () => reject(new DOMException('Upload aborted', 'AbortError'))
+        }, { once: true })
+      })
+      return Response.json({ ok: true, deduplicated: false })
+    })
     s.collector.onPhase('Lobby', credentials)
-    await vi.waitFor(() => expect(s.fetcher).toHaveBeenCalledOnce())
+    await vi.waitFor(() => expect(s.fetcher).toHaveBeenCalledTimes(2))
     const previousRun = s.collector.flush(), previous = { ...s.prefs }
     s.prefs.cnStatsEndpoint = 'https://new-stats.example.com'
     s.collector.preferencesChanged(previous)
-    expect(s.fetcher.mock.calls[0][1]?.signal?.aborted).toBe(true)
-    expect(s.fetcher).toHaveBeenCalledOnce()
+    const previousUpload = s.fetcher.mock.calls.find(([url]) => String(url).startsWith('https://stats.example.com') &&
+      String(url).endsWith('/matches/ingest'))!
+    expect(previousUpload[1]?.signal?.aborted).toBe(true)
+    expect(s.fetcher).toHaveBeenCalledTimes(2)
     finishAbort()
     await previousRun
     await vi.waitFor(() => expect(s.collector.state.value.totalContributedMatches).toBe(1))
     expect(s.fetcher.mock.calls.map(([url]) => url)).toEqual([
-      'https://stats.example.com/api/v1/matches/ingest', 'https://new-stats.example.com/api/v1/matches/ingest'])
+      'https://stats.example.com/api/v1/health', 'https://stats.example.com/api/v1/matches/ingest',
+      'https://new-stats.example.com/api/v1/health', 'https://new-stats.example.com/api/v1/matches/ingest'])
     expect(s.read.mock.calls.filter(([, path]) => path.includes('/current-summoner/matches'))).toHaveLength(2)
     expect(s.log).not.toHaveBeenCalledWith('aborted')
   })

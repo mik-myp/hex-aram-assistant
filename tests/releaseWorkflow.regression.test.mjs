@@ -1,8 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { verifyReleaseVersion } from '../scripts/verify-release-version.mjs'
 import { buildReleaseBody } from '../scripts/extract-changelog.mjs'
+import { assertMirrorArtifactMatches, buildReleaseAssetPlan, buildRemoteCleanupCommand,
+  getMissingMirrorSecrets, normalizePrivateKey } from '../scripts/sync-release-mirror.mjs'
 
 const require = createRequire(import.meta.url)
 const builderRequire = createRequire(require.resolve('electron-builder/package.json'))
@@ -43,7 +46,7 @@ describe('release workflow safety contracts', () => {
     expect(steps.some(step => step.run === 'pnpm check')).toBe(true)
     expect(steps.some(step => /pnpm check:arch\s+pnpm typecheck/.test(step.run ?? ''))).toBe(false)
     const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
-    expect(manifest.scripts.check).toBe('pnpm check:arch && pnpm typecheck && pnpm test')
+    expect(manifest.scripts.check).toBe('pnpm check:arch && pnpm check:rules && pnpm typecheck && pnpm test')
   })
   it('publishes tag builds as stable releases and promotes them to latest', () => {
     const publish = steps.find(step => step.uses?.startsWith('softprops/action-gh-release@'))
@@ -61,5 +64,75 @@ describe('release workflow safety contracts', () => {
     expect(verifyWorkflow.jobs.verify.strategy).toBeUndefined()
     const hook = readFileSync(new URL('../.githooks/pre-commit', import.meta.url), 'utf8')
     expect(hook).toContain('pnpm check:win')
+  })
+  it('guards multiline commands in Windows workflows with fail-fast Bash shells', () => {
+    for (const workflowName of ['verify-desktop.yml', 'deploy-cn-stats.yml']) {
+      const current = load(readFileSync(new URL('../.github/workflows/' + workflowName, import.meta.url), 'utf8'))
+      for (const job of Object.values(current.jobs).filter(job => job['runs-on'] === 'windows-latest')) {
+        for (const step of job.steps.filter(step => typeof step.run === 'string' && step.run.includes('\n'))) {
+          expect(step.shell, workflowName + ': ' + step.name).toBe('bash')
+          expect(step.run, workflowName + ': ' + step.name).toMatch(/^\s*set -euo pipefail\b/m)
+        }
+      }
+    }
+  })
+  it('creates the verified release manifest after installation checks and syncs the mirror after publication', () => {
+    const install = steps.findIndex(step => step.run === 'pnpm test:install')
+    const manifest = steps.findIndex(step => step.run?.includes('pnpm manifest:release'))
+    const artifact = steps.findIndex(step => step.name === 'Upload Windows .exe Artifacts')
+    const publish = steps.findIndex(step => step.name === 'Publish GitHub stable release')
+    const mirror = steps.findIndex(step => step.run === 'node scripts/sync-release-mirror.mjs')
+    expect(manifest).toBeGreaterThan(install)
+    expect(manifest).toBeLessThan(artifact)
+    expect(steps[artifact].with.path).toContain('release/latest.json')
+    expect(mirror).toBeGreaterThan(publish)
+    expect(steps[mirror].shell).toBe('bash')
+    const mirrorScript = readFileSync(new URL('../scripts/sync-release-mirror.mjs', import.meta.url), 'utf8')
+    expect(mirrorScript).toContain('StrictHostKeyChecking=yes')
+    expect(mirrorScript).not.toContain('StrictHostKeyChecking=no')
+    expect(mirrorScript).toContain('mv -nT')
+    expect(mirrorScript).toContain('mv -fT')
+    expect(mirrorScript).toContain('GITHUB_STEP_SUMMARY')
+    expect(mirrorScript).toContain('normalizePrivateKey(process.env.MIRROR_SSH_KEY)')
+    expect(mirrorScript).toContain("path.join('release', 'latest.json')")
+    expect(mirrorScript).toContain('if (stageCreated)')
+    expect(mirrorScript.match(/remoteCommand\(sshArgs\.concat\(destination\), buildRemoteCleanupCommand\(stagePath\)\)/g)).toHaveLength(2)
+  })
+  it('keeps mirror secret, manifest, artifact path and cleanup checks testable', () => {
+    expect(getMissingMirrorSecrets({})).toEqual([
+      'MIRROR_SSH_HOST', 'MIRROR_SSH_USER', 'MIRROR_SSH_KEY', 'MIRROR_SSH_KNOWN_HOSTS', 'MIRROR_DEPLOY_PATH'
+    ])
+    const manifest = { tag: 'v1.0.5', version: '1.0.5', assets: [
+      { name: 'HexBuddy-Setup-1.0.5.exe', sha256: 'a'.repeat(64), size: 10 },
+      { name: 'HexBuddy-Portable-1.0.5.exe', sha256: 'b'.repeat(64), size: 20 }
+    ] }
+    expect(() => buildReleaseAssetPlan(manifest, 'v1.0.4')).toThrow(/tag/i)
+    const [setup] = buildReleaseAssetPlan(manifest, 'v1.0.5', { pathApi: path.win32 })
+    expect(setup.localPath).toBe(path.win32.join('release', setup.name))
+    expect(() => assertMirrorArtifactMatches(setup, { hash: 'c'.repeat(64), size: 10 })).toThrow(/mismatch/i)
+    expect(() => buildReleaseAssetPlan({ ...manifest, assets: manifest.assets.map(asset => ({ ...asset, sha256: 'bad' })) }, 'v1.0.5'))
+      .toThrow(/manifest entry/i)
+    expect(normalizePrivateKey('private-key')).toBe('private-key\n')
+    expect(normalizePrivateKey('private-key\n')).toBe('private-key\n')
+    expect(buildRemoteCleanupCommand('/srv/hexbuddy/.tmp.42')).toBe("rm -rf -- '/srv/hexbuddy/.tmp.42'")
+    expect(() => buildRemoteCleanupCommand('/srv/hexbuddy/\nrm -rf /')).toThrow(/staging path/i)
+  })
+  it('keeps the CN stats deploy workflow scoped and preserves the signing policy contract', () => {
+    const deploy = load(readFileSync(new URL('../.github/workflows/deploy-cn-stats.yml', import.meta.url), 'utf8'))
+    expect(deploy.jobs.verify['runs-on']).toBe('windows-latest')
+    expect(deploy.jobs.deploy.needs).toBe('verify')
+    expect(deploy.jobs.deploy.if).toContain("refs/heads/main")
+    const deployScript = deploy.jobs.deploy.steps.find(step => step.name === 'Deploy over pinned SSH').run
+    expect(deployScript).toContain('StrictHostKeyChecking=yes')
+    expect(deployScript).not.toContain('down -v')
+    expect(deployScript).toContain('GITHUB_STEP_SUMMARY')
+    expect(deployScript).toContain("printf '%s\\n' \"$CN_STATS_SSH_KEY\"")
+    expect(deployScript).toMatch(/trap .*rm -rf --/)
+    const caddy = readFileSync(new URL('../server/cn-stats/Caddyfile.example', import.meta.url), 'utf8')
+    expect(caddy).toMatch(/header Cache-Control "public, max-age=31536000, immutable" \{\s+match status 200 206 304\s+\}/)
+    expect(caddy).toMatch(/header Content-Type application\/gzip \{\s+match status 200 206 304\s+\}/)
+    const security = readFileSync(new URL('../SECURITY.md', import.meta.url), 'utf8')
+    expect(security).toContain('Free code signing provided by SignPath.io, certificate by SignPath Foundation.')
+    expect(security).toContain('Approver')
   })
 })

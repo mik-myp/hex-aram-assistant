@@ -13,6 +13,7 @@ import {
   Shield
 } from 'lucide-react'
 import { parseReleaseNotesMarkdown } from '@shared/changelogParser'
+import { buildGithubBugReportUrl } from '@shared/diagSanitizer'
 import type { AppUpdateState, DatasetMetadata, DiagnosticSummary } from '@shared/types'
 import { Alert, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -41,6 +42,8 @@ export const AboutDiagnosticsSection: React.FC<AboutDiagnosticsSectionProps> = (
 }) => {
   const [copiedDiag, setCopiedDiag] = useState(false)
   const copiedDiagTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const exportLock = useRef(false)
+  const [exporting, setExporting] = useState(false)
 
   useEffect(() => () => {
     if (copiedDiagTimer.current) clearTimeout(copiedDiagTimer.current)
@@ -281,6 +284,25 @@ export const AboutDiagnosticsSection: React.FC<AboutDiagnosticsSectionProps> = (
                 <FolderOpen data-icon="inline-start" />
                 打开日志目录
               </Button>
+              <Button variant="secondary" size="xs" disabled={exporting} onClick={async () => {
+                if (exportLock.current) return
+                exportLock.current = true
+                setExporting(true)
+                try {
+                  const result = await window.hexbuddy.exportDiagnostics()
+                  onNotify?.(result.message)
+                } catch { onNotify?.('导出诊断包失败，请稍后重试') }
+                finally { exportLock.current = false; setExporting(false) }
+              }}>
+                <Download data-icon="inline-start" />
+                {exporting ? '正在导出…' : '导出脱敏诊断包'}
+              </Button>
+              <Button variant="outline" size="xs" onClick={() => window.hexbuddy.openExternal(buildGithubBugReportUrl({
+                version: updateState?.currentVersion, diagnostics: diag.formattedReport
+              }))}>
+                <ExternalLink data-icon="inline-start" />
+                反馈问题 (GitHub Issue)
+              </Button>
             </CardAction>
           </CardHeader>
           <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
@@ -330,6 +352,9 @@ export const AboutDiagnosticsSection: React.FC<AboutDiagnosticsSectionProps> = (
               <div>
                 <div className="text-xs font-semibold text-foreground">OCR 识屏引擎就绪</div>
                 <p className="text-2xs text-muted-foreground mt-0.5">{diag.ocrEngineSummary}</p>
+                {diag.ocrTelemetry && <p className="text-2xs text-muted-foreground mt-0.5">
+                  本会话：图标直出 {diag.ocrTelemetry.iconFastHit} · WinRT 命中 {diag.ocrTelemetry.winrtHits} · Tesseract 触发 {diag.ocrTelemetry.tesseractTriggers}
+                </p>}
               </div>
             </div>
 

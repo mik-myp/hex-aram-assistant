@@ -2,6 +2,7 @@ import { nativeImage } from 'electron'
 import type { AugmentMeta, OcrEngineMode } from '@shared/types'
 import { runTesseractPassOnBuffer, touchTesseractIdleTimer, terminateTesseractWorker } from './tesseractOcrAdapter'
 import { getWinNativeOcrSupportState, isWinrtWorkerAlive, tryWindowsNativeOcrOnBuffer, type ParsedOcrPass } from './winrtOcrAdapter'
+import { recordOcrTelemetry } from './ocrTelemetry'
 
 async function safeTesseract(
   png: Buffer, width: number, augments: Record<string, AugmentMeta>,
@@ -10,6 +11,7 @@ async function safeTesseract(
 ): Promise<ParsedOcrPass> {
   let timer: ReturnType<typeof setTimeout> | undefined
   let timedOut = false
+  recordOcrTelemetry('tesseractTriggers')
   try {
     const pass = await Promise.race([
       runTesseractPassOnBuffer(png, width, augments, geometry),
@@ -19,8 +21,10 @@ async function safeTesseract(
         reject(new Error('Tesseract timeout'))
       }, 4500) })
     ])
+    recordOcrTelemetry(pass.matchedIds.length ? 'tesseractHits' : 'tesseractEmpty')
     return pass.matchedIds.length > prior.matchedIds.length ? pass : prior
   } catch {
+    recordOcrTelemetry(timedOut ? 'tesseractTimeouts' : 'tesseractFailures')
     return prior.matchedIds.length > 0 ? prior
       : { ...prior, diagnosticReason: timedOut ? 'timeout' : 'ocr-error' }
   }
@@ -68,9 +72,11 @@ export async function runBestAvailableOcrOnBuffer(
     // Keep the original encoded strip when its dimensions cannot be decoded here.
   }
 
+  recordOcrTelemetry('winrtAttempts')
   const winOutcome = await tryWindowsNativeOcrOnBuffer(
     imageBuffer, width, augments, () => touchTesseractIdleTimer(), adjustedGeometry
   )
+  recordOcrTelemetry(winOutcome.status === 'ok' ? (winOutcome.pass?.matchedIds.length ? 'winrtHits' : 'winrtEmpty') : 'winrtErrors')
   if (winOutcome.status === 'ok' && winOutcome.pass) {
     if (isAutoPoll || winOutcome.pass.matchedIds.length >= 2) return winOutcome.pass
     return safeTesseract(imageBuffer, width, augments, adjustedGeometry, winOutcome.pass)
@@ -80,9 +86,11 @@ export async function runBestAvailableOcrOnBuffer(
   // fail for a single frame. Auto recognition always has the local OCR fallback.
   if (process.platform === 'win32' && getWinNativeOcrSupportState() !== false &&
       winOutcome.errorCode === 'cold-timeout') {
+    recordOcrTelemetry('winrtAttempts')
     const retry = await tryWindowsNativeOcrOnBuffer(
       imageBuffer, width, augments, () => touchTesseractIdleTimer(), adjustedGeometry
     )
+    recordOcrTelemetry(retry.status === 'ok' ? (retry.pass?.matchedIds.length ? 'winrtHits' : 'winrtEmpty') : 'winrtErrors')
     if (retry.status === 'ok' && retry.pass && (retry.pass.matchedIds.length > 0 || !isAutoPoll)) {
       return retry.pass
     }

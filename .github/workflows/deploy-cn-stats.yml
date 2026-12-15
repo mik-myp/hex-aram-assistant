@@ -1,0 +1,137 @@
+name: Deploy CN stats service
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'server/cn-stats/**'
+      - 'site/**'
+      - '.github/workflows/deploy-cn-stats.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-cn-stats-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify isolated service on Windows
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js 24 LTS
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - name: Setup pnpm from packageManager
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          cache: true
+
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile --registry=https://registry.npmjs.org
+
+      - name: Verify catalog, server tests and standalone build
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/sync-cn-stats-item-catalog.mjs --check
+          pnpm --dir server/cn-stats test
+          node server/cn-stats/scripts/build.mjs
+
+  deploy:
+    name: Deploy verified service
+    if: github.ref == 'refs/heads/main'
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Deploy over pinned SSH
+        shell: bash
+        env:
+          CN_STATS_SSH_HOST: ${{ secrets.CN_STATS_SSH_HOST }}
+          CN_STATS_SSH_USER: ${{ secrets.CN_STATS_SSH_USER }}
+          CN_STATS_SSH_KEY: ${{ secrets.CN_STATS_SSH_KEY }}
+          CN_STATS_SSH_KNOWN_HOSTS: ${{ secrets.CN_STATS_SSH_KNOWN_HOSTS }}
+          CN_STATS_DEPLOY_PATH: ${{ secrets.CN_STATS_DEPLOY_PATH }}
+          CN_STATS_SITE_PATH: ${{ secrets.CN_STATS_SITE_PATH }}
+          CN_STATS_DEPLOY_MODE: ${{ secrets.CN_STATS_DEPLOY_MODE }}
+        run: |
+          set -euo pipefail
+          required=(CN_STATS_SSH_HOST CN_STATS_SSH_USER CN_STATS_SSH_KEY CN_STATS_SSH_KNOWN_HOSTS CN_STATS_DEPLOY_PATH CN_STATS_SITE_PATH CN_STATS_DEPLOY_MODE)
+          missing=()
+          for name in "${required[@]}"; do
+            if [[ -z "${!name:-}" ]]; then missing+=("$name"); fi
+          done
+          if ((${#missing[@]})); then
+            printf 'CN stats deployment skipped; missing secrets: %s.\n' "${missing[*]}" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          [[ "$CN_STATS_DEPLOY_MODE" == docker || "$CN_STATS_DEPLOY_MODE" == systemd ]]
+          [[ "$CN_STATS_SSH_HOST" =~ ^[A-Za-z0-9.-]+$ ]]
+          [[ "$CN_STATS_SSH_USER" =~ ^[A-Za-z_][A-Za-z0-9_-]*$ ]]
+          for remote_path in "$CN_STATS_DEPLOY_PATH" "$CN_STATS_SITE_PATH"; do
+            [[ "$remote_path" =~ ^/[A-Za-z0-9._/-]+$ ]]
+            [[ "/$remote_path/" != *"/../"* ]]
+          done
+          if find site -type l -print -quit | grep -q .; then
+            echo 'Refusing to deploy symlinks from site/.' >&2
+            exit 1
+          fi
+          run_id="$GITHUB_RUN_ID"
+          stage_path="$CN_STATS_DEPLOY_PATH/.deploy.$run_id"
+          archive_path="$RUNNER_TEMP/cn-stats-deploy.tar.gz"
+          key_path="$RUNNER_TEMP/cn-stats-deploy.key"
+          known_hosts_path="$RUNNER_TEMP/cn-stats-deploy.known_hosts"
+          trap 'rm -f "$key_path" "$known_hosts_path" "$archive_path"' EXIT
+          printf '%s\n' "$CN_STATS_SSH_KEY" > "$key_path"
+          printf '%s\n' "$CN_STATS_SSH_KNOWN_HOSTS" > "$known_hosts_path"
+          chmod 600 "$key_path" "$known_hosts_path"
+          ssh_args=(-o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$known_hosts_path" -o BatchMode=yes -i "$key_path")
+          destination="$CN_STATS_SSH_USER@$CN_STATS_SSH_HOST"
+          tar -czf "$archive_path" server/cn-stats/Dockerfile server/cn-stats/package.json server/cn-stats/docker-compose.yml server/cn-stats/scripts/build.mjs server/cn-stats/src server/cn-stats/data/item-catalog.json site
+          ssh "${ssh_args[@]}" "$destination" "mkdir -p -- '$stage_path' '$CN_STATS_DEPLOY_PATH/src' '$CN_STATS_DEPLOY_PATH/scripts' '$CN_STATS_DEPLOY_PATH/data' '$CN_STATS_SITE_PATH'"
+          scp "${ssh_args[@]}" "$archive_path" "$destination:$stage_path/payload.tar.gz"
+          expected_patch="$(node -p "require('./server/cn-stats/data/item-catalog.json').patch")"
+          remote_deploy="set -eu
+          trap \"rm -rf -- '$stage_path'\" EXIT
+          tar -xzf '$stage_path/payload.tar.gz' -C '$stage_path'
+          cp -a '$stage_path/server/cn-stats/src/.' '$CN_STATS_DEPLOY_PATH/src/'
+          install -m 0644 '$stage_path/server/cn-stats/Dockerfile' '$CN_STATS_DEPLOY_PATH/Dockerfile'
+          install -m 0644 '$stage_path/server/cn-stats/package.json' '$CN_STATS_DEPLOY_PATH/package.json'
+          install -m 0644 '$stage_path/server/cn-stats/docker-compose.yml' '$CN_STATS_DEPLOY_PATH/docker-compose.yml'
+          install -m 0644 '$stage_path/server/cn-stats/scripts/build.mjs' '$CN_STATS_DEPLOY_PATH/scripts/build.mjs'
+          install -m 0644 '$stage_path/server/cn-stats/data/item-catalog.json' '$CN_STATS_DEPLOY_PATH/data/item-catalog.json'
+          cp -a '$stage_path/site/.' '$CN_STATS_SITE_PATH/'
+          if [ '$CN_STATS_DEPLOY_MODE' = docker ]; then
+            cd '$CN_STATS_DEPLOY_PATH'
+            docker compose build cn-stats
+            docker compose up -d cn-stats caddy
+          else
+            cd '$CN_STATS_DEPLOY_PATH'
+            node scripts/build.mjs
+            sudo systemctl restart hexbuddy-cn-stats
+          fi
+          rm -rf -- '$stage_path'"
+          remote_script="$(printf '%s' "$remote_deploy" | base64 -w 0)"
+          ssh "${ssh_args[@]}" "$destination" "printf '%s' '$remote_script' | base64 -d | bash"
+          for attempt in $(seq 1 30); do
+            response="$(curl --fail --silent --show-error --max-time 5 https://hex.000328.xyz/api/v1/health 2>/dev/null || true)"
+            if [[ -n "$response" ]] && node -e 'const health=JSON.parse(process.argv[1]);process.exit(health.ok===true&&health.catalogPatch===process.argv[2]?0:1)' "$response" "$expected_patch"; then
+              printf 'CN stats deployment healthy; catalogPatch=%s.\n' "$expected_patch" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo 'CN stats health check did not confirm ok/catalogPatch within 150 seconds.' >&2
+          exit 1

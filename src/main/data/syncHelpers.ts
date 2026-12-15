@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { app } from 'electron'
 import type { ItemMeta, SeedBundle } from '@shared/types'
+import { extractObservedTopShoes } from '@shared/seedMechanics'
 import {
   mapRawDatasetTables,
   selfHealMissingCatalogEntries,
@@ -76,10 +77,8 @@ export async function materializeDatasetTables(
     referencedItemIds: collectRecommendedItemIds(raw.rawCoreBuilds, raw.rawHeroItems, raw.rawHeroAugmentItems)
   })
   for (const [heroId, hero] of Object.entries(mapped.heroes)) {
-    hero.topShoes = Object.entries(raw.rawHeroItems[heroId] ?? {}).filter(([id, row]) =>
-      nextItems[id]?.types.includes('Boots') && row.games >= 80)
-      .sort((a, b) => b[1].games - a[1].games).slice(0, 2)
-      .map(([itemId, row]) => ({ itemId, pickRate: row.games / Math.max(1, hero.games), winRate: row.wins / row.games }))
+    hero.topShoes = extractObservedTopShoes(raw.rawHeroItems[heroId] ?? {}, nextItems, hero.games)
+      .map(({ itemId, pickRate, winRate }) => ({ itemId, pickRate, winRate }))
   }
   const recommendations = mapRawRecommendationTables(
     raw.rawHeroItems,

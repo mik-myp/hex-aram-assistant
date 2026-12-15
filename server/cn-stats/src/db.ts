@@ -30,12 +30,13 @@ function retainedPatches(rows: readonly PatchSamples[]): PatchSamples[] {
   return rows.filter(row => selected.has(row.order))
 }
 
-const statements = new WeakMap<DatabaseSync, Record<'find' | 'quota' | 'insert' | 'increment' | 'cleanup', StatementSync>>()
+const statements = new WeakMap<DatabaseSync, Record<'find' | 'enrich' | 'quota' | 'insert' | 'increment' | 'cleanup', StatementSync>>()
 function queries(db: DatabaseSync) {
   let prepared = statements.get(db)
   if (!prepared) {
     prepared = {
-      find: db.prepare('SELECT 1 FROM matches WHERE match_hash=?'),
+      find: db.prepare('SELECT payload_json FROM matches WHERE match_hash=?'),
+      enrich: db.prepare('UPDATE matches SET payload_json=? WHERE match_hash=?'),
       quota: db.prepare('SELECT count FROM client_quota WHERE client_id=? AND day_key=?'),
       insert: db.prepare('INSERT INTO matches VALUES (?, ?, ?, ?, ?)'),
       increment: db.prepare('INSERT INTO client_quota VALUES (?, ?, 1) ON CONFLICT(client_id, day_key) DO UPDATE SET count=count+1'),
@@ -66,7 +67,18 @@ export function ingest(db: DatabaseSync, match: Match, client: string, now = Dat
   const sql = queries(db)
   db.exec('BEGIN IMMEDIATE')
   try {
-    if (sql.find.get(match.matchHash)) { db.exec('COMMIT'); return 'duplicate' }
+    const existing = sql.find.get(match.matchHash)
+    if (existing) {
+      const stored = JSON.parse(String(existing.payload_json)) as Match
+      let changed = false
+      for (const player of stored.participants) {
+        const incoming = match.participants.find(row => row.teamId === player.teamId && row.championId === player.championId)
+        if (!player.skillOrder && incoming?.skillOrder) { player.skillOrder = incoming.skillOrder; changed = true }
+      }
+      if (changed) sql.enrich.run(JSON.stringify(stored), match.matchHash)
+      db.exec('COMMIT')
+      return 'duplicate'
+    }
     const quota = sql.quota.get(client, day)
     if (Number(quota?.count ?? 0) >= 40) { db.exec('COMMIT'); return 'quota' }
     sql.insert.run(match.matchHash, match.patch, match.gameDurationSec, now, JSON.stringify(match))

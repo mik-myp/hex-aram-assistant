@@ -6,7 +6,7 @@ import { ReactHookHarness } from './helpers/reactHookHarness'
 
 type Workspace = ReturnType<typeof import('../src/renderer/src/hooks/useWorkspaceBootstrap').useWorkspaceBootstrap>
 const mocks = vi.hoisted(() => ({ hooks: null as unknown as ReactHookHarness, workspace: null as unknown as Workspace,
-  save: vi.fn(), setPrefs: vi.fn(), notice: vi.fn(), reset: vi.fn(), status: vi.fn(), clear: vi.fn() }))
+  save: vi.fn(), setPrefs: vi.fn(), notice: vi.fn(), reset: vi.fn(), status: vi.fn(), clear: vi.fn(), exportDiag: vi.fn(), external: vi.fn() }))
 vi.mock('react', async original => ({ ...await original<typeof import('react')>(),
   useState: (initial: unknown) => mocks.hooks.useState(initial),
   useRef: (initial: unknown) => mocks.hooks.useRef(initial),
@@ -76,7 +76,8 @@ beforeEach(() => {
     showNotice: mocks.notice, handleSyncNow: vi.fn(), handleSwitchDataset: vi.fn(), handleCacheCleared: vi.fn() } as unknown as Workspace
   vi.stubGlobal('window', { location: { hash: '' }, addEventListener: vi.fn(), removeEventListener: vi.fn(),
     hexbuddy: { savePrefs: mocks.save, resetAllToDefaults: mocks.reset, getDiagnostics: vi.fn().mockResolvedValue(null),
-      getCacheStats: vi.fn().mockResolvedValue(null), getCnStatsStatus: mocks.status, clearCnStatsContribution: mocks.clear } })
+      getCacheStats: vi.fn().mockResolvedValue(null), getCnStatsStatus: mocks.status, clearCnStatsContribution: mocks.clear,
+      exportDiagnostics: mocks.exportDiag, openExternal: mocks.external } })
   vi.stubGlobal('document', { documentElement: { dataset: {} }, querySelector: () => null, getElementById: () => null })
   vi.stubGlobal('navigator', { userAgent: 'Windows' })
 })

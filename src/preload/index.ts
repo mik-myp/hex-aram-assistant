@@ -122,6 +122,7 @@ export interface HexBuddyApi {
   openExternal: (url: string) => Promise<void>
   copyText: (text: string) => Promise<void>
   getDiagnostics: () => Promise<DiagnosticSummary>
+  exportDiagnostics: () => Promise<{ ok: boolean; message: string }>
   openLogDir: () => Promise<void>
   getUpdateState: () => Promise<AppUpdateState>
   checkForUpdates: () => Promise<AppUpdateState>
@@ -193,6 +194,7 @@ const api: HexBuddyApi = {
   openExternal: (url) => ipcRenderer.invoke('window:open-external', url),
   copyText: (text) => ipcRenderer.invoke('system:copy-text', text),
   getDiagnostics: () => ipcRenderer.invoke('system:get-diagnostics'),
+  exportDiagnostics: () => ipcRenderer.invoke('system:export-diagnostics'),
   openLogDir: () => ipcRenderer.invoke('system:open-log-dir'),
   getUpdateState: () => ipcRenderer.invoke('updater:get-state'),
   checkForUpdates: () => ipcRenderer.invoke('updater:check'),

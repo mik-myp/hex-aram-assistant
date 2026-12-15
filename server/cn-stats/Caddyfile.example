@@ -29,6 +29,21 @@ hex.000328.xyz {
     # No browse or SPA fallback: absent downloads return a real 404.
     file_server
   }
+  @ocrData path_regexp ocrData ^/ocr-data/[^/]+\.traineddata\.gz$
+  handle @ocrData {
+    uri strip_prefix /ocr-data
+    root * /srv/hexbuddy/ocr-data
+    header Cache-Control "public, max-age=31536000, immutable" {
+      match status 200 206 304
+    }
+    header Content-Type application/gzip {
+      match status 200 206 304
+    }
+    file_server
+  }
+  handle /ocr-data/* {
+    respond 404
+  }
   handle {
     root * /srv/hexbuddy/site
     header Cache-Control "no-cache"

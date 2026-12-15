@@ -95,6 +95,15 @@ jobs:
           node --input-type=module -e $script
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Generate cross-patch rules report
+        if: steps.changes.outputs.changed == 'true'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $report = Join-Path $env:RUNNER_TEMP 'patch-rules-diff.md'
+          node scripts/check-patch-rules.mjs --diff-base HEAD --markdown-out $report
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Add-Content -Path (Join-Path $env:RUNNER_TEMP 'sync-seed-pr.md') -Value (Get-Content -Raw $report)
+
       - name: Architecture, types and all regression tests
         if: steps.changes.outputs.changed == 'true'
         run: pnpm check

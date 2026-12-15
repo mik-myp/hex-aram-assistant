@@ -1,0 +1,23 @@
+name: 问题反馈
+description: 报告 HexBuddy 运行或识别问题
+title: 'HexBuddy 问题反馈'
+body:
+  - type: input
+    id: version
+    attributes:
+      label: HexBuddy 版本
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: 复现步骤与预期结果
+      description: 描述发生问题时的操作、实际表现与预期结果。
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: 脱敏诊断摘要
+      description: 可粘贴设置页的脱敏摘要，或手动附上导出的诊断 JSON；提交前请检查内容。不要附账号、令牌或截图中的个人信息。
+      render: text

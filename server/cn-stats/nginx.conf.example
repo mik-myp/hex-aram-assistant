@@ -40,6 +40,15 @@ server {
   location /downloads/ {
     return 404;
   }
+  location ~ ^/ocr-data/[^/]+\.traineddata\.gz$ {
+    try_files $uri =404;
+    default_type application/gzip;
+    add_header Cache-Control "public, max-age=31536000, immutable";
+    add_header X-Content-Type-Options nosniff always;
+  }
+  location /ocr-data/ {
+    return 404;
+  }
   location / {
     root /srv/hexbuddy/site;
     try_files $uri $uri/ =404;

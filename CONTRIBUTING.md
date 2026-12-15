@@ -102,6 +102,14 @@ HexBuddy 仅交付 Windows（`win32`）安装包与便携版，因此**本地提
    - 严禁把未经 Windows CI 验证的新改动与 `v*` 标签同时推送；必须先推送 `main` 并确认 `Verify Windows desktop (no release)` 在 `windows-latest` 全绿后，再推送匹配 `package.json` 的 `vX.Y.Z` 标签触发正式 Windows 打包发布。
    - 正式 Windows 发布工作流（`build-windows.yml`）在发布前同样完整执行上述全部门禁；发版使用已提交种子，不在构建中刷新可变数据；PowerShell 中通过 `pnpm check` 短路链执行检查，禁止由最后一条成功命令掩盖前面的失败。开发 Node 建议使用 24 LTS，完整兼容范围以 `package.json` engines 为准。
 
+#### 可选签名、下载镜像与服务端部署凭据
+
+- SignPath 尚未启用自动签名。启用前需配置 SIGNPATH_API_TOKEN Secret，以及 SIGNPATH_ORGANIZATION_ID、SIGNPATH_PROJECT_SLUG、SIGNPATH_SIGNING_POLICY_SLUG 和可选 SIGNPATH_ARTIFACT_CONFIGURATION_SLUG Actions Variables；只允许版本标签触发的 GitHub-hosted windows-latest 构建提交签名请求。Committer、Reviewer、Approver 按 SECURITY.md 分离，Approver 不得批准自己的请求。
+- build-windows.yml 可选使用 MIRROR_SSH_HOST、MIRROR_SSH_USER、MIRROR_SSH_KEY、MIRROR_SSH_KNOWN_HOSTS 与 MIRROR_DEPLOY_PATH Secrets。缺少任一项时写入 Actions Summary 并跳过；完整配置必须提供固定 known_hosts，连接强制 StrictHostKeyChecking=yes。EXE 按字节数和 SHA-256 核验后原子发布；同名不同摘要会阻止覆盖，latest.json 最后原子替换。
+- deploy-cn-stats.yml 先在 Windows runner 验证目录、测试与独立构建，再使用 CN_STATS_SSH_HOST、CN_STATS_SSH_USER、CN_STATS_SSH_KEY、CN_STATS_SSH_KNOWN_HOSTS、CN_STATS_DEPLOY_PATH、CN_STATS_SITE_PATH、CN_STATS_DEPLOY_MODE Secrets 部署。模式仅接受 docker 或 systemd；缺少任一 Secret 时写 Summary 并跳过。远端同步只覆盖白名单源码、装备目录、部署清单和官网文件，保留 Caddyfile、matches.db*、统计 public/ 与 .env；Docker 仅运行 compose build / compose up，严禁 down -v。
+
+本节 Windows 提交门禁中的 pnpm check 现在先运行 check:arch 与 check:rules，再执行双端类型检查、Win32 模拟全量测试和生产构建。
+
 ### 6.3 面向玩家的 `CHANGELOG.md` 与发版闭环
 - 在 [`CHANGELOG.md`](./CHANGELOG.md) 中使用玩家可读的中文分组（`### ✨ 新增功能` / `### ⚡ 体验与性能优化` / `### 🐛 问题修复`）记录变更。
 - **仅在确认需要构建并发布正式 Windows 安装包（`Setup.exe`）与便携包（`Portable.exe`）时推送 `v*` 标签**；CI 会自动调用 `scripts/extract-changelog.mjs` 将对应版本中文说明同步至 GitHub Release 与客户端在线更新面板。
