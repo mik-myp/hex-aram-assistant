@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 1,
+  "id": "06-cross-round-task-item-isolation",
+  "events": [
+    {
+      "type": "offer",
+      "atMs": 1000,
+      "candidateIds": [
+        "1156",
+        "1097",
+        "1404"
+      ]
+    },
+    {
+      "type": "missing",
+      "atMs": 1900
+    },
+    {
+      "type": "miss",
+      "atMs": 2000,
+      "expectRetained": false
+    },
+    {
+      "type": "state",
+      "atMs": 10000,
+      "patch": {
+        "currentLevel": 11
+      }
+    },
+    {
+      "type": "offer",
+      "atMs": 11000,
+      "candidateIds": [
+        "1007",
+        "1097",
+        "1404"
+      ]
+    },
+    {
+      "type": "missing",
+      "atMs": 11900
+    },
+    {
+      "type": "miss",
+      "atMs": 12000,
+      "expectRetained": false
+    },
+    {
+      "type": "state",
+      "atMs": 25000,
+      "patch": {
+        "currentItemIds": [
+          "3089",
+          "3157"
+        ]
+      },
+      "applyRecord": {
+        "augmentId": "1156",
+        "milestone": 3,
+        "source": "api-verified",
+        "confidence": 0.95,
+        "evidence": "任务装备延迟核验",
+        "pickedAt": 25000
+      },
+      "expectPickedAugmentIds": [
+        "1156"
+      ],
+      "expectPendingConfirmation": true
+    },
+    {
+      "type": "state",
+      "atMs": 26000,
+      "patch": {
+        "isDead": true
+      },
+      "expectPickedAugmentIds": [
+        "1156"
+      ],
+      "expectPendingConfirmation": true
+    },
+    {
+      "type": "visibility",
+      "atMs": 26000,
+      "action": "sync",
+      "expectVisible": true
+    }
+  ],
+  "expected": {
+    "pickedAugmentIds": [
+      "1156"
+    ],
+    "pendingConfirmation": true
+  }
+}

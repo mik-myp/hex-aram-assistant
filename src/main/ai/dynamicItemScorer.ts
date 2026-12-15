@@ -11,7 +11,7 @@ import { CLOSE_COMBAT_RANGED_IDS } from './teamCompAnalyzer'
 import { cnRate } from '../data/cnPriorCalibration'
 
 export interface UtilityWeights { hero: number; augment: number; matchup: number; ally: number; slot: number }
-export interface ScoredItem { itemId: string; score: number; weights: UtilityWeights; sourceTag: DynamicBuildStep['sourceTag']; reason: string }
+export interface ScoredItem { itemId: string; score: number; weights: UtilityWeights; sourceTag: DynamicBuildStep['sourceTag']; reason: string; topAugmentId?: string }
 export interface DynamicScorerInput {
   bundle: SeedBundle
   state: GameLiveState
@@ -273,7 +273,8 @@ export function scoreDynamicItemPool(input: DynamicScorerInput): ScoredItem[] {
     const chosen = requiredId ? ranked.find(row => row.id === requiredId)! : ranked[0]
     used.push(chosen.id)
     const reason = explanation(chosen.weights, input, chosen.id, chosen.topAugmentId)
-    results.push({ itemId: chosen.id, score: Math.round(chosen.score * 100) / 100, weights: chosen.weights, ...reason })
+    results.push({ itemId: chosen.id, score: Math.round(chosen.score * 100) / 100, weights: chosen.weights,
+      topAugmentId: chosen.topAugmentId, ...reason })
   }
   return results
 }

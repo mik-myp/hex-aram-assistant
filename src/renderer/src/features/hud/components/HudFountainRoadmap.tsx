@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useRef, useState } from 'react'
 import type { AugmentMeta, GameLiveState, ItemMeta, OverlayOpacityMode, TacticalAdvice } from '@shared/types'
 import { resolveFountainSurface } from '../hudConstants'
 import { HudFountainItemStrip } from './HudFountainItemStrip'
@@ -20,6 +20,7 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
 }) => {
   const [routeError, setRouteError] = useState('')
   const [changingRoute, setChangingRoute] = useState(false)
+  const routeLock = useRef(false)
   const routes = advice.availableArchetypes?.filter(route => route.isRealPath) ?? []
   const tags: { label: string; reason: string }[] = advice.dynamicBuildPlan
     .filter(step => !step.owned && ['重伤克制', '打坦穿透', '防秒抗性'].includes(step.sourceTag))
@@ -35,7 +36,8 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
   }
   const uniqueTags = tags.filter((tag, index) => tags.findIndex(other => other.label === tag.label) === index).slice(0, 3)
   const setRoute = async (id: string | null): Promise<void> => {
-    if (changingRoute) return
+    if (routeLock.current) return
+    routeLock.current = true
     setChangingRoute(true)
     setRouteError('')
     try {
@@ -43,6 +45,7 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
     } catch {
       setRouteError('切换路线失败，请重试')
     } finally {
+      routeLock.current = false
       setChangingRoute(false)
     }
   }
@@ -61,7 +64,7 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
       data-hud-role="fountain-key-tags"
       className="flex h-6 min-w-0 items-center gap-1 overflow-hidden text-[9px] text-amber-200"
     >
-      {uniqueTags.map(tag => (
+      {uniqueTags.filter(tag => !advice.fountainRationale || tag.label.startsWith('铁砧')).map(tag => (
         <span
           key={tag.label}
           title={tag.reason}
@@ -71,6 +74,17 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
           {tag.label}
         </span>
       ))}
+      {advice.fountainRationale && (
+        <span
+          data-hud-role="fountain-rationale"
+          title={advice.fountainRationale.detail ?? advice.fountainRationale.text}
+          className={advice.fountainRationale.kind === 'counter'
+            ? 'min-w-0 flex-1 truncate text-amber-200'
+            : 'min-w-0 flex-1 truncate text-[#5CF2E5]'}
+        >
+          {advice.fountainRationale.text}
+        </span>
+      )}
       <span className="ml-auto shrink-0"><HudPickedAugmentsStrip gameState={gameState} augments={augments} /></span>
     </div>
     {(routes.length >= 2 || advice.route.pivotSuggestion) && (

@@ -33,13 +33,14 @@ export function computeLocalTacticalAdvice(
     route, shopping, headline: restriction, threatRadar, recommendedSpells: null,
     availableArchetypes: [], activeArchetypeId: null, recommendedShoe: null,
     immediateNextItem: null, dynamicBuildPlan: [], situationalCandidates: [], rerollAdvice: null,
-    counterItemIds: [], nextAugmentFocus: restriction, playstyleTips: [restriction]
+    counterItemIds: [], fountainRationale: null, nextAugmentFocus: restriction, playstyleTips: [restriction]
   }
   const availableArchetypes = buildRouteOptions(bundle, myHero, guide)
   const activeArchetype =
     guide?.archetypes.find((a) => a.id === state.selectedArchetypeId) || null
 
-  const { recommendedShoe, dynamicBuildPlan, immediateNextItem, fountainShopping, counterItemIds } = planDynamicItems(bundle, state, guide, ctx)
+  const { recommendedShoe, dynamicBuildPlan, immediateNextItem, fountainShopping, fountainRationale, counterItemIds } =
+    planDynamicItems(bundle, state, guide, ctx)
 
   const rawSituationalCandidates = evaluateSituationalAugments(
     bundle,
@@ -98,6 +99,7 @@ export function computeLocalTacticalAdvice(
     recommendedShoe,
     immediateNextItem,
     fountainShopping,
+    fountainRationale,
     champSelectBrief: buildChampSelectBrief(bundle, guide, ctx, state),
     dynamicBuildPlan,
     situationalCandidates,

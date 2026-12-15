@@ -95,10 +95,19 @@ export interface ChampSelectBrief {
   modeModifierNotice?: string
 }
 
+export type AllyTeamGapKind = 'frontline' | 'engage' | 'ad' | 'ap' | 'waveclear-range'
+
 export interface TeamSwapCallout {
-  kind: 'frontline' | 'damage-balance' | 'power-upgrade' | 'balanced'
+  kind: 'frontline' | 'damage-balance' | 'power-upgrade' | 'balanced' | 'waveclear-range'
   headline: string
   candidateHeroIds: string[]
+  gapKind?: AllyTeamGapKind
+}
+
+export interface FountainRationale {
+  kind: 'counter' | 'augment'
+  text: string
+  detail?: string
 }
 
 export interface StatAnvilEntry {
@@ -199,6 +208,7 @@ export interface DynamicBuildStep {
 }
 
 export interface TacticalAdvice {
+  fountainRationale?: FountainRationale | null
   dataScopeNotice?: string
   route: BuildRouteDecision
   shopping: ShoppingAvailability

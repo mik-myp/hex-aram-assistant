@@ -31,6 +31,7 @@
     "audit:deps": "pnpm audit --registry=https://registry.npmjs.org --audit-level=low",
     "check": "pnpm check:arch && pnpm check:rules && pnpm typecheck && pnpm test",
     "check:win": "node scripts/verify-windows-precommit.mjs",
+    "eval:replay": "node --experimental-strip-types scripts/eval-perception-replay.mjs",
     "dist:win": "electron-vite build && electron-builder --win --publish never"
   },
   "dependencies": {

@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "id": "02-reroll-fast-click-guard",
+  "events": [
+    {
+      "type": "offer",
+      "atMs": 1000,
+      "candidateIds": [
+        "1048",
+        "1097",
+        "1404"
+      ]
+    },
+    {
+      "type": "refresh",
+      "atMs": 1100,
+      "candidateIds": [
+        "1048",
+        "1097",
+        "1404"
+      ],
+      "slotIndex": 0,
+      "oldAugmentId": "1048"
+    },
+    {
+      "type": "click",
+      "atMs": 1150,
+      "augmentId": "1048"
+    },
+    {
+      "type": "missing",
+      "atMs": 1300
+    },
+    {
+      "type": "miss",
+      "atMs": 1400,
+      "expectRetained": false
+    },
+    {
+      "type": "state",
+      "atMs": 1500,
+      "expectPickedAugmentIds": [],
+      "expectPendingConfirmation": true
+    }
+  ],
+  "expected": {
+    "pickedAugmentIds": [],
+    "pendingConfirmation": true
+  }
+}

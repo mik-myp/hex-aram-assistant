@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "id": "03-stat-delta-6s-hit",
+  "events": [
+    {
+      "type": "state",
+      "atMs": 0,
+      "patch": {
+        "liveStats": {
+          "observedAt": 0,
+          "stats": {
+            "critChance": 0,
+            "attackRange": 600
+          },
+          "summonerSpells": [],
+          "lastCombatEventAt": null,
+          "gameTime": 0
+        }
+      }
+    },
+    {
+      "type": "offer",
+      "atMs": 1000,
+      "candidateIds": [
+        "1048",
+        "1097",
+        "1404"
+      ]
+    },
+    {
+      "type": "pre-dismiss",
+      "atMs": 1100
+    },
+    {
+      "type": "missing",
+      "atMs": 1900
+    },
+    {
+      "type": "miss",
+      "atMs": 2000,
+      "expectRetained": false
+    },
+    {
+      "type": "state",
+      "atMs": 4500,
+      "expectPickedAugmentIds": [
+        "1048"
+      ],
+      "expectPendingConfirmation": false,
+      "patch": {
+        "liveStats": {
+          "observedAt": 0,
+          "stats": {
+            "critChance": 0.25,
+            "attackRange": 600
+          },
+          "summonerSpells": [],
+          "lastCombatEventAt": null,
+          "gameTime": 0
+        }
+      }
+    }
+  ],
+  "expected": {
+    "pickedAugmentIds": [
+      "1048"
+    ],
+    "pendingConfirmation": false,
+    "exactDeltaId": "1048"
+  }
+}

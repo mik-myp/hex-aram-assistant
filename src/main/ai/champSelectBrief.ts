@@ -4,6 +4,7 @@ import { defaultBuildStyle, ROUTE_LABELS } from './buildProfiles'
 import { effectiveBuildPathStyle, isDerivedBuildPath } from './heroItemPool'
 import { itemFitsStyle } from '../data/boundItemSelection'
 import { adviseTeamSwap } from './teamSwapAdvisor'
+import { analyzeAllyTeamGaps } from './allyTeamGapAnalyzer'
 
 function orderedSkills(value: string | undefined): string | undefined {
   if (!value) return undefined
@@ -51,10 +52,17 @@ export function buildChampSelectBrief(
   const modifierSourceVerified = bundle.extensionSources?.some(source =>
     (source.version === bundle.meta.patch || source.version.startsWith(`${bundle.meta.patch}.`)) &&
     /mode modifier|balance modifier|ARAM balance/i.test(source.scope))
-  const warning = ctx.threatRadar.allyDamageWarning ??
-    (ctx.allyTankCount === 0 ? '我方偏脆，缺少前排' : undefined)
+  const teamCallout = state?.connectionMode === 'lcu-champ-select' ? adviseTeamSwap(bundle, state) : undefined
+  const gaps = analyzeAllyTeamGaps(bundle, state?.allyHeroIds ?? ctx.team.allies.map(ally => ally.heroId),
+    { allyPlayers: state?.allyPlayers })
+  const warning = teamCallout ? undefined : gaps.primaryGap === 'frontline' ? '我方偏脆，缺少前排'
+    : gaps.primaryGap === 'engage' ? '我方有前排但缺少开团'
+      : gaps.primaryGap === 'ad' ? '我方偏法伤，补充物理输出'
+        : gaps.primaryGap === 'ap' ? '我方偏物理，补充法术输出'
+          : gaps.primaryGap === 'waveclear-range' ? '我方缺少手长清线能力'
+            : ctx.threatRadar.allyDamageWarning ?? undefined
   return {
-    ...(state?.connectionMode === 'lcu-champ-select' ? { teamCallout: adviseTeamSwap(bundle, state) } : {}),
+    ...(state?.connectionMode === 'lcu-champ-select' ? { teamCallout } : {}),
     heroId: hero.id,
     heroName: hero.name,
     heroTier: hero.tier,

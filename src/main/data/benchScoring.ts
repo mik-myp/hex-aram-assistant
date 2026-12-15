@@ -5,6 +5,7 @@ import type {
   UserPreferences
 } from '@shared/types'
 import { defaultBuildStyle, ROUTE_LABELS } from '../ai/buildProfiles'
+import { analyzeAllyTeamGaps, evaluateBenchHeroGapFit } from '../ai/allyTeamGapAnalyzer'
 
 const MAYHEM_DIVIDEND_HERO_IDS = new Set([
   '10', // Kayle
@@ -46,11 +47,7 @@ export function computeBenchSuggestions(
     .map((id) => bundle.heroes[id])
     .filter((h): h is HeroMeta => Boolean(h))
 
-  const otherApCount = otherAllies.filter((h) => h.damageType === 'AP').length
-  const otherAdCount = otherAllies.filter((h) => h.damageType === 'AD').length
-  const otherTankCount = otherAllies.filter((h) => h.roles.includes('tank')).length
-  const otherMarksmanCount = otherAllies.filter((h) => h.roles.includes('marksman')).length
-  const myHeroIsSoleTank = Boolean(myHero?.roles.includes('tank') && otherTankCount === 0 && otherAllies.length >= 3)
+  const teamReport = analyzeAllyTeamGaps(bundle, allyHeroIds)
 
   return benchHeroIds
     .map((id, benchIndex) => {
@@ -76,28 +73,14 @@ export function computeBenchSuggestions(
       }
 
 
-      let compBonus = 0
-      if (otherTankCount === 0 && h.roles.includes('tank')) {
-        reasons.push('换后补前排')
-        if (shortTag === h.tier) shortTag = '补关键前排'
-        compBonus += 0.022
-      } else if (myHeroIsSoleTank && !h.roles.includes('tank') && !h.roles.includes('fighter')) {
-        reasons.push('换后无前排')
-        compBonus -= 0.014
-      }
-
-      if (otherApCount >= 3 && h.damageType === 'AD') {
-        reasons.push('缺AD补物理')
-        if (shortTag === h.tier) shortTag = '补关键AD'
-        compBonus += 0.02
-      } else if (otherAdCount >= 3 && h.damageType === 'AP') {
-        reasons.push('菜刀补法伤')
-        if (shortTag === h.tier) shortTag = '补关键AP'
-        compBonus += 0.02
-      } else if (otherAllies.length >= 3 && otherMarksmanCount === 0 && h.roles.includes('marksman')) {
-        reasons.push('补持续DPS')
-        if (shortTag === h.tier) shortTag = '补后期输出'
-        compBonus += 0.012
+      const gapFit = evaluateBenchHeroGapFit(bundle, h, teamReport, otherAllies, myHero)
+      reasons.push(...gapFit.reasons)
+      const compBonus = gapFit.compBonus
+      if (!isFavorite && !isMayhemBonusHero && gapFit.matchedGap) {
+        shortTag = gapFit.matchedGap === 'frontline' ? '补前排'
+          : gapFit.matchedGap === 'engage' ? '补开团'
+            : gapFit.matchedGap === 'ad' ? '补关键AD'
+              : gapFit.matchedGap === 'ap' ? '补关键AP' : '补手长清线'
       }
 
       if (reasons.length === 0) {
@@ -121,6 +104,7 @@ export function computeBenchSuggestions(
         score: Number(score.toFixed(4)),
         shortTag,
         reason: reasons.join(' · '),
+        ...(gapFit.matchedGap ? { matchedGap: gapFit.matchedGap } : {}),
         primaryStyleLabel: ROUTE_LABELS[primaryStyle]
       }
     })

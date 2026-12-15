@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "id": "01-normal-click-pick",
+  "events": [
+    {
+      "type": "offer",
+      "atMs": 1000,
+      "candidateIds": [
+        "1097",
+        "1404",
+        "1007"
+      ]
+    },
+    {
+      "type": "pre-dismiss",
+      "atMs": 2000
+    },
+    {
+      "type": "click",
+      "atMs": 2100,
+      "augmentId": "1097"
+    },
+    {
+      "type": "missing",
+      "atMs": 2300
+    },
+    {
+      "type": "miss",
+      "atMs": 2400,
+      "expectRetained": false
+    },
+    {
+      "type": "state",
+      "atMs": 2500,
+      "expectPickedAugmentIds": [
+        "1097"
+      ],
+      "expectPendingConfirmation": false
+    }
+  ],
+  "expected": {
+    "pickedAugmentIds": [
+      "1097"
+    ],
+    "pendingConfirmation": false
+  }
+}

@@ -6,6 +6,7 @@ import type { AugmentMeta } from '@shared/types'
 import { matchWordsAdaptiveColumns, type ParsedOcrPass } from './ocrColumnMatcher'
 import { ensureTesseractLangData } from './tesseractLangData'
 export { ensureTesseractLangData } from './tesseractLangData'
+export { computeSignatureDiff, hasVisualFrameChanged, computeBgraVisualSignature } from '@shared/visualSignature'
 
 const OCR_IDLE_RELEASE_MS = 18_000
 
@@ -90,63 +91,6 @@ export function computeStripVisualSignature(stripImg: NativeImage): {
     sig[i] = v
     if (v < minL) minL = v
     if (v > maxL) maxL = v
-  }
-  return { sig, contrastSpan: maxL - minL }
-}
-
-export function computeSignatureDiff(a: Uint8Array | null, b: Uint8Array): number {
-  if (!a || a.length !== b.length || a.length === 0) return 255
-  let sum = 0
-  for (let i = 0; i < a.length; i++) {
-    sum += Math.abs(a[i] - b[i])
-  }
-  return sum / a.length
-}
-
-/**
- * Local-peak + mean frame change gate (ref: aramhex `fp_changed`):
- * When a player rerolls only 1 out of 3/4 cards, the whole-strip mean barely moves (~2-3),
- * so checking max cell delta (>24) guarantees single-card rerolls are never missed!
- */
-export function hasVisualFrameChanged(a: Uint8Array | null, b: Uint8Array): boolean {
-  if (!a || a.length !== b.length || a.length === 0) return true
-  let sum = 0
-  let maxDiff = 0
-  for (let i = 0; i < a.length; i++) {
-    const d = Math.abs(a[i] - b[i])
-    sum += d
-    if (d > maxDiff) maxDiff = d
-  }
-  return maxDiff > 24 || sum / a.length > 3.5
-}
-
-/**
- * Direct BGRA buffer visual signature (<0.15ms, zero NativeImage allocation).
- */
-export function computeBgraVisualSignature(
-  bgra: Uint8Array,
-  imgW: number,
-  imgH: number
-): { sig: Uint8Array; contrastSpan: number } {
-  const gw = 24
-  const gh = 6
-  const sig = new Uint8Array(gw * gh)
-  let minL = 255
-  let maxL = 0
-  const stepX = imgW / gw
-  const stepY = imgH / gh
-
-  for (let gy = 0; gy < gh; gy++) {
-    const py = Math.min(imgH - 1, Math.floor((gy + 0.5) * stepY))
-    const rowOff = py * imgW
-    for (let gx = 0; gx < gw; gx++) {
-      const px = Math.min(imgW - 1, Math.floor((gx + 0.5) * stepX))
-      const i = (rowOff + px) * 4
-      const v = Math.round((bgra[i] * 114 + bgra[i + 1] * 587 + bgra[i + 2] * 299) / 1000)
-      sig[gy * gw + gx] = v
-      if (v < minL) minL = v
-      if (v > maxL) maxL = v
-    }
   }
   return { sig, contrastSpan: maxL - minL }
 }

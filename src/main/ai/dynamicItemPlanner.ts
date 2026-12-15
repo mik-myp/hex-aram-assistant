@@ -10,6 +10,7 @@ import { buildLegalItemPool, hasConfidentHeroItem, isDerivedBuildPath, selectPri
 import { CLOSE_COMBAT_RANGED_IDS } from './teamCompAnalyzer'
 import { scoreDynamicItemPool } from './dynamicItemScorer'
 import { computeEffectiveItemCost, planFountainSubItems } from './subItemPlanner'
+import { computeFountainRationale } from './fountainRationale'
 const BOOT_IDS = new Set(['3020', '3111', '3047', '3158', '3006', '3009', '3008'])
 export function planDynamicItems(bundle: SeedBundle, state: GameLiveState, guide: HeroDetailGuide | null, ctx: GlobalMatchContext) {
   const { myHero, threatRadar, route } = ctx
@@ -284,6 +285,8 @@ export function planDynamicItems(bundle: SeedBundle, state: GameLiveState, guide
   const fountainShopping = shoppingTarget
     ? planFountainSubItems(bundle, shoppingTarget.itemId, state.currentItemIds, gold, antiHealTransition)
     : undefined
+  const fountainRationale = computeFountainRationale(bundle, state, ctx, dynamicBuildPlan, scored,
+    requirements.required, antiHealTransition)
 
   if (counterItemIds.length === 0 && immediateNextItem) {
     counterItemIds.push({
@@ -292,5 +295,5 @@ export function planDynamicItems(bundle: SeedBundle, state: GameLiveState, guide
     })
   }
 
-  return { recommendedShoe, dynamicBuildPlan, immediateNextItem, fountainShopping, counterItemIds }
+  return { recommendedShoe, dynamicBuildPlan, immediateNextItem, fountainShopping, fountainRationale, counterItemIds }
 }

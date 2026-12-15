@@ -1,0 +1,177 @@
+{
+  "schemaVersion": 1,
+  "id": "05-delayed-spell-and-melee-settle",
+  "events": [
+    {
+      "type": "offer",
+      "atMs": 1000,
+      "candidateIds": [
+        "1134",
+        "1097",
+        "1404"
+      ]
+    },
+    {
+      "type": "missing",
+      "atMs": 1900
+    },
+    {
+      "type": "miss",
+      "atMs": 2000,
+      "expectRetained": false
+    },
+    {
+      "type": "visibility",
+      "atMs": 10000,
+      "action": "sync",
+      "expectVisible": false
+    },
+    {
+      "type": "state",
+      "atMs": 15000,
+      "expectPickedAugmentIds": [],
+      "expectPendingConfirmation": true,
+      "patch": {
+        "liveStats": {
+          "observedAt": 0,
+          "stats": {
+            "attackRange": 150
+          },
+          "summonerSpells": [],
+          "lastCombatEventAt": null,
+          "gameTime": 0
+        }
+      }
+    },
+    {
+      "type": "state",
+      "atMs": 16500,
+      "expectPickedAugmentIds": [],
+      "expectPendingConfirmation": true,
+      "patch": {
+        "liveStats": {
+          "observedAt": 0,
+          "stats": {
+            "attackRange": 150
+          },
+          "summonerSpells": [],
+          "lastCombatEventAt": null,
+          "gameTime": 0
+        }
+      }
+    },
+    {
+      "type": "state",
+      "atMs": 18000,
+      "expectPickedAugmentIds": [
+        "1134"
+      ],
+      "expectPendingConfirmation": false,
+      "patch": {
+        "liveStats": {
+          "observedAt": 0,
+          "stats": {
+            "attackRange": 150
+          },
+          "summonerSpells": [],
+          "lastCombatEventAt": null,
+          "gameTime": 0
+        }
+      }
+    },
+    {
+      "type": "state",
+      "atMs": 19000,
+      "expectPickedAugmentIds": [
+        "1134"
+      ],
+      "expectPendingConfirmation": false,
+      "patch": {
+        "isDead": true
+      }
+    },
+    {
+      "type": "visibility",
+      "atMs": 19000,
+      "action": "sync",
+      "expectVisible": false
+    },
+    {
+      "type": "new_match",
+      "atMs": 20000,
+      "expectPickedAugmentIds": [],
+      "expectPendingConfirmation": false
+    },
+    {
+      "type": "offer",
+      "atMs": 21000,
+      "candidateIds": [
+        "1310",
+        "1097",
+        "1404"
+      ]
+    },
+    {
+      "type": "missing",
+      "atMs": 21900
+    },
+    {
+      "type": "miss",
+      "atMs": 22000,
+      "expectRetained": false
+    },
+    {
+      "type": "visibility",
+      "atMs": 30000,
+      "action": "sync",
+      "expectVisible": false
+    },
+    {
+      "type": "state",
+      "atMs": 35000,
+      "expectPickedAugmentIds": [
+        "1310"
+      ],
+      "expectPendingConfirmation": false,
+      "patch": {
+        "liveStats": {
+          "observedAt": 0,
+          "stats": {},
+          "summonerSpells": [
+            "Deceive"
+          ],
+          "lastCombatEventAt": null,
+          "gameTime": 0
+        }
+      }
+    },
+    {
+      "type": "state",
+      "atMs": 36000,
+      "expectPickedAugmentIds": [
+        "1310"
+      ],
+      "expectPendingConfirmation": false,
+      "patch": {
+        "isDead": true
+      }
+    },
+    {
+      "type": "visibility",
+      "atMs": 36000,
+      "action": "sync",
+      "expectVisible": false
+    }
+  ],
+  "expected": {
+    "pickedAugmentIds": [
+      "1310"
+    ],
+    "recordedAugmentIds": [
+      "1134",
+      "1310"
+    ],
+    "pendingConfirmation": false,
+    "longCycleId": "1134"
+  }
+}

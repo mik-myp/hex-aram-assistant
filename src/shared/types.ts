@@ -5,6 +5,7 @@ import type { PickedAugmentRecord, PendingAugmentConfirmation, LivePickSignals }
 export type { PickedAugmentRecord, PendingAugmentConfirmation, PickedAugmentSource, LivePickSignals, LiveChampionStats } from './liveAugmentTypes'
 import type { AugmentSelectionState, BoundItemRecommendation, BoundItemRow } from './buildTypes'
 import type { GameModeSupport } from './gameMode'
+import type { AllyTeamGapKind } from './tacticalTypes'
 export type { GameModeSupport } from './gameMode'
 export type { AugmentSelectionState, BoundItemRecommendation, BoundItemRow, BuildRouteDecision,
   EffectiveBuildStyle, ShoppingAvailability } from './buildTypes'
@@ -224,6 +225,7 @@ export interface BenchSuggestion {
   score: number
   shortTag: string
   reason: string
+  matchedGap?: AllyTeamGapKind
   primaryStyleLabel?: string
 }
 
@@ -315,6 +317,8 @@ export type {
   SituationalAugmentEval,
   SubItemBuyOption,
   TacticalAdvice,
+  FountainRationale,
+  AllyTeamGapKind,
   StatAnvilEntry,
   TeamSwapCallout,
   ThreatRadar

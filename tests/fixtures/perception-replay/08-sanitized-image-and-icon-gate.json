@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "id": "08-sanitized-image-and-icon-gate",
+  "events": [
+    {
+      "type": "image",
+      "atMs": 0,
+      "fixture": "ocr-hello-world.png",
+      "expectedMatchedIds": [],
+      "expectedLowContrast": false
+    },
+    {
+      "type": "image",
+      "atMs": 1,
+      "syntheticAugmentIds": [
+        "1048",
+        "1097",
+        "1404"
+      ],
+      "expectedMatchedIds": [
+        "1048",
+        "1097",
+        "1404"
+      ],
+      "expectedLowContrast": false
+    },
+    {
+      "type": "image",
+      "atMs": 2,
+      "syntheticAugmentIds": [
+        "1048",
+        "1097"
+      ],
+      "flat": true,
+      "expectedMatchedIds": [],
+      "expectedLowContrast": true
+    }
+  ],
+  "expected": {
+    "pickedAugmentIds": [],
+    "pendingConfirmation": false
+  }
+}

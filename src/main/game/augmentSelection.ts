@@ -2,18 +2,18 @@ import { augmentMilestone, getAugmentSelection } from '@shared/augmentSelection'
 import type { AugmentSelectionState, CardSlotAnchor, GameLiveState, SeedBundle } from '@shared/types'
 
 let offerSequence = 0
-export function unobservedSelection(level: number): AugmentSelectionState {
+export function unobservedSelection(level: number, now?: number, sequence?: number): AugmentSelectionState {
   return { phase: 'unobserved', milestone: augmentMilestone(level),
-    offerId: `offer-${Date.now()}-${++offerSequence}`, candidateIds: [] }
+    offerId: `offer-${now ?? Date.now()}-${sequence ?? ++offerSequence}`, candidateIds: [] }
 }
 
 export function observeAugmentOffer(
-  state: GameLiveState, candidateIds: string[], cardSlots: CardSlotAnchor[]
+  state: GameLiveState, candidateIds: string[], cardSlots: CardSlotAnchor[], timing?: { now: number; sequence: number }
 ): GameLiveState {
   const previous = getAugmentSelection(state)
   const sameOffer = previous.phase !== 'confirmed' &&
     previous.candidateIds.join(',') === candidateIds.join(',')
-  const selection = sameOffer ? previous : unobservedSelection(state.currentLevel)
+  const selection = sameOffer ? previous : unobservedSelection(state.currentLevel, timing?.now, timing?.sequence)
   return { ...state, candidateAugmentIds: candidateIds, cardSlots,
     pendingAugmentConfirmation: sameOffer ? state.pendingAugmentConfirmation : undefined,
     augmentSelection: { ...selection, phase: 'offered', candidateIds: [...candidateIds] } }

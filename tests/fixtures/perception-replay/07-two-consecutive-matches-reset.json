@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 1,
+  "id": "07-two-consecutive-matches-reset",
+  "events": [
+    {
+      "type": "offer",
+      "atMs": 1000,
+      "candidateIds": [
+        "1097",
+        "1404",
+        "1007"
+      ]
+    },
+    {
+      "type": "click",
+      "atMs": 2100,
+      "augmentId": "1097"
+    },
+    {
+      "type": "missing",
+      "atMs": 2300
+    },
+    {
+      "type": "miss",
+      "atMs": 2400,
+      "expectRetained": false
+    },
+    {
+      "type": "state",
+      "atMs": 2500,
+      "expectPickedAugmentIds": [
+        "1097"
+      ],
+      "expectPendingConfirmation": false
+    },
+    {
+      "type": "new_match",
+      "atMs": 3000,
+      "expectPickedAugmentIds": [],
+      "expectPendingConfirmation": false
+    },
+    {
+      "type": "visibility",
+      "atMs": 3000,
+      "action": "sync",
+      "expectVisible": false
+    },
+    {
+      "type": "offer",
+      "atMs": 4000,
+      "candidateIds": [
+        "1097",
+        "1404",
+        "1007"
+      ]
+    },
+    {
+      "type": "click",
+      "atMs": 5100,
+      "augmentId": "1404"
+    },
+    {
+      "type": "missing",
+      "atMs": 5300
+    },
+    {
+      "type": "miss",
+      "atMs": 5400,
+      "expectRetained": false
+    },
+    {
+      "type": "state",
+      "atMs": 5500,
+      "expectPickedAugmentIds": [
+        "1404"
+      ],
+      "expectPendingConfirmation": false
+    }
+  ],
+  "expected": {
+    "pickedAugmentIds": [
+      "1404"
+    ],
+    "recordedAugmentIds": [
+      "1097",
+      "1404"
+    ],
+    "pendingConfirmation": false
+  }
+}

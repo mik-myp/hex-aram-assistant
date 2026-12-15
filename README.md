@@ -88,6 +88,8 @@ pnpm install                    # 安装锁定依赖并激活 .githooks/pre-comm
 pnpm fetch-seed                 # 刷新国服种子、图标指纹与服务端装备目录
 pnpm dev                        # 启动开发环境
 pnpm check:win                  # 架构门禁 → 双端 TS → Win32 模拟全量测试 → 生产构建
+pnpm eval:replay                # 离线回放脱敏选卡与 HUD 图像种子用例
+pnpm eval:replay --json         # 输出可供自动化采集的回放指标
 pnpm --dir server/cn-stats test # 独立国服统计服务端测试
 node server/cn-stats/scripts/build.mjs
 node scripts/sync-cn-stats-item-catalog.mjs --check

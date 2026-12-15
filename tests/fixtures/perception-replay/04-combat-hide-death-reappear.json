@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "id": "04-combat-hide-death-reappear",
+  "events": [
+    {
+      "type": "offer",
+      "atMs": 1000,
+      "candidateIds": [
+        "1097",
+        "1404",
+        "1007"
+      ]
+    },
+    {
+      "type": "missing",
+      "atMs": 1900
+    },
+    {
+      "type": "miss",
+      "atMs": 2000,
+      "expectRetained": false
+    },
+    {
+      "type": "visibility",
+      "atMs": 9999,
+      "action": "sync",
+      "expectVisible": true
+    },
+    {
+      "type": "visibility",
+      "atMs": 10000,
+      "action": "sync",
+      "expectVisible": false
+    },
+    {
+      "type": "state",
+      "atMs": 11000,
+      "expectPickedAugmentIds": [],
+      "expectPendingConfirmation": true,
+      "patch": {
+        "isDead": true
+      }
+    },
+    {
+      "type": "visibility",
+      "atMs": 11000,
+      "action": "sync",
+      "expectVisible": true
+    },
+    {
+      "type": "state",
+      "atMs": 14000,
+      "expectPickedAugmentIds": [],
+      "expectPendingConfirmation": true,
+      "patch": {
+        "isDead": false
+      }
+    },
+    {
+      "type": "visibility",
+      "atMs": 21999,
+      "action": "sync",
+      "expectVisible": true
+    },
+    {
+      "type": "visibility",
+      "atMs": 22000,
+      "action": "sync",
+      "expectVisible": false
+    }
+  ],
+  "expected": {
+    "pickedAugmentIds": [],
+    "pendingConfirmation": true
+  }
+}

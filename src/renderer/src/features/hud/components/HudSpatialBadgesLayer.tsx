@@ -94,7 +94,7 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
               offsetX,
               offsetY
             )
-            const isHot = sug.isFavorite || sug.deltaVsCurrent >= 0.02 || sug.tier === 'T0'
+            const isHot = sug.isFavorite || Boolean(sug.matchedGap) || sug.deltaVsCurrent >= 0.02 || sug.tier === 'T0'
             const scaledSlotUi = slot.uiScale * userHudScale
             const tagFontPx = Math.max(9.5, Math.round(11 * scaledSlotUi))
             const wrFontPx = Math.max(10.5, Math.round(12 * scaledSlotUi))
