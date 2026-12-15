@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { it } from 'node:test'
-import { MIN_LATEST_MATCHES, selectActivePatch } from '../src/aggregator.ts'
+import { CATALOG_PATCH, MIN_LATEST_MATCHES, selectActivePatch } from '../src/aggregator.ts'
 import { loadConfig } from '../src/config.ts'
 import { ingest } from '../src/db.ts'
 import { createCnStatsServer } from '../src/server.ts'
@@ -53,7 +53,7 @@ it('keeps 136 old / 4 new matches stable across all public contracts, then switc
     const head = await get('stats/index.json', { method: 'HEAD', headers: { 'Accept-Encoding': 'identity' } })
     assert.equal(head.headers.get('etag'), indexResponse.headers.get('etag')); assert.equal(await head.text(), '')
     assert.deepEqual(await (await get('health')).json(), { ok: true, schemaVersion: 1, patch: '16.23', matchesCount: 136,
-      activePatch: '16.23', latestPatch: '16.24', catalogPatch: '16.23', totalMatchesCount: 140,
+      activePatch: '16.23', latestPatch: '16.24', catalogPatch: CATALOG_PATCH, totalMatchesCount: 140,
       patches: [{ patch: '16.24', matchesCount: 4 }, { patch: '16.23', matchesCount: 136 }] })
     for (const name of ['latest.json', 'summary.json']) assert.equal((await (await get(`stats/${name}`)).json()).patch, '16.23')
     assert.equal((await (await get('stats/16.24/cn-overlay.json')).json()).matchesCount, 4)

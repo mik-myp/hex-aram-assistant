@@ -6,7 +6,7 @@ import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
-import { aggregate } from '../src/aggregator.ts'
+import { aggregate, CATALOG_PATCH } from '../src/aggregator.ts'
 import { ingest, latestPatches, openDatabase } from '../src/db.ts'
 import { RateLimiter } from '../src/rateLimiter.ts'
 import { createCnStatsServer } from '../src/server.ts'
@@ -72,13 +72,13 @@ describe('isolated CN stats HTTP, SQLite, quotas and aggregation', () => {
     })
   }
   it('rejects leading zeros and forged future patches before ingestion, leaving the real pool intact after aggregation', async () => {
-    for (let i = 0; i < 30; i++) ingest(service.db, fixture(i), randomUUID())
+    for (let i = 0; i < 30; i++) ingest(service.db, fixture(i, CATALOG_PATCH), randomUUID())
     for (const patch of ['26.06', '00.1', '99.1', '99.2', '99.3', '50.1']) {
       assert.equal((await post(fixture(0, patch))).status, 400, patch)
     }
     await service.runAggregation()
     const summary = await (await getStats('summary.json')).json()
-    assert.equal(summary.patch, '16.23')
+    assert.equal(summary.patch, CATALOG_PATCH)
     assert.equal(summary.matchesCount, 30)
     assert.equal(service.db.prepare('SELECT count(*) n FROM matches').get()?.n, 30)
   })
@@ -119,13 +119,14 @@ describe('isolated CN stats HTTP, SQLite, quotas and aggregation', () => {
     assert.equal(ingest(service.db, fixture(41), clientId, Date.now() + 86_400_000), 'inserted')
   })
   it('CN-P1-1 keeps equipment statistics across a catalog patch mismatch and warns only once', async () => {
-    for (let i = 0; i < 6; i++) ingest(service.db, fixture(i, '16.24'), clientId)
+    const mismatchPatch = '16.25'
+    for (let i = 0; i < 6; i++) ingest(service.db, fixture(i, mismatchPatch), clientId)
     const warn = mock.method(console, 'warn', () => {})
     try {
       for (let run = 0; run < 2; run++) {
         await service.runAggregation()
-        const overlay = JSON.parse(await readFile(join(directory, 'stats/16.24/cn-overlay.json'), 'utf8'))
-        assert.equal(overlay.patch, '16.24')
+        const overlay = JSON.parse(await readFile(join(directory, `stats/${mismatchPatch}/cn-overlay.json`), 'utf8'))
+        assert.equal(overlay.patch, mismatchPatch)
         assert.deepEqual(overlay.heroBoots['22'], [['3006', 6, 6]])
         assert(overlay.heroItems['22'].some((row: string[]) => row[0] === '3031'))
         assert(overlay.coreBuilds['22'].some((row: { items: string[]; games: number }) =>
