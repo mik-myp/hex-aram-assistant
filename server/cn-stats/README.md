@@ -42,7 +42,7 @@ pnpm manifest:release
 # 可选：pnpm manifest:release --dir release --version 1.0.0 --published-at 2026-12-07T00:00:00.000Z
 ```
 
-该命令读取当前包版本与对应更新说明，缺少任一 EXE 或版本不符时退出非零。先把清单中的两份 EXE 上传到下载目录，核对大小、SHA-256 与 GitHub Release 最终文件一致，再将清单上传为同目录临时文件并用 rename 原子替换 `latest.json`。不要在生成清单后继续签名或重打包；不要覆盖带旧版本号的 EXE。`latest.json` 与 electron-builder 的 `latest.yml` 是不同协议，不能互相替代。签名流程和核销表见 [v1.0.0 发版清单](../../docs/release-checklist-v1.0.0.md)。
+该命令读取当前包版本与对应更新说明，缺少任一 EXE 或版本不符时退出非零。先把清单中的两份 EXE 上传到下载目录，核对大小、SHA-256 与 GitHub Release 最终文件一致，再将清单上传为同目录临时文件并用 rename 原子替换 `latest.json`。不要在生成清单后继续签名或重打包；不要覆盖带旧版本号的 EXE。`latest.json` 与 electron-builder 的 `latest.yml` 是不同协议，不能互相替代。发布门禁见 [开发与发布规范](../../CONTRIBUTING.md)。
 
 部署后检查 `/`、两份静态资源、`/downloads/latest.json`、两份 EXE 的响应头与 `/api/v1/stats/summary.json`；确认不存在的 EXE 返回 404，且错误响应不带长期缓存。未产生聚合时摘要返回 404 属正常冷启动状态。Caddy 可先运行 `docker compose run --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile`；Nginx 用 `nginx -t` 验证后 reload。外层 CDN、负载均衡和系统日志采集也必须关闭请求访问记录；HTTPS 签发/更新仍需保持可用。
 

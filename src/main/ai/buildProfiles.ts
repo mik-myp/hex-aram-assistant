@@ -2,7 +2,7 @@ import { effectiveBuildPathStyle, isDerivedBuildPath, rankHeroStyleItems } from 
 import type { EffectiveBuildStyle, HeroMeta, SeedBundle } from '@shared/types'
 import { itemFitsStyle } from '../data/boundItemSelection'
 
-/** Mechanism profiles, not measured build win rates. See docs/research/playstyle-implementation-2026-11-30.md. */
+/** Mechanism profiles, not measured build win rates. */
 export const AP_ALTERNATIVE_HERO_IDS = new Set(['12', '54', '32', '31', '57', '111'])
 const HYBRID_CARRY_IDS = new Set(['22', '110', '81', '145', '10'])
 export const AD_CASTER_HERO_IDS = new Set(['22', '110', '81', '126'])

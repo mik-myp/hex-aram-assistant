@@ -11,7 +11,7 @@
 
 从**选人 30 秒**、**选卡 3 秒**、**泉水 10 秒**到**赛后复盘分享**，HexBuddy 通过全透明鼠标穿透的原位空间 HUD，把替补席换人建议、三/四选一皇冠行动指令、五维动态出装、满装属性铁砧排序直接贴在游戏卡面旁；主窗口提供高密度静态攻略词典与纯本地 200 局复盘台。全程本机运行，零外部 AI 账号依赖。
 
-> 当前稳定版为 **`v1.0.0` 正式里程碑**：整合零依赖原生 C++/WinRT 识卡、全量 16 维海克斯机制索引、五维动态出装、满装属性铁砧排序、开黑一句话换人指令、200 局本地复盘台与天胡战绩分享卡；所有 Windows 构建与安装升级门禁已全绿通过，实机验收记录与后续演进详见 [路线图](./docs/ROADMAP.md) 与 [v1.0.0 发布核销清单](./docs/release-checklist-v1.0.0.md)。
+> 当前稳定版为 **`v1.0.0` 正式里程碑**：整合零依赖原生 C++/WinRT 识卡、全量 16 维海克斯机制索引、五维动态出装、满装属性铁砧排序、开黑一句话换人指令、200 局本地复盘台与天胡战绩分享卡；所有 Windows 构建与安装升级门禁已全绿通过，功能演进与版本变更详见 [CHANGELOG.md](./CHANGELOG.md)。
 
 ---
 
@@ -119,4 +119,3 @@ pnpm manifest:release           # 对最终安装包生成 release/latest.json �
 - **源代码协议**：基于 [MIT License](./LICENSE) 开源。
 - **统计数据署名**：国服海克斯大乱斗基础统计数据源自 [czgreat/aramhex-data](https://github.com/czgreat/aramhex-data)，遵循 [**CC BY-NC 4.0（署名-非商业性使用 4.0 国际）**](https://creativecommons.org/licenses/by-nc/4.0/deed.zh-hans) 协议。本项目完全免费开源，严禁用于任何商业售卖或收费引流。
 - **游戏资产版权**：英雄、装备、海克斯中文描述与图标源自腾讯官方公开图鉴接口与 CommunityDragon，版权归 Riot Games 所有。本项目与 Riot Games / 腾讯无任何隶属、授权或背书关系。
-- **路线图与设计归档**：五阶段演进路线与各阶段规格书归档于 [docs/ROADMAP.md](./docs/ROADMAP.md) 与 [docs/specs/](./docs/specs/)。
