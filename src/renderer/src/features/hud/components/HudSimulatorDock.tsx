@@ -1,4 +1,4 @@
-import React, { useRef } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { ImagePlus, Monitor, RotateCcw, Ruler, Trash2, Users } from 'lucide-react'
 import { clamp, SIMULATOR_RESOLUTION_PRESETS } from '@shared/layoutGeometry'
 import type { GameLiveState, HeroMeta } from '@shared/types'
@@ -17,6 +17,9 @@ export const HudSimulatorDock: React.FC<{
   customScreenshot: CustomScreenshotState | null
   setCustomScreenshot: React.Dispatch<React.SetStateAction<CustomScreenshotState | null>>
   setOcrBusy: (v: boolean) => void
+  hudScale: number
+  showSlotRefresh: boolean
+  setShowSlotRefresh: React.Dispatch<React.SetStateAction<boolean>>
   offsetX: number
   offsetY: number
   enterInteractive: () => void
@@ -33,13 +36,31 @@ export const HudSimulatorDock: React.FC<{
   customScreenshot,
   setCustomScreenshot,
   setOcrBusy,
+  hudScale,
+  showSlotRefresh,
+  setShowSlotRefresh,
   offsetX,
   offsetY,
   enterInteractive,
   leaveInteractive
 }) => {
+  const [advancedOpen, setAdvancedOpen] = useState(false)
+  const [saveError, setSaveError] = useState('')
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const uploadSeqRef = useRef(0)
+  useEffect(() => () => { uploadSeqRef.current++ }, [])
+  const controlClass = 'shrink-0 px-2 py-1 rounded-full text-[11px] bg-white/8 hover:bg-white/15 text-[#F0E6D2] cursor-pointer disabled:opacity-40'
+  const saveScale = (delta: number): void => {
+    const next = Number(clamp(hudScale + delta, 0.8, 1.3).toFixed(2))
+    setSaveError('')
+    void window.hexbuddy.savePrefs({ hudScale: next }).catch(() => setSaveError('HUD 大小保存失败，请重试'))
+  }
+  const clearScreenshot = (): void => {
+    uploadSeqRef.current++
+    setOcrBusy(false)
+    setCustomScreenshot(null)
+    setShowWireframe(true)
+  }
 
   const handleToggleFullBenchTest = (): void => {
     const isFull = gameState.benchHeroIds.length >= 8
@@ -82,6 +103,7 @@ export const HudSimulatorDock: React.FC<{
         if (seq !== uploadSeqRef.current) return
         const w = img.naturalWidth || 1920
         const h = img.naturalHeight || 1080
+        setShowWireframe(false)
         setCustomScreenshot({
           url: dataUrl,
           width: w,
@@ -119,178 +141,73 @@ export const HudSimulatorDock: React.FC<{
     e.target.value = ''
   }
 
-  return (
-    <div
-      data-hud-interactive="1"
-      onMouseEnter={enterInteractive}
-      onMouseLeave={leaveInteractive}
-      className="pointer-events-auto fixed bottom-2.5 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-2xl bg-[#09111F]/96 border border-[#C8AA6E]/50 shadow-2xl flex flex-col gap-1.5 max-w-[96vw]"
-    >
-      <div className="flex items-center justify-between gap-2 flex-wrap">
-        <div className="flex items-center gap-1.5">
-          <span className="text-[11px] text-[#E2C992] font-bold">原位校准台：</span>
-          {(
-            [
-              { key: 'champ-select', label: '① 选人替补席 (10槽)' },
-              { key: 'level-7-pick', label: '② 局内三选一 + 刷新' },
-              { key: 'fountain-buy', label: '③ 阵亡逛商店出装' }
-            ] as const
-          ).map((sc) => (
-            <button
-              key={sc.key}
-              onClick={() => window.hexbuddy.setSimulator(sc.key)}
-              className={`px-2.5 py-1 rounded-full text-[11px] cursor-pointer transition ${
-                gameState.simulatorScene === sc.key
-                  ? 'bg-[#C8AA6E] text-[#070B12] font-bold'
-                  : 'bg-white/8 text-[#C8C1B2] hover:text-white'
-              }`}
-            >
-              {sc.label}
-            </button>
-          ))}
-
-          {isChampSelect && (
-            <button
-              onClick={handleToggleFullBenchTest}
-              className="px-2.5 py-1 rounded-full text-[11px] bg-[#0AC8B9]/20 hover:bg-[#0AC8B9]/30 text-[#5CF2E5] border border-[#0AC8B9]/45 flex items-center gap-1 cursor-pointer"
-            >
-              <Users className="w-3 h-3" />
-              <span>{gameState.benchHeroIds.length >= 8 ? '切回 4 人常规替补' : '塞满 10 格替补测试'}</span>
-            </button>
-          )}
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <button
-            onClick={() => setShowWireframe((v) => !v)}
-            className={`px-2.5 py-1 rounded-full text-[11px] border flex items-center gap-1 cursor-pointer ${
-              showWireframe
-                ? 'bg-[#0AC8B9]/20 border-[#0AC8B9]/50 text-[#5CF2E5]'
-                : 'bg-white/5 border-white/15 text-[#94A3B8]'
-            }`}
-          >
-            <Ruler className="w-3 h-3" />
-            <span>标准游戏坐标线: {showWireframe ? '开' : '关'}</span>
-          </button>
-
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/*"
-            onChange={handleUploadScreenshot}
-            className="hidden"
-          />
-          <button
-            onClick={() => fileInputRef.current?.click()}
-            className="px-2.5 py-1 rounded-full text-[11px] bg-[#16253B] hover:bg-[#1E324F] text-[#F0E6D2] border border-[#C8AA6E]/40 flex items-center gap-1 cursor-pointer"
-          >
-            <ImagePlus className="w-3 h-3 text-[#E2C992]" />
-            <span>导入真实游戏截图叠底校验</span>
-          </button>
-
-          {customScreenshot && (
-            <button
-              onClick={() => setCustomScreenshot(null)}
-              title={customScreenshot.ocrSummary || customScreenshot.name}
-              className="px-2 py-1 rounded-full text-[11px] bg-amber-500/20 text-amber-200 border border-amber-400/40 flex items-center gap-1 cursor-pointer"
-            >
-              <Trash2 className="w-3 h-3" />
-              <span>清除截图 ({customScreenshot.width}×{customScreenshot.height})</span>
-            </button>
-          )}
-
-          <button
-            onClick={() => {
-              leaveInteractive()
-              window.hexbuddy.setSimulator('off')
-              window.hexbuddy.toggleMiniOverlay(false)
-            }}
-            className="px-2.5 py-1 rounded-full bg-rose-500/20 hover:bg-rose-500/35 text-rose-200 border border-rose-400/40 text-[11px] cursor-pointer"
-          >
-            退出演练
-          </button>
-        </div>
+  return <div data-hud-interactive="1" onMouseEnter={enterInteractive} onMouseLeave={leaveInteractive}
+    className="pointer-events-auto fixed bottom-2.5 left-1/2 -translate-x-1/2 z-50 px-3 py-2 rounded-2xl bg-[#09111F]/96 border border-[#C8AA6E]/50 shadow-2xl flex flex-col gap-2 max-w-[96vw]">
+    <div className="flex items-center gap-2 whitespace-nowrap overflow-x-auto">
+      <strong className="text-[11px] text-[#E2C992] shrink-0">HUD 位置校准</strong>
+      <div className="flex items-center gap-1 shrink-0">
+        {([
+          { key: 'champ-select', label: '选人替补席' },
+          { key: 'level-7-pick', label: '局内三选一' },
+          { key: 'fountain-buy', label: '阵亡泉水出装' }
+        ] as const).map(scene => <button key={scene.key} type="button"
+          onClick={() => { void window.hexbuddy.setSimulator(scene.key) }}
+          className={controlClass + (gameState.simulatorScene === scene.key ? ' bg-[#C8AA6E] text-[#070B12] font-bold' : '')}>
+          {scene.label}
+        </button>)}
       </div>
-
-      <div className="flex items-center justify-between gap-2 flex-wrap pt-1 border-t border-white/10">
-        <div className="flex items-center gap-1 flex-wrap">
-          <Monitor className="w-3.5 h-3.5 text-[#C8AA6E] mr-0.5" />
-          <span className="text-[10px] text-[#94A3B8] mr-1">分辨率/比例测试:</span>
-          <button
-            onClick={() => {
-              setCustomScreenshot(null)
-              setSimPresetId('native')
-            }}
-            className={`px-2 py-0.5 rounded text-[10px] cursor-pointer ${
-              !customScreenshot && simPresetId === 'native'
-                ? 'bg-[#0AC8B9] text-[#070B12] font-bold'
-                : 'bg-white/8 text-[#94A3B8] hover:text-white'
-            }`}
-          >
-            铺满当前屏 ({hostSize.w}×{hostSize.h})
-          </button>
-          {SIMULATOR_RESOLUTION_PRESETS.map((pr) => {
-            const active = !customScreenshot && simPresetId === pr.id
-            return (
-              <button
-                key={pr.id}
-                onClick={() => {
-                  setCustomScreenshot(null)
-                  setSimPresetId(pr.id)
-                }}
-                title={pr.label}
-                className={`px-2 py-0.5 rounded text-[10px] cursor-pointer transition ${
-                  active
-                    ? 'bg-[#0AC8B9] text-[#070B12] font-bold'
-                    : 'bg-white/8 text-[#C8C1B2] hover:text-white'
-                }`}
-              >
-                {pr.shortLabel}
-              </button>
-            )
-          })}
-        </div>
-
-        <div className="flex items-center gap-1 text-[10px] text-[#94A3B8]">
-          <span>
-            微调({offsetX >= 0 ? `+${offsetX}` : offsetX}%, {offsetY >= 0 ? `+${offsetY}` : offsetY}%):
-          </span>
-          <button
-            onClick={() => handleNudgeOffset(-0.5, 0)}
-            className="px-1.5 py-0.5 rounded bg-white/8 hover:bg-white/15 text-[#F0E6D2] cursor-pointer"
-          >
-            ←
-          </button>
-          <button
-            onClick={() => handleNudgeOffset(0.5, 0)}
-            className="px-1.5 py-0.5 rounded bg-white/8 hover:bg-white/15 text-[#F0E6D2] cursor-pointer"
-          >
-            →
-          </button>
-          <button
-            onClick={() => handleNudgeOffset(0, -0.5)}
-            className="px-1.5 py-0.5 rounded bg-white/8 hover:bg-white/15 text-[#F0E6D2] cursor-pointer"
-          >
-            ↑
-          </button>
-          <button
-            onClick={() => handleNudgeOffset(0, 0.5)}
-            className="px-1.5 py-0.5 rounded bg-white/8 hover:bg-white/15 text-[#F0E6D2] cursor-pointer"
-          >
-            ↓
-          </button>
-          {(offsetX !== 0 || offsetY !== 0) && (
-            <button
-              onClick={() => handleNudgeOffset(0, 0, true)}
-              title="重置偏移"
-              className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 flex items-center gap-0.5 cursor-pointer"
-            >
-              <RotateCcw className="w-2.5 h-2.5" />
-              <span>归零</span>
-            </button>
-          )}
-        </div>
+      <div className="flex items-center gap-0.5 shrink-0 border-l border-white/15 pl-2">
+        {([
+          { label: '←', title: '向左微调', dx: -0.5, dy: 0 },
+          { label: '→', title: '向右微调', dx: 0.5, dy: 0 },
+          { label: '↑', title: '向上微调', dx: 0, dy: -0.5 },
+          { label: '↓', title: '向下微调', dx: 0, dy: 0.5 }
+        ]).map(direction => <button key={direction.label} type="button" aria-label={direction.title}
+          className={controlClass} onClick={() => handleNudgeOffset(direction.dx, direction.dy)}>{direction.label}</button>)}
+        <span className="text-[10px] text-[#94A3B8] px-1">{offsetX}%, {offsetY}%</span>
+        <button type="button" className={controlClass} onClick={() => handleNudgeOffset(0, 0, true)}>
+          <RotateCcw className="inline w-3 h-3 mr-0.5" />归零
+        </button>
       </div>
+      <div className="flex items-center gap-1 shrink-0 border-l border-white/15 pl-2" aria-label="HUD 大小">
+        <button type="button" aria-label="缩小 HUD" className={controlClass} disabled={hudScale <= 0.8} onClick={() => saveScale(-0.05)}>-</button>
+        <span className="text-[11px] text-[#E2C992] tabular-nums">{Math.round(hudScale * 100)}%</span>
+        <button type="button" aria-label="放大 HUD" className={controlClass} disabled={hudScale >= 1.3} onClick={() => saveScale(0.05)}>+</button>
+      </div>
+      <input ref={fileInputRef} type="file" accept="image/*" onChange={handleUploadScreenshot} className="hidden" />
+      {customScreenshot ? <button type="button" onClick={clearScreenshot} className={controlClass}
+        title={customScreenshot.ocrSummary || customScreenshot.name}>
+        <Trash2 className="inline w-3 h-3 mr-1" />清除截图 ({customScreenshot.width}×{customScreenshot.height})
+      </button> : <button type="button" onClick={() => fileInputRef.current?.click()} className={controlClass}>
+        <ImagePlus className="inline w-3 h-3 mr-1" />导入游戏截图校准
+      </button>}
+      <button type="button" aria-expanded={advancedOpen} className={controlClass} onClick={() => setAdvancedOpen(value => !value)}>高级调试</button>
+      <button type="button" className={controlClass + ' bg-[#0AC8B9]/20 text-[#5CF2E5]'} onClick={() => {
+        leaveInteractive()
+        void window.hexbuddy.setSimulator('off')
+        void window.hexbuddy.toggleMiniOverlay(false)
+      }}>完成校准</button>
     </div>
-  )
+    {advancedOpen && <div className="flex flex-wrap items-center gap-2 border-t border-white/10 pt-2">
+      {isChampSelect && <button type="button" className={controlClass} onClick={handleToggleFullBenchTest}>
+        <Users className="inline w-3 h-3 mr-1" />10 槽满替补压测：{gameState.benchHeroIds.length >= 8 ? '开' : '关'}
+      </button>}
+      <button type="button" className={controlClass} onClick={() => setShowWireframe(value => !value)}>
+        <Ruler className="inline w-3 h-3 mr-1" />参考坐标线框: {showWireframe ? '开' : '关'}
+      </button>
+      <button type="button" className={controlClass} onClick={() => setShowSlotRefresh(value => !value)}>
+        单槽刷新测试按钮: {showSlotRefresh ? '开' : '关'}
+      </button>
+      <div className="flex flex-wrap items-center gap-1 text-[10px] text-[#94A3B8]">
+        <Monitor className="w-3 h-3" /><span>分辨率模拟预设</span>
+        <button type="button" className={controlClass} onClick={() => { clearScreenshot(); setSimPresetId('native') }}>
+          当前屏幕 ({hostSize.w}×{hostSize.h})
+        </button>
+        {SIMULATOR_RESOLUTION_PRESETS.map(preset => <button key={preset.id} type="button" title={preset.label}
+          className={controlClass + (!customScreenshot && simPresetId === preset.id ? ' text-[#5CF2E5]' : '')}
+          onClick={() => { clearScreenshot(); setSimPresetId(preset.id) }}>{preset.shortLabel}</button>)}
+      </div>
+    </div>}
+    {saveError && <p role="alert" className="text-[11px] text-rose-200">{saveError}</p>}
+  </div>
 }

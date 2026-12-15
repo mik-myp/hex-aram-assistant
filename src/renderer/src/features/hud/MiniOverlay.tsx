@@ -17,6 +17,7 @@ import { hasActiveAugmentOffer, shouldShowShoppingDrawer } from './hudPresentati
 
 export const MiniOverlay: React.FC = () => {
   const session = useHudSession()
+  const [showSlotRefresh, setShowSlotRefresh] = useState(false)
   const [showWireframe, setShowWireframe] = useState<boolean>(true)
   const [customScreenshot, setCustomScreenshot] = useState<CustomScreenshotState | null>(null)
 
@@ -164,6 +165,7 @@ export const MiniOverlay: React.FC = () => {
             isChampSelect={isChampSelect}
             hasThreePick={hasThreePick}
             showWireframe={showWireframe}
+            showSlotRefresh={showSlotRefresh}
             customScreenshot={customScreenshot}
             clientEffective={clientEffective}
             cardBoxes={cardBoxes}
@@ -235,6 +237,9 @@ export const MiniOverlay: React.FC = () => {
           hostSize={hostSize}
           simPresetId={session.simPresetId}
           setSimPresetId={session.setSimPresetId}
+          showSlotRefresh={showSlotRefresh}
+          setShowSlotRefresh={setShowSlotRefresh}
+          hudScale={userHudScale}
           showWireframe={showWireframe}
           setShowWireframe={setShowWireframe}
           customScreenshot={customScreenshot}

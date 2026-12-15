@@ -283,7 +283,8 @@ export function broadcastCatalogUpdated(): void {
         meta: bundle.meta,
         heroes: bundle.heroes,
         augments: bundle.augments,
-        items: bundle.items
+        items: bundle.items,
+        itemRecipes: bundle.itemRecipes ?? {}
       })
     } catch {
       // ignore transient teardown race

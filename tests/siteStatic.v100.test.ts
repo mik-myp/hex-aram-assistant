@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from 'node:fs'
+import { lstatSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import { describe, expect, it, vi } from 'vitest'
@@ -7,7 +7,7 @@ const directory = join(import.meta.dirname, '..', 'site')
 const html = readFileSync(join(directory, 'index.html'), 'utf8')
 const script = readFileSync(join(directory, 'app.js'), 'utf8')
 const css = readFileSync(join(directory, 'styles.css'), 'utf8')
-const github = 'https://github.com/mik-myp/hex-aram-assistant/releases/latest'
+const unavailableDownload = '#release-status'
 const sha256 = 'ab'.repeat(32)
 const manifest = () => ({ schemaVersion: 1, version: '0.9.4', tag: 'v0.9.4', publishedAt: null,
   assets: ['Setup', 'Portable'].map(kind => ({ name: `HexBuddy-${kind}-0.9.4.exe`, size: 1024, sha256 })) })
@@ -58,10 +58,14 @@ describe('standalone site security and contract rendering', () => {
     expect(html).toContain('预览脱敏 JSON')
     expect(html).toContain('一键关闭')
     expect(html).toContain('清理重置')
-    for (const field of ['账号', '昵称', 'QQ', 'PUUID', '原始对局 ID']) expect(html).toContain(field)
+    for (const field of ['账号', '昵称', 'QQ', 'Riot ID', 'PUUID', 'Account ID', '原始对局 ID', '精确时间', '聊天记录']) expect(html).toContain(field)
+    expect(html).toContain('新安装与旧版配置升级均会一次性开启')
+    expect(html).toContain('手动关闭会持续保留')
+    expect(html).toContain('关闭贡献仍可只读使用聚合数据')
+    expect(html).toContain('不保留访客访问日志')
   })
-  it('contains only the four standalone files and local resource dependencies', () => {
-    expect(readdirSync(directory).sort()).toEqual(['README.md', 'app.js', 'index.html', 'styles.css'])
+  it('contains only the standalone files, screenshots and local resource dependencies', () => {
+    expect(readdirSync(directory).sort()).toEqual(['README.md', 'app.js', 'index.html', 'screenshots', 'styles.css'])
     expect([...html.matchAll(/<(?:script|link)\b[^>]*(?:src|href)="([^"]+)"/g)].map(match => match[1]))
       .toEqual(['/styles.css', '/app.js'])
     expect(html).not.toMatch(/\bon\w+\s*=|<iframe\b/i)
@@ -72,7 +76,32 @@ describe('standalone site security and contract rendering', () => {
     expect(script).not.toMatch(/\.\s*(?:innerHTML|outerHTML)\b|insertAdjacentHTML|document\.write\s*\(|\beval\s*\(/)
     expect(script).toContain('textContent')
     expect(html).toContain("connect-src 'self'")
+    expect(html).toContain("img-src 'self' data:")
     expect(html).toContain('noscript')
+  })
+  it('ships real PNG screenshots with existing local image paths and no retired theater', () => {
+    const screenshots = join(directory, 'screenshots')
+    expect(readdirSync(screenshots).sort()).toEqual(['hud-3pick.png', 'hud-bench.png', 'hud-fountain.png'])
+    for (const name of readdirSync(screenshots)) {
+      expect(name).toMatch(/\.png$/)
+      const file = join(screenshots, name)
+      expect(lstatSync(file).isFile()).toBe(true)
+      expect(lstatSync(file).isSymbolicLink()).toBe(false)
+      expect([...readFileSync(file).subarray(0, 8)]).toEqual([137, 80, 78, 71, 13, 10, 26, 10])
+    }
+    const images = [...html.matchAll(/<img\b[^>]*\bsrc="([^"]+)"/g)]
+    expect(images.length).toBeGreaterThanOrEqual(3)
+    for (const [, source] of images) {
+      expect(source).toMatch(/^\/screenshots\/[a-z0-9-]+\.png$/)
+      expect(lstatSync(join(directory, source.slice(1))).isFile()).toBe(true)
+    }
+    for (const [, target] of html.matchAll(/\b(?:href|src)="([^"]+)"/g)) {
+      expect(target).toMatch(/^(?:#|\/(?!\/))/)
+    }
+    for (const entry of readdirSync(directory)) expect(lstatSync(join(directory, entry)).isSymbolicLink()).toBe(false)
+    expect(html).toContain('三大黄金时刻')
+    expect(html).not.toMatch(/战绩本|复盘台|分享卡|心愿卡|tab-(?:pick|champ|fountain|recap)/)
+    expect(css).not.toMatch(/\.(?:stage|scene|aug|bench|champ-brief|fountain|recap)-/)
   })
   it('renders complete same-origin downloads, SHA-256 and aggregate progress', async () => {
     const view = render(async url => Response.json(url.includes('downloads') ? manifest() : summary()))
@@ -89,16 +118,17 @@ describe('standalone site security and contract rendering', () => {
     for (const [, options] of view.fetch.mock.calls) expect(options).toMatchObject({ method: 'GET', credentials: 'omit', redirect: 'error' })
     expect(view.timeout.mock.calls).toEqual([[8000], [8000], [8000]])
   })
-  it.each(['404', 'network', 'invalid-json'])('preserves GitHub fallback and unavailable counts on %s', async failure => {
+  it.each(['404', 'network', 'invalid-json'])('keeps unavailable downloads on the same page and clears counts on %s', async failure => {
     const view = render(async () => {
       if (failure === 'network') throw new TypeError('network unavailable')
       return failure === '404' ? new Response(null, { status: 404 }) : new Response('{invalid')
     })
     await view.settled()
-    expect(view.node('setup-link').href).toBe(github)
-    expect(view.node('portable-link').href).toBe(github)
+    expect(view.node('setup-link').href).toBe(unavailableDownload)
+    expect(view.node('portable-link').href).toBe(unavailableDownload)
     expect(view.node('setup-checksum').hidden).toBe(true)
-    expect(view.node('release-status').textContent).toContain('GitHub Releases')
+    expect(view.node('release-status').textContent).toContain('镜像清单暂不可用')
+    expect(view.node('release-status').textContent).toContain('刷新页面')
     expect(view.node('stat-matches').textContent).toBe('—')
     expect(view.node('stats-status').textContent).toBe('聚合服务连接中 / 可离线使用内置种子')
   })
@@ -116,7 +146,7 @@ describe('standalone site security and contract rendering', () => {
       { ...good, assets: [{ ...good.assets[0], sha256: injected }, good.assets[1]] }]) {
       const view = render(async url => Response.json(url.includes('downloads') ? raw : { ...summary(), playerSamples: 301, patch: injected }))
       await view.settled()
-      expect(view.node('setup-link').href).toBe(github)
+      expect(view.node('setup-link').href).toBe(unavailableDownload)
       expect(view.node('stat-patch').textContent).toBe('—')
       expect(view.node('setup-sha').textContent).toBe('')
     }
@@ -132,7 +162,7 @@ describe('standalone site security and contract rendering', () => {
   it.each(['header', 'stream'])('rejects oversized %s payloads before rendering', async kind => {
     const view = render(async () => new Response(' '.repeat(65537), { headers: kind === 'header' ? { 'content-length': '65537' } : {} }))
     await view.settled()
-    expect(view.node('setup-link').href).toBe(github)
+    expect(view.node('setup-link').href).toBe(unavailableDownload)
     expect(view.node('stat-matches').textContent).toBe('—')
   })
   it('locks manual refresh, then clears stale counts when a later snapshot fails', async () => {

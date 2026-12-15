@@ -159,7 +159,8 @@ export function registerSystemAndPrefsIpc(): void {
       meta,
       heroes: b.heroes,
       augments: b.augments,
-      items: b.items
+      items: b.items,
+      itemRecipes: b.itemRecipes ?? {}
     }
   })
 

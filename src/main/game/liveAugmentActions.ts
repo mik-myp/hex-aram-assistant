@@ -48,6 +48,6 @@ export function removeLiveAugmentPick(id: string): GameLiveState {
 export function skipLiveAugmentConfirmation(offerId: string): GameLiveState {
   const state = assertLive()
   if (state.pendingAugmentConfirmation?.offerId !== offerId) throw new Error('候选已刷新')
-  runtime.pickTracker = createPickTracker()
+  runtime.pickTracker = { ...runtime.pickTracker, offerId: '', candidateIds: [], click: undefined, dismissedAt: 0 }
   return publish({ ...state, pendingAugmentConfirmation: undefined })
 }

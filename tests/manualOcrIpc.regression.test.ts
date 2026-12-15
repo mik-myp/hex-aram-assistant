@@ -81,7 +81,7 @@ describe('scene-specific simulator admission', () => {
     mocks.runtime.latestLcu = { inChampSelect: true, myHeroId: '22', allyHeroIds: [], benchHeroIds: [] }
     const previous = mocks.runtime.gameState
     expect(() => mocks.handlers.get('game:set-simulator')!(undefined, scene))
-      .toThrow('当前已进入选人界面，无需开启演练，请点击「开关原位 HUD」查看真实选人贴标')
+      .toThrow('当前已进入选人界面，无需开启 HUD 位置校准，请点击「开关原位 HUD」查看真实选人贴标')
     expect(mocks.runtime.gameState).toBe(previous)
     expect(mocks.runtime.simulatorActive).toBe(false)
     expect(mocks.broadcast).not.toHaveBeenCalled()
@@ -89,7 +89,7 @@ describe('scene-specific simulator admission', () => {
   it('explains that simulation is unavailable during a live match', () => {
     mocks.runtime.latestLive = { inGame: true } as typeof mocks.runtime.latestLive
     expect(() => mocks.handlers.get('game:set-simulator')!(undefined, 'level-7-pick'))
-      .toThrow('当前已在实时对局中，演练仅在对局外可用')
+      .toThrow('当前已在实时对局中，HUD 位置校准仅在对局外可用')
     expect(mocks.runtime.simulatorActive).toBe(false)
   })
 })

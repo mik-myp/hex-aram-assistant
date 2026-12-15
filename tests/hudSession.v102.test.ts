@@ -47,6 +47,7 @@ afterEach(() => {
   for (const dispose of cleanup.splice(0)) dispose()
   vi.useRealTimers()
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
 })
 
 describe('HUD recommendation and confirmation failures', () => {
@@ -93,5 +94,27 @@ describe('HUD recommendation and confirmation failures', () => {
     await pending
     expect(setStateCalls()).toHaveLength(callCount)
     expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+
+describe('native HUD calibration defaults and development-only hooks', () => {
+  it('starts at the real ultra-wide screen size and native resolution', () => {
+    Object.assign(window, { innerWidth: 3440, innerHeight: 1440 })
+    const session = mountSession()
+    expect(session.simPresetId).toBe('native')
+    expect(session.hostSize).toEqual({ w: 3440, h: 1440 })
+  })
+  it.each([true, false])('exposes the preset debug hook only for DEV=%s', development => {
+    vi.stubEnv('DEV', development)
+    mountSession()
+    const debugWindow = window as Window & { __setHexSimPreset?: (id: string) => void }
+    expect(typeof debugWindow.__setHexSimPreset).toBe(development ? 'function' : 'undefined')
+    if (development) {
+      debugWindow.__setHexSimPreset?.('native')
+      expect(setStateCalls()).toContainEqual(['native'])
+    }
+    for (const dispose of cleanup.splice(0)) dispose()
+    expect(debugWindow.__setHexSimPreset).toBeUndefined()
   })
 })

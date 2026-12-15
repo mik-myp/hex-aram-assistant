@@ -7,7 +7,7 @@ import { confirmAugmentChoice, dismissAugmentOffer, observeAugmentOffer, unobser
 import { makeDefaultCardSlots } from './mockSimulator'
 
 export function pickSimulatorAugment(augmentId: string, offerId: string): GameLiveState {
-  if (!runtime.simulatorActive) throw new Error('仅可在演练中选择模拟海克斯')
+  if (!runtime.simulatorActive) throw new Error('仅可在位置校准台中选择模拟海克斯')
   if (getAugmentSelection(runtime.gameState).offerId !== offerId) throw new Error('候选已刷新，请选择当前卡片')
   if (!getAugmentSelection(runtime.gameState).candidateIds.includes(augmentId)) throw new Error('请选择当前模拟卡片')
   const selection = getAugmentSelection(runtime.gameState)
@@ -37,7 +37,7 @@ export function updateSimulatorState(payload: {
   pickedAugmentIds?: string[]; candidateAugmentIds?: string[]
   myHeroId?: string | null; benchHeroIds?: string[]
 }): GameLiveState {
-  if (!runtime.simulatorActive) throw new Error('仅可修改演练状态')
+  if (!runtime.simulatorActive) throw new Error('仅可修改位置校准台状态')
   const bundle = syncService.getBundle()
   const unique = (ids: string[], catalog: object, limit: number): string[] => {
     if (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string' || !Object.hasOwn(catalog, id))) {

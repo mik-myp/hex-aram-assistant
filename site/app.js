@@ -1,7 +1,6 @@
 /* Standalone site: no imports, storage, cookies, analytics or external requests. */
 (() => {
   'use strict'
-  const githubLatest = 'https://github.com/mik-myp/hex-aram-assistant/releases/latest'
   const element = id => document.getElementById(id)
   const text = (id, value) => { element(id).textContent = String(value) }
   const record = value => value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -57,8 +56,11 @@
   async function loadDownloads() {
     const manifest = parseManifest(await readJson('/downloads/latest.json', 64 * 1024))
     if (!manifest) {
-      for (const kind of ['setup', 'portable']) element(`${kind}-link`).href = githubLatest
-      text('release-status', '镜像清单暂不可用，请从 GitHub Releases 下载最新版本。')
+      for (const kind of ['setup', 'portable']) {
+        element(`${kind}-link`).href = '#release-status'
+        text(`${kind}-link`, kind === 'setup' ? '安装版暂不可用' : '便携版暂不可用')
+      }
+      text('release-status', '镜像清单暂不可用，请稍后刷新页面重试。')
       return
     }
     for (const asset of manifest.assets) {

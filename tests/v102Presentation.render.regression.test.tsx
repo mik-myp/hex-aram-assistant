@@ -11,7 +11,8 @@ vi.mock('react', async original => {
   return { ...react, useState: vi.fn(react.useState) }
 })
 import { MiniOverlay } from '../src/renderer/src/features/hud/MiniOverlay'
-import { OnboardingBanner } from '../src/renderer/src/components/OnboardingBanner'
+import { CnStatsPrivacySection } from '../src/renderer/src/features/settings/sections/CnStatsPrivacySection'
+import { DEFAULT_USER_PREFERENCES } from '../src/shared/configSchema'
 import { SimulatorBar } from '../src/renderer/src/components/SimulatorBar'
 import { ipcErrorMessage } from '../src/renderer/src/lib/ipcError'
 
@@ -38,17 +39,18 @@ describe('unknown connected mode HUD admission', () => {
 
 describe('first-run contribution transparency', () => {
   it.each([true, false])('discloses the current contribution choice and offers settings navigation (%s)', enabled => {
-    const html = renderToStaticMarkup(<OnboardingBanner enableCnStatsContribution={enabled}
-      onOpenCnStats={() => {}} onStartSimDemo={() => {}} onDismiss={() => {}} />)
+    const html = renderToStaticMarkup(<CnStatsPrivacySection prefs={{ ...DEFAULT_USER_PREFERENCES,
+      enableCnStatsContribution: enabled }} onPatchPref={async () => true} onNotify={() => {}} />)
     if (enabled) {
-      expect(html).toContain('默认开启纯匿名海斗统计')
-      expect(html).toContain('零账号/昵称/QQ/PUUID/原始对局 ID')
-      expect(html).toContain('前往关闭/查看')
+      expect(html).toContain('默认开启纯匿名对局统计')
+      for (const field of ['昵称', 'QQ', 'PUUID', 'Account ID', '原始对局 ID']) expect(html).toContain(field)
     } else {
       expect(html).toContain('已关闭匿名对局贡献')
       expect(html).not.toContain('默认开启')
-      expect(html).toContain('前往查看')
     }
+    expect(html).toContain('id="cn-stats-privacy"')
+    expect(html).toContain('关闭贡献并清理本地记录')
+    expect(html).toContain('预览最近一条脱敏 JSON')
   })
 })
 
@@ -60,7 +62,7 @@ describe('simulator menu real-session guidance', () => {
       commandShortcut="Ctrl+K" updateState={null} mainView="heroes" onChangeMainView={() => {}}
       onOpenCommandPalette={() => {}} onSelectSimScene={() => {}} onToggleHud={() => {}}
       onJumpToUpdateSection={() => {}} />)
-    expect(html).toContain('① 预览：选人替补席头像贴标')
+    expect(html).toContain('① 校准：选人替补席贴标')
     if (connectionMode === 'disconnected') expect(html).not.toContain('已检测到真实')
     else expect(html).toContain(`已检测到真实${connectionMode === 'lcu-champ-select' ? '选人' : '对局'}，请直接点击右侧「开关原位 HUD」`)
   })
@@ -68,7 +70,7 @@ describe('simulator menu real-session guidance', () => {
 
 describe('IPC error presentation', () => {
   it('preserves scene-specific errors while removing Electron transport details', () => {
-    const message = '当前已进入选人界面，无需开启演练，请点击「开关原位 HUD」查看真实选人贴标'
+    const message = '当前已进入选人界面，无需开启HUD 位置校准，请点击「开关原位 HUD」查看真实选人贴标'
     expect(ipcErrorMessage(new Error(`Error invoking remote method 'game:set-simulator': Error: ${message}`), 'fallback')).toBe(message)
     expect(ipcErrorMessage(`Error invoking remote method 'game:set-simulator': ${message}`, 'fallback')).toBe(message)
     expect(ipcErrorMessage(new Error(message), 'fallback')).toBe(message)
@@ -76,7 +78,7 @@ describe('IPC error presentation', () => {
   it('bounds messages and falls back on empty or untrusted error shapes', () => {
     expect(ipcErrorMessage('x'.repeat(300), 'fallback')).toHaveLength(180)
     for (const value of [null, {}, { message: 'untrusted' }, new Error('  '), '']) {
-      expect(ipcErrorMessage(value, '无法开启演练，请稍后重试')).toBe('无法开启演练，请稍后重试')
+      expect(ipcErrorMessage(value, '无法开启HUD 位置校准，请稍后重试')).toBe('无法开启HUD 位置校准，请稍后重试')
     }
   })
 })

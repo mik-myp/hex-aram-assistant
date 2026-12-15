@@ -1,3 +1,4 @@
+import type { ItemRecipe } from '@shared/seedExtensions'
 import React, { useState } from 'react'
 import { RefreshCw, Trash2 } from 'lucide-react'
 import type {
@@ -41,6 +42,7 @@ interface StrategyDataSectionProps {
       heroes: Record<string, HeroMeta>
       augments: Record<string, AugmentMeta>
       items: Record<string, ItemMeta>
+      itemRecipes?: Record<string, ItemRecipe>
     }
   ) => void
   onNotify: (msg: string) => void
@@ -144,7 +146,8 @@ export const StrategyDataSection: React.FC<StrategyDataSectionProps> = ({
                   meta: res.meta,
                   heroes: res.heroes,
                   augments: res.augments,
-                  items: res.items
+                  items: res.items,
+                  itemRecipes: res.itemRecipes
                 })
                 onNotify(res.message)
               } catch {

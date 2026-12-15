@@ -4,7 +4,6 @@ import { TierRadar } from './components/TierRadar'
 import { AugmentDex } from './components/AugmentDex'
 import { HeroGuide } from './components/HeroGuide'
 import { CommandPalette } from './components/CommandPalette'
-import { OnboardingBanner } from './components/OnboardingBanner'
 import { MiniOverlay } from './features/hud/MiniOverlay'
 import { SettingsCenter } from './features/settings/SettingsCenter'
 import { useWorkspaceBootstrap } from './hooks/useWorkspaceBootstrap'
@@ -23,7 +22,6 @@ const MainWorkspace: React.FC = () => {
   const ws = useWorkspaceBootstrap()
   const [mainView, setMainView] = useState<MainViewTab>('heroes')
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId>('general')
-  const [focusCnStats, setFocusCnStats] = useState(false)
   const [dexFocus, setDexFocus] = useState<{ id: string; seq: number } | null>(null)
   const [commandOpen, setCommandOpen] = useState(false)
   const jumpToAugment = (aid: string): void => {
@@ -51,8 +49,8 @@ const MainWorkspace: React.FC = () => {
     scene: 'off' | 'champ-select' | 'level-7-pick' | 'fountain-buy'
   ): void => {
     window.hexbuddy.setSimulator(scene).then(() => {
-      if (scene !== 'off') ws.showNotice('已开启演练，点击「出装」查看简要建议与可选路线')
-    }).catch((error: unknown) => ws.showNotice(ipcErrorMessage(error, '无法开启演练，请稍后重试')))
+      if (scene !== 'off') ws.showNotice('已开启 HUD 位置校准，点击「出装」查看简要建议与可选路线')
+    }).catch((error: unknown) => ws.showNotice(ipcErrorMessage(error, '无法开启 HUD 位置校准，请稍后重试')))
   }
 
   if (!ws.meta || !ws.gameState || !ws.settings || !ws.prefs) {
@@ -101,18 +99,6 @@ const MainWorkspace: React.FC = () => {
         }}
       />
 
-      {!ws.prefs.onboardingDismissed && (
-        <OnboardingBanner
-          onStartSimDemo={() => handleLaunchSimDemo('level-7-pick')}
-          enableCnStatsContribution={ws.prefs.enableCnStatsContribution !== false}
-          onOpenCnStats={() => { setFocusCnStats(true); setSettingsSection('data'); setMainView('settings') }}
-          onDismiss={async () => {
-            const updated = await window.hexbuddy.savePrefs({ onboardingDismissed: true })
-            ws.setPrefs(updated)
-          }}
-        />
-      )}
-
       {ws.toast && (
         <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 px-4 py-1.5 rounded-full bg-[#142338] border border-accent/50 text-xs text-foreground shadow-xl">
           {ws.toast}
@@ -128,8 +114,7 @@ const MainWorkspace: React.FC = () => {
           updateState={ws.updateState}
           syncing={ws.syncing}
           activeSection={settingsSection}
-          focusCnStats={focusCnStats}
-          onSelectSection={section => { setSettingsSection(section); setFocusCnStats(false) }}
+          onSelectSection={setSettingsSection}
           onSyncNow={ws.handleSyncNow}
           onUpdatePrefs={updatePrefs}
           onUpdateSettings={async (nextSettings) => {
@@ -192,6 +177,8 @@ const MainWorkspace: React.FC = () => {
         onOpenChange={setCommandOpen}
         heroes={ws.heroes}
         augments={ws.augments}
+        items={ws.items}
+        itemRecipes={ws.itemRecipes}
         onSelectHero={(hid) => {
           ws.setSelectedHeroId(hid)
           setMainView('heroes')

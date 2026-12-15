@@ -166,7 +166,7 @@ export const SimulatorBar: React.FC<SimulatorBarProps> = ({
               onClick={() => setShowDemoMenu((v) => !v)}
             >
               <FlaskConical data-icon="inline-start" />
-              <span>原位 HUD 演练</span>
+              <span>HUD 位置校准</span>
             </Button>
 
             {showDemoMenu && (
@@ -181,10 +181,10 @@ export const SimulatorBar: React.FC<SimulatorBarProps> = ({
                 )}
                 {(
                   [
-                    { key: 'champ-select', label: '① 预览：选人替补席头像贴标' },
-                    { key: 'level-7-pick', label: '② 预览：局内三选一卡片贴标' },
-                    { key: 'fountain-buy', label: '③ 预览：阵亡泉水动态出装' },
-                    { key: 'off', label: '关闭演练（恢复真实监听）' }
+                    { key: 'champ-select', label: '① 校准：选人替补席贴标' },
+                    { key: 'level-7-pick', label: '② 校准：局内三选一贴标' },
+                    { key: 'fountain-buy', label: '③ 校准：阵亡泉水出装' },
+                    { key: 'off', label: '退出位置校准' }
                   ] as const
                 ).map((item) => (
                   <button

@@ -14,7 +14,7 @@ export interface PendingAugmentConfirmation {
   inferredAugmentId?: string
   inferredReason?: string
   createdAt: number
-  expiresAt: number
+  expiresAt?: number
 }
 export interface LiveChampionStats {
   attackRange?: number

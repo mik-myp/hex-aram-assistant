@@ -1,3 +1,4 @@
+import type { ItemRecipe } from '../shared/seedExtensions'
 import { contextBridge, ipcRenderer, webFrame } from 'electron'
 import type { CnStatsFlushResult, CnStatsStatus } from '@shared/cnStatsTypes'
 import type {
@@ -31,6 +32,7 @@ export interface HexBuddyApi {
     heroes: Record<string, HeroMeta>
     augments: Record<string, AugmentMeta>
     items: Record<string, ItemMeta>
+    itemRecipes?: Record<string, ItemRecipe>
     gameState: GameLiveState
     settings: AppSettings
     prefs: UserPreferences
@@ -59,6 +61,7 @@ export interface HexBuddyApi {
     heroes: Record<string, HeroMeta>
     augments: Record<string, AugmentMeta>
     items: Record<string, ItemMeta>
+    itemRecipes?: Record<string, ItemRecipe>
   }>
   setSimulator: (
     scene: 'off' | 'champ-select' | 'level-7-pick' | 'fountain-buy'
@@ -106,6 +109,7 @@ export interface HexBuddyApi {
     heroes: Record<string, HeroMeta>
     augments: Record<string, AugmentMeta>
     items: Record<string, ItemMeta>
+    itemRecipes?: Record<string, ItemRecipe>
   }>
   toggleMiniOverlay: (forceShow?: boolean) => Promise<boolean>
   showMainWindow: () => Promise<void>
@@ -130,6 +134,7 @@ export interface HexBuddyApi {
       heroes: Record<string, HeroMeta>
       augments: Record<string, AugmentMeta>
       items: Record<string, ItemMeta>
+      itemRecipes?: Record<string, ItemRecipe>
     }) => void
   ) => () => void
   onPrefsUpdated: (cb: (prefs: UserPreferences) => void) => () => void
@@ -206,6 +211,7 @@ const api: HexBuddyApi = {
         heroes: Record<string, HeroMeta>
         augments: Record<string, AugmentMeta>
         items: Record<string, ItemMeta>
+        itemRecipes?: Record<string, ItemRecipe>
       }
     ): void => cb(payload)
     ipcRenderer.on('data:catalog-updated', handler)

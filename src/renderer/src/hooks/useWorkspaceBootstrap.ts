@@ -1,3 +1,4 @@
+import type { ItemRecipe } from '@shared/seedExtensions'
 import { useEffect, useRef, useState } from 'react'
 import type {
   AppSettings,
@@ -17,6 +18,7 @@ export function useWorkspaceBootstrap() {
   const [heroes, setHeroes] = useState<Record<string, HeroMeta>>({})
   const [augments, setAugments] = useState<Record<string, AugmentMeta>>({})
   const [items, setItems] = useState<Record<string, ItemMeta>>({})
+  const [itemRecipes, setItemRecipes] = useState<Record<string, ItemRecipe>>({})
   const [catalogRevision, setCatalogRevision] = useState(0)
   const [gameState, setGameState] = useState<GameLiveState | null>(null)
   const [settings, setSettings] = useState<AppSettings | null>(null)
@@ -57,6 +59,7 @@ export function useWorkspaceBootstrap() {
         setHeroes(boot.heroes)
         setAugments(boot.augments)
         setItems(boot.items)
+        setItemRecipes(boot.itemRecipes ?? {})
         setGameState(boot.gameState)
         setSettings(boot.settings)
         setPrefs(boot.prefs)
@@ -84,6 +87,7 @@ export function useWorkspaceBootstrap() {
       setHeroes(cat.heroes)
       setAugments(cat.augments)
       setItems(cat.items)
+      setItemRecipes(cat.itemRecipes ?? {})
       setCatalogRevision(revision => revision + 1)
     })
 
@@ -117,6 +121,7 @@ export function useWorkspaceBootstrap() {
       setHeroes(res.heroes)
       setAugments(res.augments)
       setItems(res.items)
+      setItemRecipes(res.itemRecipes ?? {})
       setCatalogRevision(revision => revision + 1)
       showNotice(res.message)
     } catch (err) {
@@ -133,11 +138,13 @@ export function useWorkspaceBootstrap() {
     heroes: Record<string, HeroMeta>
     augments: Record<string, AugmentMeta>
     items: Record<string, ItemMeta>
+    itemRecipes?: Record<string, ItemRecipe>
   }): void => {
     setMeta(payload.meta)
     setHeroes(payload.heroes)
     setAugments(payload.augments)
     setItems(payload.items)
+    setItemRecipes(payload.itemRecipes ?? {})
     setCatalogRevision(revision => revision + 1)
   }
 
@@ -161,6 +168,7 @@ export function useWorkspaceBootstrap() {
     heroes,
     augments,
     items,
+    itemRecipes,
     gameState,
     settings,
     setSettings,

@@ -39,16 +39,21 @@ export const CnStatsPrivacySection: React.FC<Props> = ({ prefs, onPatchPref, onN
   return <Card id="cn-stats-privacy" tabIndex={-1}>
     <CardHeader>
       <CardTitle>国服众包统计与隐私</CardTitle>
-      <CardDescription>本机游戏交互始终纯只读；默认开启纯匿名对局统计（不含个人身份），可随时一键关闭并清理。</CardDescription>
+      <CardDescription>本机游戏交互始终纯只读；{prefs.enableCnStatsContribution === false
+        ? '已关闭匿名对局贡献。' : '默认开启纯匿名对局统计（不含个人身份），可随时一键关闭并清理。'}</CardDescription>
     </CardHeader>
     <CardContent className="flex flex-col gap-4 text-xs">
+      <Button size="sm" variant="outline" disabled={busy} onClick={() => void perform(async () => {
+        if (!await onPatchPref({ enableCnStatsContribution: false })) return false
+        setStatus(await window.hexbuddy.clearCnStatsContribution())
+      })}>关闭贡献并清理本地记录</Button>
       <label className="flex items-center justify-between gap-3">
         <span>使用国服海斗众包统计增强（推荐开启）<span className="block text-muted-foreground mt-1">只读拉取静态 JSON，不上传任何数据；离线自动使用本地种子。</span></span>
         <Switch aria-label="使用国服海斗众包统计增强" disabled={busy} checked={prefs.enableCnStatsOverlay !== false}
           onCheckedChange={value => void perform(() => onPatchPref({ enableCnStatsOverlay: value }))} />
       </label>
       <label className="flex items-center justify-between gap-3">
-        <span>匿名贡献我的海斗对局统计（默认开启 · 可随时关闭）</span>
+        <span>匿名贡献我的海斗对局统计（{prefs.enableCnStatsContribution === false ? '当前关闭 · 可随时开启' : '默认开启 · 可随时关闭'}）</span>
         <Switch aria-label="匿名贡献我的海斗对局统计" disabled={busy} checked={prefs.enableCnStatsContribution === true}
           onCheckedChange={value => void perform(() => onPatchPref({ enableCnStatsContribution: value }))} />
       </label>
@@ -73,10 +78,6 @@ export const CnStatsPrivacySection: React.FC<Props> = ({ prefs, onPatchPref, onN
           await window.hexbuddy.getCnStatsStatus().then(setStatus)
           setPreview(v => !v)
         })}>预览最近一条脱敏 JSON</Button>
-        <Button size="sm" variant="outline" disabled={busy} onClick={() => void perform(async () => {
-          if (!await onPatchPref({ enableCnStatsContribution: false })) return false
-          setStatus(await window.hexbuddy.clearCnStatsContribution())
-        })}>关闭贡献并清理本地记录</Button>
       </div>
       {preview && <pre aria-label="脱敏上传 JSON" className="max-h-80 overflow-auto rounded border border-border bg-background p-3 text-[11px] whitespace-pre-wrap break-all">
         {status?.lastPreviewMatch ? JSON.stringify(status.lastPreviewMatch, null, 2) : '暂无已脱敏的对局记录。'}

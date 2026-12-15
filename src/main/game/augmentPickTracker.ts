@@ -229,7 +229,11 @@ export function retractOverlappingAutoPick(
 export function applyTrackedPick(state: GameLiveState, record: PickedAugmentRecord): GameLiveState {
   if (state.pickedAugmentIds.includes(record.augmentId) || state.pickedAugmentIds.length >= 6) return state
   return { ...state, pickedAugmentIds: [...state.pickedAugmentIds, record.augmentId],
-    pickedAugments: [...(state.pickedAugments ?? []), record], pendingAugmentConfirmation: undefined }
+    pickedAugments: [...(state.pickedAugments ?? []), record],
+    pendingAugmentConfirmation: !state.pendingAugmentConfirmation ||
+      state.pendingAugmentConfirmation.candidateIds.includes(record.augmentId) ||
+      state.pendingAugmentConfirmation.milestone === record.milestone
+      ? undefined : state.pendingAugmentConfirmation }
 }
 export function closeTrackedOffer(bundle: SeedBundle, state: GameLiveState, tracker: PickTrackerState, now: number): GameLiveState {
   const record = inferredPick(bundle, state, tracker, now)
@@ -237,5 +241,5 @@ export function closeTrackedOffer(bundle: SeedBundle, state: GameLiveState, trac
   if (!tracker.candidateIds.length) return state
   return { ...state, pendingAugmentConfirmation: { offerId: tracker.offerId, milestone: tracker.milestone,
     candidateIds: [...tracker.candidateIds], inferredAugmentId: record?.augmentId, inferredReason: record?.evidence,
-    createdAt: now, expiresAt: now + 25_000 } }
+    createdAt: now } }
 }

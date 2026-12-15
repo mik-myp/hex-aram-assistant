@@ -12,9 +12,16 @@ vi.mock('react', async original => ({ ...await original<typeof import('react')>(
   useRef: (initial: unknown) => mocks.hooks.useRef(initial),
   useEffect: (effect: EffectCallback, deps?: DependencyList) => mocks.hooks.useEffect(effect, deps) }))
 vi.mock('../src/renderer/src/hooks/useWorkspaceBootstrap', () => ({ useWorkspaceBootstrap: () => mocks.workspace }))
+import { renderToStaticMarkup } from 'react-dom/server'
 import { App } from '../src/renderer/src/App'
 import { SimulatorBar } from '../src/renderer/src/components/SimulatorBar'
 import { SettingsCenter, type SettingsCenterProps } from '../src/renderer/src/features/settings/SettingsCenter'
+import { HudAppearanceSection } from '../src/renderer/src/features/settings/sections/HudAppearanceSection'
+import { HotkeysOcrSection } from '../src/renderer/src/features/settings/sections/HotkeysOcrSection'
+import { StrategyDataSection } from '../src/renderer/src/features/settings/sections/StrategyDataSection'
+import { AboutDiagnosticsSection } from '../src/renderer/src/features/settings/sections/AboutDiagnosticsSection'
+import { HudAppearancePreview, PREVIEW_AUGMENT, PREVIEW_CANDIDATE } from '../src/renderer/src/features/settings/components/HudAppearancePreview'
+import { SpatialCardBadge } from '../src/renderer/src/features/hud/components/SpatialCardBadge'
 import { GeneralSection } from '../src/renderer/src/features/settings/sections/GeneralSection'
 import { CnStatsPrivacySection } from '../src/renderer/src/features/settings/sections/CnStatsPrivacySection'
 import { Button } from '../src/renderer/src/components/ui/button'
@@ -148,4 +155,59 @@ it('does not refresh privacy status after a switch save fails', async () => {
   await harness.flush(render)
   expect(patch).toHaveBeenCalledWith({ enableCnStatsOverlay: false })
   expect(mocks.status).toHaveBeenCalledOnce()
+})
+
+
+it('switches among exactly three sections with general/data/privacy and HUD/hotkey content in order', () => {
+  const props = { ...appSettings(), onSelectSection: vi.fn() }
+  const hooks = newHarness()
+  const render = () => { mocks.hooks = hooks; return hooks.render(() => SettingsCenter(props) as ReactNode) }
+  const general = render()
+  const sections = [GeneralSection, StrategyDataSection, CnStatsPrivacySection, HudAppearanceSection, HotkeysOcrSection, AboutDiagnosticsSection]
+  expect(nodes(general).filter(node => sections.includes(node.type as typeof GeneralSection)).map(node => node.type))
+    .toEqual([GeneralSection, StrategyDataSection, CnStatsPrivacySection])
+  const nav = nodes(general).filter(node => node.type === 'button') as React.ReactElement<React.ComponentProps<'button'>>[]
+  expect(nav).toHaveLength(3)
+  expect(nav.map(node => text(node.props.children))).toEqual([
+    expect.stringContaining('常规与数据'), expect.stringContaining('HUD 外观与热键'), expect.stringContaining('诊断与关于')])
+  nav[1].props.onClick?.({} as React.MouseEvent<HTMLButtonElement>)
+  expect(props.onSelectSection).toHaveBeenCalledWith('hud')
+  props.activeSection = 'hud'
+  const hud = render()
+  expect(nodes(hud).filter(node => sections.includes(node.type as typeof GeneralSection)).map(node => node.type))
+    .toEqual([HudAppearanceSection, HotkeysOcrSection])
+  const hotkeysProps = byType<React.ComponentProps<typeof HotkeysOcrSection>>(hud, HotkeysOcrSection).props
+  const hotkeys = HotkeysOcrSection(hotkeysProps) as ReactNode
+  expect(text(hotkeys)).toContain('自动识屏')
+  expect(text(hotkeys)).not.toContain('OCR 识屏引擎')
+  props.activeSection = 'about'
+  const about = render()
+  expect(nodes(about).filter(node => sections.includes(node.type as typeof GeneralSection)).map(node => node.type))
+    .toEqual([AboutDiagnosticsSection])
+})
+
+it.each(['compact', 'detailed'] as const)('reuses the real SpatialCardBadge for %s density and every opacity', hudDensity => {
+  for (const overlayOpacity of ['solid', 'glass', 'clear'] as const) {
+    const prefs = { ...DEFAULT_USER_PREFERENCES, hudDensity, overlayOpacity, hudScale: 1.15, hudOffsetX: 3, hudOffsetY: -2 }
+    const preview = HudAppearancePreview({ prefs })
+    const badge = byType<React.ComponentProps<typeof SpatialCardBadge>>(preview, SpatialCardBadge)
+    expect(badge.props).toMatchObject({ meta: PREVIEW_AUGMENT, ev: PREVIEW_CANDIDATE, densityMode: hudDensity, opacityMode: overlayOpacity })
+    expect(badge.props.meta).toBe(PREVIEW_AUGMENT)
+    expect(badge.props.ev).toBe(PREVIEW_CANDIDATE)
+    const markup = renderToStaticMarkup(preview)
+    expect(markup).toContain('珠光护手')
+    expect(markup).toContain('translate(9px, -4px) scale(1.15)')
+    expect(markup).toContain({ solid: 'bg-[#072230]/96', glass: 'bg-[#072230]/86', clear: 'bg-[#05151E]/72' }[overlayOpacity])
+    if (hudDensity === 'detailed') {
+      expect(markup).toContain(PREVIEW_CANDIDATE.situationReasons[0])
+      expect(markup).toContain(PREVIEW_CANDIDATE.routePreview!.title)
+    } else expect(markup).not.toContain(PREVIEW_CANDIDATE.routePreview!.title)
+  }
+})
+
+it.each(['top', 'bottom'] as const)('previews the actual %s badge placement', badgePosition => {
+  const markup = renderToStaticMarkup(<HudAppearancePreview prefs={{ ...DEFAULT_USER_PREFERENCES, badgePosition }} />)
+  const badge = markup.indexOf('珠光护手')
+  const card = markup.indexOf('游戏内海克斯卡片区域')
+  expect(badgePosition === 'top' ? badge < card : badge > card).toBe(true)
 })

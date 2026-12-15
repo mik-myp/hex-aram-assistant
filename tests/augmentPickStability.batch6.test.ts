@@ -231,7 +231,7 @@ describe('Batch 6 augment pick stability', () => {
     expect(mocks.broadcast).toHaveBeenCalledOnce()
   })
 
-  it('keeps level-based pending picks hot, confirms pending opens after 250ms, and expires manual confirmation at 25s', async () => {
+  it('keeps level-based pending picks hot, confirms pending opens after 250ms, and leaves manual confirmation pending for background inference', async () => {
     expect(hasPendingAugmentForLevel(3, 0)).toBe(true)
     expect(hasPendingAugmentForLevel(7, 1)).toBe(true)
     expect(hasPendingAugmentForLevel(11, 2)).toBe(true)
@@ -268,7 +268,8 @@ describe('Batch 6 augment pick stability', () => {
       ['1048', '1006', '1001'], slots(['1048', '1006', '1001']))
     const pending = closeTrackedOffer(bundle, pendingState,
       { ...trackOffer(createPickTracker(), pendingState, 110_000), dismissedAt: 111_000 }, 111_000)
-    expect(pending.pendingAugmentConfirmation?.expiresAt).toBe(136_000)
+    expect(pending.pendingAugmentConfirmation).toMatchObject({ createdAt: 111_000 })
+    expect(pending.pendingAugmentConfirmation?.expiresAt).toBeUndefined()
   })
 
   it('matches stat deltas when the player only rearranges inventory slots', () => {

@@ -26,6 +26,7 @@ export const HudSimulatorUnderlay: React.FC<{
   isChampSelect: boolean
   hasThreePick: boolean
   showWireframe: boolean
+  showSlotRefresh?: boolean
   customScreenshot: CustomScreenshotState | null
   clientEffective: WindowBoundsRect
   cardBoxes: GameAugmentCardBox[]
@@ -44,6 +45,7 @@ export const HudSimulatorUnderlay: React.FC<{
   isChampSelect,
   hasThreePick,
   showWireframe,
+  showSlotRefresh = false,
   customScreenshot,
   clientEffective,
   cardBoxes,
@@ -71,20 +73,22 @@ export const HudSimulatorUnderlay: React.FC<{
         />
       )}
 
-      {showWireframe && (
-        <div className="absolute inset-0 pointer-events-none">
+      <div className="absolute inset-0 pointer-events-none">
+          {showSlotRefresh && (
           <div
             style={{
               transform: `scale(${clamp(hudUiScale, 0.8, 1.8)})`,
-              transformOrigin: hasThreePick ? 'top left' : 'top right'
+              transformOrigin: 'top left'
             }}
-            className={`absolute top-2.5 ${hasThreePick ? 'left-3' : 'right-3'} z-10 px-2.5 py-1 rounded bg-[#091322]/90 border border-[#0AC8B9]/45 text-[11px] text-[#5CF2E5] font-mono`}
+            className="absolute top-2.5 left-3 z-10 px-2.5 py-1 rounded bg-[#091322]/90 border border-[#0AC8B9]/45 text-[11px] text-[#5CF2E5] font-mono"
           >
             模拟客户区 {viewportW}×{viewportH} ({(viewportW / viewportH).toFixed(2)}:1) · UI缩放{' '}
             {hudUiScale.toFixed(2)}x
           </div>
 
-          {isChampSelect && (
+          )}
+
+          {showWireframe && isChampSelect && (
             <>
               {(clientEffective.x > 0 || clientEffective.y > 0) && (
                 <div
@@ -196,7 +200,7 @@ export const HudSimulatorUnderlay: React.FC<{
               if (!box || !meta) return null
               return (
                 <React.Fragment key={`wire-card-${slot.slotIndex}`}>
-                  <div
+                  {(showWireframe || !customScreenshot) && <div
                     data-hud-interactive="1"
                     onMouseEnter={enterInteractive}
                     onMouseLeave={leaveInteractive}
@@ -250,14 +254,14 @@ export const HudSimulatorUnderlay: React.FC<{
                             className="rounded bg-[#C8AA6E] hover:bg-[#E2C992] text-[#070B12] font-bold flex items-center gap-1 cursor-pointer shadow"
                           >
                             <MousePointerClick className="w-3.5 h-3.5" />
-                            <span>模拟在游戏内选这张卡</span>
+                            <span>试试选这张</span>
                           </button>
                         </div>
                       </>
                     )}
-                  </div>
+                  </div>}
 
-                  <div
+                  {(showWireframe || !customScreenshot) && <div
                     style={{
                       left: `${box.titleBand.x}px`,
                       top: `${box.titleBand.y}px`,
@@ -274,9 +278,9 @@ export const HudSimulatorUnderlay: React.FC<{
                         {meta.name}
                       </span>
                     )}
-                  </div>
+                  </div>}
 
-                  <button
+                  {showSlotRefresh && <button
                     type="button"
                     data-hud-interactive="1"
                     onMouseEnter={enterInteractive}
@@ -298,12 +302,11 @@ export const HudSimulatorUnderlay: React.FC<{
                   >
                     <Dices className="w-4 h-4 text-[#0AC8B9]" />
                     <span>刷新槽位 #{slot.slotIndex + 1}</span>
-                  </button>
+                  </button>}
                 </React.Fragment>
               )
             })}
         </div>
-      )}
     </>
   )
 }

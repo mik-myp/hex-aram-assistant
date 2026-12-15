@@ -43,6 +43,7 @@ export function registerDataAndGameplayIpc(): void {
       heroes: bundle.heroes,
       augments: bundle.augments,
       items: bundle.items,
+      itemRecipes: bundle.itemRecipes ?? {},
       gameState: runtime.gameState,
       settings: runtime.currentSettings,
       prefs: runtime.currentPrefs,
@@ -94,7 +95,7 @@ export function registerDataAndGameplayIpc(): void {
     const b = syncService.getBundle()
     healMissingIconFingerprints(b.augments).catch(() => {})
     broadcastCatalogUpdated()
-    return { ...res, heroes: b.heroes, augments: b.augments, items: b.items }
+    return { ...res, heroes: b.heroes, augments: b.augments, items: b.items, itemRecipes: b.itemRecipes ?? {} }
   })
 
   ipcMain.handle(
@@ -109,10 +110,10 @@ export function registerDataAndGameplayIpc(): void {
         return runtime.gameState
       }
       if (runtime.latestLcu?.inChampSelect) {
-        throw new Error('当前已进入选人界面，无需开启演练，请点击「开关原位 HUD」查看真实选人贴标')
+        throw new Error('当前已进入选人界面，无需开启 HUD 位置校准，请点击「开关原位 HUD」查看真实选人贴标')
       }
       if (runtime.latestLive?.inGame) {
-        throw new Error('当前已在实时对局中，演练仅在对局外可用')
+        throw new Error('当前已在实时对局中，HUD 位置校准仅在对局外可用')
       }
       runtime.simulatorActive = true
       runtime.manuallyHiddenHud = false

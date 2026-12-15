@@ -1,7 +1,6 @@
+import type { ItemRecipe } from '@shared/seedExtensions'
 import React, { useEffect, useRef, useState } from 'react'
 import {
-  Database,
-  Keyboard,
   ScanEye,
   ShieldCheck,
   SlidersHorizontal
@@ -51,6 +50,7 @@ export interface SettingsCenterProps {
     heroes: Record<string, HeroMeta>
     augments: Record<string, AugmentMeta>
     items: Record<string, ItemMeta>
+    itemRecipes?: Record<string, ItemRecipe>
   }) => void
   onOpenSimPreview: () => void
   onNotify: (msg: string) => void
@@ -62,11 +62,9 @@ const SECTION_NAV: Array<{
   desc: string
   icon: React.ComponentType<{ className?: string }>
 }> = [
-  { id: 'general', label: '常规与系统', desc: '自启、内存休眠与备份', icon: SlidersHorizontal },
-  { id: 'hud', label: '原位 HUD 外观与校准', desc: '缩放、透明度与实时预览', icon: ScanEye },
-  { id: 'hotkeys', label: '识屏与快捷键', desc: '按键录制与 OCR 策略', icon: Keyboard },
-  { id: 'data', label: '攻略数据与缓存', desc: '最新全量统计与本地缓存', icon: Database },
-  { id: 'about', label: '版本更新与环境自检', desc: '在线升级、诊断与开源协议', icon: ShieldCheck }
+  { id: 'general', label: '常规与数据', desc: '字号、自启、备份与隐私', icon: SlidersHorizontal },
+  { id: 'hud', label: 'HUD 外观与热键', desc: '实时预览、位置校准与按键', icon: ScanEye },
+  { id: 'about', label: '诊断与关于', desc: '在线升级、诊断与开源协议', icon: ShieldCheck }
 ]
 
 export const SettingsCenter: React.FC<SettingsCenterProps> = ({
@@ -94,7 +92,7 @@ export const SettingsCenter: React.FC<SettingsCenterProps> = ({
   const saveFlashTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
-    if (activeSection === 'data' && focusCnStats) {
+    if (activeSection === 'general' && focusCnStats) {
       const target = document.getElementById('cn-stats-privacy')
       target?.scrollIntoView({ block: 'start' }); target?.focus({ preventScroll: true })
     }
@@ -201,51 +199,30 @@ export const SettingsCenter: React.FC<SettingsCenterProps> = ({
       </aside>
 
       <main className="flex-1 overflow-y-auto p-6">
-        <div className="max-w-3xl mx-auto flex flex-col gap-5">
+        <div className="max-w-5xl mx-auto flex flex-col gap-5">
           {activeSection === 'general' && (
-            <GeneralSection
-              prefs={prefs}
-              onPatchPref={patchPref}
-              onResetAll={onResetAll}
-              onImportedConfig={onImportedConfig}
-              onNotify={onNotify}
-            />
+            <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(17rem,0.85fr)] items-start">
+              <div className="lg:col-start-1 lg:row-start-1">
+                <GeneralSection prefs={prefs} onPatchPref={patchPref} onResetAll={onResetAll}
+                  onImportedConfig={onImportedConfig} onNotify={onNotify} />
+              </div>
+              <div className="lg:col-start-1 lg:row-start-2">
+                <StrategyDataSection prefs={prefs} meta={meta} cacheStats={cacheStats} syncing={syncing}
+                  onPatchPref={patchPref} onSyncNow={onSyncNow}
+                  onRefreshCacheStats={(stats, payload) => { setCacheStats(stats); onCacheCleared(payload) }}
+                  onNotify={onNotify} />
+              </div>
+              <div className="lg:col-start-2 lg:row-start-1 lg:row-span-2 lg:sticky lg:top-0">
+                <CnStatsPrivacySection prefs={prefs} onPatchPref={patchPref} onNotify={onNotify} />
+              </div>
+            </div>
           )}
 
           {activeSection === 'hud' && (
-            <HudAppearanceSection
-              prefs={prefs}
-              onPatchPref={patchPref}
-              onOpenSimPreview={onOpenSimPreview}
-            />
-          )}
-
-          {activeSection === 'hotkeys' && (
-            <HotkeysOcrSection
-              settings={settings}
-              prefs={prefs}
-              shortcutStatus={shortcutStatus}
-              onPatchSettings={patchSettings}
-              onPatchPref={patchPref}
-            />
-          )}
-
-          {activeSection === 'data' && (
             <>
-            <StrategyDataSection
-              prefs={prefs}
-              meta={meta}
-              cacheStats={cacheStats}
-              syncing={syncing}
-              onPatchPref={patchPref}
-              onSyncNow={onSyncNow}
-              onRefreshCacheStats={(stats, payload) => {
-                setCacheStats(stats)
-                onCacheCleared(payload)
-              }}
-              onNotify={onNotify}
-            />
-            <CnStatsPrivacySection prefs={prefs} onPatchPref={patchPref} onNotify={onNotify} />
+              <HudAppearanceSection prefs={prefs} onPatchPref={patchPref} onOpenSimPreview={onOpenSimPreview} />
+              <HotkeysOcrSection settings={settings} prefs={prefs} shortcutStatus={shortcutStatus}
+                onPatchSettings={patchSettings} onPatchPref={patchPref} />
             </>
           )}
 

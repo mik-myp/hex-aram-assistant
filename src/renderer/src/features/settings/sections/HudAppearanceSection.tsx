@@ -41,7 +41,7 @@ export const HudAppearanceSection: React.FC<HudAppearanceSectionProps> = ({
         </div>
         <Button variant="cyan" onClick={onOpenSimPreview}>
           <ScanEye data-icon="inline-start" />
-          打开全屏实景校准台
+          打开 HUD 位置校准台
         </Button>
       </div>
 

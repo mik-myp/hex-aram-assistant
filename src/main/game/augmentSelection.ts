@@ -15,6 +15,7 @@ export function observeAugmentOffer(
     previous.candidateIds.join(',') === candidateIds.join(',')
   const selection = sameOffer ? previous : unobservedSelection(state.currentLevel)
   return { ...state, candidateAugmentIds: candidateIds, cardSlots,
+    pendingAugmentConfirmation: sameOffer ? state.pendingAugmentConfirmation : undefined,
     augmentSelection: { ...selection, phase: 'offered', candidateIds: [...candidateIds] } }
 }
 

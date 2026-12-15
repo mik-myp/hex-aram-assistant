@@ -52,7 +52,7 @@ export function useHudSession() {
     setHostSize(previous => previous.w === next.w && previous.h === next.h ? previous : next)
   }, [])
 
-  const [simPresetId, setSimPresetId] = useState<string>('1920x1080')
+  const [simPresetId, setSimPresetId] = useState<string>('native')
 
   useHudHitRegions(updateHostSize)
 
@@ -108,6 +108,7 @@ export function useHudSession() {
   }, [gameState?.connectionMode])
 
   useEffect(() => {
+    if (!import.meta.env.DEV) return
     const w = window as unknown as {
       __setHexSimPreset?: (presetId: string, fullBench?: boolean) => void
     }

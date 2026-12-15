@@ -2,27 +2,12 @@ import React from 'react'
 import { DEFAULT_APP_SETTINGS } from '@shared/configSchema'
 import type {
   AppSettings,
-  OcrEngineMode,
   ShortcutStatusMap,
   UserPreferences
 } from '@shared/types'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue
-} from '@/components/ui/select'
-import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
 import { HotkeyRecorderRow } from '../components/HotkeyRecorderRow'
-
-const OCR_ENGINE_ITEMS: Array<{ value: OcrEngineMode; label: string }> = [
-  { value: 'auto', label: '优先 Windows 原生 OCR（空闲自动释放 · 推荐）' },
-  { value: 'tesseract', label: '强制使用内置离线 Tesseract 引擎（适合精简版系统）' }
-]
 
 interface HotkeysOcrSectionProps {
   settings: AppSettings
@@ -42,7 +27,7 @@ export const HotkeysOcrSection: React.FC<HotkeysOcrSectionProps> = ({
   return (
     <>
       <div>
-        <h1 className="text-base font-bold text-foreground">识屏引擎与快捷键录制</h1>
+        <h1 className="text-base font-bold text-foreground">自动识屏与快捷键录制</h1>
         <p className="text-xs text-muted-foreground mt-0.5">
           点击键位框修改绑定，× 删除并停用，回转箭头恢复该项默认值；全局键会检测系统占用。
         </p>
@@ -89,7 +74,7 @@ export const HotkeysOcrSection: React.FC<HotkeysOcrSectionProps> = ({
       <Card>
         <CardHeader>
           <div>
-            <CardTitle>自动识屏与 OCR 引擎策略</CardTitle>
+            <CardTitle>自动识屏</CardTitle>
             <CardDescription>
               识屏进程在空闲后自动释放，下次识屏时按需启动；实际资源占用取决于引擎与设备。
             </CardDescription>
@@ -111,31 +96,6 @@ export const HotkeysOcrSection: React.FC<HotkeysOcrSectionProps> = ({
             />
           </div>
 
-          <Separator />
-
-          <div className="flex flex-col gap-1.5">
-            <span className="text-xs font-medium text-foreground">OCR 识别引擎优先级</span>
-            <Select
-              items={OCR_ENGINE_ITEMS}
-              value={prefs.ocrEngineMode}
-              onValueChange={(val) => {
-                if (val) onPatchPref({ ocrEngineMode: val as OcrEngineMode })
-              }}
-            >
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  {OCR_ENGINE_ITEMS.map((item) => (
-                    <SelectItem key={item.value} value={item.value}>
-                      {item.label}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-          </div>
         </CardContent>
       </Card>
     </>

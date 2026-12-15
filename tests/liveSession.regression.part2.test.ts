@@ -158,8 +158,8 @@ describe('OCR confirmation and live session regressions', () => {
   })
   it('rejects real-game manual recording APIs without changing the session', () => {
     const previous = mocks.runtime.gameState
-    expect(() => updateSimulatorState({ pickedAugmentIds: ['1205'] })).toThrow('演练')
-    expect(() => pickSimulatorAugment('1205', 'any')).toThrow('演练')
+    expect(() => updateSimulatorState({ pickedAugmentIds: ['1205'] })).toThrow('位置校准台')
+    expect(() => pickSimulatorAugment('1205', 'any')).toThrow('位置校准台')
     expect(mocks.runtime.gameState).toBe(previous)
   })
 

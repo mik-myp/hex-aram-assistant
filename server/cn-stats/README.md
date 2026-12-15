@@ -7,7 +7,7 @@
 ## Linux 服务器部署（Docker + Caddy，推荐）
 
 1. 准备已解析到目标服务器的域名（如海外 Linux VPS 无需备案，将 A 记录指向服务器公网 IP 即可）。防火墙仅开放 `22`、`80`、`443`，不对外开放 `8787`。
-2. 将本目录复制到 `/opt/hexbuddy-cn-stats`，安装 Docker Engine 与 Compose 插件。另将仓库 `site/` 中的三个运行文件复制到 `/srv/hexbuddy/site`，创建 `/srv/hexbuddy/downloads` 存放发布产物。服务本身依旧独立运行，不需要客户端源码。
+2. 将本目录复制到 `/opt/hexbuddy-cn-stats`，安装 Docker Engine 与 Compose 插件。另将仓库 `site/` 中的三个运行文件及 `screenshots/` 目录（含三个实体 PNG）完整复制到 `/srv/hexbuddy/site`，创建 `/srv/hexbuddy/downloads` 存放发布产物。服务本身依旧独立运行，不需要客户端源码。
 3. 执行：
 
 ```sh
@@ -28,7 +28,7 @@ SQLite、聚合 JSON 和证书分别存放在独立命名卷。重建镜像不�
 
 | 路径 | 来源 | 缓存与缺失行为 |
 | --- | --- | --- |
-| `/`、`/styles.css`、`/app.js` | `/srv/hexbuddy/site` | `no-cache`，浏览器重新验证；未知路径不回退首页 |
+| `/`、`/styles.css`、`/app.js`、`/screenshots/*.png` | `/srv/hexbuddy/site` | `no-cache`，浏览器重新验证；未知路径不回退首页 |
 | `/downloads/latest.json` | `/srv/hexbuddy/downloads/latest.json` | 成功响应缓存 60 秒，缺失返回 404 |
 | `/downloads/HexBuddy-Setup-<ver>.exe`、`Portable` 对应文件 | `/srv/hexbuddy/downloads` | 成功响应长期不可变缓存，缺失返回 404 |
 | `/api/v1/*` | Docker 的 `cn-stats:8787` 或裸机 `127.0.0.1:8787` | 保留完整 API 路径与服务端缓存头 |
@@ -44,7 +44,7 @@ pnpm manifest:release
 
 该命令读取当前包版本与对应更新说明，缺少任一 EXE 或版本不符时退出非零。先把清单中的两份 EXE 上传到下载目录，核对大小、SHA-256 与 GitHub Release 最终文件一致，再将清单上传为同目录临时文件并用 rename 原子替换 `latest.json`。不要在生成清单后继续签名或重打包；不要覆盖带旧版本号的 EXE。`latest.json` 与 electron-builder 的 `latest.yml` 是不同协议，不能互相替代。发布门禁见 [开发与发布规范](../../CONTRIBUTING.md)。
 
-部署后检查 `/`、两份静态资源、`/downloads/latest.json`、两份 EXE 的响应头与 `/api/v1/stats/summary.json`；确认不存在的 EXE 返回 404，且错误响应不带长期缓存。未产生聚合时摘要返回 404 属正常冷启动状态。Caddy 可先运行 `docker compose run --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile`；Nginx 用 `nginx -t` 验证后 reload。外层 CDN、负载均衡和系统日志采集也必须关闭请求访问记录；HTTPS 签发/更新仍需保持可用。
+部署后检查 `/`、两份静态资源、`/screenshots/` 下三张 PNG、`/downloads/latest.json`、两份 EXE 的响应头与 `/api/v1/stats/summary.json`；确认不存在的 EXE 返回 404，且错误响应不带长期缓存。未产生聚合时摘要返回 404 属正常冷启动状态。Caddy 可先运行 `docker compose run --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile`；Nginx 用 `nginx -t` 验证后 reload。外层 CDN、负载均衡和系统日志采集也必须关闭请求访问记录；HTTPS 签发/更新仍需保持可用。
 
 ## 已有 Nginx 的裸机部署
 
