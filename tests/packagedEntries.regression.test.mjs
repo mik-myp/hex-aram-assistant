@@ -43,8 +43,9 @@ describe('BUG-021 archive entry verification across platforms', () => {
   it('still rejects a genuinely missing renderer entry', () => {
     expect(() => verifyPackagedEntries(PRODUCTION_ENTRIES.slice(0, 2))).toThrow('Missing packaged entry')
   })
-  it('uses a Windows-native relative path when extracting a verified canonical entry', () => {
+  it.each(['\n', '\r\n'])('uses a Windows-native relative path when extracting an entry from source with %j endings', lineEnding => {
     const source = readFileSync(new URL('../scripts/verify-packaged-app.mjs', import.meta.url), 'utf8')
+      .replace(/\r?\n/g, lineEnding)
     const expression = source.match(/asar\.extractFile\(archive, ([^\n]+?)\), await readFile/)[1]
     const archivePath = runInNewContext(expression, { file: '/out/main/index.js', normalize: win32.normalize })
     expect(windowsArchiveFilesystem().getFile(archivePath)).toMatchObject({ size: 1 })

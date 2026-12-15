@@ -1,10 +1,12 @@
 import { readFileSync } from 'node:fs'
-import { EventEmitter } from 'node:events'
+import { mkdtemp, mkdir, readdir, rm, writeFile } from 'node:fs/promises'
+import { spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { join, win32 } from 'node:path'
+import { tmpdir } from 'node:os'
+import { join, posix, win32 } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { runInNewContext } from 'node:vm'
 import { describe, expect, it, vi } from 'vitest'
+import { finalizeNativeSmokeReport, isNativeSmokeMainModule, runNativeSmoke } from '../scripts/run-native-smoke.mjs'
 
 const require = createRequire(import.meta.url)
 const builderRequire = createRequire(require.resolve('electron-builder/package.json'))
@@ -71,44 +73,80 @@ describe('effective electron-builder platform resources', () => {
   })
 })
 
+describe('native smoke main-module detection', () => {
+  const windowsModuleUrl = 'file:///D:/Work/HexBuddy/scripts/run-native-smoke.mjs'
+  const windowsOptions = { platform: 'win32', pathApi: win32 }
+  const posixModuleUrl = 'file:///work/HexBuddy/scripts/run-native-smoke.mjs'
+  const posixOptions = { platform: 'linux', pathApi: posix }
+
+  it.each([undefined, ''])('rejects an empty entry argument (%s)', argv1 => {
+    expect(isNativeSmokeMainModule(argv1, windowsModuleUrl, windowsOptions)).toBe(false)
+  })
+
+  it.each([
+    String.raw`d:\work\hexbuddy\scripts\run-native-smoke.mjs`,
+    'D:/WORK/HexBuddy/scripts/run-native-smoke.mjs',
+    String.raw`d:\work\HexBuddy\scripts\..\scripts\run-native-smoke.mjs`
+  ])('matches Windows drive, directory case, and separators for %s', argv1 => {
+    expect(isNativeSmokeMainModule(argv1, windowsModuleUrl, windowsOptions)).toBe(true)
+  })
+
+  it.each([
+    String.raw`e:\work\HexBuddy\scripts\run-native-smoke.mjs`,
+    String.raw`d:\work\OtherApp\scripts\run-native-smoke.mjs`
+  ])('rejects a different Windows entry path (%s)', argv1 => {
+    expect(isNativeSmokeMainModule(argv1, windowsModuleUrl, windowsOptions)).toBe(false)
+  })
+
+  it('matches the same normalized POSIX path', () => {
+    expect(isNativeSmokeMainModule('/work/HexBuddy/scripts/../scripts/run-native-smoke.mjs',
+      posixModuleUrl, posixOptions)).toBe(true)
+  })
+
+  it.each([
+    '/work/hexbuddy/scripts/run-native-smoke.mjs',
+    '/work/HexBuddy/scripts/Run-native-smoke.mjs'
+  ])('keeps POSIX entry paths case-sensitive (%s)', argv1 => {
+    expect(isNativeSmokeMainModule(argv1, posixModuleUrl, posixOptions)).toBe(false)
+  })
+})
+
 describe('native smoke runner report lifecycle', () => {
-  const source = readFileSync(new URL('../scripts/run-native-smoke.mjs', import.meta.url), 'utf8')
-    .replace(/^import .*\n/gm, '').replace('import.meta.url', JSON.stringify('file:///native-smoke.mjs'))
-  const reportPath = win32.resolve('.qa', 'native-win32-x64', 'report.json')
+  const reportDir = win32.resolve('.qa', 'native-win32-x64')
+  const reportPath = win32.resolve(reportDir, 'report.json')
   const completeReport = { runId: 'current-run', completed: true, checks: [{ status: 'passed' }] }
 
   async function runSmoke({ exitCode = 0, report = completeReport, staleReport, readError } = {}) {
     let diskReport = staleReport
-    const processState = { platform: 'win32', arch: 'x64', env: {}, exitCode: undefined }
     const remove = vi.fn(async filename => {
       if (filename === reportPath) diskReport = undefined
     })
-    const spawn = vi.fn(() => {
-      const child = new EventEmitter()
-      queueMicrotask(() => {
-        if (report !== null) diskReport = report
-        child.emit('exit', exitCode, null)
-      })
-      return child
+    const launchElectron = vi.fn(async () => {
+      if (report !== null) diskReport = report
+      return exitCode
     })
-    await runInNewContext(`(async () => { ${source} })()`, {
-      process: processState, console: { log: vi.fn() }, spawn,
-      randomUUID: () => 'current-run', mkdir: async () => {}, rm: remove,
-      readFile: async () => {
-        if (readError) throw readError
-        if (!diskReport) throw new Error('ENOENT: report.json')
-        return JSON.stringify(diskReport)
-      },
-      createRequire: () => () => 'electron', builtinModules: [],
-      resolve: win32.resolve, pathToFileURL, build: async () => {}, packageJson: { dependencies: {} }
+    const result = await runNativeSmoke({
+      pathApi: win32, reportDir, runId: 'current-run',
+      buildSmoke: async () => {}, launchElectron,
+      fileSystem: {
+        mkdir: async () => {}, rm: remove,
+        readFile: async () => {
+          if (readError) throw readError
+          if (!diskReport) throw new Error('ENOENT: report.json')
+          return JSON.stringify(diskReport)
+        }
+      }
     })
-    return { processState, remove, spawn }
+    return { result, remove, launchElectron }
   }
 
   it('removes the previous Windows report before starting Electron', async () => {
-    const { remove, spawn } = await runSmoke({ staleReport: completeReport })
+    const { remove, launchElectron } = await runSmoke({ staleReport: completeReport })
     expect(remove).toHaveBeenCalledWith(reportPath, { force: true })
-    expect(remove.mock.invocationCallOrder[0]).toBeLessThan(spawn.mock.invocationCallOrder[0])
+    expect(remove.mock.invocationCallOrder[0]).toBeLessThan(launchElectron.mock.invocationCallOrder[0])
+    expect(launchElectron).toHaveBeenCalledWith({
+      entryPath: win32.resolve('out', 'native-smoke', 'index.cjs'), reportDir, runId: 'current-run'
+    })
   })
   it('cannot accept a leftover report when the child fails to write one', async () => {
     await expect(runSmoke({ report: null, staleReport: completeReport, exitCode: 7 })).rejects.toThrow(/exitCode=7/)
@@ -124,7 +162,43 @@ describe('native smoke runner report lifecycle', () => {
     await expect(runSmoke({ exitCode: 1, report })).rejects.toThrow(/exitCode=1.*renderer failure/s)
   })
   it('accepts a completed report from the current successful child', async () => {
-    const { processState } = await runSmoke()
-    expect(processState.exitCode).toBe(0)
+    const { result } = await runSmoke()
+    expect(result).toEqual({ nativeSmoke: completeReport.checks, report: reportPath })
+  })
+  it('rejects a stale run ID even when the child exits successfully', () => {
+    expect(() => finalizeNativeSmokeReport(completeReport, { exitCode: 0, runId: 'next-run' })).toThrow(/exitCode=0/)
+  })
+  it('rejects an incomplete report with no failed checks', () => {
+    expect(() => finalizeNativeSmokeReport({ ...completeReport, completed: false },
+      { exitCode: 0, runId: 'current-run' })).toThrow(/did not complete/)
+  })
+
+  it.each([['LF', '\n'], ['CRLF', '\r\n']])('imports the %s script without building or launching Electron', async (_label, lineEnding) => {
+    const temporary = await mkdtemp(join(tmpdir(), 'hexbuddy-native-import-'))
+    try {
+      const scriptsDir = join(temporary, 'scripts')
+      const scriptPath = join(scriptsDir, 'run-native-smoke.mjs')
+      await mkdir(scriptsDir)
+      const source = readFileSync(new URL('../scripts/run-native-smoke.mjs', import.meta.url), 'utf8')
+      await writeFile(scriptPath, source.replace(/\r?\n/g, lineEnding))
+      await writeFile(join(temporary, 'package.json'), JSON.stringify({ dependencies: {} }))
+      const probe = `
+        const smoke = await import(process.argv[2])
+        if (typeof smoke.runNativeSmoke !== 'function') throw new Error('Missing runner export')
+        const report = { runId: 'import-check', completed: true, checks: [] }
+        if (smoke.finalizeNativeSmokeReport(report, { exitCode: 0, runId: report.runId }) !== report) {
+          throw new Error('Report finalization failed')
+        }
+        console.log('Imported without native side effects')
+      `
+      const result = spawnSync(process.execPath, ['--input-type=module', '-e', probe, 'import-probe', pathToFileURL(scriptPath).href],
+        { cwd: temporary, encoding: 'utf8', timeout: 10_000 })
+      expect(result.error).toBeUndefined()
+      expect(result.status, result.stderr).toBe(0)
+      expect(result.stdout.trim()).toBe('Imported without native side effects')
+      expect((await readdir(temporary)).sort()).toEqual(['package.json', 'scripts'])
+    } finally {
+      await rm(temporary, { recursive: true, force: true })
+    }
   })
 })

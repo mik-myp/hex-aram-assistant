@@ -93,7 +93,7 @@ describe('release workflow safety contracts', () => {
       }
     }
   })
-  it('creates the verified release manifest after installation checks and syncs the mirror after publication', () => {
+  it.each(['\n', '\r\n'])('keeps mirror publication and cleanup contracts with %j source endings', lineEnding => {
     const install = steps.findIndex(step => step.run === 'pnpm test:install')
     const manifest = steps.findIndex(step => step.run?.includes('pnpm manifest:release'))
     const artifact = steps.findIndex(step => step.name === 'Upload Windows .exe Artifacts')
@@ -105,6 +105,7 @@ describe('release workflow safety contracts', () => {
     expect(mirror).toBeGreaterThan(publish)
     expect(steps[mirror].shell).toBe('bash')
     const mirrorScript = readFileSync(new URL('../scripts/sync-release-mirror.mjs', import.meta.url), 'utf8')
+      .replace(/\r?\n/g, lineEnding)
     expect(mirrorScript).toContain('StrictHostKeyChecking=yes')
     expect(mirrorScript).not.toContain('StrictHostKeyChecking=no')
     expect(mirrorScript).toContain('mv -nT')
