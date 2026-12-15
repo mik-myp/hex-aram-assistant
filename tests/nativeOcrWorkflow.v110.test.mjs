@@ -1,7 +1,10 @@
 import { readFileSync } from 'node:fs'
+import { EventEmitter } from 'node:events'
 import { createRequire } from 'node:module'
-import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { join, win32 } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { runInNewContext } from 'node:vm'
+import { describe, expect, it, vi } from 'vitest'
 
 const require = createRequire(import.meta.url)
 const builderRequire = createRequire(require.resolve('electron-builder/package.json'))
@@ -65,5 +68,63 @@ describe('effective electron-builder platform resources', () => {
     expect(helper[0].to).toBe(join(root, 'release', 'win', 'resources', 'native', 'hexbuddy-ocr.exe'))
     expect(build.mac).toBeUndefined()
     expect(build.files).toContain('!resources/native/**/*')
+  })
+})
+
+describe('native smoke runner report lifecycle', () => {
+  const source = readFileSync(new URL('../scripts/run-native-smoke.mjs', import.meta.url), 'utf8')
+    .replace(/^import .*\n/gm, '').replace('import.meta.url', JSON.stringify('file:///native-smoke.mjs'))
+  const reportPath = win32.resolve('.qa', 'native-win32-x64', 'report.json')
+  const completeReport = { runId: 'current-run', completed: true, checks: [{ status: 'passed' }] }
+
+  async function runSmoke({ exitCode = 0, report = completeReport, staleReport, readError } = {}) {
+    let diskReport = staleReport
+    const processState = { platform: 'win32', arch: 'x64', env: {}, exitCode: undefined }
+    const remove = vi.fn(async filename => {
+      if (filename === reportPath) diskReport = undefined
+    })
+    const spawn = vi.fn(() => {
+      const child = new EventEmitter()
+      queueMicrotask(() => {
+        if (report !== null) diskReport = report
+        child.emit('exit', exitCode, null)
+      })
+      return child
+    })
+    await runInNewContext(`(async () => { ${source} })()`, {
+      process: processState, console: { log: vi.fn() }, spawn,
+      randomUUID: () => 'current-run', mkdir: async () => {}, rm: remove,
+      readFile: async () => {
+        if (readError) throw readError
+        if (!diskReport) throw new Error('ENOENT: report.json')
+        return JSON.stringify(diskReport)
+      },
+      createRequire: () => () => 'electron', builtinModules: [],
+      resolve: win32.resolve, pathToFileURL, build: async () => {}, packageJson: { dependencies: {} }
+    })
+    return { processState, remove, spawn }
+  }
+
+  it('removes the previous Windows report before starting Electron', async () => {
+    const { remove, spawn } = await runSmoke({ staleReport: completeReport })
+    expect(remove).toHaveBeenCalledWith(reportPath, { force: true })
+    expect(remove.mock.invocationCallOrder[0]).toBeLessThan(spawn.mock.invocationCallOrder[0])
+  })
+  it('cannot accept a leftover report when the child fails to write one', async () => {
+    await expect(runSmoke({ report: null, staleReport: completeReport, exitCode: 7 })).rejects.toThrow(/exitCode=7/)
+  })
+  it('includes the child exit code when report parsing fails', async () => {
+    await expect(runSmoke({ exitCode: 9, readError: new SyntaxError('invalid JSON') })).rejects.toThrow(/exitCode=9/)
+  })
+  it('rejects a nonzero child exit even when its report claims completion', async () => {
+    await expect(runSmoke({ exitCode: 13 })).rejects.toThrow(/exitCode=13/)
+  })
+  it('keeps the child exit code alongside reported failures', async () => {
+    const report = { ...completeReport, completed: false, checks: [{ status: 'failed', detail: 'renderer failure' }] }
+    await expect(runSmoke({ exitCode: 1, report })).rejects.toThrow(/exitCode=1.*renderer failure/s)
+  })
+  it('accepts a completed report from the current successful child', async () => {
+    const { processState } = await runSmoke()
+    expect(processState.exitCode).toBe(0)
   })
 })

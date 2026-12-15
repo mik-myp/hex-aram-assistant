@@ -6,6 +6,7 @@ import { verifyReleaseVersion } from '../scripts/verify-release-version.mjs'
 import { buildReleaseBody } from '../scripts/extract-changelog.mjs'
 import { assertMirrorArtifactMatches, buildReleaseAssetPlan, buildRemoteCleanupCommand,
   getMissingMirrorSecrets, normalizePrivateKey } from '../scripts/sync-release-mirror.mjs'
+import * as mirrorTools from '../scripts/sync-release-mirror.mjs'
 
 const require = createRequire(import.meta.url)
 const builderRequire = createRequire(require.resolve('electron-builder/package.json'))
@@ -57,6 +58,22 @@ describe('release workflow safety contracts', () => {
   it('refuses to publish an empty version section without falling back to Unreleased', () => {
     const md = '## [Unreleased]\n- pending\n\n## [v0.6.2] - 2026-12-01\n\n## [v0.6.1] - 2026-12-01\n- ok\n'
     expect(() => buildReleaseBody(md, 'v0.6.2')).toThrow(/empty/i)
+  })
+  it('points release downloads to the current settings section', () => {
+    const body = buildReleaseBody('## [v1.0.5] - 2026-12-15\n- Fixed native smoke checks\n', 'v1.0.5')
+    expect(body).toContain('助手设置 → 诊断与关于')
+    expect(body).not.toContain('版本更新与环境自检')
+  })
+  it.each([
+    ['verify-desktop.yml', 'verify'],
+    ['build-windows.yml', 'build-windows']
+  ])('uploads privacy and shopping drawer evidence in %s', (filename, jobName) => {
+    const current = load(readFileSync(new URL('../.github/workflows/' + filename, import.meta.url), 'utf8'))
+    const evidence = current.jobs[jobName].steps.find(step => step.name === 'Keep native QA evidence')
+    expect(evidence.if).toBe('always()')
+    expect(evidence.with['include-hidden-files']).toBe(true)
+    expect(evidence.with.path).toContain('.qa/native-*/cn-stats-privacy.png')
+    expect(evidence.with.path).toContain('.qa/native-*/hud-shopping-drawer.png')
   })
   it('enforces Windows-only verification in verify-desktop.yml and pre-commit hook', () => {
     const verifyWorkflow = load(readFileSync(new URL('../.github/workflows/verify-desktop.yml', import.meta.url), 'utf8'))
@@ -134,5 +151,51 @@ describe('release workflow safety contracts', () => {
     const security = readFileSync(new URL('../SECURITY.md', import.meta.url), 'utf8')
     expect(security).toContain('Free code signing provided by SignPath.io, certificate by SignPath Foundation.')
     expect(security).toContain('Approver')
+  })
+})
+
+describe('mirror SSH tool selection on Windows', () => {
+  const gitRoot = path.win32.join('C:\\', 'Program Files', 'Git')
+  const nativeRoot = path.win32.join('C:\\', 'Windows', 'System32', 'OpenSSH')
+  const gitBin = path.win32.join(gitRoot, 'usr', 'bin')
+  const ssh = path.win32.join(gitBin, 'ssh.exe')
+  const scp = path.win32.join(gitBin, 'scp.exe')
+
+  function resolveTools(files, env) {
+    return mirrorTools.resolveMirrorSshTools({
+      platform: 'win32', env, pathApi: path.win32,
+      exists: filename => files.some(file => path.win32.normalize(file).toLowerCase() === path.win32.normalize(filename).toLowerCase())
+    })
+  }
+
+  it.each(['cmd', 'bin', path.win32.join('mingw64', 'bin')])('finds the bundled pair through Git %s despite native OpenSSH preceding it', gitDirectory => {
+    const gitCommandDir = path.win32.join(gitRoot, gitDirectory)
+    const files = [ssh, scp, path.win32.join(gitCommandDir, 'git.exe'),
+      path.win32.join(nativeRoot, 'ssh.exe'), path.win32.join(nativeRoot, 'scp.exe')]
+    expect(resolveTools(files, { Path: [nativeRoot, gitCommandDir].join(path.win32.delimiter) })).toEqual({ ssh, scp })
+  })
+  it('uses the Git Bash usr bin directory without requiring git.exe there', () => {
+    expect(resolveTools([ssh, scp], { PATH: [nativeRoot, gitBin].join(path.win32.delimiter) })).toEqual({ ssh, scp })
+  })
+  it('honors an explicit SSH_BIN and derives its sibling scp.exe', () => {
+    expect(resolveTools([ssh, scp], { SSH_BIN: ssh, PATH: nativeRoot })).toEqual({ ssh, scp })
+  })
+  it('honors a matching explicit SCP_BIN', () => {
+    const customScp = path.win32.join(gitRoot, 'custom', 'scp.exe')
+    expect(resolveTools([ssh, customScp], { SSH_BIN: ssh, SCP_BIN: customScp })).toEqual({ ssh, scp: customScp })
+  })
+  it('fails clearly when the explicit SSH pair is incomplete', () => {
+    expect(() => resolveTools([ssh], { SSH_BIN: ssh })).toThrow(/SSH_BIN|SCP_BIN/)
+  })
+  it('refuses to fall back to native Windows OpenSSH when Git tools are missing', () => {
+    const files = [path.win32.join(nativeRoot, 'ssh.exe'), path.win32.join(nativeRoot, 'scp.exe')]
+    expect(() => resolveTools(files, { PATH: nativeRoot })).toThrow(/Git Bash|SSH_BIN/)
+  })
+  it('requires both Git executables instead of mixing SSH implementations', () => {
+    const gitCmd = path.win32.join(gitRoot, 'cmd')
+    expect(() => resolveTools([ssh, path.win32.join(gitCmd, 'git.exe')], { PATH: gitCmd })).toThrow(/Git Bash|SSH_BIN/)
+  })
+  it('retains system SSH tools on other hosts', () => {
+    expect(mirrorTools.resolveMirrorSshTools({ platform: 'darwin', env: {} })).toEqual({ ssh: 'ssh', scp: 'scp' })
   })
 })

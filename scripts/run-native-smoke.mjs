@@ -11,9 +11,11 @@ import packageJson from '../package.json' with { type: 'json' }
 const require = createRequire(import.meta.url)
 const buildDir = resolve('out/native-smoke')
 const reportDir = resolve('.qa', `native-${process.platform}-${process.arch}`)
+const reportPath = resolve(reportDir, 'report.json')
 const runId = randomUUID()
 await mkdir(reportDir, { recursive: true })
 try {
+  await rm(reportPath, { force: true })
   await build({
     configFile: false,
     resolve: { alias: { '@shared': resolve('src/shared') } },
@@ -35,16 +37,21 @@ try {
     })
     child.once('error', reject)
     child.once('exit', (code, signal) => {
-      if (signal) reject(new Error(`Native smoke terminated: ${signal}`))
+      if (signal) reject(new Error(`Native smoke terminated (exitCode=${code}, signal=${signal})`))
       else resolveExit(code ?? 1)
     })
   })
-  const report = JSON.parse(await readFile(resolve(reportDir, 'report.json'), 'utf8'))
-  const failures = report.checks.filter((item) => item.status === 'failed')
-  if (report.runId !== runId || !report.completed || failures.length) {
-    throw new Error(`Native smoke did not complete: ${JSON.stringify(failures)}`)
+  let report
+  try {
+    report = JSON.parse(await readFile(reportPath, 'utf8'))
+  } catch (error) {
+    throw new Error(`Native smoke report could not be read (exitCode=${exitCode}): ${String(error)}`, { cause: error })
   }
-  console.log(JSON.stringify({ nativeSmoke: report.checks, report: resolve(reportDir, 'report.json') }, null, 2))
+  const failures = report.checks.filter((item) => item.status === 'failed')
+  if (exitCode !== 0 || report.runId !== runId || !report.completed || failures.length) {
+    throw new Error(`Native smoke did not complete (exitCode=${exitCode}): ${JSON.stringify(failures)}`)
+  }
+  console.log(JSON.stringify({ nativeSmoke: report.checks, report: reportPath }, null, 2))
   process.exitCode = exitCode
 } finally {
   // This directory must not be included by the application's out/**/* packaging rule.

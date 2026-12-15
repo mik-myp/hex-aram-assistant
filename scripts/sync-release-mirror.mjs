@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { createReadStream } from 'node:fs'
+import { createReadStream, existsSync } from 'node:fs'
 import * as fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -20,6 +20,33 @@ export function getMissingMirrorSecrets(env) {
 
 export function normalizePrivateKey(key) {
   return key.endsWith('\n') ? key : key + '\n'
+}
+
+export function resolveMirrorSshTools({ platform = process.platform, env = process.env,
+  pathApi = platform === 'win32' ? path.win32 : path, exists = existsSync } = {}) {
+  if (platform !== 'win32') return { ssh: env.SSH_BIN || 'ssh', scp: env.SCP_BIN || 'scp' }
+  if (env.SSH_BIN) {
+    const ssh = pathApi.normalize(env.SSH_BIN)
+    const scp = env.SCP_BIN ? pathApi.normalize(env.SCP_BIN) : pathApi.join(pathApi.dirname(ssh), 'scp.exe')
+    if (!exists(ssh) || !exists(scp)) throw new Error('SSH_BIN and its sibling scp.exe (or SCP_BIN) must exist')
+    return { ssh, scp }
+  }
+  const pathKey = Object.keys(env).find(key => key.toLowerCase() === 'path')
+  const directories = (env[pathKey] || '').split(pathApi.delimiter).filter(Boolean).map(directory => directory.replace(/^"|"$/g, ''))
+  const candidates = []
+  for (const directory of directories) {
+    if (pathApi.basename(directory).toLowerCase() === 'bin' &&
+      pathApi.basename(pathApi.dirname(directory)).toLowerCase() === 'usr') candidates.push(directory)
+    if (exists(pathApi.join(directory, 'git.exe'))) {
+      candidates.push(pathApi.resolve(directory, '..', 'usr', 'bin'), pathApi.resolve(directory, '..', '..', 'usr', 'bin'))
+    }
+  }
+  for (const directory of candidates) {
+    const ssh = pathApi.join(directory, 'ssh.exe')
+    const scp = pathApi.join(directory, 'scp.exe')
+    if (exists(ssh) && exists(scp)) return { ssh, scp }
+  }
+  throw new Error('Git Bash SSH tools not found; set SSH_BIN to the bundled ssh.exe and optionally SCP_BIN')
 }
 
 export function buildReleaseAssetPlan(manifest, releaseTag, { releaseDirectory = 'release', pathApi = path } = {}) {
@@ -75,10 +102,6 @@ function remoteQuote(value) {
   return "'" + value.replaceAll("'", "'\\''") + "'"
 }
 
-function remoteCommand(args, command) {
-  return run('ssh', [...args, command])
-}
-
 async function main() {
   const missing = getMissingMirrorSecrets(process.env)
   if (missing.length) {
@@ -87,6 +110,8 @@ async function main() {
     console.log('Mirror sync skipped; missing secrets: ' + missing.join(', '))
     return
   }
+  const sshTools = resolveMirrorSshTools()
+  const remoteCommand = (args, command) => run(sshTools.ssh, [...args, command])
 
   const host = process.env.MIRROR_SSH_HOST
   const user = process.env.MIRROR_SSH_USER
@@ -123,7 +148,7 @@ async function main() {
 
     for (const asset of assets) {
       const staged = stagePath + '/' + asset.name
-      run('scp', [...sshArgs, asset.localPath, destination + ':' + staged])
+      run(sshTools.scp, ['-S', sshTools.ssh, ...sshArgs, asset.localPath, destination + ':' + staged])
       const target = deployPath + '/' + asset.name
       const command = [
         'source=' + remoteQuote(staged),
@@ -148,7 +173,7 @@ async function main() {
     const manifestPath = path.join('release', 'latest.json')
     const manifestHash = (await sha256(manifestPath)).hash
     const stagedManifest = stagePath + '/latest.json.tmp.' + runId
-    run('scp', [...sshArgs, manifestPath, destination + ':' + stagedManifest])
+    run(sshTools.scp, ['-S', sshTools.ssh, ...sshArgs, manifestPath, destination + ':' + stagedManifest])
     const promoteManifest = [
       'source=' + remoteQuote(stagedManifest),
       'target=' + remoteQuote(deployPath + '/latest.json'),

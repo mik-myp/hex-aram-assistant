@@ -14,9 +14,10 @@ import { tryWindowsNativeOcrOnBuffer } from '../../src/main/ocr/winrtOcrAdapter'
 
 const reportDir = process.env.HEXBUDDY_QA_DIR || resolve('.qa/native-smoke')
 const checks: Array<{ name: string; status: 'passed' | 'failed' | 'skipped'; detail?: string }> = []
+const rendererDiagnostics: string[] = []
 const report = {
   runId: process.env.HEXBUDDY_QA_RUN_ID, completed: false,
-  platform: process.platform, arch: process.arch, versions: process.versions, checks,
+  platform: process.platform, arch: process.arch, versions: process.versions, checks, rendererDiagnostics,
   pending: ['真实游戏截图与选卡', '多显示器负坐标及多档 DPI', '独占全屏／穿透实际命中／Alt+Tab', '安装器执行与实际在线更新']
 }
 let isolationDir = ''
@@ -29,7 +30,15 @@ async function check(name: string, run: () => Promise<void> | void): Promise<voi
   catch (error) { checks.push({ name, status: 'failed', detail: error instanceof Error ? error.stack : String(error) }); throw error }
 }
 async function evaluate<T>(window: BrowserWindow, code: string): Promise<T> {
-  return await window.webContents.executeJavaScript(code) as T
+  const result = await window.webContents.executeJavaScript(`(async () => {
+    try {
+      return { ok: true, value: await (${code}) }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? (err.stack || err.message) : String(err) }
+    }
+  })()`) as { ok: true; value: T } | { ok: false; error: string }
+  if (!result.ok) throw new Error(`Renderer evaluation failed:\n${result.error}\nExecuted code:\n${code}`)
+  return result.value
 }
 async function waitFor(window: BrowserWindow, expression: string): Promise<void> {
   const deadline = Date.now() + 10_000
@@ -50,6 +59,20 @@ function createWindow(hud: boolean): BrowserWindow {
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   window.webContents.on('preload-error', (_event, _path, error) => {
     checks.push({ name: 'preload', status: 'failed', detail: String(error) })
+  })
+  const label = hud ? 'HUD' : 'main'
+  window.webContents.on('console-message', ({ level, message, sourceId, lineNumber }) => {
+    if (level !== 'error' && level !== 'warning') return
+    const detail = `[${label} renderer ${level}] ${message} (${sourceId}:${lineNumber})`
+    rendererDiagnostics.push(detail)
+    if (level === 'error') console.error(detail)
+    else console.warn(detail)
+  })
+  window.webContents.on('render-process-gone', (_event, details) => {
+    const detail = `[${label} render-process-gone] ${JSON.stringify(details)}`
+    rendererDiagnostics.push(detail)
+    checks.push({ name: `${label} render-process-gone`, status: 'failed', detail })
+    console.error(detail)
   })
   return window
 }
@@ -80,24 +103,45 @@ async function run(): Promise<void> {
   await check('CN stats privacy UI defaults, opt-out, preview and local-record clearing through real IPC', async () => {
     await evaluate(main, "Array.from(document.querySelectorAll('[role=tab]')).find(el=>el.textContent.includes('助手设置')).click()")
     await waitFor(main, "document.body.innerText.includes('助手设置中心')")
-    await evaluate(main, "Array.from(document.querySelectorAll('button')).find(el=>el.textContent.includes('攻略偏好与数据口径')).click()")
     const selector = "[role=switch][aria-label='匿名贡献我的海斗对局统计']"
+    await evaluate(main, `(() => {
+      const labels = ['常规与数据', 'HUD 外观与热键', '诊断与关于']
+      const buttons = Array.from(document.querySelectorAll('aside button'))
+      for (const label of labels) {
+        if (!buttons.some(button => button.textContent.includes(label))) {
+          throw new Error('Settings sidebar button missing: ' + label)
+        }
+      }
+      if (!document.querySelector(${JSON.stringify(selector)})) {
+        throw new Error('Settings must activate 常规与数据 by default')
+      }
+      const general = buttons.find(button => button.textContent.includes('常规与数据'))
+      if (general.disabled) throw new Error('Settings sidebar button disabled: 常规与数据')
+      general.click()
+    })()`)
+    const switchIdle = `(() => {
+      const el = document.querySelector(${JSON.stringify(selector)})
+      return Boolean(el) && el.getAttribute('aria-disabled') !== 'true' && !el.hasAttribute('data-disabled')
+    })()`
+    const previewButton = "Array.from(document.querySelectorAll('button')).find(btn=>btn.textContent.includes('预览最近一条脱敏 JSON'))"
+    const clearButton = "Array.from(document.querySelectorAll('button')).find(btn=>btn.textContent.includes('关闭贡献并清理本地记录'))"
     await waitFor(main, `document.querySelector(${JSON.stringify(selector)})`)
     assert.equal(await evaluate(main, `document.querySelector(${JSON.stringify(selector)}).getAttribute('aria-checked')`), 'true')
     assert.equal(await evaluate(main, "document.querySelector('[role=switch][aria-label=使用国服海斗众包统计增强]').getAttribute('aria-checked')"), 'true')
+    await waitFor(main, switchIdle)
     await evaluate(main, `document.querySelector(${JSON.stringify(selector)}).click()`)
     await waitFor(main, `document.querySelector(${JSON.stringify(selector)}).getAttribute('aria-checked') === 'false'`)
     assert.equal(runtime.currentPrefs.enableCnStatsContribution, false)
     assert.equal(runtime.currentPrefs.schemaVersion, 4)
-    await waitFor(main, `!document.querySelector(${JSON.stringify(selector)}).disabled`)
+    await waitFor(main, switchIdle)
     await evaluate(main, `document.querySelector(${JSON.stringify(selector)}).click()`)
     await waitFor(main, `document.querySelector(${JSON.stringify(selector)}).getAttribute('aria-checked') === 'true'`)
     assert.equal(runtime.currentPrefs.enableCnStatsContribution, true)
-    await waitFor(main, `!document.querySelector(${JSON.stringify(selector)}).disabled`)
-    await evaluate(main, "Array.from(document.querySelectorAll('button')).find(el=>el.textContent.includes('预览最近一条脱敏 JSON')).click()")
+    await waitFor(main, `${switchIdle} && (() => { const btn = ${previewButton}; return Boolean(btn) && !btn.disabled })()`)
+    await evaluate(main, `(${previewButton}).click()`)
     await waitFor(main, "document.querySelector('[aria-label=\"脱敏上传 JSON\"]')")
-    await waitFor(main, `!document.querySelector(${JSON.stringify(selector)}).disabled`)
-    await evaluate(main, "Array.from(document.querySelectorAll('button')).find(el=>el.textContent.includes('关闭贡献并清理本地记录')).click()")
+    await waitFor(main, `${switchIdle} && (() => { const btn = ${clearButton}; return Boolean(btn) && !btn.disabled })()`)
+    await evaluate(main, `(${clearButton}).click()`)
     await waitFor(main, `document.querySelector(${JSON.stringify(selector)}).getAttribute('aria-checked') === 'false'`)
     assert.equal(runtime.currentPrefs.enableCnStatsContribution, false)
     const status = await evaluate<{ totalContributedMatches: number; lastPreviewMatch: unknown }>(main, 'window.hexbuddy.getCnStatsStatus()')

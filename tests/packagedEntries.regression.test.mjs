@@ -31,6 +31,15 @@ describe('BUG-021 archive entry verification across platforms', () => {
   it.each(['tests/example.js', '.qa/report.json', 'out/native-smoke/index.js'])('rejects Windows QA leakage: %s', path => {
     expect(() => verifyPackagedEntries([...PRODUCTION_ENTRIES, `\\${path.replaceAll('/', '\\')}`])).toThrow('QA files leaked')
   })
+  it.each([
+    ['resources', 'native', 'hexbuddy-ocr.exe'],
+    ['resources', 'native', 'Program.cs'],
+    ['scripts', 'legacy.ps1'],
+    ['resources', 'LEGACY.PS1']
+  ])('rejects native helper or shell sources in Windows archives: %s', (...segments) => {
+    const entry = win32.join(win32.sep, ...segments)
+    expect(() => verifyPackagedEntries([...PRODUCTION_ENTRIES, entry])).toThrow('QA files leaked')
+  })
   it('still rejects a genuinely missing renderer entry', () => {
     expect(() => verifyPackagedEntries(PRODUCTION_ENTRIES.slice(0, 2))).toThrow('Missing packaged entry')
   })

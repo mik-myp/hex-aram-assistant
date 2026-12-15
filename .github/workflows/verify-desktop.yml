@@ -92,6 +92,8 @@ jobs:
           path: |
             .qa/native-*/report.json
             .qa/native-*/hud.png
+            .qa/native-*/cn-stats-privacy.png
+            .qa/native-*/hud-shopping-drawer.png
             .qa/native-*/ocr-fixture.png
             .qa/package-*/report.json
             .qa/install-*/report.json
