@@ -8,6 +8,7 @@ overrides:
   minimatch: ">=11.0.10"
   "app-builder-lib@26.18.0>minimatch": ">=11.0.10"
   "@electron/universal@2.0.3>minimatch": ">=11.0.10"
+  "app-builder-lib@26.18.0>semver": ">=7.8.6"
   "app-builder-lib@26.18.0>tar": "8.0.5"
   "node-gyp@12.4.0>tar": "8.0.5"
 
