@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import { parseReleaseNotesMarkdown } from '@shared/changelogParser'
 import { buildGithubBugReportUrl } from '@shared/diagSanitizer'
+import { PerformanceDiagnosticsSection } from './PerformanceDiagnosticsSection'
 import type { AppUpdateState, DatasetMetadata, DiagnosticSummary } from '@shared/types'
 import { Alert, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -188,7 +189,11 @@ export const AboutDiagnosticsSection: React.FC<AboutDiagnosticsSectionProps> = (
                         />
                       </div>
                       <div className="flex justify-between text-2xs text-muted-foreground tabular-nums">
-                        <span>多节点镜像自动回退 · 下载完毕自动核验哈希</span>
+                        <span>{updateState.downloadSource || '正在选择下载节点'}
+                          {updateState.downloadAttempt ? ` · 第 ${updateState.downloadAttempt} 次尝试` : ''}
+                          {updateState.downloadBytesPerSecond ? ` · ${(updateState.downloadBytesPerSecond / 1024).toFixed(0)} KB/s` : ''}
+                          {' · 低速自动切换 · SHA-256 校验'}
+                        </span>
                         <span>
                           {(updateState.transferredBytes / 1024 / 1024).toFixed(1)} /{' '}
                           {(updateState.assetSize / 1024 / 1024).toFixed(1)} MB
@@ -370,6 +375,8 @@ export const AboutDiagnosticsSection: React.FC<AboutDiagnosticsSectionProps> = (
           </CardContent>
         </Card>
       )}
+
+      <PerformanceDiagnosticsSection snapshot={diag?.perfTelemetry} />
 
       <Card>
         <CardHeader>

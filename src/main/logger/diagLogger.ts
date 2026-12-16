@@ -128,7 +128,7 @@ export async function buildDiagnosticSummary(extra: DiagnosticExtra): Promise<Di
     `OCR状态: ${extra.ocrEngineSummary}`,
     `WinRT后端: ${extra.winrtOcrBackend ?? 'none'}`,
     `数据集: ${extra.datasetSummary}`,
-    `性能诊断摘要: HUD=${perf.hudWindowMode} ${perf.hudBounds.width}x${perf.hudBounds.height} | 抓屏=${perf.gdiCaptureCount}(均值/P95=${perf.gdiAvgMs}/${perf.gdiP95Ms}ms) | OCR=${perf.winrtOcrCount}+${perf.tesseractOcrCount} | 广播发送/抑制=${perf.hudBroadcastSentCount}/${perf.hudBroadcastSuppressedCount} | 置顶=${perf.topmostRaiseCount} | 主进程延迟P95=${perf.eventLoopLagP95Ms}ms`,
+    `性能诊断摘要: HUD=${perf.hudWindowMode} ${perf.hudBounds.width}x${perf.hudBounds.height} autoHide=${perf.autoHideDuringCombat === false ? 'off' : 'on'} | 抓屏=${perf.gdiCaptureCount}(均值/P95=${perf.gdiAvgMs}/${perf.gdiP95Ms}ms) | OCR=${perf.winrtOcrCount}+${perf.tesseractOcrCount} | 广播发送/抑制=${perf.hudBroadcastSentCount}/${perf.hudBroadcastSuppressedCount} | 置顶=${perf.topmostRaiseCount} | 主进程延迟P95=${perf.eventLoopLagP95Ms}ms`,
     `本会话已选感知: 面板核验=${pickPerceptionStats.apiVerified} | 点击推断=${pickPerceptionStats.clickInferred} | 玩家确认=${pickPerceptionStats.userConfirmed} | 待确认兜底生成=${pickPerceptionStats.pendingFallbackShown} | 手动移除=${pickPerceptionStats.manualRemoved}`,
     `--- 最近运行日志 (最新 ${Math.min(30, tailLines.length)} 条) ---`,
     ...tailLines.slice(-30).map(line => sanitizeDiagnosticText(line))
@@ -169,7 +169,7 @@ export async function buildSanitizedDiagnosticBundle(extra: DiagnosticExtra): Pr
   const safePrefs = Object.fromEntries([
     'uiFontScale', 'overlayOpacity', 'hudScale', 'hudDensity', 'enableBenchBadges',
     'enableThreePickBadges', 'enableFountainStrip', 'ocrEngineMode', 'autoOcrOnMilestone',
-    'minimizeToTray', 'badgePosition', 'autoHideWhenUnfocused', 'excludeHudFromCapture'
+    'minimizeToTray', 'badgePosition', 'autoHideWhenUnfocused', 'autoHideDuringCombat', 'excludeHudFromCapture'
   ].flatMap(key => {
     const value = prefs[key as keyof UserPreferences]
     return key in prefs ? [[key, typeof value === 'string' ? sanitizeDiagnosticText(value) : value]] : []

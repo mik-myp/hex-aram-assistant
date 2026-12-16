@@ -13,6 +13,7 @@ import {
 } from './hudInteraction'
 
 import { initialHudVisibility, stepHudVisibility } from './hudVisibilityMachine'
+import { hasHudOffer } from '@shared/hudProjection'
 
 let visibility = initialHudVisibility()
 let lastLoggedVisible: boolean | null = null
@@ -26,6 +27,7 @@ export function resetHudVisibility(): void {
   lastBlockedLogAt = 0
   lastAppliedTargetBounds = null
 }
+export function resetHudBoundsSyncState(): void { resetHudVisibility() }
 
 export function isLeagueCurrentlyForeground(): boolean {
   if (process.platform !== 'win32') return true
@@ -60,11 +62,19 @@ export function syncHudBoundsToLeagueWindow(forceRaiseTopmost = false, allowManu
   const wasVisible = existingHud?.isVisible() === true
   const inActiveSession = Boolean(runtime.latestLive?.inGame || runtime.latestLcu?.inChampSelect)
   const effectiveWindowVisible = wasVisible || (allowManualReveal && Boolean(existingHud) && modeStatus === 'unknown')
+  const combatRevealActive = hasHudOffer(runtime.gameState) ||
+    Boolean(runtime.gameState.pendingAugmentConfirmation) || runtime.gameState.isDead === true ||
+    runtime.latestLive?.isDead === true || runtime.hudShoppingDrawerOpen === true ||
+    runtime.manualCombatPeekActive === true ||
+    modeStatus === 'unknown' && effectiveWindowVisible
+  const combatWasVisible = wasVisible
+  const combatAutoHide = inLiveGame && runtime.currentPrefs.autoHideDuringCombat !== false && !combatRevealActive
   const decision = stepHudVisibility(visibility, {
     inActiveSession,
     modeStatus,
     manuallyHidden: runtime.manuallyHiddenHud || runtime.userPinnedHudWhileDisconnected,
     autoHideWhenUnfocused: runtime.currentPrefs.autoHideWhenUnfocused,
+    combatAutoHide,
     tracked, windowExists: Boolean(existingHud), windowVisible: effectiveWindowVisible, now: Date.now()
   })
   visibility = decision.state
@@ -79,54 +89,58 @@ export function syncHudBoundsToLeagueWindow(forceRaiseTopmost = false, allowManu
   } else if (lastLoggedVisible && !nowVisible) {
     const reason = !inActiveSession ? 'session-ended' : runtime.manuallyHiddenHud || runtime.userPinnedHudWhileDisconnected
       ? 'manually-hidden' : modeStatus === 'unsupported' ? 'mode-unsupported'
-        : modeStatus === 'unknown' ? 'mode-unknown' : !tracked ? 'noTrackedWindow' : 'unfocused-x3'
+      : combatWasVisible && combatAutoHide ? 'combat-auto-hide' : modeStatus === 'unknown' ? 'mode-unknown'
+        : !tracked ? 'noTrackedWindow' : 'unfocused-x3'
     const exe = tracked?.foregroundExeName && /^[a-z0-9_.-]{1,80}\.exe$/i.test(tracked.foregroundExeName)
       ? ` foreground=${tracked.foregroundExeName.toLowerCase()}` : ''
     logDiag('HUD', `shown -> hidden reason=${reason}${reason === 'unfocused-x3' ? exe : ''}`)
   }
   lastLoggedVisible = nowVisible
-  const blockedReason = !inActiveSession || nowVisible ? null :
+  const blockedReason = !inActiveSession || nowVisible || combatAutoHide ? null :
     runtime.manuallyHiddenHud || runtime.userPinnedHudWhileDisconnected ? 'manuallyHidden' :
       !tracked ? 'noTrackedWindow' : modeStatus === 'unknown' ? 'mode-unknown' : null
   if (blockedReason && Date.now() - lastBlockedLogAt >= 15_000) {
     lastBlockedLogAt = Date.now()
     logDiag('HUD', `blocked reason=${blockedReason} session=${runtime.latestLcu?.inChampSelect ? 'champ' : 'live'} mode=${modeStatus === 'unsupported' ? 'unknown' : modeStatus}`)
   }
-  const hud = runtime.hudWindow
-  if (!hud || hud.isDestroyed()) return
   if (decision.clearBounds) {
     runtime.lastTrackedDipBounds = undefined
     runtime.lastTrackedPhysicalBounds = undefined
   }
+  if (tracked && !decision.clearBounds) {
+    runtime.lastTrackedPhysicalBounds = tracked.physicalBounds
+    runtime.gameState.targetWindowKind = tracked.kind
+    try {
+      const rawDip = process.platform === 'win32'
+        ? screen.screenToDipRect(null, tracked.physicalBounds) : tracked.physicalBounds
+      runtime.lastTrackedDipBounds = normalizeIntegerBounds(rawDip) ?? undefined
+    } catch (err) {
+      logDiag('HUD', `screenToDipRect guarded fallback: ${String(err).slice(0, 120)}`)
+      runtime.lastTrackedDipBounds = normalizeIntegerBounds(tracked.physicalBounds) ?? undefined
+    }
+  }
+  const hud = runtime.hudWindow
+  if (!hud || hud.isDestroyed()) return
   if (decision.action === 'hide' && (!runtime.userPinnedHudWhileDisconnected || modeStatus === 'unsupported')) {
     if (hud.isVisible()) { hud.hide(); stopHudCursorHitTestLoop() }
+    perfTelemetry.setWindowMode('hidden')
     lastAppliedTargetBounds = null
     return
   }
   if (!tracked) {
     if (allowManualReveal && decision.action === 'show' && !hud.isVisible() && runtime.hudWindowReady !== false) {
+      const shown = !hud.isVisible()
       hud.showInactive()
+      if (shown) broadcastGameState({ forceHud: true })
       ensureHudTopmost(hud)
       startHudCursorHitTestLoop()
     }
     return
   }
-  runtime.lastTrackedPhysicalBounds = tracked.physicalBounds
-  runtime.gameState.targetWindowKind = tracked.kind
   const becameForeground = decision.becameForeground
   if (becameForeground && runtime.gameState.cardSlots.length > 0) syncAugmentClickObserver()
 
-  let dipRect: WindowBoundsRect | null = null
-  try {
-    const rawDip =
-      process.platform === 'win32'
-        ? screen.screenToDipRect(null, tracked.physicalBounds)
-        : tracked.physicalBounds
-    dipRect = normalizeIntegerBounds(rawDip)
-  } catch (err) {
-    logDiag('HUD', `screenToDipRect guarded fallback: ${String(err).slice(0, 120)}`)
-    dipRect = normalizeIntegerBounds(tracked.physicalBounds)
-  }
+  const dipRect = runtime.lastTrackedDipBounds ?? null
 
   if (!dipRect) return
 
@@ -182,6 +196,7 @@ export function syncHudBoundsToLeagueWindow(forceRaiseTopmost = false, allowManu
       shown = true
       startHudCursorHitTestLoop()
     }
+    if (shown || contextChanged) broadcastGameState({ forceHud: shown })
     perfTelemetry.setWindowMode(hud.isVisible() ? geometry.mode : 'hidden')
     perfTelemetry.updateEnvironment({ hudBounds: { width: safeBounds.width, height: safeBounds.height,
       coversFullMonitor: geometry.mode === 'full-canvas' && coversFullMonitor } })
@@ -191,7 +206,6 @@ export function syncHudBoundsToLeagueWindow(forceRaiseTopmost = false, allowManu
         ensureHudTopmost(hud)
       }
     }
-    if (contextChanged) broadcastGameState()
   } catch (err) {
     logDiag('HUD', `setBounds guarded error: ${String(err).slice(0, 120)}`)
   }

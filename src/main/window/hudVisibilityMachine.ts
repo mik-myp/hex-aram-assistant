@@ -15,6 +15,7 @@ interface Input {
   modeStatus: GameModeSupport['status']
   manuallyHidden: boolean
   autoHideWhenUnfocused: boolean
+  combatAutoHide?: boolean
   tracked: { isForeground: boolean } | null
   windowExists: boolean
   windowVisible: boolean
@@ -32,11 +33,16 @@ export function stepHudVisibility(previous: HudVisibilityState, input: Input) {
   const modeAdmitted = input.modeStatus === 'supported' ||
     input.modeStatus === 'unknown' && input.windowExists && input.windowVisible
   const admitted = input.inActiveSession && modeAdmitted && !input.manuallyHidden
-  const visible = admitted && (foreground || !input.autoHideWhenUnfocused)
-  const hide = !admitted || input.autoHideWhenUnfocused && state.unfocusedStreak >= 3
+  const visible = admitted && !input.combatAutoHide &&
+    (input.modeStatus !== 'unknown' || input.windowVisible) &&
+    (foreground || !input.autoHideWhenUnfocused)
+  const hide = !admitted || input.combatAutoHide === true ||
+    input.autoHideWhenUnfocused && state.unfocusedStreak >= 3
   const raiseTopmost = visible && foreground && (!previous.lastLeagueForeground || !input.windowVisible)
   if (raiseTopmost) state.lastTopmostRaiseAt = input.now
   return { state, action: visible ? 'show' as const : hide ? 'hide' as const : 'keep' as const,
-    needsCreate: visible && !input.windowExists, clearBounds: hide && !input.manuallyHidden,
+    needsCreate: admitted && !input.windowExists && (foreground || !input.autoHideWhenUnfocused),
+    clearBounds: (!admitted && !input.manuallyHidden) ||
+      input.autoHideWhenUnfocused && state.unfocusedStreak >= 3,
     raiseTopmost, becameForeground: foreground && !previous.lastLeagueForeground }
 }

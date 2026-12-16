@@ -36,10 +36,12 @@ function newHarness(): ReactHookHarness {
   mocks.hooks = harness
   return harness
 }
-function nodes(tree: ReactNode): React.ReactElement<{ children?: ReactNode }>[] {
-  return React.Children.toArray(tree).flatMap(node => React.isValidElement<{ children?: ReactNode }>(node)
+function nodes(tree: ReactNode): React.ReactElement<{ children?: ReactNode; className?: string; checked?: boolean }>[] {
+  return React.Children.toArray(tree).flatMap(node => React.isValidElement<{ children?: ReactNode; className?: string; checked?: boolean }>(node)
     ? [node, ...nodes(node.props.children)] : [])
 }
+const renderHudAppearance = HudAppearanceSection as unknown as
+  (props: React.ComponentProps<typeof HudAppearanceSection>) => ReactNode
 function byType<P>(tree: ReactNode, type: React.ElementType): React.ReactElement<P> {
   const node = nodes(tree).find(node => node.type === type)
   if (!node) throw new Error('Expected component was not rendered')
@@ -159,7 +161,7 @@ it('does not refresh privacy status after a switch save fails', async () => {
 })
 
 
-it('switches among exactly three sections with general/data/privacy and HUD/hotkey content in order', () => {
+it('switches among exactly three sections with general/data/privacy and HUD/hotkey content in order', async () => {
   const props = { ...appSettings(), onSelectSection: vi.fn() }
   const hooks = newHarness()
   const render = () => { mocks.hooks = hooks; return hooks.render(() => SettingsCenter(props) as ReactNode) }
@@ -167,6 +169,14 @@ it('switches among exactly three sections with general/data/privacy and HUD/hotk
   const sections = [GeneralSection, StrategyDataSection, CnStatsPrivacySection, HudAppearanceSection, HotkeysOcrSection, AboutDiagnosticsSection]
   expect(nodes(general).filter(node => sections.includes(node.type as typeof GeneralSection)).map(node => node.type))
     .toEqual([GeneralSection, StrategyDataSection, CnStatsPrivacySection])
+  const content = nodes(general).find(node => node.props.className === 'w-full flex flex-col gap-6')
+  expect(content).toBeDefined()
+  expect(React.Children.toArray(content!.props.children)
+    .filter((node): node is React.ReactElement<{ children?: ReactNode; className?: string }> => React.isValidElement(node))
+    .flatMap(node => node.type === React.Fragment ? React.Children.toArray(node.props.children) : [node])
+    .filter(React.isValidElement).map(node => node.type))
+    .toEqual([GeneralSection, StrategyDataSection, CnStatsPrivacySection])
+  expect(nodes(general).some(node => /lg:(?:grid-cols|col-start|row-span|sticky)/.test(node.props.className ?? ''))).toBe(false)
   const nav = nodes(general).filter(node => node.type === 'button') as React.ReactElement<React.ComponentProps<'button'>>[]
   expect(nav).toHaveLength(3)
   expect(nav.map(node => text(node.props.children))).toEqual([
@@ -177,6 +187,19 @@ it('switches among exactly three sections with general/data/privacy and HUD/hotk
   const hud = render()
   expect(nodes(hud).filter(node => sections.includes(node.type as typeof GeneralSection)).map(node => node.type))
     .toEqual([HudAppearanceSection, HotkeysOcrSection])
+  const appearance = byType<React.ComponentProps<typeof HudAppearanceSection>>(hud, HudAppearanceSection)
+  const appearanceTree = renderHudAppearance(appearance.props)
+  expect(text(appearanceTree)).toContain('对线团战自动隐藏 HUD（高刷满帧模式，推荐开启）')
+  const combatSwitch = nodes(appearanceTree).find(node => node.type === Switch &&
+    node.props.checked === DEFAULT_USER_PREFERENCES.autoHideDuringCombat)
+  expect(combatSwitch).toBeDefined()
+  const onPatchPref = vi.fn()
+  const switchTree = renderHudAppearance({ ...appearance.props, onPatchPref })
+  const actualCombatSwitch = nodes(switchTree).find(node => node.type === Switch &&
+    node.props.checked === DEFAULT_USER_PREFERENCES.autoHideDuringCombat)
+  ;(actualCombatSwitch as React.ReactElement<React.ComponentProps<typeof Switch>>).props
+    .onCheckedChange?.(false, {} as never)
+  expect(onPatchPref).toHaveBeenCalledWith({ autoHideDuringCombat: false })
   const hotkeysProps = byType<React.ComponentProps<typeof HotkeysOcrSection>>(hud, HotkeysOcrSection).props
   const hotkeys = HotkeysOcrSection(hotkeysProps) as ReactNode
   expect(text(hotkeys)).toContain('自动识屏')

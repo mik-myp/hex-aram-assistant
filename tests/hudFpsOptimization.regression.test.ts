@@ -5,7 +5,32 @@ import { buildHudStateProjectionKey, livePlayerProjection } from '../src/shared/
 import { buildHudAdviceRenderKey } from '../src/shared/hudAdviceProjection'
 import { makeGameState } from './helpers/regressionFixtures'
 import { PerfTelemetry } from '../src/main/logger/perfTelemetry'
+import { perfTelemetry } from '../src/main/logger/perfTelemetry'
 import type { TacticalAdvice } from '../src/shared/types'
+
+vi.mock('electron', () => ({ app: { getPath: () => '/tmp/hexbuddy-fps-test', isPackaged: false } }))
+vi.mock('../src/main/data/syncService', () => ({ DataSyncService: class {} }))
+vi.mock('../src/main/updater/updateService', () => ({ AppUpdateService: class {} }))
+vi.mock('../src/main/data/cnStatsCollector', () => ({ CnStatsCollector: class {} }))
+vi.mock('../src/main/game/lcuWatcher', () => ({ lcuReadOnlyGet: vi.fn() }))
+vi.mock('../src/main/game/windowTracker', () => ({ hasActiveGameWindow: vi.fn(() => false) }))
+vi.mock('../src/main/logger/diagLogger', () => ({ getLogDirPath: vi.fn(), logDiag: vi.fn() }))
+vi.mock('../src/main/system/windowsStartupTask', () => ({ updateWindowsStartupTask: vi.fn() }))
+vi.mock('../src/main/game/hudOcrCapturePolicy', () => ({ applyHudCaptureExclusion: vi.fn() }))
+vi.mock('../src/main/game/augmentPickTracker', () => ({ createPickTracker: vi.fn(() => ({})) }))
+vi.mock('../src/main/data/cnOverlayCoordinator', () => ({ CnOverlayCoordinator: class {} }))
+vi.mock('../src/main/updater/updateRelease', () => ({ fetchLatestRelease: vi.fn(), RELEASES_PAGE_URL: '' }))
+vi.mock('../src/main/updater/updateDownload', () => ({ downloadVerifiedFile: vi.fn() }))
+vi.mock('../src/main/updater/updateIntegrity', () => ({ isValidUpdateAsset: vi.fn(), publishedSha256: vi.fn() }))
+vi.mock('../src/main/updater/updateMirror', () => ({ buildMirrorDownloadUrls: vi.fn() }))
+vi.mock('../src/main/updater/updateSources', () => ({ orderUpdateDownloadUrls: vi.fn(), updateDownloadSourceLabel: vi.fn() }))
+vi.mock('../src/main/updater/changelogFallback', () => ({ compareSemver: vi.fn(), normalizeVersion: vi.fn(),
+  sanitizeReleasePageUrl: vi.fn(), selectMatchingReleaseAsset: vi.fn(), isSafeReleaseAssetName: vi.fn() }))
+vi.mock('../src/main/game/liveWatcher', () => ({}))
+vi.mock('../src/main/game/lcuWatcher', () => ({ lcuReadOnlyGet: vi.fn() }))
+vi.mock('../src/main/ai/augmentItemRules', () => ({ augmentEffect: vi.fn() }))
+vi.mock('../src/main/game/augmentStatDelta', () => ({ matchUniqueAugmentStatDelta: vi.fn() }))
+import { broadcastGameState, runtime } from '../src/main/state/runtimeStore'
 
 afterEach(() => vi.useRealTimers())
 
@@ -82,5 +107,26 @@ describe('HUD performance geometry and projection regressions', () => {
     telemetry.setActive(false)
     expect(writes).toHaveLength(2)
     expect((writes[1] as { active: boolean }).active).toBe(false)
+  })
+
+  it('suppresses hidden HUD IPC and force-sends the latest state on reveal', () => {
+    const send = vi.fn()
+    const hud = { isDestroyed: () => false, isVisible: vi.fn(() => false),
+      webContents: { isDestroyed: () => false, send } }
+    runtime.mainWindow = null
+    runtime.hudWindow = hud as unknown as typeof runtime.hudWindow
+    runtime.gameState = makeGameState({ connectionMode: 'live-in-game' })
+    perfTelemetry.setActive(true)
+
+    broadcastGameState()
+    expect(send).not.toHaveBeenCalled()
+    expect(perfTelemetry.snapshot().hudBroadcastSuppressedCount).toBe(1)
+
+    hud.isVisible.mockReturnValue(true)
+    broadcastGameState({ forceHud: true })
+    expect(send).toHaveBeenCalledOnce()
+    expect(perfTelemetry.snapshot().hudBroadcastSentCount).toBe(1)
+    perfTelemetry.setActive(false)
+    runtime.hudWindow = null
   })
 })

@@ -55,6 +55,9 @@ jobs:
       - name: Audit all dependencies including the distributed Electron runtime
         run: pnpm audit:deps
 
+      - name: Evaluate sanitized perception replay
+        run: pnpm eval:replay --output .qa/replay/report.json
+
       - name: Build native WinRT OCR helper
         run: node scripts/build-winrt-ocr-helper.mjs --require
 
@@ -100,6 +103,7 @@ jobs:
 
       # Publish the verified build as the stable release and make it latest.
       - name: Publish GitHub stable release
+        id: publish_release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           prerelease: false
@@ -123,6 +127,18 @@ jobs:
           MIRROR_SSH_KNOWN_HOSTS: ${{ secrets.MIRROR_SSH_KNOWN_HOSTS }}
           MIRROR_DEPLOY_PATH: ${{ secrets.MIRROR_DEPLOY_PATH }}
 
+      - name: Deploy standalone website assets
+        if: always() && steps.publish_release.outcome == 'success'
+        shell: bash
+        run: node scripts/sync-release-site.mjs
+        env:
+          SITE_SSH_HOST: ${{ secrets.SITE_SSH_HOST }}
+          SITE_SSH_USER: ${{ secrets.SITE_SSH_USER }}
+          SITE_SSH_KEY: ${{ secrets.SITE_SSH_KEY }}
+          SITE_SSH_KNOWN_HOSTS: ${{ secrets.SITE_SSH_KNOWN_HOSTS }}
+          SITE_DEPLOY_PATH: ${{ secrets.SITE_DEPLOY_PATH }}
+          MIRROR_DEPLOY_PATH: ${{ secrets.MIRROR_DEPLOY_PATH }}
+
       - name: Keep native QA evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -137,6 +153,7 @@ jobs:
             .qa/package-*/report.json
             .qa/install-*/report.json
             .qa/install-*/installed-package.json
+            .qa/replay/report.json
           include-hidden-files: true
           if-no-files-found: warn
           retention-days: 14

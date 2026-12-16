@@ -4,6 +4,7 @@ import { ReactHookHarness } from './helpers/reactHookHarness'
 import { deferred, findTreeElement, treeElements, treeText } from './helpers/reactTreeUtils'
 import type { AppUpdateState } from '../src/shared/appTypes'
 import type { DatasetMetadata, DiagnosticSummary } from '../src/shared/types'
+import type { PerfTelemetrySnapshot } from '../src/shared/perfTypes'
 
 const mocks = vi.hoisted(() => ({ hooks: null as unknown as ReactHookHarness }))
 vi.mock('react', async original => ({ ...await original<typeof import('react')>(),
@@ -12,6 +13,8 @@ vi.mock('react', async original => ({ ...await original<typeof import('react')>(
   useMemo: (factory: () => unknown) => factory(),
   useEffect: (effect: EffectCallback, deps?: DependencyList) => mocks.hooks.useEffect(effect, deps) }))
 import { AboutDiagnosticsSection } from '../src/renderer/src/features/settings/sections/AboutDiagnosticsSection'
+import { PerformanceDiagnosticsSection } from '../src/renderer/src/features/settings/sections/PerformanceDiagnosticsSection'
+import { buildPerformancePresentation } from '../src/shared/perfPresentation'
 
 const meta: DatasetMetadata = { patch: '16.1', mode: 'aram', modeLabel: '极地大乱斗', seq: 1,
   matchesValid: 1000, snapshotAt: '2026-12-01', sourceRepo: 'https://example.test/data', license: 'CC BY-NC 4.0',
@@ -43,6 +46,41 @@ beforeEach(() => { vi.clearAllMocks(); vi.useFakeTimers() })
 afterEach(() => { harnesses.splice(0).forEach(hooks => hooks.unmount()); vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals() })
 
 describe('v1.0.6 AboutDiagnosticsSection update and diagnostics flows', () => {
+  it('suggests combat auto-hide when disabled during a long compact-bar session', () => {
+    const snapshot: PerfTelemetrySnapshot = { active: false, elapsedSeconds: 120, hudWindowMode: 'compact-bar',
+      modeSeconds: { hidden: 0, 'compact-bar': 90, 'full-canvas': 30 }, hudBounds: { width: 800, height: 80, coversFullMonitor: false },
+      captureExclusionActive: false, autoHideDuringCombat: false, exclusiveFullscreenSuspected: false, displays: [],
+      desktopFallbackCount: 0, gdiCaptureCount: 0, gdiAvgMs: 0, gdiP95Ms: 0, gdiMaxMs: 0,
+      gdiBlackFrameCount: 0, desktopFallbackAvgMs: 0, iconPassCount: 0, iconShortCircuitCount: 0,
+      winrtOcrCount: 0, winrtAvgMs: 0, winrtP95Ms: 0, tesseractOcrCount: 0,
+      ocrSkippedUnchangedCount: 0, hudBroadcastSentCount: 0, hudBroadcastSuppressedCount: 0,
+      topmostRaiseCount: 0, hudBoundsResizeCount: 0, livePollCount: 0, livePollAvgMs: 0,
+      lcuModePollCount: 0, lcuModeSkippedByLatchCount: 0, eventLoopLagP50Ms: 0,
+      eventLoopLagP95Ms: 0, eventLoopLagMaxMs: 0, recent60sCounts: {}, recent60sPerSecond: {} }
+    expect(buildPerformancePresentation(snapshot).notices).toContain(
+      '当前未开启「对线团战自动隐藏 HUD」，如遇高刷掉帧可在 HUD 外观设置中开启。')
+  })
+  it('renders performance telemetry as helper work rather than game FPS', () => {
+    const tree = mount({ updateState: null, meta, diag: diagnostic({ perfTelemetry: {
+      active: false, elapsedSeconds: 600, hudWindowMode: 'compact-bar',
+      modeSeconds: { 'compact-bar': 500, 'full-canvas': 50, hidden: 50 },
+      hudBounds: { width: 1200, height: 100, coversFullMonitor: false }, captureExclusionActive: false,
+      exclusiveFullscreenSuspected: false, displays: [{ width: 2560, height: 1440, scalePercent: 150, displayFrequency: 165 }],
+      gdiCaptureCount: 600, gdiAvgMs: 2, gdiP95Ms: 4, gdiMaxMs: 7, gdiBlackFrameCount: 0, desktopFallbackCount: 0,
+      desktopFallbackAvgMs: 0, iconPassCount: 100, iconShortCircuitCount: 80, winrtOcrCount: 20, winrtAvgMs: 15,
+      winrtP95Ms: 22, tesseractOcrCount: 2, ocrSkippedUnchangedCount: 50, hudBroadcastSentCount: 100,
+      hudBroadcastSuppressedCount: 80, topmostRaiseCount: 10, hudBoundsResizeCount: 3, livePollCount: 500,
+      livePollAvgMs: 4, lcuModePollCount: 2, lcuModeSkippedByLatchCount: 20, eventLoopLagP50Ms: 2,
+      eventLoopLagP95Ms: 8, eventLoopLagMaxMs: 30, recent60sCounts: {}, recent60sPerSecond: {}
+    } }) }).render()
+    const section = findTreeElement(tree, node => node.type === PerformanceDiagnosticsSection)
+    const performanceTree = PerformanceDiagnosticsSection(section.props as React.ComponentProps<typeof PerformanceDiagnosticsSection>) as ReactNode
+    expect(treeText(performanceTree)).toContain('对局性能摘要')
+    expect(treeText(performanceTree)).toContain('2560×1440 / 150% / 165 Hz')
+    expect(treeText(performanceTree)).toContain('不是游戏 FPS')
+    expect(treeText(performanceTree)).not.toContain('游戏 FPS：600')
+  })
+
   it('distinguishes Setup restart from Portable manual replacement after download', async () => {
     const installUpdate = vi.fn().mockResolvedValue({ ok: true, message: '打开新版本目录' })
     vi.stubGlobal('window', { hexbuddy: { installUpdate } })
@@ -73,10 +111,12 @@ describe('v1.0.6 AboutDiagnosticsSection update and diagnostics flows', () => {
     expect(treeText(checking)).toContain('正在检查...')
     expect(findTreeElement(checking, node => Boolean(node.props.onClick) && treeText(node.props.children).includes('正在检查...')).props.disabled).toBe(true)
     const tree = mount({ updateState: update({ phase: 'downloading', downloadPercent: 42, transferredBytes: 5 * 1024 * 1024,
+      downloadSource: '官方镜像', downloadAttempt: 1, downloadBytesPerSecond: 512 * 1024,
       releaseNotes: '## [v1.0.6] - 2026-12-16\n\n### ✨ 新增功能\n- 更清晰的对局建议\n\n### 🐛 问题修复\n- 修复下载提示',
       errorMessage: '镜像暂时不可用' }), diag: null, meta }).render()
     expect(treeText(tree)).toContain('下载中 42%')
     expect(treeText(tree)).toContain('5.0 / 20.0 MB')
+    expect(treeText(tree)).toContain('官方镜像 · 第 1 次尝试 · 512 KB/s')
     expect(treeText(tree)).toContain('更清晰的对局建议')
     expect(treeText(tree)).toContain('镜像暂时不可用')
     expect(treeElements(tree).some(node => node.props.style?.width === '42%')).toBe(true)

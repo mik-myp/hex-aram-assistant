@@ -52,6 +52,9 @@ jobs:
       - name: Audit all dependencies (includes the distributed Electron runtime)
         run: pnpm audit:deps
 
+      - name: Evaluate sanitized perception replay
+        run: pnpm eval:replay --output .qa/replay/report.json
+
       - name: Build native WinRT OCR helper
         run: node scripts/build-winrt-ocr-helper.mjs --require
 
@@ -84,6 +87,14 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Keep perception replay evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: perception-replay-windows
+          path: .qa/replay/report.json
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Keep native QA evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -98,6 +109,7 @@ jobs:
             .qa/package-*/report.json
             .qa/install-*/report.json
             .qa/install-*/installed-package.json
+            .qa/replay/report.json
           include-hidden-files: true
           if-no-files-found: warn
           retention-days: 14

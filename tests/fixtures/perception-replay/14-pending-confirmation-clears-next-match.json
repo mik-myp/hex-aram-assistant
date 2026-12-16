@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1, "id": "14-pending-confirmation-clears-next-match",
+  "events": [
+    { "type": "offer", "atMs": 1000, "candidateIds": ["1097", "1404", "1007"] },
+    { "type": "missing", "atMs": 1900 },
+    { "type": "miss", "atMs": 2000, "expectRetained": false },
+    { "type": "state", "atMs": 2500, "expectPickedAugmentIds": [], "expectPendingConfirmation": true },
+    { "type": "new_match", "atMs": 3000, "expectPickedAugmentIds": [], "expectPendingConfirmation": false },
+    { "type": "visibility", "atMs": 3000, "action": "sync", "expectVisible": false }
+  ],
+  "expected": { "pickedAugmentIds": [], "pendingConfirmation": false }
+}

@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   write: vi.fn(), rename: vi.fn(), read: vi.fn(), startup: vi.fn(), register: vi.fn(), recording: vi.fn(),
   open: vi.fn(), toggle: vi.fn(), saveDialog: vi.fn(), bundle: vi.fn()
 }))
+const hudSync = vi.hoisted(() => ({ sync: vi.fn() }))
 vi.mock('node:fs', async original => ({ ...await original<typeof import('node:fs')>(), existsSync: () => false }))
 vi.mock('node:fs/promises', async original => ({ ...await original<typeof import('node:fs/promises')>(),
   mkdir: vi.fn(), writeFile: mocks.write, rename: mocks.rename, readFile: mocks.read }))
@@ -32,6 +33,7 @@ vi.mock('../src/main/ocr/win32ScreenCapture', () => ({ isExclusiveFullscreenSusp
 vi.mock('../src/main/shortcuts/shortcutManager', () => ({ registerGlobalShortcuts: mocks.register,
   setShortcutRecordingPaused: mocks.recording }))
 vi.mock('../src/main/window/hudInteraction', () => ({ setHudInteractiveRects: vi.fn(), setHudRendererHover: vi.fn() }))
+vi.mock('../src/main/window/hudBoundsSync', () => ({ syncHudBoundsToLeagueWindow: hudSync.sync }))
 vi.mock('../src/main/window/windowManager', () => ({ openSafeExternalUrl: vi.fn(), showMainWindow: vi.fn(), toggleSpatialHud: mocks.toggle }))
 import { runtime } from '../src/main/state/runtimeStore'
 import { registerSystemAndPrefsIpc } from '../src/main/ipc/registerSystemAndPrefsIpc'
@@ -44,6 +46,7 @@ beforeEach(() => {
   vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
   vi.stubEnv('PORTABLE_EXECUTABLE_FILE', '')
   mocks.handlers.clear()
+  hudSync.sync.mockClear()
   mocks.write.mockResolvedValue(undefined)
   mocks.saveDialog.mockResolvedValue({ canceled: true })
   mocks.bundle.mockResolvedValue({ schemaVersion: 1, recentLogs: ['safe'] })
@@ -130,6 +133,11 @@ it('re-registers the manual HUD hotkey with the user-initiated flag', async () =
   await invoke('settings:save', { shortcutOverlay: 'Alt+H' })
   mocks.register.mock.calls[0][0].onToggleHud()
   expect(mocks.toggle).toHaveBeenCalledWith(undefined, true)
+})
+
+it('syncs combat visibility preferences only once after the save completes', async () => {
+  await invoke('prefs:save', { autoHideDuringCombat: false })
+  expect(hudSync.sync).toHaveBeenCalledOnce()
 })
 
 it('exports only the sanitized bundle to the user-selected Windows path', async () => {

@@ -70,6 +70,66 @@ describe('Win32 GDI manual and automatic fallback pipeline', () => {
     expect(mocks.ocr).toHaveBeenCalledOnce()
     expect(mocks.ocr.mock.calls[0][5]).toBe(true)
   })
+  it('retains a WinRT title OCR fallback on a 2K combat offer hot-window entry', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(50_000)
+    mocks.fingerprintCount = 1
+    const gameW = 2560, gameH = 1440
+    await recognizeFromCardBandBgra({ bandBgra: Buffer.alloc(gameW * gameH * 4, 140),
+      bandRect: { x: 0, y: 0, width: gameW, height: gameH }, gameW, gameH, augments: {},
+      engineMode: 'auto', isAutoPoll: true, skipIfUnchanged: false, startMs: Date.now(),
+      sourceTag: '2K', hotWindowKey: 'recovery:7' })
+    expect(mocks.icons).toHaveBeenCalledOnce()
+    expect(mocks.ocr).toHaveBeenCalledOnce()
+    expect(mocks.ocr.mock.calls[0][5]).toBe(true)
+  })
+  it('waits for ten cold combat frames before the OCR fallback', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(50_000)
+    mocks.fingerprintCount = 1
+    const gameW = 2560, gameH = 1440
+    const params = { bandBgra: Buffer.alloc(gameW * gameH * 4, 140),
+      bandRect: { x: 0, y: 0, width: gameW, height: gameH }, gameW, gameH, augments: {},
+      engineMode: 'auto' as const, isAutoPoll: true, skipIfUnchanged: false, startMs: Date.now(),
+      sourceTag: '2K-cold', hotWindowKey: '' }
+    for (let frame = 0; frame < 9; frame++) {
+      await recognizeFromCardBandBgra(params)
+      expect(mocks.ocr).not.toHaveBeenCalled()
+    }
+    await recognizeFromCardBandBgra(params)
+    expect(mocks.ocr).toHaveBeenCalledOnce()
+  })
+  it('permits a fresh hot-window entry immediately after a cold fallback', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(50_000)
+    mocks.fingerprintCount = 1
+    const gameW = 2560, gameH = 1440
+    const params = { bandBgra: Buffer.alloc(gameW * gameH * 4, 140),
+      bandRect: { x: 0, y: 0, width: gameW, height: gameH }, gameW, gameH, augments: {},
+      engineMode: 'auto' as const, isAutoPoll: true, skipIfUnchanged: false, startMs: Date.now(),
+      sourceTag: '2K-transition', hotWindowKey: '' }
+    for (let frame = 0; frame < 10; frame++) await recognizeFromCardBandBgra(params)
+    expect(mocks.ocr).toHaveBeenCalledOnce()
+    mocks.changed = false
+    await recognizeFromCardBandBgra({ ...params, skipIfUnchanged: true, hotWindowKey: 'recovery:11' })
+    expect(mocks.ocr).toHaveBeenCalledTimes(2)
+  })
+  it('does not delay a new hot-window OCR entry after a recent cold fallback', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(50_000)
+    mocks.fingerprintCount = 1
+    const gameW = 2560, gameH = 1440
+    const params = { bandBgra: Buffer.alloc(gameW * gameH * 4, 140),
+      bandRect: { x: 0, y: 0, width: gameW, height: gameH }, gameW, gameH, augments: {},
+      engineMode: 'auto' as const, isAutoPoll: true, skipIfUnchanged: false, startMs: Date.now(),
+      sourceTag: '2K-hot-entry', hotWindowKey: '' }
+    for (let frame = 0; frame < 10; frame++) await recognizeFromCardBandBgra(params)
+    expect(mocks.ocr).toHaveBeenCalledOnce()
+    mocks.changed = false
+    vi.advanceTimersByTime(1000)
+    await recognizeFromCardBandBgra({ ...params, skipIfUnchanged: true, hotWindowKey: 'recovery:11' })
+    expect(mocks.ocr).toHaveBeenCalledTimes(2)
+  })
   it('widens only after two partial automatic misses, then stops on an unchanged frame', async () => {
     mocks.icons.mockReturnValue({ totalSlots: 3, confidentCount: 1, matchedIds: ['a'], avgScore: 0.92, elapsedMs: 0,
       slotMatches: new Map([[0, { augmentId: 'a', score: 0.92, confident: true, margin: 0.3 }]]) })

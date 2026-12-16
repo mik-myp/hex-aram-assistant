@@ -98,7 +98,7 @@ async function sha256(filePath) {
   return { hash: hash.digest('hex'), size }
 }
 
-function remoteQuote(value) {
+export function remoteQuote(value) {
   return "'" + value.replaceAll("'", "'\\''") + "'"
 }
 

@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1, "id": "11-reroll-new-card-click",
+  "events": [
+    { "type": "offer", "atMs": 1000, "candidateIds": ["1048", "1097", "1404"] },
+    { "type": "refresh", "atMs": 1100, "candidateIds": ["1007", "1097", "1404"], "slotIndex": 0, "oldAugmentId": "1048" },
+    { "type": "click", "atMs": 1150, "augmentId": "1007" },
+    { "type": "missing", "atMs": 1300 },
+    { "type": "miss", "atMs": 1400, "expectRetained": false },
+    { "type": "state", "atMs": 1500, "expectPickedAugmentIds": ["1007"], "expectPendingConfirmation": false }
+  ],
+  "expected": { "pickedAugmentIds": ["1007"], "pendingConfirmation": false }
+}

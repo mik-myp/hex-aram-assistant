@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1, "id": "13-inventory-change-blocks-stat-delta",
+  "events": [
+    { "type": "state", "atMs": 0, "patch": { "liveStats": { "observedAt": 0, "stats": { "critChance": 0, "attackRange": 600 }, "summonerSpells": [], "lastCombatEventAt": null, "gameTime": 0 } } },
+    { "type": "offer", "atMs": 1000, "candidateIds": ["1048", "1097", "1404"] },
+    { "type": "missing", "atMs": 1900 },
+    { "type": "miss", "atMs": 2000, "expectRetained": false },
+    { "type": "state", "atMs": 4500, "expectPickedAugmentIds": [], "expectPendingConfirmation": true, "patch": { "currentItemIds": ["1018"], "liveStats": { "observedAt": 4500, "stats": { "critChance": 0.25, "attackRange": 600 }, "summonerSpells": [], "lastCombatEventAt": null, "gameTime": 0 } } }
+  ],
+  "expected": { "pickedAugmentIds": [], "pendingConfirmation": true }
+}

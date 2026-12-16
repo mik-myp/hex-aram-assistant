@@ -33,9 +33,8 @@ import {
 } from '../state/runtimeStore'
 import { setHudInteractiveRects, setHudRendererHover } from '../window/hudInteraction'
 import { internalLiveState } from '../game/internalLiveState'
-import { syncHudBoundsToLeagueWindow } from '../window/hudBoundsSync'
 import { hudMasksToClient } from '../window/hudWindowGeometry'
-import { openSafeExternalUrl, showMainWindow, toggleSpatialHud } from '../window/windowManager'
+import { openSafeExternalUrl, showMainWindow, syncHudBoundsToLeagueWindow, toggleSpatialHud } from '../window/windowManager'
 
 async function saveRestoredPrefs(next: Partial<UserPreferences>): Promise<{ prefs: UserPreferences; message?: string }> {
   try {
@@ -78,7 +77,7 @@ export function registerSystemAndPrefsIpc(): void {
     saveSettingsToDisk(next, () => registerGlobalShortcuts(shortcutCallbacks))
   )
 
-  ipcMain.handle('prefs:save', async (_, next: Partial<UserPreferences>) => savePrefsToDisk(next))
+  ipcMain.handle('prefs:save', (_, next: Partial<UserPreferences>) => savePrefsToDisk(next))
 
   ipcMain.handle('shortcuts:get-status', () => runtime.shortcutStatus)
 

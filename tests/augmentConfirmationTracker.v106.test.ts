@@ -6,9 +6,10 @@ import { augmentEffect } from '../src/main/ai/augmentItemRules'
 import { applyTrackedPick, closeTrackedOffer, createPickTracker, inferredPick, trackOffer } from '../src/main/game/augmentPickTracker'
 
 const mocks = vi.hoisted(() => ({ runtime: {} as typeof import('../src/main/state/runtimeStore').runtime,
-  bundle: vi.fn(), broadcast: vi.fn() }))
+  bundle: vi.fn(), broadcast: vi.fn(), syncBounds: vi.fn() }))
 vi.mock('../src/main/state/runtimeStore', () => ({ runtime: mocks.runtime,
   syncService: { getBundle: mocks.bundle }, broadcastGameState: mocks.broadcast }))
+vi.mock('../src/main/window/windowManager', () => ({ syncHudBoundsToLeagueWindow: mocks.syncBounds }))
 vi.mock('../src/main/game/pickPerceptionStats', () => ({ recordPickPerceptionStat: vi.fn(), recordPickPerceptionTransition: vi.fn() }))
 import { skipLiveAugmentConfirmation } from '../src/main/game/liveAugmentActions'
 

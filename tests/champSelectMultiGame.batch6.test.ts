@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GameLiveState } from '../src/shared/types'
+import { DEFAULT_USER_PREFERENCES } from '../src/shared/configSchema'
 
 const mocks = vi.hoisted(() => {
   const browserWindows: Array<InstanceType<typeof BrowserWindowMock>> = []
@@ -215,7 +216,7 @@ function setupRuntime(overrides: Partial<GameLiveState> = {}): void {
     closedOfferMilestones: new Set<number>(), closedOfferAt: new Map<number, number>(),
     milestoneAttempts: new Map<number, number>(), midGameRecovery: undefined,
     pickTracker: undefined, ocrBusy: false, lastOcrScanAt: 0, emptyOfferScans: 0,
-    manuallyHiddenHud: false, userPinnedHudWhileDisconnected: false, wasLiveInGame: false,
+    manuallyHiddenHud: false, manualCombatPeekActive: false, userPinnedHudWhileDisconnected: false, wasLiveInGame: false,
     wasInChampSelect: false, wasDeadInLive: false, liveGameId: null, lastTrackedDipBounds: undefined,
     lastTrackedPhysicalBounds: undefined, hudLocalCaptureMaskRects: [], hudShoppingDrawerOpen: false, hudCaptureMaskRects: [], hudCaptureExclusionActive: false,
     elevationMismatchActive: false, manualModeSignature: '', manualChampModeSignature: '',
@@ -290,9 +291,59 @@ describe('Batch 6 cross-game champ-select stability', () => {
     expect(mocks.runtime.hudWindowReady).toBe(true)
     expect(hud.showInactive).toHaveBeenCalledOnce()
     expect(mocks.broadcast).toHaveBeenCalledTimes(2)
+    expect(mocks.broadcast).toHaveBeenLastCalledWith({ forceHud: true })
     hud.emitLoad('did-finish-load')
     expect(mocks.broadcast).toHaveBeenCalledTimes(2)
     expect(mocks.runtime.gameState.targetWindowKind).toBe('client')
+  })
+
+  it.each([undefined, false] as const)('closes a combat peek with %s without permanently hiding future offers', forceShow => {
+    const liveMode = { ...mayhemMode }
+    mocks.runtime.latestLive = { inGame: true, modeSupport: liveMode, myHeroId: '22', allyHeroIds: [],
+      enemyHeroIds: [], enemyPlayers: [], currentLevel: 3, currentGold: 1000, isDead: false,
+      isAugmentMilestone: false, currentItemIds: [], gameTimeSec: 100 }
+    mocks.runtime.currentPrefs = { ...DEFAULT_USER_PREFERENCES, autoHideWhenUnfocused: false,
+      autoHideDuringCombat: true, releaseMainOnMatch: false, excludeHudFromCapture: false }
+    mocks.runtime.manuallyHiddenHud = true
+    mocks.runtime.gameState = { ...mocks.runtime.gameState, connectionMode: 'live-in-game',
+      modeSupport: liveMode, isDead: false, candidateAugmentIds: [], cardSlots: [] }
+    expect(windowManager.toggleSpatialHud(undefined, true)).toBe(true)
+    const hud = mocks.browserWindows.at(-1)!
+    hud.emit('ready-to-show')
+    expect(mocks.runtime.manualCombatPeekActive).toBe(true)
+    expect(hud.isVisible()).toBe(true)
+
+    expect(windowManager.toggleSpatialHud(forceShow, true)).toBe(false)
+    expect(mocks.runtime.manualCombatPeekActive).toBe(false)
+    expect(mocks.runtime.hudShoppingDrawerOpen).toBe(false)
+    expect(mocks.runtime.manuallyHiddenHud).toBe(false)
+    expect(hud.isVisible()).toBe(false)
+
+    mocks.runtime.gameState = { ...mocks.runtime.gameState, candidateAugmentIds: ['1048'] }
+    expect(windowManager.toggleSpatialHud(true, false)).toBe(true)
+    expect(mocks.runtime.manuallyHiddenHud).toBe(false)
+    expect(hud.isVisible()).toBe(true)
+  })
+
+  it('keeps a combat HUD hidden when its precreated renderer becomes ready', () => {
+    mocks.runtime.latestLive = { inGame: true, modeSupport: { ...mayhemMode }, myHeroId: '22',
+      allyHeroIds: [], enemyHeroIds: [], enemyPlayers: [], currentLevel: 3, currentGold: 1000,
+      isDead: false, isAugmentMilestone: false, currentItemIds: [], gameTimeSec: 100 }
+    mocks.runtime.currentPrefs = { ...DEFAULT_USER_PREFERENCES, autoHideWhenUnfocused: false,
+      autoHideDuringCombat: true, releaseMainOnMatch: false, excludeHudFromCapture: false }
+    mocks.runtime.gameState = { ...mocks.runtime.gameState, connectionMode: 'live-in-game',
+      modeSupport: mayhemMode, isDead: false, cardSlots: [], candidateAugmentIds: [] }
+
+    expect(windowManager.toggleSpatialHud(true, false)).toBe(true)
+    const hud = mocks.browserWindows.at(-1)!
+    hud.emit('ready-to-show')
+    expect(hud.showInactive).not.toHaveBeenCalled()
+    expect(hud.isVisible()).toBe(false)
+
+    mocks.runtime.gameState = { ...mocks.runtime.gameState, isDead: true }
+    syncHudBoundsToLeagueWindow()
+    expect(hud.showInactive).toHaveBeenCalledOnce()
+    expect(mocks.broadcast).toHaveBeenCalledWith({ forceHud: true })
   })
 
   it('respects a manual hide that occurs while the recreated HUD is loading', () => {

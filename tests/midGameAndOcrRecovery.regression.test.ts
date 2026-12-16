@@ -3,6 +3,7 @@ import {
   CLICK_OFFER_GRACE_MS,
   COMPLETE_OFFER_GRACE_MS,
   createMidGameRecoveryState,
+  clearRecoveryHotWindow,
   findMissingOfferSlots,
   isRecoveryHotWindow,
   observeMidGameProgress,
@@ -25,7 +26,7 @@ import { mergeIconAndOcrPasses } from '../src/main/ocr/iconFusionPass'
 import type { IconBandMatchPass } from '../src/main/ocr/iconFusionPass'
 
 describe('mid-game recovery windows', () => {
-  it('bounds bootstrap to 40s and renews for 35s on level or equipment-set changes only', () => {
+  it('bounds bootstrap to 40s and renews only at match entry or across augment milestones', () => {
     const now = 10_000
     const start = observeMidGameProgress(createMidGameRecoveryState(now, 7, ['1001', '1002']), {
       now, level: 7, currentItemIds: ['1001', '1002'], enteredNewMatch: true
@@ -35,13 +36,26 @@ describe('mid-game recovery windows', () => {
     expect(isRecoveryHotWindow(start, now + 40_000)).toBe(false)
 
     const levelUp = observeMidGameProgress(start, { now: now + 20_000, level: 8, currentItemIds: ['1001', '1002'] })
-    expect(levelUp.bootstrapUntil).toBe(now + 55_000)
+    expect(levelUp.bootstrapUntil).toBe(start.bootstrapUntil)
+    const milestone = observeMidGameProgress(levelUp, { now: now + 21_000, level: 11, currentItemIds: ['1001', '1002'] })
+    expect(milestone.bootstrapUntil).toBe(now + 56_000)
     const largePurchase = observeMidGameProgress(levelUp, {
       now: now + 25_000, level: 8, currentItemIds: ['1001', '3002']
     })
-    expect(largePurchase.bootstrapUntil).toBe(now + 60_000)
+    expect(largePurchase.bootstrapUntil).toBe(start.bootstrapUntil)
     const reordered = observeMidGameProgress(largePurchase, { now: now + 26_000, level: 8, currentItemIds: ['3002', '1001'] })
     expect(reordered.bootstrapUntil).toBe(largePurchase.bootstrapUntil)
+  })
+  it.each([[6, 7], [10, 11], [14, 15], [2, 7], [6, 11], [10, 15]])(
+    'renews across milestone levels %i -> %i, including +1 level jumps', (previousLevel, level) => {
+      const previous = createMidGameRecoveryState(1_000, previousLevel)
+      expect(observeMidGameProgress(previous, { now: 2_000, level, currentItemIds: [] }).bootstrapUntil)
+        .toBe(37_000)
+    })
+  it('clears a completed recovery hot window immediately', () => {
+    const active = observeMidGameProgress(createMidGameRecoveryState(0),
+      { now: 1_000, level: 3, currentItemIds: [], enteredNewMatch: true })
+    expect(clearRecoveryHotWindow(active)).toMatchObject({ bootstrapUntil: 0, progressHotUntil: 0 })
   })
 
   it('holds a partial offer, shows its missing slots, and retains a complete offer through transient misses', () => {

@@ -29,6 +29,7 @@ import { recordPickPerceptionTransition, resetPickPerceptionStats } from './pick
 import { internalLiveState } from './internalLiveState'
 import type { LiveMatchSnapshot } from './liveWatcher'
 import { perfTelemetry } from '../logger/perfTelemetry'
+import { resetHudBoundsSyncState } from '../window/hudBoundsSync'
 
 let lastSeenMilestone = 0
 let lastProcessedLive: LiveMatchSnapshot | null = null
@@ -51,12 +52,19 @@ function observeInternalPickSignals(now: number): void {
 
 export function onInternalLiveTick(snapshot: LiveMatchSnapshot): void {
   if (!runtime.wasLiveInGame || runtime.simulatorActive) return
+  const previousDead = runtime.latestLive?.isDead ?? runtime.gameState.isDead
   runtime.latestLive = snapshot
   runtime.midGameRecovery = observeMidGameProgress(runtime.midGameRecovery, { now: Date.now(),
     level: snapshot.currentLevel, currentItemIds: snapshot.currentItemIds })
   const previous = runtime.gameState
   observeInternalPickSignals(Date.now())
-  if (previous !== runtime.gameState) broadcastGameState()
+  if (previousDead !== snapshot.isDead ||
+      Boolean(previous.pendingAugmentConfirmation) !== Boolean(runtime.gameState.pendingAugmentConfirmation)) {
+    syncHudBoundsToLeagueWindow()
+  }
+  if (previous !== runtime.gameState) {
+    broadcastGameState()
+  }
 }
 
 export { triggerManualHudOcr } from './manualHudOcr'
@@ -75,6 +83,8 @@ export async function tickSpatialVisionAndCursor(): Promise<void> {
 export function recomputeRealGameState(): void {
   let hudVisibilityAction: 'show' | 'hide' | null = null
   let synchronizeHudBounds = false
+  let resetHudSessionState = false
+  const previous = runtime.gameState
   if (!runtime.latestLcu?.inChampSelect || runtime.latestLive?.inGame || runtime.simulatorActive) {
     runtime.manualChampModeSignature = ''
   }
@@ -85,6 +95,7 @@ export function recomputeRealGameState(): void {
 
   if (runtime.latestLive?.inGame) {
     perfTelemetry.setActive(true)
+    perfTelemetry.updateEnvironment({ autoHideDuringCombat: runtime.currentPrefs.autoHideDuringCombat })
     clearHudIdleDestroyTimer()
     runtime.userPinnedHudWhileDisconnected = false
 
@@ -100,6 +111,7 @@ export function recomputeRealGameState(): void {
       Boolean(support.gameId && runtime.liveGameId && support.gameId !== runtime.liveGameId)
     const now = Date.now()
     if (enteredNewMatch) {
+      resetHudSessionState = true
       lastProcessedLive = null
       if (runtime.wasLiveInGame && runtime.liveGameId && support.gameId !== runtime.liveGameId) {
         perfTelemetry.setActive(false)
@@ -107,6 +119,7 @@ export function recomputeRealGameState(): void {
       }
       resetPickPerceptionStats()
       runtime.manuallyHiddenHud = false
+      runtime.manualCombatPeekActive = false
       runtime.manualModeSignature = ''
       runtime.pickTracker = createPickTracker()
       runtime.liveGameId = null
@@ -132,7 +145,7 @@ export function recomputeRealGameState(): void {
       now,
       level: runtime.latestLive.currentLevel,
       currentItemIds: runtime.latestLive.currentItemIds,
-      enteredNewMatch: enteredNewMatch || becameSupported
+      enteredNewMatch
     })
     const elevationMismatch = cachedWindowsElevationMismatch(enteredNewMatch || becameSupported, now)
     updateElevationMismatchWarning(elevationMismatch)
@@ -157,6 +170,10 @@ export function recomputeRealGameState(): void {
     } else if (!runtime.wasDeadInLive && runtime.latestLive.isDead) {
       resetAutoOcrVisualCache()
     }
+    if (runtime.wasDeadInLive && !runtime.latestLive.isDead && !runtime.hudShoppingDrawerOpen) {
+      runtime.manualCombatPeekActive = false
+    }
+    if (Boolean(runtime.latestLive.isDead) !== Boolean(previous.isDead)) synchronizeHudBounds = true
     runtime.wasDeadInLive = runtime.latestLive.isDead
     runtime.wasLiveInGame = true
 
@@ -201,6 +218,9 @@ export function recomputeRealGameState(): void {
       currentItemIds: runtime.latestLive.currentItemIds
     }
     observeInternalPickSignals(now)
+    if (Boolean(previous.pendingAugmentConfirmation) !== Boolean(runtime.gameState.pendingAugmentConfirmation)) {
+      synchronizeHudBounds = true
+    }
     runtime.gameState.resistanceFocus = analyzeTeamComposition(syncService.getBundle(), runtime.gameState).resistanceFocus
     runtime.gameState.buildPathId = runtime.gameState.myHeroId
       ? trackBuildPath(syncService.getBundle(), runtime.gameState, runtime.gameState.myHeroId, runtime.gameState.buildPathId)?.id : undefined
@@ -224,6 +244,8 @@ export function recomputeRealGameState(): void {
     runtime.liveGameId = null
     const enteredChampSelect = !runtime.wasInChampSelect
     if (enteredChampSelect) {
+      resetHudSessionState = true
+      runtime.manualCombatPeekActive = false
       resetPickPerceptionStats()
       runtime.manuallyHiddenHud = false
       runtime.closedOfferMilestones.clear()
@@ -270,6 +292,7 @@ export function recomputeRealGameState(): void {
       cardSlots: []
     }
   } else {
+    resetHudSessionState = previous.connectionMode !== 'disconnected'
     perfTelemetry.setActive(false)
     lastProcessedLive = null
     runtime.pickTracker = createPickTracker()
@@ -277,6 +300,7 @@ export function recomputeRealGameState(): void {
     runtime.wasLiveInGame = false
     runtime.liveGameId = null
     runtime.wasInChampSelect = false
+    runtime.manualCombatPeekActive = false
     runtime.wasDeadInLive = false
     lastSeenMilestone = 0
     resetVisionOfferPollingState()
@@ -302,11 +326,15 @@ export function recomputeRealGameState(): void {
     scheduleIdleHudHibernation()
   }
   syncAugmentClickObserver(tickSpatialOfferRecognition)
+  if (resetHudSessionState) resetHudBoundsSyncState()
   broadcastGameState()
   if (hudVisibilityAction === 'show') {
     toggleSpatialHud(true, false)
     if (synchronizeHudBounds) syncHudBoundsToLeagueWindow(true)
   } else if (hudVisibilityAction === 'hide') {
     toggleSpatialHud(false, false)
+  }
+  if (synchronizeHudBounds && hudVisibilityAction === null) {
+    syncHudBoundsToLeagueWindow(true)
   }
 }

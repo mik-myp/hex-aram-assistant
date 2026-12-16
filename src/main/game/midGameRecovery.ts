@@ -1,4 +1,5 @@
 import type { AugmentOfferSlotIndex, CardSlotAnchor } from '@shared/types'
+import { augmentMilestone } from '@shared/augmentSelection'
 
 export interface MidGameRecoveryState {
   bootstrapUntil: number
@@ -46,10 +47,11 @@ export function observeMidGameProgress(
 ): MidGameRecoveryState {
   const levelUp = input.level > previous.lastLevel
   const itemKey = [...input.currentItemIds].sort().join(',')
-  const equipmentChanged = itemKey !== previous.lastItemKey
-  const shouldRenew = input.enteredNewMatch || levelUp || equipmentChanged
+  const crossedMilestone = levelUp && previous.lastLevel > 0 &&
+    augmentMilestone(input.level) > augmentMilestone(previous.lastLevel)
+  const shouldRenew = input.enteredNewMatch || crossedMilestone
   const progressHotUntil = input.enteredNewMatch ? input.now + MID_GAME_BOOTSTRAP_MS
-    : levelUp || equipmentChanged ? input.now + MID_GAME_RENEWAL_MS
+    : crossedMilestone ? input.now + MID_GAME_RENEWAL_MS
       : previous.progressHotUntil
   return {
     ...previous,
@@ -60,6 +62,10 @@ export function observeMidGameProgress(
     lastObservedAt: input.now,
     lastCompleteOfferAt: input.hadCompleteOffer ? input.now : previous.lastCompleteOfferAt
   }
+}
+
+export function clearRecoveryHotWindow(state: MidGameRecoveryState): MidGameRecoveryState {
+  return { ...state, bootstrapUntil: 0, progressHotUntil: 0 }
 }
 
 export function isRecoveryHotWindow(state: MidGameRecoveryState, now = Date.now()): boolean {

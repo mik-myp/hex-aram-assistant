@@ -3,9 +3,19 @@ import { initialHudVisibility, stepHudVisibility } from '../src/main/window/hudV
 
 describe('HUD visibility admission and hysteresis', () => {
   const input = { inActiveSession: true, modeStatus: 'supported' as const, manuallyHidden: false,
-    autoHideWhenUnfocused: true, tracked: { isForeground: true }, windowExists: false, windowVisible: false, now: 10000 }
+    autoHideWhenUnfocused: true, combatAutoHide: false, tracked: { isForeground: true }, windowExists: false, windowVisible: false, now: 10000 }
   it('creates immediately on a foreground session, including after missed startup or hibernation', () => {
     expect(stepHudVisibility(initialHudVisibility(), input)).toMatchObject({ action: 'show', needsCreate: true })
+  })
+  it('precreates a hidden combat HUD without clearing OCR bounds or raising topmost', () => {
+    expect(stepHudVisibility(initialHudVisibility(), { ...input, combatAutoHide: true })).toMatchObject({
+      action: 'hide', needsCreate: true, clearBounds: false, raiseTopmost: false
+    })
+  })
+  it.each(['offer', 'death', 'drawer', 'confirmation', 'peek'])('reveals and raises after combat hiding for %s', () => {
+    const hidden = stepHudVisibility(initialHudVisibility(), { ...input, combatAutoHide: true })
+    expect(stepHudVisibility(hidden.state, { ...input, combatAutoHide: false, windowExists: true }))
+      .toMatchObject({ action: 'show', raiseTopmost: true, clearBounds: false })
   })
   it('retains bounds for two mixed missing/unfocused frames and hides on the third', () => {
     let state = initialHudVisibility()
@@ -18,9 +28,16 @@ describe('HUD visibility admission and hysteresis', () => {
     expect(stepHudVisibility(state, input).action).toBe('show')
   })
   it('keeps manual hiding, and rejects unsupported sessions', () => {
-    expect(stepHudVisibility(initialHudVisibility(), { ...input, manuallyHidden: true }).needsCreate).toBe(false)
+    expect(stepHudVisibility(initialHudVisibility(), { ...input, manuallyHidden: true }))
+      .toMatchObject({ needsCreate: false, clearBounds: false })
     expect(stepHudVisibility(initialHudVisibility(), { ...input, modeStatus: 'unsupported',
       windowExists: true, windowVisible: true }).action).toBe('hide')
+  })
+  it('does not precreate a HUD for a manually hidden or unconfirmed unknown-mode session', () => {
+    expect(stepHudVisibility(initialHudVisibility(), { ...input, manuallyHidden: true, windowExists: false }))
+      .toMatchObject({ action: 'hide', needsCreate: false, clearBounds: false })
+    expect(stepHudVisibility(initialHudVisibility(), { ...input, modeStatus: 'unknown', windowExists: false }))
+      .toMatchObject({ action: 'hide', needsCreate: false })
   })
   it('preserves a manually opened unknown-mode HUD across foreground ticks for mode confirmation', () => {
     let state = initialHudVisibility()

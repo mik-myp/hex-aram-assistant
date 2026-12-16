@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises'
+import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { register } from 'node:module'
@@ -16,16 +16,21 @@ export function isSafeFixturePath(baseDir, relPath, pathApi = path) {
   return relative !== '' && relative !== '..' && !relative.startsWith('../') && !pathApi.isAbsolute(relative)
 }
 
-function parseArgs(args) {
-  const options = { dir: undefined, caseName: undefined, json: false }
+export function resolveReplayReportPath(requestedPath, cwd = process.cwd(), pathApi = path) {
+  return requestedPath ? pathApi.resolve(cwd, requestedPath) : null
+}
+
+export function parseReplayArgs(args) {
+  const options = { dir: undefined, caseName: undefined, json: false, output: undefined }
   for (let index = 0; index < args.length; index++) {
     const argument = args[index]
     if (argument === '--json') options.json = true
-    else if (argument === '--dir' || argument === '--case') {
+    else if (argument === '--dir' || argument === '--case' || argument === '--output') {
       const value = args[index + 1]
       if (!value || value.startsWith('--')) throw new Error(argument + ' requires a value')
       if (argument === '--dir') options.dir = value
-      else options.caseName = value
+      else if (argument === '--case') options.caseName = value
+      else options.output = value
       index++
     } else throw new Error('Unknown argument: ' + argument)
   }
@@ -33,7 +38,7 @@ function parseArgs(args) {
 }
 
 async function main() {
-  const options = parseArgs(process.argv.slice(2))
+  const options = parseReplayArgs(process.argv.slice(2))
   const replayDir = resolveReplayDir(options.dir, process.cwd())
   if (options.caseName && (path.basename(options.caseName) !== options.caseName || options.caseName.includes('..'))) {
     throw new Error('--case must be a case filename or id, without a directory')
@@ -60,6 +65,14 @@ async function main() {
       readFixture: relativePath => readFileSync(path.resolve(fixtureBaseDir, relativePath)) })
   }))
   const summary = summarizeReplaySuite(cases)
+  const reportPath = resolveReplayReportPath(options.output)
+  if (reportPath) {
+    await mkdir(path.dirname(reportPath), { recursive: true })
+    await writeFile(reportPath, JSON.stringify({ schemaVersion: 1, basis: 'offline-replay-not-live-game-benchmark', summary, cases }, null, 2) + '\n')
+  }
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    await appendFile(process.env.GITHUB_STEP_SUMMARY, `\n### Perception replay\n\n${summary.passed}/${summary.cases} cases passed; ${summary.totals.falseRecords}/${summary.totals.totalRecords} false records.\n\nOffline fixtures only; not a live-game recognition or FPS benchmark. Full metrics and denominators are in the replay report artifact.\n`)
+  }
   if (options.json) process.stdout.write(JSON.stringify({ summary, cases }, null, 2) + '\n')
   else {
     for (const result of cases) process.stdout.write((result.passed ? 'PASS ' : 'FAIL ') + result.id +

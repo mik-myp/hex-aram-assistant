@@ -80,4 +80,35 @@ describe('verified update transfer lifecycle', () => {
     expect(cancel).toHaveBeenCalled()
     expect(vi.getTimerCount()).toBe(0)
   })
+  it.each([true, false])('only abandons a slow transfer when another source remains (%s)', async allowSlowFallback => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+    let tick: ReturnType<typeof setTimeout>
+    let stream: ReadableStreamDefaultController<Uint8Array>
+    const cancel = vi.fn(() => clearTimeout(tick))
+    const smallChunk = content.subarray(0, 1)
+    const chunks = Math.floor(DOWNLOAD_TIMEOUTS.speedGrace / 5000) + 1
+    const slowContent = Buffer.concat(Array.from({ length: chunks }, () => smallChunk))
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(new ReadableStream<Uint8Array>({
+      start(controller) {
+        stream = controller
+        const emit = (): void => { controller.enqueue(smallChunk); tick = setTimeout(emit, 5000) }
+        emit()
+      }, cancel
+    }))))
+    const request = options({ allowSlowFallback, expectedSize: slowContent.length,
+      expectedSha256: createHash('sha256').update(slowContent).digest('hex') })
+    const pending = downloadVerifiedFile(request).catch(error => error as Error)
+    await new Promise(setImmediate)
+    await vi.advanceTimersByTimeAsync(DOWNLOAD_TIMEOUTS.speedGrace + 1)
+    if (allowSlowFallback) {
+      expect(await pending).toMatchObject({ message: expect.stringContaining('持续低速') })
+      expect(cancel).toHaveBeenCalled()
+    } else {
+      clearTimeout(tick!)
+      stream!.close()
+      expect(await pending).toBeUndefined()
+      expect(await readFile(request.destination)).toEqual(slowContent)
+    }
+    expect(vi.getTimerCount()).toBe(0)
+  })
 })

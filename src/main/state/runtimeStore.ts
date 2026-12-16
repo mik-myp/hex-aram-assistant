@@ -7,6 +7,7 @@ import {
   DEFAULT_APP_SETTINGS,
   DEFAULT_USER_PREFERENCES,
   hasOlderConfigSchema,
+  CURRENT_CONFIG_SCHEMA_VERSION,
   sanitizeAppSettings,
   sanitizeUserPreferences
 } from '@shared/configSchema'
@@ -63,6 +64,7 @@ export const runtime = {
   lastOcrScanAt: 0,
   emptyOfferScans: 0,
   manuallyHiddenHud: false,
+  manualCombatPeekActive: false,
   userPinnedHudWhileDisconnected: false,
   hudIdleDestroyTimer: null as NodeJS.Timeout | null,
 
@@ -156,7 +158,7 @@ export async function loadSettingsAndPrefs(): Promise<void> {
       runtime.currentPrefs = sanitizeUserPreferences(saved)
       if (hasOlderConfigSchema(saved)) {
         await writeConfigAtomically(pp, runtime.currentPrefs).catch(() => {
-          logDiag('PREFS', 'Could not persist migrated preferences; sanitized v5 preferences remain active')
+          logDiag('PREFS', `Could not persist migrated preferences; sanitized v${CURRENT_CONFIG_SCHEMA_VERSION} preferences remain active`)
         })
       }
     } catch {
@@ -166,6 +168,7 @@ export async function loadSettingsAndPrefs(): Promise<void> {
   if (runtime.currentPrefs.launchAtLogin) {
     await updateWindowsStartupTask(true)
   }
+  perfTelemetry.updateEnvironment({ autoHideDuringCombat: runtime.currentPrefs.autoHideDuringCombat })
 }
 
 async function writeConfigAtomically(path: string, value: object): Promise<void> {
@@ -233,6 +236,11 @@ async function persistPrefs(next: Partial<UserPreferences>): Promise<UserPrefere
     throw err
   }
   runtime.currentPrefs = prefs
+  if (next.autoHideDuringCombat !== undefined || next.autoHideWhenUnfocused !== undefined) {
+    perfTelemetry.updateEnvironment({ autoHideDuringCombat: prefs.autoHideDuringCombat })
+    const { syncHudBoundsToLeagueWindow } = await import('../window/hudBoundsSync')
+    syncHudBoundsToLeagueWindow()
+  }
   cnStatsCollector.preferencesChanged(previousPrefs)
   if (prefs.enableCnStatsOverlay !== previousPrefs.enableCnStatsOverlay || prefs.cnStatsEndpoint !== previousPrefs.cnStatsEndpoint) {
     await syncService.cnPreferencesChanged()
@@ -316,6 +324,10 @@ export function broadcastGameState(options: { forceHud?: boolean } = {}): void {
   for (const win of [runtime.mainWindow, runtime.hudWindow]) {
     if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) {
       const isHud = win === runtime.hudWindow
+      if (isHud && !options.forceHud && !win.isVisible()) {
+        perfTelemetry.record('hudBroadcastSuppressedCount')
+        continue
+      }
       if (!isHud && (!win.isVisible() || win.isMinimized())) continue
       const key = isHud ? buildHudStateProjectionKey(runtime.gameState, runtime.hudShoppingDrawerOpen) : ''
       if (isHud && !options.forceHud && deliveredHud === win && deliveredHudKey === key) {

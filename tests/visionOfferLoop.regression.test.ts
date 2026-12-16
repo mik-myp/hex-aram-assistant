@@ -73,6 +73,7 @@ function setupOffer(): void {
     midGameRecovery: { ...createMidGameRecoveryState(0), lastCompleteOfferAt: 10_000 },
     emptyOfferScans: 0,
     manuallyHiddenHud: true,
+    manualCombatPeekActive: false,
     hudWindow: null,
     closedOfferMilestones: new Set<number>(),
     closedOfferAt: new Map<number, number>()
@@ -164,10 +165,127 @@ describe('slow OCR completion timestamps', () => {
     vi.setSystemTime(20_000)
     Object.assign(mocks.runtime, {
       simulatorActive: false, ocrBusy: false, lastOcrScanAt: 0, lastRespawnedAt: 0,
+      manuallyHiddenHud: false,
       latestLive: { ...mocks.runtime.gameState, inGame: true, currentLevel: 3, isDead: false },
       currentPrefs: { autoOcrOnMilestone: true, ocrEngineMode: 'auto', excludeHudFromCapture: true },
       hudCaptureMaskRects: []
     })
+  })
+
+  it('pauses capture only for a manual hide, not for automatic combat hiding', async () => {
+    mocks.runtime.manuallyHiddenHud = true
+    await tickSpatialOfferRecognition()
+    expect(mocks.capture).not.toHaveBeenCalled()
+
+    mocks.runtime.manuallyHiddenHud = false
+    mocks.runtime.currentPrefs.autoHideDuringCombat = true
+    mocks.runtime.midGameRecovery = createMidGameRecoveryState(0, 3)
+    mocks.runtime.lastOcrScanAt = 0
+    mocks.capture.mockResolvedValueOnce(observation(originalIds))
+    await tickSpatialOfferRecognition()
+    expect(mocks.capture).toHaveBeenCalledOnce()
+    expect(mocks.runtime.gameState.cardSlots).toHaveLength(3)
+    expect(mocks.runtime.manualCombatPeekActive).toBe(false)
+  })
+
+  it('keeps the 2800ms cold window stable after repeated deaths once a milestone is picked', async () => {
+    mocks.runtime.gameState = makeGameState({ connectionMode: 'live-in-game', currentLevel: 7,
+      pickedAugmentIds: ['1048', '1006'] })
+    mocks.runtime.latestLive = { ...mocks.runtime.gameState, inGame: true, currentLevel: 7,
+      gameTimeSec: 100, isDead: false }
+    mocks.runtime.midGameRecovery = createMidGameRecoveryState(0, 7)
+    mocks.runtime.closedOfferAt = new Map([[7, 1]])
+    mocks.runtime.lastOcrScanAt = 20_000
+    vi.setSystemTime(24_000)
+    mocks.capture.mockResolvedValueOnce(observation([]))
+    await tickSpatialOfferRecognition()
+    expect(mocks.capture).toHaveBeenCalledOnce()
+    expect(mocks.capture.mock.calls[0][3]).toMatchObject({ hotWindowKey: '' })
+
+    mocks.capture.mockClear()
+    if (mocks.runtime.latestLive) mocks.runtime.latestLive.isDead = true
+    vi.setSystemTime(25_000)
+    await tickSpatialOfferRecognition()
+    expect(mocks.capture).not.toHaveBeenCalled()
+    if (mocks.runtime.latestLive) mocks.runtime.latestLive.isDead = false
+    mocks.runtime.lastRespawnedAt = Date.now()
+    vi.setSystemTime(26_000)
+    await tickSpatialOfferRecognition()
+    expect(mocks.capture).not.toHaveBeenCalled()
+    expect(mocks.runtime.lastOcrScanAt).toBe(24_000)
+  })
+
+  it('returns to a 2800ms cold scan immediately after the last pending milestone offer closes', async () => {
+    const picked = ['1048', '1006']
+    const initial = makeGameState({ connectionMode: 'live-in-game', currentLevel: 7,
+      pickedAugmentIds: picked })
+    const offered = observeAugmentOffer(initial, originalIds, slots(originalIds))
+    mocks.runtime.gameState = { ...offered, offerTotalSlots: 3 }
+    mocks.runtime.latestLive = { ...mocks.runtime.gameState, inGame: true, currentLevel: 7,
+      gameTimeSec: 100, isDead: false }
+    mocks.runtime.pickTracker = trackOffer(createPickTracker(), offered)
+    mocks.runtime.midGameRecovery = { ...createMidGameRecoveryState(0, 7), bootstrapUntil: 60_000,
+      progressHotUntil: 60_000 }
+    mocks.runtime.closedOfferAt = new Map()
+    handleCurrentOffer({ ...observation([]), cardSlots: [], totalSlots: 3 }, 20_000)
+    handleCurrentOffer({ ...observation([]), cardSlots: [], totalSlots: 3 }, 20_100)
+    expect(mocks.runtime.midGameRecovery.bootstrapUntil).toBe(0)
+
+    mocks.runtime.lastOcrScanAt = 20_000
+    mocks.capture.mockResolvedValueOnce(observation([]))
+    vi.setSystemTime(22_800)
+    await tickSpatialOfferRecognition()
+    expect(mocks.capture).toHaveBeenCalledOnce()
+    expect(mocks.capture.mock.calls[0][3]).toMatchObject({ hotWindowKey: '' })
+  })
+
+  it.each([4, 5])('uses the 3500ms cold window after %i picks while retaining one final discovery scan', async pickedCount => {
+    const pickedAugmentIds = ['a', 'b', 'c', 'd', 'e'].slice(0, pickedCount)
+    mocks.runtime.gameState = makeGameState({ connectionMode: 'live-in-game', currentLevel: 15,
+      pickedAugmentIds })
+    mocks.runtime.latestLive = { ...mocks.runtime.gameState, inGame: true, currentLevel: 15,
+      gameTimeSec: 100, isDead: false }
+    mocks.runtime.midGameRecovery = createMidGameRecoveryState(0, 15)
+    mocks.runtime.closedOfferAt = new Map([[15, 1]])
+    mocks.runtime.lastOcrScanAt = 20_000
+    vi.setSystemTime(24_000)
+    mocks.capture.mockResolvedValueOnce(observation([]))
+    await tickSpatialOfferRecognition()
+    expect(mocks.capture).toHaveBeenCalledOnce()
+    expect(mocks.capture.mock.calls[0][3]).toMatchObject({ hotWindowKey: '' })
+    mocks.capture.mockClear()
+    vi.setSystemTime(27_499)
+    await tickSpatialOfferRecognition()
+    expect(mocks.capture).not.toHaveBeenCalled()
+    vi.setSystemTime(27_500)
+    mocks.capture.mockResolvedValueOnce(observation([]))
+    await tickSpatialOfferRecognition()
+    expect(mocks.capture).toHaveBeenCalledOnce()
+  })
+
+  it('stops discovery after the sixth recorded augment', async () => {
+    mocks.runtime.gameState = makeGameState({ connectionMode: 'live-in-game', currentLevel: 18,
+      pickedAugmentIds: ['a', 'b', 'c', 'd', 'e', 'f'] })
+    mocks.runtime.latestLive = { ...mocks.runtime.gameState, inGame: true, currentLevel: 18,
+      gameTimeSec: 100, isDead: false }
+    await tickSpatialOfferRecognition()
+    expect(mocks.capture).not.toHaveBeenCalled()
+  })
+
+  it.each([3, 7, 11, 15])('keeps recovery hot for an unpicked milestone at level %i', async level => {
+    const picked = level >= 15 ? 3 : level >= 11 ? 2 : level >= 7 ? 1 : 0
+    mocks.runtime.gameState = makeGameState({ connectionMode: 'live-in-game', currentLevel: level,
+      pickedAugmentIds: Array.from({ length: picked }, (_, index) => String(index)) })
+    mocks.runtime.latestLive = { ...mocks.runtime.gameState, inGame: true, currentLevel: level,
+      gameTimeSec: 100, isDead: false }
+    mocks.runtime.midGameRecovery = createMidGameRecoveryState(0, level)
+    mocks.runtime.closedOfferAt = new Map([[level, 1]])
+    mocks.runtime.lastOcrScanAt = 0
+    vi.setSystemTime(40_000)
+    mocks.capture.mockResolvedValueOnce(observation(originalIds))
+    await tickSpatialOfferRecognition()
+    expect(mocks.capture).toHaveBeenCalledOnce()
+    expect(mocks.capture.mock.calls[0][3]).toMatchObject({ hotWindowKey: expect.any(String) })
   })
 
   it('anchors a missing frame after a click made during 2500ms OCR and records the closed pick', async () => {

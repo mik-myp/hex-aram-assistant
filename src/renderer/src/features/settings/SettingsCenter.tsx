@@ -198,24 +198,18 @@ export const SettingsCenter: React.FC<SettingsCenterProps> = ({
         </div>
       </aside>
 
-      <main className="flex-1 overflow-y-auto p-6">
-        <div className="max-w-5xl mx-auto flex flex-col gap-5">
+      <main className="min-w-0 flex-1 overflow-y-auto p-6">
+        <div className="w-full flex flex-col gap-6">
           {activeSection === 'general' && (
-            <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(17rem,0.85fr)] items-start">
-              <div className="lg:col-start-1 lg:row-start-1">
-                <GeneralSection prefs={prefs} onPatchPref={patchPref} onResetAll={onResetAll}
-                  onImportedConfig={onImportedConfig} onNotify={onNotify} />
-              </div>
-              <div className="lg:col-start-1 lg:row-start-2">
-                <StrategyDataSection prefs={prefs} meta={meta} cacheStats={cacheStats} syncing={syncing}
-                  onPatchPref={patchPref} onSyncNow={onSyncNow}
-                  onRefreshCacheStats={(stats, payload) => { setCacheStats(stats); onCacheCleared(payload) }}
-                  onNotify={onNotify} />
-              </div>
-              <div className="lg:col-start-2 lg:row-start-1 lg:row-span-2 lg:sticky lg:top-0">
-                <CnStatsPrivacySection prefs={prefs} onPatchPref={patchPref} onNotify={onNotify} />
-              </div>
-            </div>
+            <>
+              <GeneralSection prefs={prefs} onPatchPref={patchPref} onResetAll={onResetAll}
+                onImportedConfig={onImportedConfig} onNotify={onNotify} />
+              <StrategyDataSection prefs={prefs} meta={meta} cacheStats={cacheStats} syncing={syncing}
+                onPatchPref={patchPref} onSyncNow={onSyncNow}
+                onRefreshCacheStats={(stats, payload) => { setCacheStats(stats); onCacheCleared(payload) }}
+                onNotify={onNotify} />
+              <CnStatsPrivacySection prefs={prefs} onPatchPref={patchPref} onNotify={onNotify} />
+            </>
           )}
 
           {activeSection === 'hud' && (

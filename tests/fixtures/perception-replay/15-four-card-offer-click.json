@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1, "id": "15-four-card-offer-click",
+  "events": [
+    { "type": "offer", "atMs": 1000, "candidateIds": ["1048", "1097", "1404", "1007"] },
+    { "type": "click", "atMs": 2100, "augmentId": "1007" },
+    { "type": "missing", "atMs": 2300 },
+    { "type": "miss", "atMs": 2400, "expectRetained": false },
+    { "type": "state", "atMs": 2500, "expectPickedAugmentIds": ["1007"], "expectPendingConfirmation": false }
+  ],
+  "expected": { "pickedAugmentIds": ["1007"], "pendingConfirmation": false }
+}

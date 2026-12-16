@@ -46,6 +46,9 @@ export interface AppUpdateState {
   hasVerifiedDigest?: boolean
   downloadPercent: number
   transferredBytes: number
+  downloadSource?: string
+  downloadBytesPerSecond?: number
+  downloadAttempt?: number
   downloadedFilePath: string | null
   errorMessage?: string
   checkedAt: number | null

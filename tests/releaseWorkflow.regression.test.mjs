@@ -7,6 +7,9 @@ import { buildReleaseBody } from '../scripts/extract-changelog.mjs'
 import { assertMirrorArtifactMatches, buildReleaseAssetPlan, buildRemoteCleanupCommand,
   getMissingMirrorSecrets, normalizePrivateKey } from '../scripts/sync-release-mirror.mjs'
 import * as mirrorTools from '../scripts/sync-release-mirror.mjs'
+import { assertDistinctDeployPaths, buildSiteDeployCommand, buildSiteStageCommand, buildSiteStagePath,
+  buildSiteTemporaryPaths, buildSiteTarArgs, buildSiteScpInvocation, isSiteMainModule,
+  getMissingSiteSecrets } from '../scripts/sync-release-site.mjs'
 
 const require = createRequire(import.meta.url)
 const builderRequire = createRequire(require.resolve('electron-builder/package.json'))
@@ -16,6 +19,28 @@ const workflow = load(readFileSync(new URL('../.github/workflows/build-windows.y
 const steps = workflow.jobs['build-windows'].steps
 
 describe('release workflow safety contracts', () => {
+  it('archives through stdout and uploads only a basename from the Windows temporary directory', () => {
+    const directory = path.win32.join('C:\\', 'Users', 'runner', 'AppData', 'Local', 'Temp')
+    const archive = path.win32.join(directory, 'hexbuddy-site-42.tar.gz')
+    expect(buildSiteTarArgs()).toEqual(['-cz', '-C', 'site', 'index.html', 'styles.css', 'app.js', 'screenshots'])
+    expect(buildSiteTarArgs().some(argument => argument.includes(':') || argument.includes('-f'))).toBe(false)
+    const tools = { ssh: 'ssh.exe', scp: 'scp.exe' }
+    expect(buildSiteScpInvocation(tools, ['-o', 'BatchMode=yes'], archive, 'user@example.test',
+      '/tmp/.hexbuddy-site-42', path.win32)).toEqual({
+      command: 'scp.exe',
+      args: ['-S', 'ssh.exe', '-o', 'BatchMode=yes', 'hexbuddy-site-42.tar.gz',
+        'user@example.test:/tmp/.hexbuddy-site-42/site.tar.gz'],
+      options: { cwd: directory }
+    })
+  })
+  it('compares the Windows CLI module path case-insensitively without changing POSIX semantics', () => {
+    const entry = path.win32.join('c:\\', 'Repo', 'scripts', 'sync-release-site.mjs')
+    const modulePath = path.win32.join('C:\\', 'repo', 'scripts', 'sync-release-site.mjs')
+    expect(isSiteMainModule(entry, modulePath, 'win32', path.win32)).toBe(true)
+    expect(isSiteMainModule(undefined, modulePath, 'win32', path.win32)).toBe(false)
+    expect(isSiteMainModule(path.win32.join('C:\\', 'repo', 'other.mjs'), modulePath, 'win32', path.win32)).toBe(false)
+    expect(isSiteMainModule('/Repo/script.mjs', '/repo/script.mjs', 'linux', path.posix)).toBe(false)
+  })
   it('rejects a mismatching or invalid tag before release-note extraction and building', () => {
     expect(() => verifyReleaseVersion('v0.5.3', '0.5.3')).not.toThrow()
     for (const tag of [undefined, '', 'v0.5.2', 'v0.5.3-beta.1', 'v0.5.3\n']) {
@@ -134,6 +159,64 @@ describe('release workflow safety contracts', () => {
     expect(normalizePrivateKey('private-key\n')).toBe('private-key\n')
     expect(buildRemoteCleanupCommand('/srv/hexbuddy/.tmp.42')).toBe("rm -rf -- '/srv/hexbuddy/.tmp.42'")
     expect(() => buildRemoteCleanupCommand('/srv/hexbuddy/\nrm -rf /')).toThrow(/staging path/i)
+  })
+  it('deploys static website files to a distinct root without touching downloads or service data', () => {
+    const deploy = steps.find(step => step.name === 'Deploy standalone website assets')
+    expect(deploy.run).toBe('node scripts/sync-release-site.mjs')
+    expect(deploy.env.SITE_DEPLOY_PATH).toContain('SITE_DEPLOY_PATH')
+    expect(deploy.env.SITE_SSH_KEY).toContain('SITE_SSH_KEY')
+    expect(deploy.if).toBe("always() && steps.publish_release.outcome == 'success'")
+    expect(steps.indexOf(deploy)).toBeGreaterThan(steps.findIndex(step => step.uses?.startsWith('softprops/action-gh-release@')))
+    expect(steps.find(step => step.name === 'Publish GitHub stable release').id).toBe('publish_release')
+    expect(getMissingSiteSecrets({})).toEqual(['SITE_SSH_HOST', 'SITE_SSH_USER', 'SITE_SSH_KEY',
+      'SITE_SSH_KNOWN_HOSTS', 'SITE_DEPLOY_PATH', 'MIRROR_DEPLOY_PATH'])
+    const stagePath = buildSiteStagePath('42')
+    const stageCommand = buildSiteStageCommand(stagePath, '/srv/hexbuddy/site', '/srv/hexbuddy/downloads', '42')
+    expect(stageCommand).toContain('umask 077; mkdir --')
+    expect(stageCommand).toContain('/tmp/.hexbuddy-site-42')
+    expect(stageCommand).toContain('Website staging path already exists')
+    expect(() => buildSiteStageCommand('/tmp/.hexbuddy-site-42', '/srv/hexbuddy/site', '/srv/hexbuddy', '42'))
+      .toThrow(/distinct/i)
+    expect(() => buildSiteStagePath('42;whoami')).toThrow(/run ID/i)
+    const command = buildSiteDeployCommand(stagePath, '/srv/hexbuddy/site', '42')
+    expect(command).toContain('Refusing symlinked website assets')
+    expect(command).toContain("stage='/tmp/.hexbuddy-site-42'")
+    expect(command).toContain('mv -fT')
+    expect(command).toContain("'/srv/hexbuddy/site'/index.html")
+    expect(command.indexOf("'/srv/hexbuddy/site'/index.html")).toBeGreaterThan(command.indexOf('styles.css.tmp.42'))
+    expect(command).toContain('install -m 0644 "$stage/index.html"')
+    expect(command).toContain('index.html.tmp.42')
+    expect(command).not.toContain('dirname -- "$stage"')
+    expect(command).not.toContain('/tmp/.hexbuddy-site-43')
+    expect(command).not.toContain('/srv/hexbuddy/downloads')
+    expect(command).not.toContain('matches.db')
+    expect(() => buildSiteDeployCommand('/srv/hexbuddy/../outside', '/srv/hexbuddy/site', '42')).toThrow(/path/i)
+    expect(() => buildSiteDeployCommand('/srv/hexbuddy/.stage-42', '/srv/hexbuddy/site', '42'))
+      .toThrow(/path/i)
+    expect(buildSiteTemporaryPaths('42', path.win32.join('C:\\', 'runner', 'temp'), path.win32)).toMatchObject({
+      key: path.win32.join('C:\\', 'runner', 'temp', 'hexbuddy-site-42.key'),
+      knownHosts: path.win32.join('C:\\', 'runner', 'temp', 'hexbuddy-site-42.known_hosts')
+    })
+    expect(() => buildSiteTemporaryPaths('42;whoami', path.win32.join('C:\\', 'runner', 'temp'), path.win32)).toThrow(/run ID/i)
+    expect(() => assertDistinctDeployPaths('/srv/hexbuddy/downloads', '/srv/hexbuddy/site')).not.toThrow()
+    expect(() => assertDistinctDeployPaths('/srv/hexbuddy', '/srv/hexbuddy/site')).toThrow(/distinct/i)
+    expect(() => assertDistinctDeployPaths('/srv/hexbuddy/downloads', '/srv/hexbuddy/downloads')).toThrow(/distinct/i)
+    const siteScript = readFileSync(new URL('../scripts/sync-release-site.mjs', import.meta.url), 'utf8')
+    expect(siteScript).toContain('StrictHostKeyChecking=yes')
+    expect(siteScript).toContain('SITE_DEPLOY_PATH')
+    expect(siteScript).toContain('flock -x -w 120 /tmp/.hexbuddy-site-deploy.lock bash -c')
+    expect(siteScript).toContain('Website deployment skipped')
+    expect(siteScript).toContain("['index.html', 'styles.css', 'app.js', 'screenshots']")
+    expect(siteScript).toContain("'https://hex.000328.xyz/' + file.split")
+    const manual = load(readFileSync(new URL('../.github/workflows/deploy-site.yml', import.meta.url), 'utf8'))
+    expect(manual.jobs.deploy.if).toContain("refs/heads/main")
+    expect(manual.jobs.deploy.steps.find(step => step.name === 'Checkout main').with.ref).toBe('main')
+    const manualSiteDeploy = manual.jobs.deploy.steps.find(step => step.name === 'Deploy standalone website assets')
+    expect(manualSiteDeploy.run).toBe('node scripts/sync-release-site.mjs')
+    expect(manualSiteDeploy.env.SITE_SSH_KEY)
+      .toContain('SITE_SSH_KEY')
+    expect(manualSiteDeploy.env.MIRROR_DEPLOY_PATH)
+      .toContain('MIRROR_DEPLOY_PATH')
   })
   it('keeps the CN stats deploy workflow scoped and preserves the signing policy contract', () => {
     const deploy = load(readFileSync(new URL('../.github/workflows/deploy-cn-stats.yml', import.meta.url), 'utf8'))

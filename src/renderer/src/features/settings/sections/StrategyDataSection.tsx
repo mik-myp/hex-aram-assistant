@@ -1,5 +1,6 @@
 import type { ItemRecipe } from '@shared/seedExtensions'
 import React, { useState } from 'react'
+import { formatDataTimestamp } from '@shared/dataPresentation'
 import { RefreshCw, Trash2 } from 'lucide-react'
 import type {
   AugmentMeta,
@@ -73,10 +74,7 @@ export const StrategyDataSection: React.FC<StrategyDataSectionProps> = ({
         <CardHeader>
           <div>
             <CardTitle>当前生效的全量统计数据</CardTitle>
-            <CardDescription>
-              当前生效：{meta.patch} · {meta.modeLabel}（{meta.matchesValid.toLocaleString()}{' '}
-              场有效对局 · 序列 #{meta.seq}）
-            </CardDescription>
+            <CardDescription>当前基础数据：{meta.patch} · {meta.modeLabel} · 序列 #{meta.seq}</CardDescription>
           </div>
           <CardAction>
             <Button variant="secondary" size="sm" disabled={syncing} onClick={onSyncNow}>
@@ -95,7 +93,7 @@ export const StrategyDataSection: React.FC<StrategyDataSectionProps> = ({
               <dd className="mt-1 font-semibold">{meta.patch} · {meta.modeLabel}</dd>
             </div>
             <div>
-              <dt className="text-muted-foreground">有效对局数</dt>
+              <dt className="text-muted-foreground">上游有效对局（当前数据集）</dt>
               <dd className="mt-1 tabular-nums">{meta.matchesValid.toLocaleString()} 场</dd>
             </div>
             <div>
@@ -108,7 +106,22 @@ export const StrategyDataSection: React.FC<StrategyDataSectionProps> = ({
                 {meta.fromSource === 'bundled' ? '内置种子' : meta.fromSource === 'cache' ? '本地缓存' : meta.fromSource === 'mirror' ? '镜像热更' : 'GitHub 热更'}
               </dd>
             </div>
+            <div>
+              <dt className="text-muted-foreground">数据快照时间</dt>
+              <dd className="mt-1 tabular-nums">{formatDataTimestamp(meta.snapshotAt)}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">本机同步时间</dt>
+              <dd className="mt-1 tabular-nums">{formatDataTimestamp(meta.syncedAt)}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">样本分段</dt>
+              <dd className="mt-1">{meta.activeBand === 'high' ? '高分段' : '全分段'}</dd>
+            </div>
           </dl>
+          <p className="text-2xs text-muted-foreground leading-relaxed">
+            以上为上游基础数据快照，不是国服众包实时计数，也不与国服样本直接相加。国服增强的版本、生成时间与达标条目见下方。
+          </p>
 
           <Separator />
 

@@ -209,6 +209,7 @@ export interface UserPreferences {
   launchAtLogin?: boolean
   badgePosition: 'top' | 'bottom'
   autoHideWhenUnfocused: boolean
+  autoHideDuringCombat: boolean
   excludeHudFromCapture?: boolean
   hudOffsetX: number
   hudOffsetY: number

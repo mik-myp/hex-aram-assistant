@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1, "id": "12-death-zero-range-is-not-melee",
+  "events": [
+    { "type": "state", "atMs": 1000, "patch": { "isDead": true, "liveStats": { "observedAt": 1000, "stats": { "attackRange": 0 }, "summonerSpells": [], "lastCombatEventAt": null, "gameTime": 100 } } },
+    { "type": "state", "atMs": 5000, "patch": { "isDead": false }, "expectPickedAugmentIds": [], "expectPendingConfirmation": false },
+    { "type": "state", "atMs": 9000, "expectPickedAugmentIds": [], "expectPendingConfirmation": false }
+  ],
+  "expected": { "pickedAugmentIds": [], "pendingConfirmation": false }
+}

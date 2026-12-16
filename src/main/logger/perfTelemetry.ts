@@ -7,7 +7,7 @@ const COUNTERS = ['gdiCaptureCount', 'gdiBlackFrameCount', 'desktopFallbackCount
   'livePollCount', 'lcuModePollCount', 'lcuModeSkippedByLatchCount'] as const
 type Counter = typeof COUNTERS[number]
 type Environment = Pick<PerfTelemetrySnapshot, 'hudBounds' | 'captureExclusionActive' |
-  'exclusiveFullscreenSuspected' | 'displays'>
+  'exclusiveFullscreenSuspected' | 'displays' | 'autoHideDuringCombat'>
 const roundMs = (value: number): number => Number((Number.isFinite(value) ? value : 0).toFixed(1))
 
 class Durations {

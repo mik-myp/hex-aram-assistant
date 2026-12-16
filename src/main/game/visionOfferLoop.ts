@@ -11,6 +11,7 @@ import {
   retractOverlappingAutoPick
 } from './augmentPickTracker'
 import { augmentMilestone, getAugmentSelection } from '@shared/augmentSelection'
+import { hasHudOffer } from '@shared/hudProjection'
 import { modeRestriction } from '@shared/gameMode'
 import {
   dismissAugmentOffer,
@@ -19,6 +20,7 @@ import {
 } from './augmentSelection'
 import {
   clearPartialOfferHold,
+  clearRecoveryHotWindow,
   findMissingOfferSlots,
   isRecoveryHotWindow,
   recordOfferMiss,
@@ -46,8 +48,8 @@ import {
 let pendingOpenOfferKey = ''
 let pendingUpdateOfferKey = ''
 const diagnosticAt = new Map<string, number>()
-let hotKey = ''
-let hotSince = 0
+let pendingHotKey = ''
+let pendingHotSince = 0
 
 export function logOcrDiagnostic(reason: string, result?: { elapsedMs: number; iconMatchCount?: number;
   confidence: number; matchedAugmentIds?: string[] }): void {
@@ -66,8 +68,8 @@ function highConfidenceSingleIcon(result: Awaited<ReturnType<typeof captureScree
 export function resetVisionOfferPollingState(): void {
   pendingOpenOfferKey = ''
   pendingUpdateOfferKey = ''
-  hotKey = ''
-  hotSince = 0
+  pendingHotKey = ''
+  pendingHotSince = 0
 }
 
 function showHudForCardsImmediately(): void {
@@ -239,6 +241,7 @@ export function handleCurrentOffer(
   runtime.closedOfferMilestones.add(milestone)
   runtime.closedOfferAt.set(milestone, now)
   runtime.pickTracker = { ...runtime.pickTracker, dismissedAt: now }
+  const hadHudOfferBeforeDismiss = hasHudOffer(runtime.gameState)
   const tracker = runtime.pickTracker
   const dismissed = closeTrackedOffer(syncService.getBundle(), internalLiveState(), tracker, now)
   recordPickPerceptionTransition(runtime.gameState, dismissed, tracker.click?.augmentId)
@@ -251,6 +254,14 @@ export function handleCurrentOffer(
     unrecognizedCardSlots: [],
     offerTotalSlots: undefined
   }
+  const pendingMilestone = hasPendingAugmentForLevel(runtime.latestLive?.currentLevel ?? runtime.gameState.currentLevel,
+    runtime.gameState.pickedAugmentIds.length)
+  if (hadHudOfferBeforeDismiss) runtime.manualCombatPeekActive = false
+  if (!pendingMilestone) {
+    runtime.midGameRecovery = clearRecoveryHotWindow(runtime.midGameRecovery)
+    pendingHotKey = ''
+    pendingHotSince = 0
+  }
   syncAugmentClickObserver(tickSpatialOfferRecognition)
   syncHudBoundsToLeagueWindow()
   broadcastGameState()
@@ -259,6 +270,7 @@ export function handleCurrentOffer(
 export async function tickSpatialOfferRecognition(): Promise<void> {
   if (
     runtime.simulatorActive ||
+    runtime.manuallyHiddenHud === true ||
     !runtime.latestLive?.inGame ||
     runtime.ocrBusy
   ) return
@@ -318,12 +330,18 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
   if (runtime.gameState.pickedAugmentIds.length >= 6) return
   const lastClosedAt = runtime.closedOfferAt.get(milestone) ?? 0
   const milestoneUnresolved = !lastClosedAt || now - lastClosedAt >= 700
-  const nextHotKey = `${milestone}:${runtime.latestLive.isDead}:${runtime.lastRespawnedAt}`
-  if (nextHotKey !== hotKey) { hotKey = nextHotKey; hotSince = now }
-  const isHotWindow = isRecoveryHotWindow(runtime.midGameRecovery, now) || now - hotSince < 40_000 &&
-    (runtime.latestLive.isDead || runtime.lastRespawnedAt > 0 && now - runtime.lastRespawnedAt <= 40_000 ||
-      hasPendingAugmentForLevel(runtime.latestLive.currentLevel, runtime.gameState.pickedAugmentIds.length))
-  const pollIntervalMs = pendingOpenOfferKey !== '' ? 250 : isHotWindow ? 1000 : 2800
+  const pickedCount = runtime.gameState.pickedAugmentIds.length
+  const pendingMilestone = hasPendingAugmentForLevel(runtime.latestLive.currentLevel, pickedCount)
+  if (pendingMilestone) {
+    const nextPendingHotKey = `${milestone}:${pickedCount}:${runtime.latestLive.isDead ? 'dead' : runtime.lastRespawnedAt}`
+    if (nextPendingHotKey !== pendingHotKey) { pendingHotKey = nextPendingHotKey; pendingHotSince = now }
+  } else {
+    pendingHotKey = ''
+    pendingHotSince = 0
+  }
+  const isHotWindow = isRecoveryHotWindow(runtime.midGameRecovery, now) ||
+    pendingMilestone && now - pendingHotSince < 35_000
+  const pollIntervalMs = pendingOpenOfferKey !== '' ? 250 : isHotWindow ? 1000 : pickedCount < 4 ? 2800 : 3500
   if (!milestoneUnresolved || now - runtime.lastOcrScanAt < pollIntervalMs) return
 
   runtime.ocrBusy = true
@@ -339,7 +357,7 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
       {
         mode: 'auto-poll',
         offerCurrentlyOpen: false,
-        hotWindowKey: isHotWindow ? hotKey : '',
+        hotWindowKey: isHotWindow ? (pendingHotKey || `recovery:${milestone}`) : '',
         skipIfUnchanged: pendingOpenOfferKey === '',
         trackedPhysicalBounds: runtime.lastTrackedPhysicalBounds,
         hudCaptureMaskRects: hudOcrCaptureMasks(

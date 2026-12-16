@@ -9,8 +9,10 @@ import { computeLocalTacticalAdvice } from '../src/main/ai/tacticalEngine'
 import { trackBuildPath } from '../src/main/ai/buildPathTracker'
 import { readLiveSignals } from '../src/main/game/liveApiData'
 
-const mocks = vi.hoisted(() => ({ runtime: {} as typeof import('../src/main/state/runtimeStore').runtime, getBundle: vi.fn(), broadcast: vi.fn() }))
+const mocks = vi.hoisted(() => ({ runtime: {} as typeof import('../src/main/state/runtimeStore').runtime,
+  getBundle: vi.fn(), broadcast: vi.fn(), syncBounds: vi.fn() }))
 vi.mock('../src/main/state/runtimeStore', () => ({ runtime: mocks.runtime, syncService: { getBundle: mocks.getBundle }, broadcastGameState: mocks.broadcast }))
+vi.mock('../src/main/window/windowManager', () => ({ syncHudBoundsToLeagueWindow: mocks.syncBounds }))
 import { confirmLiveAugmentPick, removeLiveAugmentPick, skipLiveAugmentConfirmation } from '../src/main/game/liveAugmentActions'
 import { selectBuildArchetype } from '../src/main/game/gameplayActions'
 
@@ -198,6 +200,19 @@ describe('live correction and dynamic build integration', () => {
     expect(mocks.runtime.gameState.pickedAugmentIds).toEqual([])
     mocks.runtime.gameState = makeGameState()
     expect(() => confirmLiveAugmentPick('1318', tracker.offerId)).toThrow('实战')
+  })
+  it('clears a manual combat peek and resyncs when a pending confirmation is skipped', () => {
+    const { bundle, state, tracker } = setup(['1318'])
+    mocks.getBundle.mockReturnValue(bundle)
+    const pending = closeTrackedOffer(bundle, state, tracker, now)
+    Object.assign(mocks.runtime, { gameState: pending, pickTracker: tracker,
+      latestLive: { inGame: true, isDead: false },
+      currentPrefs: { autoHideDuringCombat: true }, manualCombatPeekActive: true })
+
+    skipLiveAugmentConfirmation(tracker.offerId)
+
+    expect(mocks.runtime.manualCombatPeekActive).toBe(false)
+    expect(mocks.syncBounds).toHaveBeenCalledOnce()
   })
 })
 

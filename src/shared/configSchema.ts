@@ -8,7 +8,7 @@ import type {
 } from './types'
 import { DEFAULT_CN_STATS_ENDPOINT, parseCnStatsEndpoint } from './cnStatsEndpoint'
 
-export const CURRENT_CONFIG_SCHEMA_VERSION = 5
+export const CURRENT_CONFIG_SCHEMA_VERSION = 6
 
 const VALID_OPACITY = new Set<OverlayOpacityMode>(['solid', 'glass', 'clear'])
 const VALID_DENSITY = new Set<HudDensityMode>(['detailed', 'compact'])
@@ -37,6 +37,7 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   launchAtLogin: false,
   badgePosition: 'top',
   autoHideWhenUnfocused: true,
+  autoHideDuringCombat: true,
   excludeHudFromCapture: false,
   hudOffsetX: 0,
   hudOffsetY: 0
@@ -77,7 +78,8 @@ export function hasOlderConfigSchema(raw: unknown): boolean {
  */
 export function sanitizeUserPreferences(raw: unknown): UserPreferences {
   const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
-  const hasOlderSchema = hasOlderConfigSchema(raw)
+  const rawSchemaVersion = typeof src.schemaVersion === 'number' && Number.isFinite(src.schemaVersion)
+    ? src.schemaVersion : 0
 
   const favoriteHeroIds = Array.isArray(src.favoriteHeroIds)
     ? Array.from(
@@ -141,7 +143,7 @@ export function sanitizeUserPreferences(raw: unknown): UserPreferences {
       DEFAULT_USER_PREFERENCES.enableFountainStrip
     ),
     autoSyncDataOnBoot: asBool(src.autoSyncDataOnBoot, DEFAULT_USER_PREFERENCES.autoSyncDataOnBoot),
-    enableCnStatsContribution: typeof src.schemaVersion === 'number' && src.schemaVersion < 4
+    enableCnStatsContribution: rawSchemaVersion > 0 && rawSchemaVersion < 4
       ? true : asBool(src.enableCnStatsContribution, true),
     enableCnStatsOverlay: asBool(src.enableCnStatsOverlay, true),
     cnStatsEndpoint: src.cnStatsEndpoint === 'https://cn-stats.hexbuddy.invalid'
@@ -160,7 +162,8 @@ export function sanitizeUserPreferences(raw: unknown): UserPreferences {
       src.autoHideWhenUnfocused,
       DEFAULT_USER_PREFERENCES.autoHideWhenUnfocused
     ),
-    excludeHudFromCapture: hasOlderSchema ? false : asBool(src.excludeHudFromCapture, false),
+    autoHideDuringCombat: rawSchemaVersion < 6 ? true : asBool(src.autoHideDuringCombat, true),
+    excludeHudFromCapture: rawSchemaVersion < 5 ? false : asBool(src.excludeHudFromCapture, false),
     hudOffsetX,
     hudOffsetY
   }

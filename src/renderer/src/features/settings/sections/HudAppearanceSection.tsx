@@ -157,6 +157,17 @@ export const HudAppearanceSection: React.FC<HudAppearanceSectionProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
             <div className="p-3 rounded-lg bg-[#10192b] border border-border flex items-center justify-between gap-3">
               <div>
+                <div className="text-xs font-semibold text-foreground">对线团战自动隐藏 HUD（高刷满帧模式，推荐开启）</div>
+                <p className="text-2xs text-muted-foreground">
+                  存活对线与团战期间隐藏透明叠层；选人、海克斯选卡（含开局 3 级与额外海克斯）、阵亡逛商店及 Alt+H 时自动弹出。
+                </p>
+              </div>
+              <Switch checked={prefs.autoHideDuringCombat !== false}
+                onCheckedChange={(checked) => onPatchPref({ autoHideDuringCombat: checked })} />
+            </div>
+
+            <div className="p-3 rounded-lg bg-[#10192b] border border-border flex items-center justify-between gap-3">
+              <div>
                 <div className="text-xs font-semibold text-foreground">选人替补席头像贴标</div>
                 <p className="text-2xs text-muted-foreground">10 槽替补英雄胜率与本命高亮</p>
               </div>

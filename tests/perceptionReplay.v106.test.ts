@@ -26,11 +26,12 @@ describe('v1.0.6 sanitized production-state-machine replay', () => {
     expect(runPerceptionReplayCase(replay, dependencies)).toEqual(result)
   })
 
-  it('measures the complete eight-case suite and all five metric dimensions', () => {
+  it('measures the expanded suite and every metric dimension', () => {
     const summary = summarizeReplaySuite(cases.map(replay => runPerceptionReplayCase(replay, dependencies)))
-    expect(summary).toMatchObject({ cases: 8, passed: 8, failed: 0, recognitionTrackingAccuracy: 1, falseRecordRate: 0,
+    expect(cases.length).toBeGreaterThanOrEqual(15)
+    expect(summary).toMatchObject({ cases: cases.length, passed: cases.length, failed: 0, recognitionTrackingAccuracy: 1, falseRecordRate: 0,
       preciseSixSecondDeltaAccuracy: 1, longCycleBackgroundAutoSettleRate: 1, confirmationTransitionAccuracy: 1, imageFixturePassRate: 1 })
-    expect(summary.totals.totalRecords).toBe(7)
+    expect(summary.totals.totalRecords).toBeGreaterThanOrEqual(7)
   })
 
   it.each(['puuid', 'summonerName', 'riotId', 'accountId', '--remoting-auth-token', 'data:image/png;base64,test',
@@ -51,10 +52,17 @@ describe('v1.0.6 sanitized production-state-machine replay', () => {
     const cli = await import(pathToFileURL(path.resolve(__dirname, '../scripts/eval-perception-replay.mjs')).href) as {
       resolveReplayDir: (dir: string | undefined, cwd: string, api: typeof path) => string
       isSafeFixturePath: typeof isSafeFixturePath
+      resolveReplayReportPath: (output: string | undefined, cwd: string, api: typeof path) => string | null
+      parseReplayArgs: (args: string[]) => { output?: string }
     }
     expect(cli.resolveReplayDir(undefined, 'C:\\workspace\\hex', path.win32))
       .toBe(path.win32.resolve('C:\\workspace\\hex', 'tests', 'fixtures', 'perception-replay'))
     expect(cli.resolveReplayDir('replays', 'C:\\workspace', path.win32)).toBe('C:\\workspace\\replays')
+    expect(cli.resolveReplayReportPath('.qa/replay/report.json', 'C:\\workspace', path.win32))
+      .toBe(path.win32.resolve('C:\\workspace', '.qa', 'replay', 'report.json'))
+    expect(cli.resolveReplayReportPath(undefined, 'C:\\workspace', path.win32)).toBeNull()
+    expect(cli.parseReplayArgs(['--output', '.qa/replay/report.json']).output).toBe('.qa/replay/report.json')
+    expect(() => cli.parseReplayArgs(['--output'])).toThrow(/requires a value/)
     for (const api of [path.posix, path.win32]) {
       const base = api.resolve('fixtures')
       for (const name of ['../escape.png', '..\\escape.png', '/capture.png', 'C:\\capture.png', '\\\\server\\share\\capture.png', '']) {

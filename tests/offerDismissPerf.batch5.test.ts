@@ -30,7 +30,7 @@ beforeEach(() => {
     midGameRecovery: { ...createMidGameRecoveryState(0), lastCompleteOfferAt: 9990 }, emptyOfferScans: 0,
     closedOfferMilestones: new Set(), closedOfferAt: new Map(), simulatorActive: false, ocrBusy: false,
     latestLive: { ...state, inGame: true, currentLevel: 3 }, lastOcrScanAt: 0, currentPrefs: { autoOcrOnMilestone: true,
-      ocrEngineMode: 'auto', excludeHudFromCapture: false }, manuallyHiddenHud: true, hudCaptureMaskRects: [] })
+      ocrEngineMode: 'auto', excludeHudFromCapture: false }, manuallyHiddenHud: false, hudCaptureMaskRects: [] })
   mocks.bundle.mockReturnValue(readSeedBundle()); mocks.capture.mockResolvedValue(empty()); mocks.hasFingerprint.mockReturnValue(true)
 })
 afterEach(() => vi.useRealTimers())

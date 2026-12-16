@@ -163,13 +163,14 @@ describe('OCR confirmation and live session regressions', () => {
     expect(mocks.runtime.gameState).toBe(previous)
   })
 
-  it('BUG-010 respects an explicitly hidden HUD when new cards are recognized', async () => {
+  it('BUG-010 pauses automatic capture while the HUD is explicitly hidden', async () => {
     mocks.runtime.latestLive = liveSnapshot('22')
     recomputeRealGameState()
     mocks.runtime.manuallyHiddenHud = true
     mocks.capture.mockResolvedValue(recognized(['1205', '1030', '2087']))
     await tickSpatialVisionAndCursor()
-    expect(mocks.runtime.gameState.candidateAugmentIds).toHaveLength(3)
+    expect(mocks.capture).not.toHaveBeenCalled()
+    expect(mocks.runtime.gameState.candidateAugmentIds).toEqual([])
     expect(mocks.runtime.manuallyHiddenHud).toBe(true)
   })
   it('selects a simulated card and never requires confirmation at the next real milestone', () => {

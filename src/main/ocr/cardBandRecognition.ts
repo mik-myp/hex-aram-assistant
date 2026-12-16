@@ -156,8 +156,10 @@ export async function recognizeFromCardBandBgra(params: {
   if (isAutoPoll) {
     const { sig, contrastSpan } = computeBgraVisualSignature(bandBgra, bandRect.width, bandRect.height)
     visualChanged = hasVisualFrameChanged(lastAutoStripSig, sig)
-    const staticRescueDue = lastCombatShortCircuit && Date.now() - Math.max(lastTextFallbackAt, combatFrameFirstAt ?? Date.now()) >= 16_800
-    const hotRescueDue = hotWindowKey !== '' && hotWindowKey !== lastHotWindowKey && Date.now() - lastTextFallbackAt >= 4500
+    const hotRescueDue = hotWindowKey !== '' && hotWindowKey !== lastHotWindowKey
+    const staticRescueDue = lastCombatShortCircuit &&
+      Date.now() - Math.max(lastTextFallbackAt, combatFrameFirstAt ?? Date.now()) >= 16_800 &&
+      (hotWindowKey !== '' || Date.now() - lastTextFallbackAt >= 30_000)
     if (skipIfUnchanged && !visualChanged && !staticRescueDue && !hotRescueDue) {
       perfTelemetry.record('ocrSkippedUnchangedCount')
       return {
@@ -241,8 +243,12 @@ export async function recognizeFromCardBandBgra(params: {
     const elapsed = Date.now() - lastTextFallbackAt
     const hotEntry = hotWindowKey !== '' && hotWindowKey !== lastHotWindowKey
     lastHotWindowKey = hotWindowKey
-    const allowText = elapsed >= 4500 && (hotEntry || skippedCombatFrames >= 6 ||
-      !visualChanged && lastCombatShortCircuit && Date.now() - Math.max(lastTextFallbackAt, combatFrameFirstAt) >= 16_800)
+    const hotWindow = hotWindowKey !== ''
+    const allowText = hotWindow && hotEntry || elapsed >= 4500 &&
+      (hotWindow && skippedCombatFrames >= 3 || !hotWindow && skippedCombatFrames >= 10 ||
+      !visualChanged && lastCombatShortCircuit &&
+        Date.now() - Math.max(lastTextFallbackAt, combatFrameFirstAt) >= 16_800 &&
+        (hotWindow || elapsed >= 30_000))
     lastCombatShortCircuit = true
     if (!allowText) {
       perfTelemetry.record('iconShortCircuitCount')

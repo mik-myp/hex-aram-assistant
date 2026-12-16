@@ -8,6 +8,7 @@ import { isValidUpdateAsset, publishedSha256 } from './updateIntegrity'
 import { downloadVerifiedFile } from './updateDownload'
 import { DEFAULT_CN_STATS_ENDPOINT } from '@shared/cnStatsEndpoint'
 import { buildMirrorDownloadUrls } from './updateMirror'
+import { orderUpdateDownloadUrls, updateDownloadSourceLabel } from './updateSources'
 import { fetchLatestRelease, RELEASES_PAGE_URL } from './updateRelease'
 import {
   compareSemver,
@@ -161,6 +162,9 @@ export class AppUpdateService {
         hasVerifiedDigest: Boolean(matchedAsset && publishedSha256(matchedAsset.digest)),
         downloadPercent: existingVerifiedPath ? 100 : 0,
         transferredBytes: existingVerifiedPath ? matchedAsset?.size || 0 : 0,
+        downloadSource: undefined,
+        downloadBytesPerSecond: 0,
+        downloadAttempt: 0,
         downloadedFilePath: existingVerifiedPath,
         errorMessage: undefined,
         checkedAt: Date.now()
@@ -203,7 +207,8 @@ export class AppUpdateService {
     }
     // Set the lock before filesystem awaits so simultaneous IPC calls cannot share a .part file.
     this.updateState({ phase: 'downloading', downloadPercent: 0, transferredBytes: 0,
-      downloadedFilePath: null, errorMessage: undefined })
+      downloadedFilePath: null, downloadSource: '正在选择下载节点', downloadBytesPerSecond: 0,
+      downloadAttempt: 0, errorMessage: undefined })
 
     const candidates = this.updateAssetPaths(asset.name)
     if (candidates.length === 0) {
@@ -227,48 +232,39 @@ export class AppUpdateService {
     }
     const partPath = finalPath + '.part'
 
-    let lastErr: Error | null = null
-
-    for (const targetUrl of buildMirrorDownloadUrls(asset, asset.browser_download_url, this.getMirrorEndpoint())) {
-      try {
-        await rm(partPath, { force: true }).catch(() => {})
-        this.activeAbort = new AbortController()
-        this.updateState({
-          phase: 'downloading',
-          downloadPercent: 0,
-          transferredBytes: 0,
-          errorMessage: undefined
-        })
-
-        await this.streamAndVerifyFile(
-          targetUrl,
-          partPath,
-          asset.size,
-          expectedSha256,
-          this.activeAbort.signal
-        )
-        await rename(partPath, finalPath)
-        this.activeAbort = null
-
-        return this.updateState({
-          phase: 'downloaded',
-          downloadPercent: 100,
-          transferredBytes: asset.size,
-          downloadedFilePath: finalPath,
-          errorMessage: undefined
-        })
-      } catch (err) {
-        this.activeAbort?.abort()
-        lastErr = err instanceof Error ? err : new Error(String(err))
-        await rm(partPath, { force: true }).catch(() => {})
+    const controller = new AbortController()
+    this.activeAbort = controller
+    try {
+      const endpoint = this.getMirrorEndpoint()
+      const urls = await orderUpdateDownloadUrls(buildMirrorDownloadUrls(asset, asset.browser_download_url, endpoint), {
+        expectedSize: asset.size, userAgent: `HexBuddy/${this.state.currentVersion}`, signal: controller.signal
+      })
+      let lastError: unknown = new Error('没有可用的下载节点')
+      for (const [index, targetUrl] of urls.entries()) {
+        controller.signal.throwIfAborted()
+        try {
+          await rm(partPath, { force: true })
+          this.updateState({ phase: 'downloading', downloadPercent: 0, transferredBytes: 0,
+            downloadSource: updateDownloadSourceLabel(targetUrl, endpoint), downloadBytesPerSecond: 0,
+            downloadAttempt: index + 1, errorMessage: undefined })
+          await this.streamAndVerifyFile(targetUrl, partPath, asset.size, expectedSha256, controller.signal, index < urls.length - 1)
+          await rename(partPath, finalPath)
+          return this.updateState({ phase: 'downloaded', downloadPercent: 100, transferredBytes: asset.size,
+            downloadedFilePath: finalPath, downloadBytesPerSecond: 0, errorMessage: undefined })
+        } catch (error) {
+          controller.signal.throwIfAborted()
+          lastError = error
+        }
       }
+      throw lastError
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      return this.updateState({ phase: 'error', downloadBytesPerSecond: 0,
+        errorMessage: `更新包下载失败（${message}），可前往 GitHub 手动下载或重试` })
+    } finally {
+      this.activeAbort = null
+      await rm(partPath, { force: true }).catch(() => {})
     }
-
-    this.activeAbort = null
-    return this.updateState({
-      phase: 'error',
-      errorMessage: `更新包下载失败（${lastErr?.message || '网络异常'}），可点击右侧按钮前往 GitHub 手动下载`
-    })
   }
 
   private async streamAndVerifyFile(
@@ -276,16 +272,21 @@ export class AppUpdateService {
     destPartPath: string,
     expectedSize: number,
     expectedSha256: string,
-    signal: AbortSignal
+    signal: AbortSignal,
+    allowSlowFallback = false
   ): Promise<void> {
-    let lastEmitAt = 0
+    let lastEmitAt = Date.now()
+    let lastTransferred = 0
     await downloadVerifiedFile({ url, destination: destPartPath, expectedSize, expectedSha256,
-      signal, userAgent: `HexBuddy/${this.state.currentVersion}`,
+      signal, allowSlowFallback, userAgent: `HexBuddy/${this.state.currentVersion}`,
       onProgress: (transferred, total) => {
         const now = Date.now()
         if (now - lastEmitAt >= 180 || transferred === total) {
+          const bytesPerSecond = Math.round((transferred - lastTransferred) * 1000 / Math.max(1, now - lastEmitAt))
           lastEmitAt = now
+          lastTransferred = transferred
           this.updateState({ phase: 'downloading', transferredBytes: transferred,
+            downloadBytesPerSecond: bytesPerSecond,
             downloadPercent: total > 0 ? Math.min(99, Math.round(transferred / total * 100)) : 0 })
         }
       }
