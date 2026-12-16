@@ -3,8 +3,10 @@ import { app } from 'electron'
 import type { AugmentMeta } from '@shared/types'
 import { matchWordsAdaptiveColumns, type ParsedOcrPass, type StripGeometryHint } from './ocrColumnMatcher'
 import {
-  getNativeOcrSupportState, isNativeOcrWorkerAlive, recognizeNativeOcr, terminateNativeOcrWorker
+  getNativeOcrSupportState, isNativeOcrWorkerAlive, recognizeNativeOcr, recognizeNativeOcrBgra, terminateNativeOcrWorker
 } from './winrtNativeHelper'
+import type { NativeOcrLine } from './winrtNativeProtocol'
+import { perfTelemetry } from '../logger/perfTelemetry'
 import { resolveNativeOcrHelperPath } from './winrtNativeProtocol'
 
 export { matchWordsAdaptiveColumns, type ParsedOcrPass, type StripGeometryHint } from './ocrColumnMatcher'
@@ -46,11 +48,26 @@ export async function tryWindowsNativeOcrOnBuffer(
   pngBuf: Buffer, stripWidthHint: number, augments: Record<string, AugmentMeta>,
   onActivity?: () => void, geomHint?: StripGeometryHint
 ): Promise<WinNativeOcrOutcome> {
+  return runNativeOcr(path => recognizeNativeOcr(pngBuf, path), stripWidthHint, augments, onActivity, geomHint)
+}
+
+export async function tryWindowsNativeOcrOnBgra(
+  bgra: Buffer, width: number, height: number, augments: Record<string, AugmentMeta>,
+  onActivity?: () => void, geomHint?: StripGeometryHint
+): Promise<WinNativeOcrOutcome> {
+  return runNativeOcr(path => recognizeNativeOcrBgra(bgra, width, height, path), width, augments, onActivity, geomHint)
+}
+
+async function runNativeOcr(
+  recognize: (path: string) => Promise<NativeOcrLine>, stripWidthHint: number, augments: Record<string, AugmentMeta>,
+  onActivity?: () => void, geomHint?: StripGeometryHint
+): Promise<WinNativeOcrOutcome> {
   if (process.platform !== 'win32') return { status: 'unsupported' }
   const { path } = selectBackend()
   if (!path) return { status: 'error', errorCode: 'helper-missing' }
   onActivity?.()
-  const line = await recognizeNativeOcr(pngBuf, path)
+  const started = performance.now()
+  const line = await recognize(path).finally(() => perfTelemetry.record('winrtOcrCount', performance.now() - started))
   if (line.kind === 'unsupported') return { status: 'unsupported' }
   if (line.kind === 'error') return { status: 'error', errorCode: line.errorCode }
   if (line.kind !== 'result') return { status: 'error', errorCode: 'protocol' }

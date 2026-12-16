@@ -52,7 +52,7 @@ export function confirmCurrentMayhemMode(): GameLiveState {
   runtime.gameState = { ...runtime.gameState,
     modeSupport: resolveManualMode(live, live.modeSupport) }
   runtime.midGameRecovery = observeMidGameProgress(runtime.midGameRecovery, {
-    now: Date.now(), level: live.currentLevel, gold: live.currentGold, enteredNewMatch: true
+    now: Date.now(), level: live.currentLevel, currentItemIds: live.currentItemIds, enteredNewMatch: true
   })
   toggleSpatialHud(true, false)
   syncHudBoundsToLeagueWindow(true)

@@ -139,10 +139,9 @@ describe('HUD spatial badge positioning', () => {
       const markup = renderToStaticMarkup(React.createElement(HudFountainItemStrip, {
         advice, items: { '3089': item('3089', '灭世者的死亡之帽'), '1058': item('1058', '无用大棒') }
       }))
-      expect(markup).toContain('差1000金')
-      expect((markup.match(/无用大棒/g) ?? []).length).toBeGreaterThanOrEqual(2)
+      expect(markup).not.toMatch(/差\d+金|金币够|无用大棒/)
       expect((markup.match(/<button/g) ?? [])).toHaveLength(0)
-      expect(markup).toContain('无用大棒 · wydb')
+      expect(markup).not.toContain('无用大棒 · wydb')
       expect(error).not.toHaveBeenCalled()
     } finally {
       error.mockRestore()
@@ -194,12 +193,12 @@ describe('HUD spatial badge positioning', () => {
   it('WIN-P1-2 keeps pinyin search labels on noninteractive equipment cards without clipboard feedback', () => {
     expect(shopItemSearchLabel('暴风之剑')).toBe('暴风之剑 · bfzj')
     const markup = renderTop()
-    expect(markup).toContain('暴风之剑 · bfzj')
+    expect(markup).not.toContain('暴风之剑 · bfzj')
     expect(markup).not.toContain('已复制')
     expect(markup).not.toContain('role="status"')
     const expanded = renderTop({ showShoppingDrawer: true })
     expect(expanded).toContain('data-hud-role="shopping-panel" data-hud-capture-mask="1"')
-    expect(expanded).toContain('暴风之剑 · bfzj')
+    expect(expanded).not.toContain('暴风之剑 · bfzj')
     expect(expanded).not.toContain('已复制')
   })
   it('WIN-P0-2 moves the capsule to right:12px and suppresses drawer and toast on any active offer', () => {

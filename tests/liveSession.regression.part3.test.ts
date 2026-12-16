@@ -42,7 +42,7 @@ vi.mock('../src/main/game/windowTracker', () => ({
   checkWindowsElevationParity: mocks.elevationParity,
   getActiveLeagueWindow: () => ({ isForeground: true })
 }))
-vi.mock('node:https', () => ({ default: { Agent: class {}, request: mocks.request } }))
+vi.mock('node:https', () => ({ default: { Agent: class { destroy = vi.fn() }, request: mocks.request } }))
 
 import { recomputeRealGameState, tickSpatialVisionAndCursor, triggerManualHudOcr } from '../src/main/game/visionLoop'
 import { ReadOnlyLiveWatcher } from '../src/main/game/liveWatcher'

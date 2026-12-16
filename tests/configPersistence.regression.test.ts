@@ -62,10 +62,10 @@ describe('configuration persistence', () => {
     const final = JSON.parse(mocks.write.mock.calls.at(-1)![1])
     expect(final).toEqual(runtime.currentSettings)
   })
-  it('atomically writes an older schema back to the existing preferences path as v4', async () => {
+  it('atomically writes an older schema back to the existing preferences path as v5', async () => {
     diskPrefs({ schemaVersion: 3, enableCnStatsContribution: false, hudScale: 1.2 })
     await loadSettingsAndPrefs()
-    expect(runtime.currentPrefs).toMatchObject({ schemaVersion: 4, enableCnStatsContribution: true, hudScale: 1.2 })
+    expect(runtime.currentPrefs).toMatchObject({ schemaVersion: 5, enableCnStatsContribution: true, hudScale: 1.2 })
     expect(mocks.write).toHaveBeenCalledWith(`${prefsPath}.tmp`, JSON.stringify(runtime.currentPrefs, null, 2), 'utf-8')
     expect(mocks.rename).toHaveBeenCalledWith(`${prefsPath}.tmp`, prefsPath)
     expect(mocks.write.mock.invocationCallOrder[0]).toBeLessThan(mocks.rename.mock.invocationCallOrder[0])
@@ -75,7 +75,7 @@ describe('configuration persistence', () => {
     await loadSettingsAndPrefs()
     await savePrefsToDisk({ enableCnStatsContribution: false })
     const stored: unknown = JSON.parse(mocks.write.mock.calls.at(-1)![1])
-    expect(stored).toMatchObject({ schemaVersion: 4, enableCnStatsContribution: false })
+    expect(stored).toMatchObject({ schemaVersion: 5, enableCnStatsContribution: false })
     diskPrefs(stored)
     mocks.write.mockClear(); mocks.rename.mockClear()
     await loadSettingsAndPrefs()
@@ -87,8 +87,8 @@ describe('configuration persistence', () => {
     diskPrefs({ schemaVersion: 3, enableCnStatsContribution: false, hudScale: 1.2 })
     mocks[stage].mockRejectedValueOnce(new Error('PRIVATE filesystem details'))
     return expect(loadSettingsAndPrefs()).resolves.toBeUndefined().then(() => {
-      expect(runtime.currentPrefs).toMatchObject({ schemaVersion: 4, enableCnStatsContribution: true, hudScale: 1.2 })
-      expect(mocks.log).toHaveBeenCalledWith('PREFS', expect.stringContaining('sanitized v4 preferences remain active'))
+      expect(runtime.currentPrefs).toMatchObject({ schemaVersion: 5, enableCnStatsContribution: true, hudScale: 1.2 })
+      expect(mocks.log).toHaveBeenCalledWith('PREFS', expect.stringContaining('sanitized v5 preferences remain active'))
       expect(JSON.stringify(mocks.log.mock.calls)).not.toContain('PRIVATE')
     })
   })
@@ -101,11 +101,11 @@ describe('configuration persistence', () => {
     expect(mocks.startupTask).not.toHaveBeenCalled()
   })
   it('only syncs the Windows startup task on boot when launchAtLogin is enabled', async () => {
-    diskPrefs({ schemaVersion: 4, launchAtLogin: false })
+    diskPrefs({ schemaVersion: 5, launchAtLogin: false })
     await loadSettingsAndPrefs()
     expect(mocks.startupTask).not.toHaveBeenCalled()
 
-    diskPrefs({ schemaVersion: 4, launchAtLogin: true })
+    diskPrefs({ schemaVersion: 5, launchAtLogin: true })
     await loadSettingsAndPrefs()
     expect(mocks.startupTask).toHaveBeenCalledWith(true)
   })

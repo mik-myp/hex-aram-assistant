@@ -3,7 +3,10 @@ import type { WindowBoundsRect } from '@shared/types'
 import { getActiveLeagueWindow, raiseWindowTopmostNoActivate } from '../game/windowTracker'
 import { syncAugmentClickObserver } from '../game/augmentClickObserver'
 import { logDiag } from '../logger/diagLogger'
-import { runtime } from '../state/runtimeStore'
+import { broadcastGameState, runtime } from '../state/runtimeStore'
+import { computeHudWindowGeometry, hudMasksToClient, normalizeIntegerBounds } from './hudWindowGeometry'
+import { perfTelemetry } from '../logger/perfTelemetry'
+export { normalizeIntegerBounds } from './hudWindowGeometry'
 import {
   startHudCursorHitTestLoop,
   stopHudCursorHitTestLoop
@@ -14,40 +17,14 @@ import { initialHudVisibility, stepHudVisibility } from './hudVisibilityMachine'
 let visibility = initialHudVisibility()
 let lastLoggedVisible: boolean | null = null
 let lastBlockedLogAt = 0
+let lastAppliedTargetBounds: WindowBoundsRect | null = null
 let createHud: (() => void) | null = null
 export function registerHudRecreation(create: () => void): void { createHud = create }
 export function resetHudVisibility(): void {
   visibility = initialHudVisibility()
   lastLoggedVisible = null
   lastBlockedLogAt = 0
-}
-
-/**
- * Electron 36 strictly requires finite integer bounds for `setBounds` and `getDisplayMatching`.
- * On 125% / 150% / 175% DPI Windows laptops, `screen.screenToDipRect` can yield fractional values
- * that throw native conversion errors when League launches.
- */
-export function normalizeIntegerBounds(rect: WindowBoundsRect): WindowBoundsRect | null {
-  if (
-    !rect ||
-    !Number.isFinite(rect.x) ||
-    !Number.isFinite(rect.y) ||
-    !Number.isFinite(rect.width) ||
-    !Number.isFinite(rect.height)
-  ) {
-    return null
-  }
-  const width = Math.round(rect.width)
-  const height = Math.round(rect.height)
-  if (width < 320 || height < 240 || width > 16384 || height > 16384) {
-    return null
-  }
-  return {
-    x: Math.round(rect.x),
-    y: Math.round(rect.y),
-    width,
-    height
-  }
+  lastAppliedTargetBounds = null
 }
 
 export function isLeagueCurrentlyForeground(): boolean {
@@ -70,7 +47,7 @@ export function ensureHudTopmost(win: BrowserWindow | null = runtime.hudWindow):
   }
 }
 
-export function syncHudBoundsToLeagueWindow(forceRaiseTopmost = false): void {
+export function syncHudBoundsToLeagueWindow(forceRaiseTopmost = false, allowManualReveal = false): void {
   if (runtime.simulatorActive) return
   const inLiveGame = Boolean(runtime.latestLive?.inGame)
   const inChampSelect = Boolean(runtime.latestLcu?.inChampSelect && !inLiveGame)
@@ -82,12 +59,13 @@ export function syncHudBoundsToLeagueWindow(forceRaiseTopmost = false): void {
   const existingHud = runtime.hudWindow && !runtime.hudWindow.isDestroyed() ? runtime.hudWindow : null
   const wasVisible = existingHud?.isVisible() === true
   const inActiveSession = Boolean(runtime.latestLive?.inGame || runtime.latestLcu?.inChampSelect)
+  const effectiveWindowVisible = wasVisible || (allowManualReveal && Boolean(existingHud) && modeStatus === 'unknown')
   const decision = stepHudVisibility(visibility, {
     inActiveSession,
     modeStatus,
     manuallyHidden: runtime.manuallyHiddenHud || runtime.userPinnedHudWhileDisconnected,
     autoHideWhenUnfocused: runtime.currentPrefs.autoHideWhenUnfocused,
-    tracked, windowExists: Boolean(existingHud), windowVisible: existingHud?.isVisible() === true, now: Date.now()
+    tracked, windowExists: Boolean(existingHud), windowVisible: effectiveWindowVisible, now: Date.now()
   })
   visibility = decision.state
   if (decision.needsCreate) createHud?.()
@@ -122,15 +100,17 @@ export function syncHudBoundsToLeagueWindow(forceRaiseTopmost = false): void {
   }
   if (decision.action === 'hide' && (!runtime.userPinnedHudWhileDisconnected || modeStatus === 'unsupported')) {
     if (hud.isVisible()) { hud.hide(); stopHudCursorHitTestLoop() }
+    lastAppliedTargetBounds = null
     return
   }
-  let shown = false
-  if (decision.action === 'show' && !hud.isVisible() && runtime.hudWindowReady !== false) {
-    hud.showInactive()
-    shown = true
-    startHudCursorHitTestLoop()
+  if (!tracked) {
+    if (allowManualReveal && decision.action === 'show' && !hud.isVisible() && runtime.hudWindowReady !== false) {
+      hud.showInactive()
+      ensureHudTopmost(hud)
+      startHudCursorHitTestLoop()
+    }
+    return
   }
-  if (!tracked) return
   runtime.lastTrackedPhysicalBounds = tracked.physicalBounds
   runtime.gameState.targetWindowKind = tracked.kind
   const becameForeground = decision.becameForeground
@@ -163,38 +143,55 @@ export function syncHudBoundsToLeagueWindow(forceRaiseTopmost = false): void {
     Math.abs(dipRect.width - dispBounds.width) <= 3 &&
     Math.abs(dipRect.height - dispBounds.height) <= 3
 
-  const safeBounds = normalizeIntegerBounds({
-    x: dipRect.x,
-    y: dipRect.y,
-    width: dipRect.width,
-    height: coversFullMonitor ? Math.max(360, dipRect.height - 1) : dipRect.height
-  })
-  if (!safeBounds) return
+  const geometry = computeHudWindowGeometry(dipRect, runtime.gameState, runtime.simulatorActive,
+    runtime.hudShoppingDrawerOpen, runtime.currentPrefs.hudScale, coversFullMonitor)
+  if (!geometry) return
+  const safeBounds = geometry.bounds
+  const previousContext = runtime.gameState.hudWindowContext
+  const contextChanged = previousContext?.mode !== geometry.mode || previousContext.clientDipHeight !== dipRect.height
+  runtime.gameState.hudWindowContext = { mode: geometry.mode, clientDipHeight: dipRect.height }
 
   runtime.lastTrackedDipBounds = dipRect
 
   try {
     const cur = hud.getBounds()
-    const changed =
+    const targetChanged = !lastAppliedTargetBounds ||
+      lastAppliedTargetBounds.x !== safeBounds.x ||
+      lastAppliedTargetBounds.y !== safeBounds.y ||
+      lastAppliedTargetBounds.width !== safeBounds.width ||
+      lastAppliedTargetBounds.height !== safeBounds.height
+    const actualDrifted =
       Math.abs(cur.x - safeBounds.x) > 1 ||
       Math.abs(cur.y - safeBounds.y) > 1 ||
       Math.abs(cur.width - safeBounds.width) > 1 ||
       Math.abs(cur.height - safeBounds.height) > 1
+    const changed = targetChanged
+      ? cur.x !== safeBounds.x || cur.y !== safeBounds.y ||
+        cur.width !== safeBounds.width || cur.height !== safeBounds.height
+      : actualDrifted
 
     if (changed) {
       hud.setBounds(safeBounds, false)
+      perfTelemetry.record('hudBoundsResizeCount')
     }
+    lastAppliedTargetBounds = safeBounds
+    runtime.hudCaptureMaskRects = hudMasksToClient(runtime.hudLocalCaptureMaskRects, safeBounds, dipRect)
+    let shown = false
+    if (decision.action === 'show' && !hud.isVisible() && runtime.hudWindowReady !== false) {
+      hud.showInactive()
+      shown = true
+      startHudCursorHitTestLoop()
+    }
+    perfTelemetry.setWindowMode(hud.isVisible() ? geometry.mode : 'hidden')
+    perfTelemetry.updateEnvironment({ hudBounds: { width: safeBounds.width, height: safeBounds.height,
+      coversFullMonitor: geometry.mode === 'full-canvas' && coversFullMonitor } })
 
     if (tracked.isForeground && hud.isVisible()) {
       if (shown || forceRaiseTopmost || becameForeground || changed) {
         ensureHudTopmost(hud)
-      } else if (decision.raiseTopmost) {
-        if (process.platform === 'win32') {
-          raiseWindowTopmostNoActivate(hud.getNativeWindowHandle())
-        }
-        visibility.lastTopmostRaiseAt = Date.now()
       }
     }
+    if (contextChanged) broadcastGameState()
   } catch (err) {
     logDiag('HUD', `setBounds guarded error: ${String(err).slice(0, 120)}`)
   }

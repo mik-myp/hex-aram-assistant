@@ -3,7 +3,8 @@ import type { AugmentOfferSlotIndex, CardSlotAnchor } from '@shared/types'
 export interface MidGameRecoveryState {
   bootstrapUntil: number
   lastLevel: number
-  lastGold: number
+  lastItemKey: string
+  progressHotUntil: number
   lastObservedAt: number
   partialHoldUntil: number
   partialMisses: number
@@ -14,22 +15,23 @@ export interface MidGameRecoveryState {
 export interface MidGameRecoveryInput {
   now: number
   level: number
-  gold: number
+  currentItemIds: readonly string[]
   enteredNewMatch?: boolean
   hadCompleteOffer?: boolean
 }
 
-export const MID_GAME_BOOTSTRAP_MS = 90_000
+export const MID_GAME_BOOTSTRAP_MS = 40_000
 export const MID_GAME_RENEWAL_MS = 35_000
 export const PARTIAL_OFFER_HOLD_MS = 900
 export const CLICK_OFFER_GRACE_MS = 180
 export const COMPLETE_OFFER_GRACE_MS = 900
 
-export function createMidGameRecoveryState(now = Date.now(), level = 0, gold = 0): MidGameRecoveryState {
+export function createMidGameRecoveryState(now = Date.now(), level = 0, currentItemIds: readonly string[] = []): MidGameRecoveryState {
   return {
     bootstrapUntil: 0,
     lastLevel: level,
-    lastGold: gold,
+    lastItemKey: [...currentItemIds].sort().join(','),
+    progressHotUntil: 0,
     lastObservedAt: now,
     partialHoldUntil: 0,
     partialMisses: 0,
@@ -43,15 +45,18 @@ export function observeMidGameProgress(
   input: MidGameRecoveryInput
 ): MidGameRecoveryState {
   const levelUp = input.level > previous.lastLevel
-  const largePurchase = input.gold - previous.lastGold <= -700
-  const shouldRenew = input.enteredNewMatch || levelUp || largePurchase
+  const itemKey = [...input.currentItemIds].sort().join(',')
+  const equipmentChanged = itemKey !== previous.lastItemKey
+  const shouldRenew = input.enteredNewMatch || levelUp || equipmentChanged
+  const progressHotUntil = input.enteredNewMatch ? input.now + MID_GAME_BOOTSTRAP_MS
+    : levelUp || equipmentChanged ? input.now + MID_GAME_RENEWAL_MS
+      : previous.progressHotUntil
   return {
     ...previous,
-    bootstrapUntil: shouldRenew
-      ? Math.max(previous.bootstrapUntil, input.now + (input.enteredNewMatch ? MID_GAME_BOOTSTRAP_MS : MID_GAME_RENEWAL_MS))
-      : previous.bootstrapUntil,
+    bootstrapUntil: shouldRenew ? Math.max(previous.bootstrapUntil, progressHotUntil) : previous.bootstrapUntil,
+    progressHotUntil,
     lastLevel: input.level,
-    lastGold: input.gold,
+    lastItemKey: itemKey,
     lastObservedAt: input.now,
     lastCompleteOfferAt: input.hadCompleteOffer ? input.now : previous.lastCompleteOfferAt
   }

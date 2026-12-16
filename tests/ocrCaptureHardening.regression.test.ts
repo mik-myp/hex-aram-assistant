@@ -3,20 +3,22 @@ import type { ParsedOcrPass } from '../src/main/ocr/ocrColumnMatcher'
 import { computeOcrWideFallbackRect } from '../src/shared/layoutGeometry'
 import { readSeedBundle } from './helpers/regressionFixtures'
 const mocks = vi.hoisted(() => ({ capture: vi.fn(), ocr: vi.fn(), icons: vi.fn(), bitmap: vi.fn(),
-  nativeOcr: vi.fn(), tesseract: vi.fn(), changed: true, contrastSpan: 100 }))
+  nativeOcr: vi.fn(), tesseract: vi.fn(), changed: true, contrastSpan: 100, fingerprintCount: 0 }))
 vi.mock('electron', () => ({ nativeImage: { createFromBitmap: mocks.bitmap } }))
 vi.mock('../src/main/ocr/win32ScreenCapture', async original => ({
   ...await original<typeof import('../src/main/ocr/win32ScreenCapture')>(),
   captureWin32RegionBgra: mocks.capture, isWin32FastCaptureAvailable: () => true
 }))
-vi.mock('../src/main/ocr/ocrEngineRouter', () => ({ runBestAvailableOcrOnBuffer: mocks.ocr }))
+vi.mock('../src/main/ocr/ocrEngineRouter', () => ({ runBestAvailableOcrOnBuffer: mocks.ocr, runBestAvailableOcrOnBgra: mocks.ocr }))
+vi.mock('../src/main/ocr/iconFingerprintStore', () => ({ getIconFingerprintCount: () => mocks.fingerprintCount }))
 vi.mock('../src/main/ocr/iconFusionPass', async original => ({
   ...await original<typeof import('../src/main/ocr/iconFusionPass')>(),
   runIconMatchOnCardBand: mocks.icons, rerunIconMatchForCardCount: () => null
 }))
 vi.mock('../src/main/ocr/ocrRecoveryPipeline', () => ({ recoverMissingOcrSlots: async (p: { current: ParsedOcrPass }) => p.current }))
 vi.mock('../src/main/ocr/winrtOcrAdapter', () => ({ getWinNativeOcrSupportState: () => true,
-  isWinrtWorkerAlive: () => false, tryWindowsNativeOcrOnBuffer: mocks.nativeOcr, terminateWinrtOcrWorker: vi.fn() }))
+  isWinrtWorkerAlive: () => false, tryWindowsNativeOcrOnBuffer: mocks.nativeOcr,
+  tryWindowsNativeOcrOnBgra: mocks.nativeOcr, terminateWinrtOcrWorker: vi.fn() }))
 vi.mock('../src/main/ocr/tesseractOcrAdapter', () => ({ computeBgraVisualSignature: () => ({ sig: new Uint8Array([1]), contrastSpan: mocks.contrastSpan }),
   hasVisualFrameChanged: (previous: Uint8Array | null) => previous === null || mocks.changed,
   runTesseractPassOnBuffer: mocks.tesseract, touchTesseractIdleTimer: vi.fn(), terminateTesseractWorker: vi.fn().mockResolvedValue(undefined) }))
@@ -27,9 +29,12 @@ const full = (): ParsedOcrPass => ({ matchedIds: ['a', 'b', 'c'], slotMap: new M
 const phys = { x: 20, y: 30, width: 1920, height: 1080 }
 beforeEach(() => {
   vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
-  vi.clearAllMocks(); resetAutoOcrVisualCache(); mocks.changed = true; mocks.contrastSpan = 100
+  vi.clearAllMocks(); resetAutoOcrVisualCache(true); mocks.changed = true; mocks.contrastSpan = 100; mocks.fingerprintCount = 0
   mocks.capture.mockImplementation((rect: { width: number; height: number }) => ({ bgra: Buffer.alloc(rect.width * rect.height * 4, 140) }))
-  mocks.bitmap.mockImplementation(() => ({ toPNG: () => Buffer.from('PNG'), resize: () => ({ toPNG: () => Buffer.from('PNG') }) }))
+  mocks.bitmap.mockImplementation((bitmap: Buffer, size: { width: number; height: number }) => {
+    const image = { toPNG: () => Buffer.from('PNG'), toBitmap: () => bitmap, getSize: () => size, resize: () => image }
+    return image
+  })
   mocks.ocr.mockReset().mockResolvedValue(empty())
   mocks.nativeOcr.mockReset().mockResolvedValue({ status: 'error', errorCode: 'timeout' })
   mocks.tesseract.mockReset().mockResolvedValue(empty())
@@ -46,9 +51,11 @@ describe('Win32 GDI manual and automatic fallback pipeline', () => {
     expect(result.matchedAugmentIds).toHaveLength(3)
     const wide = computeOcrWideFallbackRect(phys.width, phys.height)
     expect(mocks.capture).toHaveBeenLastCalledWith({ ...wide, x: wide.x + phys.x, y: wide.y + phys.y })
-    expect(mocks.ocr.mock.calls.at(-1)?.[5]).toEqual({ stripOriginX: wide.x, stripScale: 1, gameW: 1920, gameH: 1080 })
-    const bitmap = mocks.bitmap.mock.calls.at(-1)?.[0] as Buffer
-    const offset = ((Math.round(0.22 * phys.height) - wide.y) * wide.width + Math.round(0.12 * phys.width) - wide.x) * 4
+    expect(mocks.ocr.mock.calls.at(-1)?.[6]).toEqual({ stripOriginX: wide.x, stripScale: 1, gameW: 1920, gameH: 1080 })
+    const bitmap = mocks.ocr.mock.calls.at(-1)?.[0] as Buffer
+    const maskedX = Math.floor(0.1 * phys.width)
+    const maskedY = Math.floor(0.2 * phys.height)
+    const offset = ((maskedY - wide.y) * wide.width + maskedX - wide.x) * 4
     expect([...bitmap.subarray(offset, offset + 4)]).toEqual([0, 0, 0, 255])
   })
   it('still executes title OCR when all icon cards are confident in manual mode', async () => {
@@ -56,12 +63,12 @@ describe('Win32 GDI manual and automatic fallback pipeline', () => {
       slotMatches: new Map([0, 1, 2].map((slot, i) => [slot, { augmentId: ['a', 'b', 'c'][i], score: 0.99, confident: true, margin: 0.5 }])) })
     await recognize('manual')
     expect(mocks.ocr).toHaveBeenCalledOnce()
-    expect(mocks.ocr.mock.calls[0][4]).toBe(false)
+    expect(mocks.ocr.mock.calls[0][5]).toBe(false)
   })
   it('executes WinRT titles with zero icons on a changed automatic frame', async () => {
     await recognize('auto-poll')
     expect(mocks.ocr).toHaveBeenCalledOnce()
-    expect(mocks.ocr.mock.calls[0][4]).toBe(true)
+    expect(mocks.ocr.mock.calls[0][5]).toBe(true)
   })
   it('widens only after two partial automatic misses, then stops on an unchanged frame', async () => {
     mocks.icons.mockReturnValue({ totalSlots: 3, confidentCount: 1, matchedIds: ['a'], avgScore: 0.92, elapsedMs: 0,
@@ -98,7 +105,7 @@ describe('automatic static-frame cache commits', () => {
     vi.useFakeTimers()
     mocks.changed = false
     const actual = await vi.importActual<typeof import('../src/main/ocr/ocrEngineRouter')>('../src/main/ocr/ocrEngineRouter')
-    mocks.ocr.mockImplementation(actual.runBestAvailableOcrOnBuffer)
+    mocks.ocr.mockImplementation(actual.runBestAvailableOcrOnBgra)
     if (reason === 'timeout') mocks.tesseract.mockImplementationOnce(() => new Promise(() => {}))
     else mocks.tesseract.mockRejectedValueOnce(new Error('transient engine failure'))
     const first = poll()
@@ -113,7 +120,7 @@ describe('automatic static-frame cache commits', () => {
     'does not cache a failed WinRT %s probe followed by an empty Tesseract fallback', async errorCode => {
       mocks.changed = false
       const actual = await vi.importActual<typeof import('../src/main/ocr/ocrEngineRouter')>('../src/main/ocr/ocrEngineRouter')
-      mocks.ocr.mockImplementation(actual.runBestAvailableOcrOnBuffer)
+      mocks.ocr.mockImplementation(actual.runBestAvailableOcrOnBgra)
       mocks.nativeOcr.mockResolvedValueOnce({ status: 'error', errorCode })
       expect(await poll()).toMatchObject({
         success: false, diagnosticReason: errorCode === 'timeout' ? 'timeout' : 'ocr-error'
@@ -157,7 +164,7 @@ describe('automatic static-frame cache commits', () => {
 describe('Batch 5B post-click empty-icon fast path', () => {
   const poll = (skipOcrOnEmptyClickCheck: boolean, skipIfUnchanged = false, mode: 'auto-poll' | 'manual' = 'auto-poll') =>
     captureScreenAndRecognizeAugments({}, undefined, 'auto', {
-      mode, skipIfUnchanged, skipOcrOnEmptyClickCheck, trackedPhysicalBounds: phys
+      mode, offerCurrentlyOpen: true, skipIfUnchanged, skipOcrOnEmptyClickCheck, trackedPhysicalBounds: phys
     })
   it('returns a changed empty frame before bitmap conversion, resize, PNG or either OCR engine', async () => {
     expect(await poll(true)).toMatchObject({ matchedAugmentIds: [], visualChanged: true, iconMatchCount: 0 })

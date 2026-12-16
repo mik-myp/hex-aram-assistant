@@ -2,7 +2,7 @@ import WebSocket from 'ws'
 import type { GameModeSupport } from '@shared/types'
 import { assessChampSelectModeWithFallback, parseGameflowMode, parseLobbyMode } from './gameflowMode'
 import { detectLcuCredentials, invalidateLcuCredentials, type LcuCredentials } from './lcuCredentials'
-import { lcuReadOnlyGet, parseSession, type RawChampSelectSession } from './lcuReadOnly'
+import { lcuReadOnlyGet, parseSession, releaseLcuAgent, type RawChampSelectSession } from './lcuReadOnly'
 import { logUnknownChampSelectMode } from './lcuModeDiagnostics'
 import { logDiag } from '../logger/diagLogger'
 export { lcuReadOnlyGet } from './lcuReadOnly'
@@ -128,6 +128,7 @@ export class ReadOnlyLcuWatcher {
     if (this.timer) clearInterval(this.timer)
     this.timer = null
     this.closeWs()
+    releaseLcuAgent()
   }
 
   private emitIfChanged(snap: LcuChampSelectSnapshot | null): void {

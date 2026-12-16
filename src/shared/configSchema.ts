@@ -8,7 +8,7 @@ import type {
 } from './types'
 import { DEFAULT_CN_STATS_ENDPOINT, parseCnStatsEndpoint } from './cnStatsEndpoint'
 
-export const CURRENT_CONFIG_SCHEMA_VERSION = 4
+export const CURRENT_CONFIG_SCHEMA_VERSION = 5
 
 const VALID_OPACITY = new Set<OverlayOpacityMode>(['solid', 'glass', 'clear'])
 const VALID_DENSITY = new Set<HudDensityMode>(['detailed', 'compact'])
@@ -37,7 +37,7 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   launchAtLogin: false,
   badgePosition: 'top',
   autoHideWhenUnfocused: true,
-  excludeHudFromCapture: true,
+  excludeHudFromCapture: false,
   hudOffsetX: 0,
   hudOffsetY: 0
 }
@@ -67,7 +67,7 @@ function asBool(val: unknown, fallback: boolean): boolean {
 
 export function hasOlderConfigSchema(raw: unknown): boolean {
   if (!isPlainObject(raw)) return false
-  return typeof raw.schemaVersion === 'number' && Number.isFinite(raw.schemaVersion) &&
+  return typeof raw.schemaVersion !== 'number' || !Number.isFinite(raw.schemaVersion) ||
     raw.schemaVersion < CURRENT_CONFIG_SCHEMA_VERSION
 }
 
@@ -141,7 +141,8 @@ export function sanitizeUserPreferences(raw: unknown): UserPreferences {
       DEFAULT_USER_PREFERENCES.enableFountainStrip
     ),
     autoSyncDataOnBoot: asBool(src.autoSyncDataOnBoot, DEFAULT_USER_PREFERENCES.autoSyncDataOnBoot),
-    enableCnStatsContribution: hasOlderSchema ? true : asBool(src.enableCnStatsContribution, true),
+    enableCnStatsContribution: typeof src.schemaVersion === 'number' && src.schemaVersion < 4
+      ? true : asBool(src.enableCnStatsContribution, true),
     enableCnStatsOverlay: asBool(src.enableCnStatsOverlay, true),
     cnStatsEndpoint: src.cnStatsEndpoint === 'https://cn-stats.hexbuddy.invalid'
       ? DEFAULT_CN_STATS_ENDPOINT : parseCnStatsEndpoint(src.cnStatsEndpoint, true) ?? DEFAULT_CN_STATS_ENDPOINT,
@@ -159,7 +160,7 @@ export function sanitizeUserPreferences(raw: unknown): UserPreferences {
       src.autoHideWhenUnfocused,
       DEFAULT_USER_PREFERENCES.autoHideWhenUnfocused
     ),
-    excludeHudFromCapture: asBool(src.excludeHudFromCapture, true),
+    excludeHudFromCapture: hasOlderSchema ? false : asBool(src.excludeHudFromCapture, false),
     hudOffsetX,
     hudOffsetY
   }

@@ -40,7 +40,8 @@ beforeEach(() => {
   vi.stubGlobal('window', { innerWidth: 1920, innerHeight: 1080, hexbuddy: {
     getHudBootstrap: vi.fn().mockResolvedValue({ gameState: mocks.state, heroes: {}, augments: {}, items: {}, prefs: DEFAULT_USER_PREFERENCES }),
     onGameStateUpdated: () => mocks.unsubscribe, onPrefsUpdated: () => mocks.unsubscribe,
-    onCatalogUpdated: () => mocks.unsubscribe, getTacticalAdvice: mocks.advice, confirmCurrentMayhemMode: mocks.confirm
+    onCatalogUpdated: () => mocks.unsubscribe, getTacticalAdvice: mocks.advice, confirmCurrentMayhemMode: mocks.confirm,
+    setHudDrawerOpen: vi.fn()
   } })
 })
 afterEach(() => {

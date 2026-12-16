@@ -1,6 +1,7 @@
 import type { WindowBoundsRect } from '@shared/types'
 import { win32 } from 'node:path'
 import { logDiag } from '../logger/diagLogger'
+import { perfTelemetry } from '../logger/perfTelemetry'
 import {
   getWin32,
   hwndAddr,
@@ -96,6 +97,7 @@ export function raiseWindowTopmostNoActivate(nativeHandleBuf: Buffer): boolean {
         : BigInt(nativeHandleBuf.readUInt32LE(0))
     if (hwndVal === 0n) return false
     const flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER
+    perfTelemetry.record('topmostRaiseCount')
     return api.SetWindowPos(hwndVal, HWND_TOPMOST, 0, 0, 0, 0, flags) !== 0
   } catch {
     return false

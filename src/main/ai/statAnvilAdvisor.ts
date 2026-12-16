@@ -31,7 +31,7 @@ function fountainHighlight(ctx: GlobalMatchContext, inputs: StatAnvilInputs): st
   // Without a shopping plan, absence of pending equipment cannot be established.
   if (!state || !pendingItems || pendingItems.some(step => !step.owned)) return undefined
   if (bundle && completedItemIds(bundle, state.currentItemIds).length >= 5) return '路线大件已齐，多余金币可参考属性铁砧'
-  if (state.currentLevel >= 16 && state.currentGold >= 750) return '高等级且无待购装备，可参考属性铁砧'
+  if (state.currentLevel >= 16) return '高等级且无待购装备，可参考属性铁砧'
   return undefined
 }
 

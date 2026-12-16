@@ -18,6 +18,8 @@ export interface OcrRecoveryParams {
     augments: Record<string, AugmentMeta>,
     geom: { stripOriginX: number; stripScale: number; gameW: number; gameH: number }
   ) => Promise<ParsedOcrPass>
+  runOcrBgra?: (bgra: Buffer, width: number, height: number, augments: Record<string, AugmentMeta>,
+    geom: { stripOriginX: number; stripScale: number; gameW: number; gameH: number }) => Promise<ParsedOcrPass>
 }
 
 function combinePasses(
@@ -71,16 +73,16 @@ export async function recoverMissingOcrSlots(params: OcrRecoveryParams): Promise
     const enhanced = preprocessRecoveryBgra(crop.bgra, crop.width, crop.height)
     const scale = enhanced.width / crop.width
     const width = enhanced.width
-    const image = nativeImage.createFromBitmap(enhanced.bgra, {
-      width: enhanced.width,
-      height: enhanced.height
-    })
-    const pass = await params.runOcr(image.toPNG(), width, params.augments, {
+    const geometry = {
       stripOriginX: rect.x,
       stripScale: scale,
       gameW: params.gameW,
       gameH: params.gameH
-    })
+    }
+    const pass = params.runOcrBgra
+      ? await params.runOcrBgra(enhanced.bgra, width, enhanced.height, params.augments, geometry)
+      : await params.runOcr(nativeImage.createFromBitmap(enhanced.bgra, {
+        width, height: enhanced.height }).toPNG(), width, params.augments, geometry)
     recovered = combinePasses(recovered, pass, params.totalSlots)
     if (recovered.matchedIds.length >= params.totalSlots) break
   }

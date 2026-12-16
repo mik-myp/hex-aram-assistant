@@ -31,7 +31,7 @@ beforeEach(() => {
     getHudBootstrap: vi.fn(async () => ({ heroes: {}, augments: {}, items: {}, gameState: initial, prefs: DEFAULT_USER_PREFERENCES })),
     onGameStateUpdated: callback => { mocks.updated = callback; return mocks.unsubscribe },
     onPrefsUpdated: () => mocks.unsubscribe, onCatalogUpdated: () => mocks.unsubscribe,
-    releaseRendererCache: mocks.release
+    setHudDrawerOpen: vi.fn(), releaseRendererCache: mocks.release
   } })
 })
 afterEach(() => { mocks.hooks.unmount(); vi.useRealTimers(); vi.unstubAllGlobals() })

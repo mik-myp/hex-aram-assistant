@@ -119,6 +119,7 @@ export interface HexBuddyApi {
   setHudInteractive: (interactive: boolean) => Promise<void>
   setHudInteractiveRects: (rects: WindowBoundsRect[]) => void
   setHudCaptureMaskRects: (rects: HudCaptureMaskRect[]) => void
+  setHudDrawerOpen: (open: boolean) => void
   openExternal: (url: string) => Promise<void>
   copyText: (text: string) => Promise<void>
   getDiagnostics: () => Promise<DiagnosticSummary>
@@ -191,6 +192,7 @@ const api: HexBuddyApi = {
   setHudInteractive: (interactive) => ipcRenderer.invoke('window:set-hud-interactive', interactive),
   setHudInteractiveRects: (rects) => ipcRenderer.send('window:set-hud-interactive-rects', rects),
   setHudCaptureMaskRects: (rects) => ipcRenderer.send('window:set-hud-capture-mask-rects', rects),
+  setHudDrawerOpen: (open) => ipcRenderer.send('hud:set-drawer-open', open),
   openExternal: (url) => ipcRenderer.invoke('window:open-external', url),
   copyText: (text) => ipcRenderer.invoke('system:copy-text', text),
   getDiagnostics: () => ipcRenderer.invoke('system:get-diagnostics'),

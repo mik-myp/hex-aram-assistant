@@ -21,7 +21,7 @@ import {
   runIconMatchOnCardBand,
   type IconBandMatchPass
 } from './iconFusionPass'
-import { runBestAvailableOcrOnBuffer } from './ocrEngineRouter'
+import { runBestAvailableOcrOnBuffer, runBestAvailableOcrOnBgra } from './ocrEngineRouter'
 import { recoverMissingOcrSlots } from './ocrRecoveryPipeline'
 import { maskHudPixelsFromCapture } from './ocrCaptureMask'
 import {
@@ -33,11 +33,26 @@ import {
 } from './win32ScreenCapture'
 import { getWinNativeOcrSupportState } from './winrtOcrAdapter'
 import { isTwoCharacterAugmentName } from '@shared/pinyin'
+import { perfTelemetry } from '../logger/perfTelemetry'
 
 let lastOcrStatsSummary = '尚未触发选卡识屏'
 let lastAutoStripSig: Uint8Array | null = null
+let lastCombatShortCircuit = false
+let skippedCombatFrames = 0
+let lastTextFallbackAt = -Infinity
+let combatFrameFirstAt: number | null = null
+let lastHotWindowKey = ''
 export function getLastOcrStatsSummary(): string { return lastOcrStatsSummary }
-export function resetAutoOcrVisualCache(): void { lastAutoStripSig = null }
+export function resetAutoOcrVisualCache(resetSession = false): void {
+  lastAutoStripSig = null
+  if (resetSession) {
+    lastCombatShortCircuit = false
+    skippedCombatFrames = 0
+    lastTextFallbackAt = -Infinity
+    lastHotWindowKey = ''
+    combatFrameFirstAt = null
+  }
+}
 import type { ExtendedOcrResult } from './augmentOcr'
 
 export function buildResultFromPass(
@@ -114,6 +129,8 @@ export async function recognizeFromCardBandBgra(params: {
   startMs: number
   sourceTag: string
   hudCaptureMaskRects?: HudCaptureMaskRect[]
+  offerCurrentlyOpen?: boolean
+  hotWindowKey?: string
 }): Promise<ExtendedOcrResult> {
   const {
     bandBgra: capturedBandBgra,
@@ -127,7 +144,8 @@ export async function recognizeFromCardBandBgra(params: {
     skipOcrOnEmptyClickCheck = false,
     startMs,
     sourceTag,
-    hudCaptureMaskRects = []
+    hudCaptureMaskRects = [],
+    offerCurrentlyOpen = false, hotWindowKey = ''
   } = params
   const bandBgra = maskHudPixelsFromCapture(
     capturedBandBgra, bandRect.width, bandRect.height, bandRect, gameW, gameH, hudCaptureMaskRects
@@ -138,7 +156,10 @@ export async function recognizeFromCardBandBgra(params: {
   if (isAutoPoll) {
     const { sig, contrastSpan } = computeBgraVisualSignature(bandBgra, bandRect.width, bandRect.height)
     visualChanged = hasVisualFrameChanged(lastAutoStripSig, sig)
-    if (skipIfUnchanged && !visualChanged) {
+    const staticRescueDue = lastCombatShortCircuit && Date.now() - Math.max(lastTextFallbackAt, combatFrameFirstAt ?? Date.now()) >= 16_800
+    const hotRescueDue = hotWindowKey !== '' && hotWindowKey !== lastHotWindowKey && Date.now() - lastTextFallbackAt >= 4500
+    if (skipIfUnchanged && !visualChanged && !staticRescueDue && !hotRescueDue) {
+      perfTelemetry.record('ocrSkippedUnchangedCount')
       return {
         success: false,
         skippedUnchanged: true,
@@ -188,6 +209,7 @@ export async function recognizeFromCardBandBgra(params: {
     augments,
     true
   )
+  perfTelemetry.record('iconPassCount')
 
   // Fast exit ONLY when every offered slot matched with ultra-high icon confidence (prevents combat false positives & shimmer flips)
   const expectedFull = iconPass.totalSlots
@@ -204,13 +226,34 @@ export async function recognizeFromCardBandBgra(params: {
       { count: iconPass.matchedIds.length, confidence: iconConfidence }))
   }
 
-  // Secondary channel: run OCR on narrow title strip only if WinRT/Tesseract is needed
-  // Note: during auto-poll on machines without WinRT zh-CN, avoid heavy Tesseract if icons found 0 cards
   const winrtUnavailable = process.platform === 'win32' && getWinNativeOcrSupportState() === false
   if (isAutoPoll && engineMode === 'auto' && winrtUnavailable && iconPass.matchedIds.length === 0) {
+    perfTelemetry.record('iconShortCircuitCount')
     const fused = mergeIconAndOcrPasses(iconPass, null)
     return commitCompletedResult(buildResultFromPass(fused, gameW, gameH, startMs, `${sourceTag}图标`, visualChanged, isAutoPoll,
       { count: iconPass.matchedIds.length, confidence: iconConfidence }))
+  }
+
+  if (isAutoPoll && getIconFingerprintCount() > 0 && iconPass.matchedIds.length === 0 &&
+      !offerCurrentlyOpen && iconConfidence < 0.58) {
+    combatFrameFirstAt ??= Date.now()
+    if (visualChanged) skippedCombatFrames++
+    const elapsed = Date.now() - lastTextFallbackAt
+    const hotEntry = hotWindowKey !== '' && hotWindowKey !== lastHotWindowKey
+    lastHotWindowKey = hotWindowKey
+    const allowText = elapsed >= 4500 && (hotEntry || skippedCombatFrames >= 6 ||
+      !visualChanged && lastCombatShortCircuit && Date.now() - Math.max(lastTextFallbackAt, combatFrameFirstAt) >= 16_800)
+    lastCombatShortCircuit = true
+    if (!allowText) {
+      perfTelemetry.record('iconShortCircuitCount')
+      return commitCompletedResult(buildResultFromPass(mergeIconAndOcrPasses(iconPass, null), gameW, gameH, startMs,
+        `${sourceTag}图标短路`, visualChanged, isAutoPoll, { count: 0, confidence: iconConfidence }))
+    }
+    lastTextFallbackAt = Date.now()
+    skippedCombatFrames = 0
+  } else {
+    lastCombatShortCircuit = false
+    combatFrameFirstAt = null
   }
 
   const titleRect = computeOcrTitleStripCropRect(gameW, gameH)
@@ -226,20 +269,24 @@ export async function recognizeFromCardBandBgra(params: {
 
   let ocrPass: ParsedOcrPass | null = null
   if (subTitle) {
-    let stripImg = nativeImage.createFromBitmap(subTitle.bgra, {
-      width: subTitle.width,
-      height: subTitle.height
-    })
+    let stripBitmap = subTitle.bgra
     let stripWidth = subTitle.width
+    let stripHeight = subTitle.height
     let stripScale = 1
     if (subTitle.height < 92) {
       stripScale = 104 / Math.max(1, subTitle.height)
       stripWidth = Math.round(subTitle.width * stripScale)
-      stripImg = stripImg.resize({ width: stripWidth, height: 104, quality: 'good' })
+      const resized = nativeImage.createFromBitmap(subTitle.bgra, {
+        width: subTitle.width,
+        height: subTitle.height
+      }).resize({ width: stripWidth, height: 104, quality: 'good' })
+      stripBitmap = resized.toBitmap()
+      stripHeight = resized.getSize().height
     }
-    ocrPass = await runBestAvailableOcrOnBuffer(
-      stripImg.toPNG(),
+    ocrPass = await runBestAvailableOcrOnBgra(
+      stripBitmap,
       stripWidth,
+      stripHeight,
       augments,
       engineMode,
       isAutoPoll,
@@ -271,7 +318,9 @@ export async function recognizeFromCardBandBgra(params: {
       current: fused,
       augments,
       runOcr: (png, width, catalog, geom) =>
-        runBestAvailableOcrOnBuffer(png, width, catalog, engineMode, isAutoPoll, geom)
+        runBestAvailableOcrOnBuffer(png, width, catalog, engineMode, isAutoPoll, geom),
+      runOcrBgra: (bgra, width, height, catalog, geom) =>
+        runBestAvailableOcrOnBgra(bgra, width, height, catalog, engineMode, isAutoPoll, geom)
     })
     const recovered = mergeIconAndOcrPasses(recoveredIcons, recovery)
     if (recovered.matchedIds.length > fused.matchedIds.length) fused = recovered

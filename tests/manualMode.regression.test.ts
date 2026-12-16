@@ -35,7 +35,7 @@ describe('temporary human mode confirmation', () => {
     Object.assign(mocks.runtime, { latestLive: live, gameState: makeGameState(),
       midGameRecovery: createMidGameRecoveryState(), simulatorActive: false, manualModeSignature: '' })
     expect(confirmCurrentMayhemMode().modeSupport?.manualConfirmed).toBe(true)
-    expect(mocks.runtime.midGameRecovery.bootstrapUntil).toBeGreaterThan(Date.now() + 89_000)
+    expect(mocks.runtime.midGameRecovery.bootstrapUntil).toBeGreaterThan(Date.now() + 39_000)
     expect(mocks.toggleHud).toHaveBeenCalledWith(true, false)
     expect(mocks.syncBounds).toHaveBeenCalledWith(true)
     expect(mocks.prewarm).toHaveBeenCalledOnce()

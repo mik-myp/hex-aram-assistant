@@ -9,7 +9,7 @@ import { compileIconTemplate, decodeFingerprintBytesBase64, matchIconSlotFromBuf
   type SerializedIconFingerprintMap } from '../src/shared/iconMatcher'
 import type { AugmentRarity } from '../src/shared/types'
 import type { ParsedOcrPass } from '../src/main/ocr/ocrColumnMatcher'
-import { runBestAvailableOcrOnBuffer } from '../src/main/ocr/ocrEngineRouter'
+import { runBestAvailableOcrOnBgra } from '../src/main/ocr/ocrEngineRouter'
 import { getLastOcrStatsSummary, recognizeFromCardBandBgra, resetAutoOcrVisualCache } from '../src/main/ocr/cardBandRecognition'
 import { matchIconsForCardCount } from '../src/main/ocr/iconFusionPass'
 import { evaluateSituationalAugments } from '../src/main/ai/augmentScoring'
@@ -17,10 +17,10 @@ import { analyzeMatchContext } from '../src/main/ai/matchContext'
 import { getCompiledIconTemplates, hasCompiledIconFingerprint, initIconFingerprintStore } from '../src/main/ocr/iconFingerprintStore'
 
 vi.mock('electron', () => ({ app: { getAppPath: () => process.cwd() }, nativeImage: {
-  createFromBitmap: () => ({ toPNG: () => Buffer.from('title-strip') })
+  createFromBitmap: (bitmap: Buffer, size: { width: number; height: number }) => ({ toBitmap: () => bitmap, getSize: () => size })
 } }))
 vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: vi.fn() }))
-vi.mock('../src/main/ocr/ocrEngineRouter', () => ({ runBestAvailableOcrOnBuffer: vi.fn() }))
+vi.mock('../src/main/ocr/ocrEngineRouter', () => ({ runBestAvailableOcrOnBgra: vi.fn() }))
 const targets = [['1337', '尊我为王'], ['2034', '鲨鱼暴风'], ['2080', '冰雪爆裂'],
   ['2134', '电涌力场'], ['2137', '轻拍背部']] as const
 const bundle = readSeedBundle()
@@ -128,7 +128,7 @@ describe('Batch 5A shipped seed and fingerprint integrity', () => {
       rawLines: ['弹跳蜜蜂', '鲨鱼暴风', '轻拍背部'],
       avgConf: 0.98
     }
-    vi.mocked(runBestAvailableOcrOnBuffer).mockResolvedValue(ocrPass)
+    vi.mocked(runBestAvailableOcrOnBgra).mockResolvedValue(ocrPass)
     const catalog = Object.fromEntries(['1337', '3048', '2034', '2137']
       .map(id => [id, bundle.augments[id]]))
     expect(matchAugmentsFromOcrText(['弹跳蜜蜂'], catalog).matchedIds).toContain('3048')
@@ -152,7 +152,7 @@ describe('Batch 5A shipped seed and fingerprint integrity', () => {
       startMs: Date.now(),
       sourceTag: 'Batch 5 collision'
     })
-    expect(runBestAvailableOcrOnBuffer).toHaveBeenCalledOnce()
+    expect(runBestAvailableOcrOnBgra).toHaveBeenCalledOnce()
     expect(result.matchedAugmentIds).toEqual(['3048', '2034', '2137'])
     expect(result.matchedAugmentIds).not.toContain('1337')
     expect(getLastOcrStatsSummary()).toContain('图标+OCR融合')

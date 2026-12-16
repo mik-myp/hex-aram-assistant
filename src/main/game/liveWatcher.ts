@@ -5,6 +5,8 @@ import type { AllyPlayerLiveInfo, EnemyPlayerLiveInfo, GameModeSupport, HeroMeta
 import { assessLiveMode, type GameflowModeEvidence } from './gameflowMode'
 import { unknownGameMode } from '@shared/gameMode'
 import { findLocalPlayer } from './liveIdentity'
+import { livePlayerProjection } from '@shared/hudProjection'
+import { perfTelemetry } from '../logger/perfTelemetry'
 
 export interface LiveMatchSnapshot {
   inGame: boolean
@@ -24,13 +26,10 @@ export interface LiveMatchSnapshot {
   gameTimeSec: number
   gameEnded?: boolean
   liveStats?: LivePickSignals
+  isMelee?: boolean
 }
 
-const httpsAgent = new https.Agent({
-  rejectUnauthorized: false
-})
-
-function readOnlyGetLive2999(): Promise<RawLiveAllGameData | null> {
+function readOnlyGetLive2999(agent: https.Agent): Promise<RawLiveAllGameData | null> {
   return new Promise((resolve) => {
     const req = https.request(
       {
@@ -38,7 +37,7 @@ function readOnlyGetLive2999(): Promise<RawLiveAllGameData | null> {
         port: 2999,
         path: '/liveclientdata/allgamedata',
         method: 'GET',
-        agent: httpsAgent,
+        agent,
         signal: AbortSignal.timeout(1500),
         timeout: 1500
       },
@@ -84,19 +83,23 @@ export class ReadOnlyLiveWatcher {
   private getHeroes: () => Record<string, HeroMeta>
   private onUpdate: (snapshot: LiveMatchSnapshot | null) => void
   private readMode: () => Promise<GameflowModeEvidence | null>
-  private shouldTrackPrecise: () => boolean
+  private agent: https.Agent | null = null
+  private generation = 0
+  private modeLatch: { key: string; support: GameModeSupport } | null = null
+  private melee: boolean | undefined
+  private rangeChangeTicks = 0
   private lastSnapshot: LiveMatchSnapshot | null = null
 
   constructor(
     getHeroes: () => Record<string, HeroMeta>,
     onUpdate: (snapshot: LiveMatchSnapshot | null) => void,
     readMode: () => Promise<GameflowModeEvidence | null> = async () => null,
-    shouldTrackPrecise: () => boolean = () => false
+    private onLiveTick: (snapshot: LiveMatchSnapshot) => void = () => {},
+    private detailsVisible: () => boolean = () => false
   ) {
     this.getHeroes = getHeroes
     this.onUpdate = onUpdate
     this.readMode = readMode
-    this.shouldTrackPrecise = shouldTrackPrecise
   }
 
   start(): void {
@@ -108,6 +111,19 @@ export class ReadOnlyLiveWatcher {
   }
 
   stop(): void {
+    this.generation++
+    this.agent?.destroy()
+    this.agent = null
+    this.modeLatch = null
+    this.melee = undefined
+    this.rangeChangeTicks = 0
+    this.hadActiveGame = false
+    this.endedGameReported = false
+    this.consecutiveLiveFailures = 0
+    this.windowMissingSince = null
+    this.lastSnapKey = ''
+    this.lastSnapshot = null
+    perfTelemetry.setActive(false)
     if (this.timer) {
       clearInterval(this.timer)
       this.timer = null
@@ -116,25 +132,20 @@ export class ReadOnlyLiveWatcher {
 
   private emitIfChanged(snap: LiveMatchSnapshot | null, force = false): void {
     this.lastSnapshot = snap
-    const preciseWindow = this.shouldTrackPrecise()
     const key = snap
       ? [
           snap.myHeroId || '',
           JSON.stringify(snap.modeSupport),
           snap.liveStats?.summonerSpells.join(','),
-          snap.liveStats?.lastCombatEventAt,
-          Math.round((snap.liveStats?.stats.attackRange ?? 0) / 25),
-          preciseWindow ? `${snap.gameTimeSec}:${JSON.stringify(snap.liveStats?.stats)}` : '',
+          snap.isMelee,
           snap.currentLevel,
-          Math.floor(snap.currentGold / 50),
           snap.isDead ? 1 : 0,
           snap.isAugmentMilestone ? 1 : 0,
-          snap.currentItemIds.join(','),
+          [...snap.currentItemIds].sort().join(','),
           snap.allyHeroIds.join(','),
-          JSON.stringify(snap.allyPlayers), snap.lastKillerHeroId,
-          snap.enemyPlayers
-            .map((e) => `${e.heroId}:${e.kills}/${e.deaths}:${e.itemIds.join('.')}`)
-            .join(';')
+          livePlayerProjection(snap.allyPlayers ?? []),
+          snap.isDead ? snap.lastKillerHeroId : null,
+          livePlayerProjection(snap.enemyPlayers, snap.isDead || this.detailsVisible())
         ].join('|')
       : 'null'
     if (!force && key === this.lastSnapKey) return
@@ -149,15 +160,24 @@ export class ReadOnlyLiveWatcher {
   }
 
   private liveFailure(): void {
-    if (++this.consecutiveLiveFailures >= 3) this.invalidateMode()
+    this.modeLatch = null
+    if (++this.consecutiveLiveFailures >= 3) {
+      this.invalidateMode()
+      perfTelemetry.setActive(false)
+    }
   }
 
   private async pollOnce(): Promise<void> {
     if (this.pollInFlight) return
     this.pollInFlight = true
+    const generation = this.generation
+    const started = performance.now()
+    let attempted = false
     try {
       // Zero-network idle short-circuit: do NOT open TCP/TLS sockets to 127.0.0.1:2999 when RiotWindowClass isn't open!
       if (!hasActiveGameWindow()) {
+        this.modeLatch = null
+        this.melee = undefined
         this.consecutiveLiveFailures = 0
         this.invalidateMode()
         if (this.hadActiveGame && this.windowMissingSince === null) {
@@ -169,13 +189,16 @@ export class ReadOnlyLiveWatcher {
           this.endedGameReported = false
           this.windowMissingSince = null
           this.emitIfChanged(null)
+          perfTelemetry.setActive(false)
         }
         return
       }
       this.windowMissingSince = null
 
-      const beforeMode = await this.readMode().catch(() => null)
-      const data = await readOnlyGetLive2999()
+      attempted = true
+      this.agent ??= new https.Agent({ rejectUnauthorized: false, keepAlive: true, maxSockets: 2, keepAliveMsecs: 15_000 })
+      const data = await readOnlyGetLive2999(this.agent)
+      if (generation !== this.generation) return
       if (!data || !Array.isArray(data.allPlayers) || data.allPlayers.length === 0) {
         this.liveFailure()
         // An unavailable API is not a match-end signal while the game window still exists.
@@ -193,32 +216,42 @@ export class ReadOnlyLiveWatcher {
       const enemyHeroIds = enemyPlayers.map(player => player.heroId)
 
       const level = active?.level ?? 3
-      const currentGold = Math.round(active?.currentGold ?? 1400)
+      const currentGold = active?.currentGold ?? 1400
       const isDead = Boolean(mePlayer?.isDead)
       const currentItemIds = liveItemIds(mePlayer)
       const gameTimeSec = Math.max(0, Math.round(data.gameData?.gameTime ?? 0))
-      const modeSupport = assessLiveMode(beforeMode, await this.readMode().catch(() => null), {
-        heroIds: [...allyHeroIds, ...enemyHeroIds], playerCount: data.allPlayers.length,
-        activePlayerMatched: Boolean(mePlayer),
-        gameMode: data.gameData?.gameMode, mapNumber: data.gameData?.mapNumber
-      })
-
-      let gameEnded = false
-      const events = data.events?.Events
-      if (Array.isArray(events)) {
-        for (let i = events.length - 1; i >= 0; i--) {
-          if (events[i]?.EventName === 'GameEnd') {
-            gameEnded = true
-            break
-          }
-        }
+      const gameEnded = data.events?.Events?.some(event => event.EventName === 'GameEnd') === true
+      if (gameEnded && this.endedGameReported) return
+      perfTelemetry.setActive(true)
+      const latchKey = JSON.stringify([data.gameData?.gameMode, data.gameData?.mapNumber, myHeroId,
+        [...allyHeroIds, ...enemyHeroIds].sort()])
+      let modeSupport: GameModeSupport
+      if (this.modeLatch?.key === latchKey) {
+        modeSupport = this.modeLatch.support
+        perfTelemetry.record('lcuModeSkippedByLatchCount')
+      } else {
+        perfTelemetry.record('lcuModePollCount')
+        const beforeMode = await this.readMode().catch(() => null)
+        perfTelemetry.record('lcuModePollCount')
+        const afterMode = await this.readMode().catch(() => null)
+        if (generation !== this.generation) return
+        modeSupport = assessLiveMode(beforeMode, afterMode, {
+          heroIds: [...allyHeroIds, ...enemyHeroIds], playerCount: data.allPlayers.length,
+          activePlayerMatched: Boolean(mePlayer),
+          gameMode: data.gameData?.gameMode, mapNumber: data.gameData?.mapNumber
+        })
+        this.modeLatch = modeSupport.status === 'unknown' ? null : { key: latchKey, support: modeSupport }
       }
 
-      // GameEnd is cumulative: publish its final stats and close once, even if the window stays open.
-      if (gameEnded && this.endedGameReported) return
       this.endedGameReported = gameEnded
       this.hadActiveGame = true
-      this.emitIfChanged({
+      const liveStats = readLiveSignals(data, mePlayer)
+      const range = liveStats?.stats.attackRange ?? 0
+      if (this.melee === undefined) this.melee = range < 300
+      const changedRangeClass = this.melee ? range >= 320 : range > 0 && range <= 280
+      this.rangeChangeTicks = changedRangeClass ? this.rangeChangeTicks + 1 : 0
+      if (this.rangeChangeTicks >= 3) { this.melee = !this.melee; this.rangeChangeTicks = 0 }
+      const snapshot: LiveMatchSnapshot = {
         inGame: true,
         playerCount: data.allPlayers.length,
         modeSupport,
@@ -233,16 +266,24 @@ export class ReadOnlyLiveWatcher {
         currentItemIds,
         gameTimeSec,
         gameEnded,
-        liveStats: readLiveSignals(data, mePlayer)
-      }, gameEnded) // Always retain final duration, even if only the clock changed.
+        liveStats, isMelee: this.melee
+      }
+      perfTelemetry.record('livePollCount', performance.now() - started)
+      attempted = false
+      this.emitIfChanged(snapshot, gameEnded)
+      this.onLiveTick(snapshot)
       if (gameEnded) {
         this.hadActiveGame = false
+        this.modeLatch = null
+        this.melee = undefined
         this.emitIfChanged(null)
+        perfTelemetry.setActive(false)
       }
     } catch {
       this.liveFailure()
     } finally {
       this.pollInFlight = false
+      if (attempted) perfTelemetry.record('livePollCount', performance.now() - started)
     }
   }
 }

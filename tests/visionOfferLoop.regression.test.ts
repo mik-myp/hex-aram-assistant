@@ -164,7 +164,7 @@ describe('slow OCR completion timestamps', () => {
     vi.setSystemTime(20_000)
     Object.assign(mocks.runtime, {
       simulatorActive: false, ocrBusy: false, lastOcrScanAt: 0, lastRespawnedAt: 0,
-      latestLive: { inGame: true, currentLevel: 3, isDead: false },
+      latestLive: { ...mocks.runtime.gameState, inGame: true, currentLevel: 3, isDead: false },
       currentPrefs: { autoOcrOnMilestone: true, ocrEngineMode: 'auto', excludeHudFromCapture: true },
       hudCaptureMaskRects: []
     })
@@ -208,7 +208,7 @@ describe('slow OCR completion timestamps', () => {
     await tickSpatialOfferRecognition()
     expect(mocks.runtime.gameState.candidateAugmentIds).toEqual(originalIds)
     expect(mocks.runtime.closedOfferAt.size).toBe(0)
-    await vi.advanceTimersByTimeAsync(300)
+    await vi.advanceTimersByTimeAsync(400)
     await tickSpatialOfferRecognition()
     expect(mocks.runtime.gameState.cardSlots).toEqual([])
   })

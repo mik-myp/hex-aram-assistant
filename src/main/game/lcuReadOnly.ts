@@ -2,15 +2,20 @@ import https from 'node:https'
 import type { LcuCredentials } from './lcuCredentials'
 import type { LcuChampSelectSnapshot } from './lcuWatcher'
 
-const httpsAgent = new https.Agent({
-  rejectUnauthorized: false
-})
+let httpsAgent: https.Agent | null = null
+
+export function releaseLcuAgent(): void {
+  httpsAgent?.destroy()
+  httpsAgent = null
+}
 
 /**
  * STRICT READ-ONLY HTTP GET to 127.0.0.1 LCU API.
  * Only GET is implemented by design.
  */
 export function lcuReadOnlyGet<T>(creds: LcuCredentials, path: string, timeoutMs = 2000): Promise<T | null> {
+  httpsAgent ??= new https.Agent({ rejectUnauthorized: false, keepAlive: true, maxSockets: 2, keepAliveMsecs: 15_000 })
+  const agent = httpsAgent
   return new Promise((resolve) => {
     const auth = Buffer.from(`riot:${creds.token}`).toString('base64')
     const req = https.request(
@@ -23,7 +28,7 @@ export function lcuReadOnlyGet<T>(creds: LcuCredentials, path: string, timeoutMs
           Accept: 'application/json',
           Authorization: `Basic ${auth}`
         },
-        agent: httpsAgent,
+        agent,
         signal: AbortSignal.timeout(timeoutMs),
         timeout: timeoutMs
       },

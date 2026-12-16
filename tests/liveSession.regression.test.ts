@@ -42,9 +42,9 @@ vi.mock('../src/main/game/windowTracker', () => ({
   checkWindowsElevationParity: mocks.elevationParity,
   getActiveLeagueWindow: () => ({ isForeground: true })
 }))
-vi.mock('node:https', () => ({ default: { Agent: class {}, request: mocks.request } }))
+vi.mock('node:https', () => ({ default: { Agent: class { destroy = vi.fn() }, request: mocks.request } }))
 
-import { recomputeRealGameState, shouldTrackPreciseLiveStats, tickSpatialVisionAndCursor, triggerManualHudOcr } from '../src/main/game/visionLoop'
+import { recomputeRealGameState, onInternalLiveTick, shouldTrackPreciseLiveStats, tickSpatialVisionAndCursor, triggerManualHudOcr } from '../src/main/game/visionLoop'
 import { ReadOnlyLiveWatcher } from '../src/main/game/liveWatcher'
 import { pickSimulatorAugment, selectBuildArchetype, updateSimulatorState } from '../src/main/game/gameplayActions'
 import { observeAugmentOffer } from '../src/main/game/augmentSelection'
@@ -222,7 +222,7 @@ describe('OCR confirmation and live session regressions', () => {
     const mode = async () => parseGameflowMode({ phase: 'InProgress', gameClient: { running: true },
       gameData: { gameId: 123, queue: { id: 2400 }, isCustomGame: false,
         playerChampionSelections: liveHeroIds.map((id, i) => ({ championId: Number(i === 0 ? '22' : id) })) } })
-    const watcher = new ReadOnlyLiveWatcher(() => readSeedBundle().heroes, onUpdate, mode, shouldTrackPreciseLiveStats)
+    const watcher = new ReadOnlyLiveWatcher(() => readSeedBundle().heroes, onUpdate, mode, onInternalLiveTick)
     try {
       watcher.start(); await vi.advanceTimersByTimeAsync(0)
       expect(mocks.runtime.gameState.myHeroId).toBe('22')
@@ -235,7 +235,7 @@ describe('OCR confirmation and live session regressions', () => {
       expect(mocks.runtime.pickTracker.meleeRangeSamples).toBe(2)
       expect(mocks.runtime.gameState.pickedAugmentIds).not.toContain('1134')
       data.gameData.gameTime += 1.5; await vi.advanceTimersByTimeAsync(1500)
-      expect(onUpdate).toHaveBeenCalledTimes(3)
+      expect(onUpdate).toHaveBeenCalledTimes(1)
       expect(mocks.runtime.pickTracker.meleeRangeSamples).toBe(3)
       expect(mocks.runtime.gameState.pickedAugmentIds).toContain('1134')
       expect(shouldTrackPreciseLiveStats()).toBe(false)

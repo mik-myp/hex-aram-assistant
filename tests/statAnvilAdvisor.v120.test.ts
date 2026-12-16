@@ -128,7 +128,7 @@ describe('Phase 5 stat anvil rules', () => {
     expect(adviseStatAnvil(full.ctx, { bundle, state: full.state }).highlightInFountain).toBe(false)
     const late = scenario('AP', { currentLevel: 16, currentGold: 750 })
     expect(late.focus.highlightInFountain).toBe(true)
-    expect(scenario('AP', { currentLevel: 16, currentGold: 749 }).focus.highlightInFountain).toBe(false)
+    expect(scenario('AP', { currentLevel: 16, currentGold: 0 }).focus.highlightInFountain).toBe(true)
     expect(scenario('AP', { currentLevel: 15, currentGold: 750 }).focus.highlightInFountain).toBe(false)
     expect(adviseStatAnvil(late.ctx, { bundle, state: late.state, pendingItems: [pending] }).highlightInFountain).toBe(false)
     expect(adviseStatAnvil(full.ctx, { bundle, state: full.state, pendingItems: [{ ...pending, owned: true }] }).highlightInFountain).toBe(true)

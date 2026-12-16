@@ -26,7 +26,7 @@ vi.mock('../src/main/ocr/tesseractOcrAdapter', () => ({
 vi.mock('../src/main/ocr/winrtOcrAdapter', () => ({
   getWinNativeOcrSupportState: () => mocks.winRtState,
   isWinrtWorkerAlive: () => mocks.workerAlive,
-  tryWindowsNativeOcrOnBuffer: mocks.tryWinRt
+  tryWindowsNativeOcrOnBuffer: mocks.tryWinRt, tryWindowsNativeOcrOnBgra: mocks.tryWinRt
 }))
 
 import { prewarmWindowsNativeOcr, runBestAvailableOcrOnBuffer } from '../src/main/ocr/ocrEngineRouter'

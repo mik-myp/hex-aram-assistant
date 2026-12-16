@@ -140,7 +140,7 @@ vi.mock('../src/main/game/win32Native', () => ({
   PROCESS_QUERY_INFORMATION: 1, PROCESS_QUERY_LIMITED_INFORMATION: 2,
   TOKEN_ELEVATION_CLASS: 3, TOKEN_QUERY: 4
 }))
-vi.mock('node:https', () => ({ default: { Agent: class {}, request: mocks.request } }))
+vi.mock('node:https', () => ({ default: { Agent: class { destroy = vi.fn() }, request: mocks.request } }))
 vi.mock('ws', () => ({ default: mocks.WebSocketMock }))
 vi.mock('../src/main/game/lcuCredentials', () => ({ detectLcuCredentials: mocks.credentials,
   invalidateLcuCredentials: mocks.invalidate }))
@@ -217,7 +217,7 @@ function setupRuntime(overrides: Partial<GameLiveState> = {}): void {
     pickTracker: undefined, ocrBusy: false, lastOcrScanAt: 0, emptyOfferScans: 0,
     manuallyHiddenHud: false, userPinnedHudWhileDisconnected: false, wasLiveInGame: false,
     wasInChampSelect: false, wasDeadInLive: false, liveGameId: null, lastTrackedDipBounds: undefined,
-    lastTrackedPhysicalBounds: undefined, hudCaptureMaskRects: [], hudCaptureExclusionActive: false,
+    lastTrackedPhysicalBounds: undefined, hudLocalCaptureMaskRects: [], hudShoppingDrawerOpen: false, hudCaptureMaskRects: [], hudCaptureExclusionActive: false,
     elevationMismatchActive: false, manualModeSignature: '', manualChampModeSignature: '',
     lastRespawnedAt: 0, currentPrefs: { autoHideWhenUnfocused: false, releaseMainOnMatch: false,
       excludeHudFromCapture: false }, currentSettings: {},
@@ -289,9 +289,9 @@ describe('Batch 6 cross-game champ-select stability', () => {
     hud.emit('ready-to-show')
     expect(mocks.runtime.hudWindowReady).toBe(true)
     expect(hud.showInactive).toHaveBeenCalledOnce()
-    expect(mocks.broadcast).toHaveBeenCalledOnce()
+    expect(mocks.broadcast).toHaveBeenCalledTimes(2)
     hud.emitLoad('did-finish-load')
-    expect(mocks.broadcast).toHaveBeenCalledOnce()
+    expect(mocks.broadcast).toHaveBeenCalledTimes(2)
     expect(mocks.runtime.gameState.targetWindowKind).toBe('client')
   })
 

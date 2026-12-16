@@ -86,6 +86,17 @@ describe('native helper with a real binary-protocol child process', () => {
     expect(mocks.spawn.mock.calls[0][2]).toEqual({ windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] })
   })
 
+  it('sends direct BGRA buffers to the resident helper without PNG decoding', async () => {
+    const activity = vi.fn()
+    const result = await adapter.tryWindowsNativeOcrOnBgra(bgra, 2, 1, readSeedBundle().augments, activity)
+    expect(result.status).toBe('ok')
+    await vi.waitFor(() => expect(frames()).toHaveLength(1))
+    expect(frames()[0]).toMatchObject({ width: 2, height: 1, pixels: bgra.toString('hex') })
+    expect(mocks.createFromBuffer).not.toHaveBeenCalled()
+    expect(mocks.toBitmap).not.toHaveBeenCalled()
+    expect(activity).toHaveBeenCalledOnce()
+  })
+
   it('serializes concurrent frames on a single resident worker', async () => {
     expect((await Promise.all([request(), request(), request()])).map(r => r.status)).toEqual(['ok', 'ok', 'ok'])
     await vi.waitFor(() => expect(frames()).toHaveLength(3))

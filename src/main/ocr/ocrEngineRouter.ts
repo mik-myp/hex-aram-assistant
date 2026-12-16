@@ -1,8 +1,9 @@
 import { nativeImage } from 'electron'
 import type { AugmentMeta, OcrEngineMode } from '@shared/types'
 import { runTesseractPassOnBuffer, touchTesseractIdleTimer, terminateTesseractWorker } from './tesseractOcrAdapter'
-import { getWinNativeOcrSupportState, isWinrtWorkerAlive, tryWindowsNativeOcrOnBuffer, type ParsedOcrPass } from './winrtOcrAdapter'
+import { getWinNativeOcrSupportState, isWinrtWorkerAlive, tryWindowsNativeOcrOnBuffer, tryWindowsNativeOcrOnBgra, type ParsedOcrPass, type WinNativeOcrOutcome } from './winrtOcrAdapter'
 import { recordOcrTelemetry } from './ocrTelemetry'
+import { perfTelemetry } from '../logger/perfTelemetry'
 
 async function safeTesseract(
   png: Buffer, width: number, augments: Record<string, AugmentMeta>,
@@ -12,6 +13,7 @@ async function safeTesseract(
   let timer: ReturnType<typeof setTimeout> | undefined
   let timedOut = false
   recordOcrTelemetry('tesseractTriggers')
+  perfTelemetry.record('tesseractOcrCount')
   try {
     const pass = await Promise.race([
       runTesseractPassOnBuffer(png, width, augments, geometry),
@@ -39,8 +41,30 @@ export function prewarmWindowsNativeOcr(): void {
   if (process.platform !== 'win32' || isWinrtWorkerAlive() || now - lastPrewarmAt < 25_000) return
   lastPrewarmAt = now
   const blank = Buffer.alloc(8 * 8 * 4, 255)
-  const png = nativeImage.createFromBitmap(blank, { width: 8, height: 8 }).toPNG()
-  void tryWindowsNativeOcrOnBuffer(png, 8, {}, () => touchTesseractIdleTimer()).catch(() => {})
+  void tryWindowsNativeOcrOnBgra(blank, 8, 8, {}, () => touchTesseractIdleTimer()).catch(() => {})
+}
+
+export async function runBestAvailableOcrOnBgra(
+  bgra: Buffer, width: number, height: number, augments: Record<string, AugmentMeta>,
+  engineMode: OcrEngineMode, isAutoPoll: boolean,
+  geomHint?: { stripOriginX: number; stripScale: number; gameW: number; gameH: number }
+): Promise<ParsedOcrPass> {
+  let bitmap = bgra
+  let targetWidth = width
+  let targetHeight = height
+  let geometry = geomHint
+  if (Math.max(width, height) > 2500) {
+    const factor = 2400 / Math.max(width, height)
+    targetWidth = Math.max(1, Math.round(width * factor))
+    targetHeight = Math.max(1, Math.round(height * factor))
+    bitmap = nativeImage.createFromBitmap(bgra, { width, height })
+      .resize({ width: targetWidth, height: targetHeight, quality: 'good' }).toBitmap()
+    geometry = geomHint ? { ...geomHint, stripScale: geomHint.stripScale * factor } : undefined
+  }
+  const png = (): Buffer => nativeImage.createFromBitmap(bitmap, { width: targetWidth, height: targetHeight }).toPNG()
+  if (engineMode === 'tesseract') return safeTesseract(png(), targetWidth, augments, geometry)
+  return routeOcrWithFallback(() => tryWindowsNativeOcrOnBgra(bitmap, targetWidth, targetHeight, augments,
+    () => touchTesseractIdleTimer(), geometry), png, targetWidth, augments, isAutoPoll, geometry)
 }
 
 export async function runBestAvailableOcrOnBuffer(
@@ -72,14 +96,22 @@ export async function runBestAvailableOcrOnBuffer(
     // Keep the original encoded strip when its dimensions cannot be decoded here.
   }
 
-  recordOcrTelemetry('winrtAttempts')
-  const winOutcome = await tryWindowsNativeOcrOnBuffer(
+  return routeOcrWithFallback(() => tryWindowsNativeOcrOnBuffer(
     imageBuffer, width, augments, () => touchTesseractIdleTimer(), adjustedGeometry
-  )
+  ), () => imageBuffer, width, augments, isAutoPoll, adjustedGeometry)
+}
+
+async function routeOcrWithFallback(
+  recognize: () => Promise<WinNativeOcrOutcome>, png: () => Buffer, width: number,
+  augments: Record<string, AugmentMeta>, isAutoPoll: boolean,
+  adjustedGeometry?: { stripOriginX: number; stripScale: number; gameW: number; gameH: number }
+): Promise<ParsedOcrPass> {
+  recordOcrTelemetry('winrtAttempts')
+  const winOutcome = await recognize()
   recordOcrTelemetry(winOutcome.status === 'ok' ? (winOutcome.pass?.matchedIds.length ? 'winrtHits' : 'winrtEmpty') : 'winrtErrors')
   if (winOutcome.status === 'ok' && winOutcome.pass) {
     if (isAutoPoll || winOutcome.pass.matchedIds.length >= 2) return winOutcome.pass
-    return safeTesseract(imageBuffer, width, augments, adjustedGeometry, winOutcome.pass)
+    return safeTesseract(png(), width, augments, adjustedGeometry, winOutcome.pass)
   }
 
   // WinRT may disappear between capability probes, time out on cold start, or
@@ -87,15 +119,13 @@ export async function runBestAvailableOcrOnBuffer(
   if (process.platform === 'win32' && getWinNativeOcrSupportState() !== false &&
       winOutcome.errorCode === 'cold-timeout') {
     recordOcrTelemetry('winrtAttempts')
-    const retry = await tryWindowsNativeOcrOnBuffer(
-      imageBuffer, width, augments, () => touchTesseractIdleTimer(), adjustedGeometry
-    )
+    const retry = await recognize()
     recordOcrTelemetry(retry.status === 'ok' ? (retry.pass?.matchedIds.length ? 'winrtHits' : 'winrtEmpty') : 'winrtErrors')
     if (retry.status === 'ok' && retry.pass && (retry.pass.matchedIds.length > 0 || !isAutoPoll)) {
       return retry.pass
     }
   }
-  const fallback = await safeTesseract(imageBuffer, width, augments, adjustedGeometry)
+  const fallback = await safeTesseract(png(), width, augments, adjustedGeometry)
   if (fallback.matchedIds.length === 0 && !fallback.diagnosticReason && winOutcome.status === 'error') {
     return { ...fallback, diagnosticReason: winOutcome.errorCode?.includes('timeout') ? 'timeout' : 'ocr-error' }
   }

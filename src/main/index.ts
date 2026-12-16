@@ -4,13 +4,17 @@ import { ReadOnlyLiveWatcher } from './game/liveWatcher'
 import { readGameflowMode } from './game/modeProbe'
 import {
   recomputeRealGameState,
-  shouldTrackPreciseLiveStats,
+  onInternalLiveTick,
   tickSpatialVisionAndCursor,
   triggerManualHudOcr
 } from './game/visionLoop'
 import { startLeagueWindowTracker, stopLeagueWindowTracker } from './game/windowTracker'
 import { registerIpcHandlers } from './ipc/registerIpcHandlers'
-import { logDiag } from './logger/diagLogger'
+import { logDiag, startPerfDisplayTracking } from './logger/diagLogger'
+import { perfTelemetry } from './logger/perfTelemetry'
+import { releaseLcuAgent } from './game/lcuReadOnly'
+import { releaseCaptureBuffers } from './ocr/win32ScreenCapture'
+let stopPerfDisplayTracking = (): void => {}
 import { terminateOcrWorker } from './ocr/augmentOcr'
 import {
   healMissingIconFingerprints,
@@ -65,6 +69,7 @@ if (!gotSingleInstanceLock) {
   })
 
   app.whenReady().then(async () => {
+    stopPerfDisplayTracking = startPerfDisplayTracking()
     if (process.platform !== 'darwin') {
       Menu.setApplicationMenu(null)
     }
@@ -126,7 +131,8 @@ if (!gotSingleInstanceLock) {
         recomputeRealGameState()
       },
       readGameflowMode,
-      shouldTrackPreciseLiveStats
+      onInternalLiveTick,
+      () => runtime.hudShoppingDrawerOpen
     )
 
     startLeagueWindowTracker()
@@ -191,6 +197,10 @@ app.on('will-quit', (event) => {
   cnStatsCollector.stop()
   syncService.suspendCnStats()
   runtime.liveWatcher?.stop()
+  releaseLcuAgent()
+  releaseCaptureBuffers()
+  stopPerfDisplayTracking()
+  perfTelemetry.setActive(false)
   runtime.tray?.destroy()
   void Promise.race([
     terminateOcrWorker().catch(() => {}),

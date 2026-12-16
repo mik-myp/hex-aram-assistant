@@ -4,6 +4,7 @@ import { clamp } from '@shared/layoutGeometry'
 import type { WindowBoundsRect } from '@shared/types'
 import { hwndAddr, loadKoffiSafe } from '../game/win32Native'
 import { logDiag } from '../logger/diagLogger'
+import { perfTelemetry } from '../logger/perfTelemetry'
 
 /**
  * Ultra-fast Win32 GDI local region screen capture (`BitBlt` + `GetDIBits`) via lazy `koffi`.
@@ -19,6 +20,7 @@ export interface CapturedBgraRegion {
   width: number
   height: number
   elapsedMs: number
+  release?: () => void
 }
 
 interface GdiCaptureBindings {
@@ -57,6 +59,9 @@ const DIB_RGB_COLORS = 0
 let gdiApi: GdiCaptureBindings | null = null
 let gdiInitFailed = false
 let consecutiveBlackFrames = 0
+let captureBuffer: { width: number; height: number; bgra: Buffer; header: Buffer; inUse: boolean } | null = null
+
+export function releaseCaptureBuffers(): void { captureBuffer = null }
 
 export function isExclusiveFullscreenSuspected(): boolean {
   return process.platform === 'win32' && consecutiveBlackFrames >= 2
@@ -151,6 +156,7 @@ export function forceOpaqueBgraAlpha(bgra: Buffer): void {
 }
 
 export function captureWin32RegionBgra(rect: WindowBoundsRect): CapturedBgraRegion | null {
+  if (![rect.x, rect.y, rect.width, rect.height].every(Number.isFinite)) return null
   const api = getGdiCaptureApi()
   if (!api) return null
 
@@ -165,6 +171,12 @@ export function captureWin32RegionBgra(rect: WindowBoundsRect): CapturedBgraRegi
   let hMemDC: unknown = null
   let hBitmap: unknown = null
   let hPrevObj: unknown = null
+  let completed = false
+  const storage = captureBuffer?.width === width && captureBuffer.height === height && !captureBuffer.inUse
+    ? captureBuffer : { width, height, bgra: Buffer.allocUnsafe(width * height * 4),
+      header: buildTopDownBgraHeader(width, height), inUse: false }
+  captureBuffer = storage
+  storage.inUse = true
 
   try {
     hScreenDC = api.GetDC(null)
@@ -177,6 +189,11 @@ export function captureWin32RegionBgra(rect: WindowBoundsRect): CapturedBgraRegi
     if (hwndAddr(hBitmap) === 0n) return null
 
     hPrevObj = api.SelectObject(hMemDC, hBitmap)
+    const prevAddr = hwndAddr(hPrevObj)
+    if (prevAddr === 0n || prevAddr === -1n || prevAddr === 0xffffffffffffffffn || prevAddr === 0xffffffffn) {
+      hPrevObj = null
+      return null
+    }
     const blitted = api.BitBlt(hMemDC, 0, 0, width, height, hScreenDC, x, y, SRCCOPY) !== 0
     // Per Win32 GetDIBits contract, hBitmap must NOT be selected into any DC during GetDIBits.
     if (hwndAddr(hPrevObj) !== 0n) {
@@ -187,40 +204,45 @@ export function captureWin32RegionBgra(rect: WindowBoundsRect): CapturedBgraRegi
       return null
     }
 
-    const bgra = Buffer.allocUnsafe(width * height * 4)
-    const bmi = buildTopDownBgraHeader(width, height)
+    const bgra = storage.bgra
+    const bmi = storage.header
     const lines = api.GetDIBits(hMemDC, hBitmap, 0, height, bgra, bmi, DIB_RGB_COLORS)
-    if (lines <= 0) {
+    if (lines !== height) {
       return null
     }
     if (isLikelyBlackFrame(bgra)) {
       consecutiveBlackFrames++
+      perfTelemetry.record('gdiBlackFrameCount')
       return null
     }
     consecutiveBlackFrames = 0
 
     // Force opaque alpha channel (GDI 32bpp DIBs sometimes leave alpha=0)
     forceOpaqueBgraAlpha(bgra)
+    completed = true
 
     return {
       bgra,
       width,
       height,
-      elapsedMs: Date.now() - start
+      elapsedMs: Date.now() - start,
+      release: () => { storage.inUse = false }
     }
   } catch (err) {
     logDiag('CAPTURE', `BitBlt guarded error: ${String(err).slice(0, 140)}`)
     return null
   } finally {
-    try {
-      if (hwndAddr(hMemDC) !== 0n && hwndAddr(hPrevObj) !== 0n) {
-        api.SelectObject(hMemDC, hPrevObj)
-      }
-      if (hwndAddr(hBitmap) !== 0n) api.DeleteObject(hBitmap)
-      if (hwndAddr(hMemDC) !== 0n) api.DeleteDC(hMemDC)
-      if (hwndAddr(hScreenDC) !== 0n) api.ReleaseDC(null, hScreenDC)
-    } catch {
-      // ignore cleanup failures
+    perfTelemetry.record('gdiCaptureCount', Date.now() - start)
+    perfTelemetry.updateEnvironment({ exclusiveFullscreenSuspected: isExclusiveFullscreenSuspected() })
+    if (!completed && captureBuffer === storage) releaseCaptureBuffers()
+    const cleanup = [
+      () => { if (hwndAddr(hMemDC) !== 0n && hwndAddr(hPrevObj) !== 0n) api.SelectObject(hMemDC, hPrevObj) },
+      () => { if (hwndAddr(hBitmap) !== 0n) api.DeleteObject(hBitmap) },
+      () => { if (hwndAddr(hMemDC) !== 0n) api.DeleteDC(hMemDC) },
+      () => { if (hwndAddr(hScreenDC) !== 0n) api.ReleaseDC(null, hScreenDC) }
+    ]
+    for (const release of cleanup) {
+      try { release() } catch { logDiag('CAPTURE', 'GDI resource cleanup failed') }
     }
   }
 }
@@ -254,6 +276,8 @@ export async function captureDesktopFallbackImage(
   trackedGameDipBounds: WindowBoundsRect | undefined,
   isAutoPoll: boolean
 ): Promise<NativeImage | null> {
+  const started = performance.now()
+  try {
   const captureTypes: Array<'screen' | 'window'> =
     isAutoPoll && trackedGameDipBounds ? ['screen'] : ['screen', 'window']
 
@@ -313,4 +337,5 @@ export async function captureDesktopFallbackImage(
   }
 
   return gameImage
+  } finally { perfTelemetry.record('desktopFallbackCount', performance.now() - started) }
 }

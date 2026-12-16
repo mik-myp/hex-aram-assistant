@@ -59,7 +59,7 @@ function setupPolling(level: number, pickedAugmentIds: string[], now: number): v
     closedOfferAt: new Map<number, number>(),
     simulatorActive: false,
     ocrBusy: false,
-    latestLive: { inGame: true, currentLevel: level, isDead: false },
+      latestLive: { ...state, inGame: true, currentLevel: level, isDead: false },
     lastOcrScanAt: 0,
     lastRespawnedAt: 0,
     currentPrefs: { autoOcrOnMilestone: true, ocrEngineMode: 'auto', excludeHudFromCapture: false },
@@ -187,7 +187,7 @@ describe('Batch 6 augment pick stability', () => {
     vi.setSystemTime(100_000)
     setupPolling(7, ['1048'], 100_000)
     mocks.runtime.closedOfferAt.set(7, 99_300)
-    mocks.runtime.lastOcrScanAt = 99_300
+    mocks.runtime.lastOcrScanAt = 99_000
     mocks.capture.mockResolvedValue(observation(['1205', '1041', '1312']))
 
     vi.setSystemTime(99_999)
@@ -200,8 +200,8 @@ describe('Batch 6 augment pick stability', () => {
     expect(mocks.runtime.gameState.candidateAugmentIds).toEqual(['1205', '1041', '1312'])
   })
 
-  it('allows a fresh second offer within one second and ignores a same round afterimage', async () => {
-    vi.setSystemTime(20_900)
+  it('allows a fresh second offer at the 1000ms poll interval and ignores a same round afterimage', async () => {
+    vi.setSystemTime(21_000)
     const firstIds = ['1048', '1006', '1001']
     const state = dismissAugmentOffer(observeAugmentOffer(makeGameState({ connectionMode: 'live-in-game',
       currentLevel: 7, pickedAugmentIds: ['1205'] }), firstIds, slots(firstIds)))
@@ -214,7 +214,7 @@ describe('Batch 6 augment pick stability', () => {
       midGameRecovery: createMidGameRecoveryState(0), emptyOfferScans: 0, manuallyHiddenHud: true,
       hudWindow: null, closedOfferMilestones: new Set([7]), closedOfferAt: new Map([[7, 20_000]]),
       simulatorActive: false, ocrBusy: false,
-      latestLive: { inGame: true, currentLevel: 7, isDead: false }, lastOcrScanAt: 20_000,
+      latestLive: { ...makeGameState(), ...state, inGame: true, currentLevel: 7, isDead: false }, lastOcrScanAt: 20_000,
       lastRespawnedAt: 0, currentPrefs: { autoOcrOnMilestone: true, ocrEngineMode: 'auto', excludeHudFromCapture: false },
       hudCaptureMaskRects: []
     })
@@ -223,7 +223,7 @@ describe('Batch 6 augment pick stability', () => {
 
     await tickSpatialOfferRecognition()
     expect(mocks.runtime.gameState.cardSlots).toEqual([])
-    vi.setSystemTime(21_500)
+    vi.setSystemTime(22_000)
     await tickSpatialOfferRecognition()
 
     expect(mocks.runtime.gameState.cardSlots.map((slot: CardSlotAnchor) => slot.augmentId))
@@ -243,7 +243,7 @@ describe('Batch 6 augment pick stability', () => {
     mocks.runtime.lastOcrScanAt = 99_500
     await tickSpatialOfferRecognition()
     expect(mocks.capture).not.toHaveBeenCalled()
-    vi.setSystemTime(100_100)
+    vi.setSystemTime(100_500)
     await tickSpatialOfferRecognition()
     expect(mocks.capture).toHaveBeenCalledOnce()
 
@@ -288,5 +288,24 @@ describe('Batch 6 augment pick stability', () => {
     expect(inferredPick(bundle, after, tracker, 10_500)).toMatchObject({
       augmentId: '1048', source: 'api-verified'
     })
+  })
+
+  it('retains exact gold and kill-event signals throughout the post-dismiss window', () => {
+    const bundle = readSeedBundle()
+    const id = '1319'
+    bundle.augmentEffects = { ...(bundle.augmentEffects ?? {}), [id]: { grantsGold: 250 } }
+    const ids = [id, '1048', '2087']
+    const base = makeGameState({ connectionMode: 'live-in-game', currentLevel: 7, myHeroId: '22',
+      currentGold: 1200, currentItemIds: [], liveStats: { observedAt: 9000, gameTime: 300,
+        stats: { attackRange: 600, abilityPower: 0 }, summonerSpells: [], lastCombatEventAt: 290 } })
+    const offered = observeAugmentOffer(base, ids, slots(ids))
+    const tracker = { ...trackOffer(createPickTracker(), offered, 9000), dismissedAt: 10_000 }
+    const after = { ...offered, currentGold: 1450, liveStats: { ...offered.liveStats!, observedAt: 14_999,
+      gameTime: 300, lastCombatEventAt: 290 } }
+
+    expect(inferredPick(bundle, after, tracker, 14_999)).toMatchObject({ augmentId: id, source: 'auto-inferred' })
+    expect(inferredPick(bundle, after, tracker, 15_001)).toBeNull()
+    expect(inferredPick(bundle, { ...after, liveStats: { ...after.liveStats!, lastCombatEventAt: 350 } }, tracker, 14_999))
+      .toBeNull()
   })
 })

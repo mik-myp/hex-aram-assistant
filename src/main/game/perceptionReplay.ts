@@ -166,7 +166,7 @@ export function runPerceptionReplayCase(
     confirmationCorrect: 0, confirmationTotal: 0, imageCorrect: 0, imageTotal: 0 }
   let state = initialState()
   let tracker = createPickTracker()
-  let recovery = createMidGameRecoveryState(0, state.currentLevel, state.currentGold)
+  let recovery = createMidGameRecoveryState(0, state.currentLevel, state.currentItemIds)
   let visibility = createConfirmationVisibility(null, false, 0)
   let lastAt = 0
   let sequence = 0
@@ -217,7 +217,7 @@ export function runPerceptionReplayCase(
       state = observeAugmentOffer(state, event.candidateIds, makeSlots(event.candidateIds),
         { now: event.atMs, sequence })
       tracker = trackOffer(tracker, state, event.atMs)
-      recovery = observeMidGameProgress(recovery, { now: event.atMs, level: state.currentLevel, gold: state.currentGold,
+      recovery = observeMidGameProgress(recovery, { now: event.atMs, level: state.currentLevel, currentItemIds: state.currentItemIds,
         hadCompleteOffer: event.candidateIds.length >= 2 })
       checkTracking(event.candidateIds, tracker.candidateIds, event.type + '@' + event.atMs)
       continue
@@ -275,7 +275,7 @@ export function runPerceptionReplayCase(
       state = initialState()
       state.lastUpdatedAt = event.atMs
       tracker = createPickTracker()
-      recovery = createMidGameRecoveryState(event.atMs, state.currentLevel, state.currentGold)
+      recovery = createMidGameRecoveryState(event.atMs, state.currentLevel, state.currentItemIds)
       visibility = createConfirmationVisibility(null, false, event.atMs)
       checkpoint(event, event.atMs)
       continue

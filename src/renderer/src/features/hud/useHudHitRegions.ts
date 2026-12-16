@@ -65,23 +65,23 @@ export function useHudHitRegions(onHostResize: (size: { w: number; h: number }) 
     }
     const mo = new MutationObserver(scheduleSync)
     mo.observe(document.body, { childList: true, subtree: true, attributes: true,
-      attributeFilter: ['data-hud-interactive', 'data-hud-capture-mask', 'style'] })
+      attributeFilter: ['data-hud-interactive', 'data-hud-capture-mask', 'style', 'class'] })
     const ro = new ResizeObserver(() => {
       syncHostSize()
       scheduleSync()
     })
     ro.observe(document.body)
-    const periodicTimer = window.setInterval(syncHudRects, 350)
     window.addEventListener('resize', onResize)
+    document.body.addEventListener('transitionend', scheduleSync)
     syncHostSize()
     scheduleSync()
 
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId)
-      window.clearInterval(periodicTimer)
       mo.disconnect()
       ro.disconnect()
       window.removeEventListener('resize', onResize)
+      document.body.removeEventListener('transitionend', scheduleSync)
       window.hexbuddy.setHudInteractiveRects([])
       window.hexbuddy.setHudCaptureMaskRects([])
       window.hexbuddy.setHudInteractive(false)

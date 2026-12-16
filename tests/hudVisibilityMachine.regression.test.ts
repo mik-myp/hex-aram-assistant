@@ -45,9 +45,12 @@ describe('HUD visibility admission and hysteresis', () => {
         .toMatchObject({ action: 'hide', needsCreate: false })
     }
   })
-  it('requests only one lightweight keepalive after 1500ms', () => {
+  it('never requests timed topmost keepalives without a foreground transition', () => {
     const first = stepHudVisibility(initialHudVisibility(), input)
-    expect(stepHudVisibility(first.state, { ...input, now: 11499 }).raiseTopmost).toBe(false)
-    expect(stepHudVisibility(first.state, { ...input, now: 11500 }).raiseTopmost).toBe(true)
+    for (const elapsed of [1499, 1500, 10_000, 60_000]) {
+      expect(stepHudVisibility(first.state, { ...input, windowExists: true, windowVisible: true, now: input.now + elapsed }).raiseTopmost).toBe(false)
+    }
+    const blurred = stepHudVisibility(first.state, { ...input, tracked: { isForeground: false } })
+    expect(stepHudVisibility(blurred.state, input).raiseTopmost).toBe(true)
   })
 })

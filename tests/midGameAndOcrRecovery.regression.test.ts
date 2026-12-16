@@ -25,27 +25,29 @@ import { mergeIconAndOcrPasses } from '../src/main/ocr/iconFusionPass'
 import type { IconBandMatchPass } from '../src/main/ocr/iconFusionPass'
 
 describe('mid-game recovery windows', () => {
-  it('opens a 90-second window at a mid-match start and renews it on level or gold changes', () => {
+  it('bounds bootstrap to 40s and renews for 35s on level or equipment-set changes only', () => {
     const now = 10_000
-    const start = observeMidGameProgress(createMidGameRecoveryState(now, 7, 1200), {
-      now, level: 7, gold: 1200, enteredNewMatch: true
+    const start = observeMidGameProgress(createMidGameRecoveryState(now, 7, ['1001', '1002']), {
+      now, level: 7, currentItemIds: ['1001', '1002'], enteredNewMatch: true
     })
-    expect(start.bootstrapUntil).toBe(now + 90_000)
-    expect(isRecoveryHotWindow(start, now + 89_999)).toBe(true)
-    expect(isRecoveryHotWindow(start, now + 90_000)).toBe(false)
+    expect(start.bootstrapUntil).toBe(now + 40_000)
+    expect(isRecoveryHotWindow(start, now + 39_999)).toBe(true)
+    expect(isRecoveryHotWindow(start, now + 40_000)).toBe(false)
 
-    const levelUp = observeMidGameProgress(start, { now: now + 20_000, level: 8, gold: 1200 })
-    expect(levelUp.bootstrapUntil).toBe(now + 90_000)
+    const levelUp = observeMidGameProgress(start, { now: now + 20_000, level: 8, currentItemIds: ['1001', '1002'] })
+    expect(levelUp.bootstrapUntil).toBe(now + 55_000)
     const largePurchase = observeMidGameProgress(levelUp, {
-      now: now + 25_000, level: 8, gold: 400
+      now: now + 25_000, level: 8, currentItemIds: ['1001', '3002']
     })
-    expect(largePurchase.bootstrapUntil).toBe(now + 90_000)
+    expect(largePurchase.bootstrapUntil).toBe(now + 60_000)
+    const reordered = observeMidGameProgress(largePurchase, { now: now + 26_000, level: 8, currentItemIds: ['3002', '1001'] })
+    expect(reordered.bootstrapUntil).toBe(largePurchase.bootstrapUntil)
   })
 
   it('holds a partial offer, shows its missing slots, and retains a complete offer through transient misses', () => {
     let state = createMidGameRecoveryState(1_000)
     state = observeMidGameProgress(state, {
-      now: 1_000, level: 11, gold: 900, enteredNewMatch: true
+      now: 1_000, level: 11, currentItemIds: [], enteredNewMatch: true
     })
     state = recordOfferMiss({ ...state, lastCompleteOfferAt: 2_000 })
     expect(CLICK_OFFER_GRACE_MS).toBe(180)

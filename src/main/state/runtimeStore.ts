@@ -31,6 +31,8 @@ import { getLogDirPath, logDiag } from '../logger/diagLogger'
 import { AppUpdateService } from '../updater/updateService'
 import { updateWindowsStartupTask } from '../system/windowsStartupTask'
 import { applyHudCaptureExclusion } from '../game/hudOcrCapturePolicy'
+import { buildHudStateProjectionKey } from '@shared/hudProjection'
+import { perfTelemetry } from '../logger/perfTelemetry'
 
 import { createPickTracker } from '../game/augmentPickTracker'
 
@@ -74,6 +76,8 @@ export const runtime = {
   lastTrackedDipBounds: undefined as WindowBoundsRect | undefined,
   lastTrackedPhysicalBounds: undefined as WindowBoundsRect | undefined,
   hudCaptureMaskRects: [] as HudCaptureMaskRect[],
+  hudLocalCaptureMaskRects: [] as HudCaptureMaskRect[],
+  hudShoppingDrawerOpen: false,
   hudCaptureExclusionActive: false,
   elevationMismatchActive: false,
 
@@ -152,7 +156,7 @@ export async function loadSettingsAndPrefs(): Promise<void> {
       runtime.currentPrefs = sanitizeUserPreferences(saved)
       if (hasOlderConfigSchema(saved)) {
         await writeConfigAtomically(pp, runtime.currentPrefs).catch(() => {
-          logDiag('PREFS', 'Could not persist migrated preferences; sanitized v4 preferences remain active')
+          logDiag('PREFS', 'Could not persist migrated preferences; sanitized v5 preferences remain active')
         })
       }
     } catch {
@@ -244,6 +248,7 @@ async function persistPrefs(next: Partial<UserPreferences>): Promise<UserPrefere
       runtime.hudWindow,
       Boolean(runtime.currentPrefs.excludeHudFromCapture)
     )
+    perfTelemetry.updateEnvironment({ captureExclusionActive: runtime.hudCaptureExclusionActive })
   }
 
   for (const win of [runtime.mainWindow, runtime.hudWindow]) {
@@ -303,12 +308,27 @@ export function broadcastCatalogUpdated(): void {
   }
 }
 
-export function broadcastGameState(): void {
+let deliveredHud: BrowserWindow | null = null
+let deliveredHudKey = ''
+
+export function broadcastGameState(options: { forceHud?: boolean } = {}): void {
   runtime.gameState = { ...runtime.gameState, lastUpdatedAt: Date.now() }
   for (const win of [runtime.mainWindow, runtime.hudWindow]) {
     if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) {
+      const isHud = win === runtime.hudWindow
+      if (!isHud && (!win.isVisible() || win.isMinimized())) continue
+      const key = isHud ? buildHudStateProjectionKey(runtime.gameState, runtime.hudShoppingDrawerOpen) : ''
+      if (isHud && !options.forceHud && deliveredHud === win && deliveredHudKey === key) {
+        perfTelemetry.record('hudBroadcastSuppressedCount')
+        continue
+      }
       try {
         win.webContents.send('game:state-updated', runtime.gameState)
+        if (isHud) {
+          deliveredHud = win
+          deliveredHudKey = key
+          perfTelemetry.record('hudBroadcastSentCount')
+        }
       } catch {
         // ignore transient renderer teardown race
       }

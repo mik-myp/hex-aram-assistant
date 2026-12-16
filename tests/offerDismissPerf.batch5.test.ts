@@ -29,7 +29,7 @@ beforeEach(() => {
   Object.assign(mocks.runtime, { gameState: state, pickTracker: trackOffer(createPickTracker(), state, 9000),
     midGameRecovery: { ...createMidGameRecoveryState(0), lastCompleteOfferAt: 9990 }, emptyOfferScans: 0,
     closedOfferMilestones: new Set(), closedOfferAt: new Map(), simulatorActive: false, ocrBusy: false,
-    latestLive: { inGame: true, currentLevel: 3 }, lastOcrScanAt: 0, currentPrefs: { autoOcrOnMilestone: true,
+    latestLive: { ...state, inGame: true, currentLevel: 3 }, lastOcrScanAt: 0, currentPrefs: { autoOcrOnMilestone: true,
       ocrEngineMode: 'auto', excludeHudFromCapture: false }, manuallyHiddenHud: true, hudCaptureMaskRects: [] })
   mocks.bundle.mockReturnValue(readSeedBundle()); mocks.capture.mockResolvedValue(empty()); mocks.hasFingerprint.mockReturnValue(true)
 })
@@ -66,22 +66,22 @@ describe('Batch 5B fast offer dismissal', () => {
     expect(mocks.runtime.pickTracker.firstMissingAt).toBe(0)
     expect(mocks.runtime.gameState.cardSlots).toHaveLength(3)
   })
-  it('scans normal open offers at 280ms instead of skipping the 300ms main-loop tick', async () => {
+  it('scans normal open offers at 400ms without scanning the 300ms main-loop tick', async () => {
     mocks.runtime.lastOcrScanAt = 9750
     await tickSpatialOfferRecognition()
     expect(mocks.capture).not.toHaveBeenCalled()
-    vi.setSystemTime(10_050)
+    vi.setSystemTime(10_150)
     await tickSpatialOfferRecognition()
     expect(mocks.capture).toHaveBeenCalledOnce()
   })
-  it.each([true, false])('uses 120ms click scans and enables the empty-frame fast path only with every fingerprint (%s)', allFingerprints => {
+  it.each([true, false])('uses 150ms click scans and enables the empty-frame fast path only with every fingerprint (%s)', allFingerprints => {
     return (async () => {
       mocks.runtime.pickTracker = recordCardClick(mocks.runtime.pickTracker, '1048', 10_000)
       mocks.runtime.lastOcrScanAt = 10_000
       mocks.hasFingerprint.mockImplementation(id => allFingerprints || id !== '1006')
-      vi.setSystemTime(10_119); await tickSpatialOfferRecognition()
+      vi.setSystemTime(10_149); await tickSpatialOfferRecognition()
       expect(mocks.capture).not.toHaveBeenCalled()
-      vi.setSystemTime(10_120); await tickSpatialOfferRecognition()
+      vi.setSystemTime(10_150); await tickSpatialOfferRecognition()
       expect(mocks.capture.mock.calls[0][3].skipOcrOnEmptyClickCheck).toBe(allFingerprints)
     })()
   })

@@ -263,6 +263,7 @@ export interface OcrTelemetryStats {
 }
 
 export interface DiagnosticSummary {
+  perfTelemetry?: import('./perfTypes').PerfTelemetrySnapshot
   ocrTelemetry?: OcrTelemetryStats
   pickPerceptionStats?: PickPerceptionStats
   winrtOcrBackend?: 'native-helper' | 'none'

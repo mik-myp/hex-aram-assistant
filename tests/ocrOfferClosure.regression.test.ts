@@ -25,7 +25,7 @@ vi.mock('../src/main/window/windowManager', () => ({
 }))
 vi.mock('../src/main/ocr/win32ScreenCapture', () => ({
   captureDesktopFallbackImage: mocks.readFrame, captureWin32RegionBgra: vi.fn(),
-  cropBgraSubRegion: () => null, isWin32FastCaptureAvailable: () => false
+  cropBgraSubRegion: () => null, isWin32FastCaptureAvailable: () => false, isExclusiveFullscreenSuspected: () => false
 }))
 vi.mock('../src/main/ocr/iconFingerprintStore', () => ({
   getIconFingerprintCount: () => 0, hasCompiledIconFingerprint: () => false
@@ -35,6 +35,7 @@ vi.mock('../src/main/ocr/winrtOcrAdapter', () => ({
   getWinNativeOcrSupportState: () => false,
   isWinrtWorkerAlive: () => false,
   terminateWinrtOcrWorker: vi.fn(),
+  tryWindowsNativeOcrOnBgra: vi.fn().mockResolvedValue({ status: 'error', errorCode: 'unavailable' }),
   tryWindowsNativeOcrOnBuffer: vi.fn().mockResolvedValue({ status: 'error', errorCode: 'unavailable' })
 }))
 vi.mock('../src/main/ocr/iconFusionPass', async importOriginal => ({

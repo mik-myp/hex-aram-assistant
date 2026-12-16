@@ -181,11 +181,12 @@ export function registerDataAndGameplayIpc(): void {
     return res
   })
 
-  ipcMain.handle('game:get-tactical-advice', (_, selectedHeroId: string | null) =>
+  ipcMain.handle('game:get-tactical-advice', (event, selectedHeroId: string | null) =>
     computeLocalTacticalAdvice(
       syncService.getBundle(),
       runtime.gameState,
-      selectedHeroId
+      selectedHeroId,
+      { forHud: event.sender === runtime.hudWindow?.webContents, drawerOpen: runtime.hudShoppingDrawerOpen }
     )
   )
 }

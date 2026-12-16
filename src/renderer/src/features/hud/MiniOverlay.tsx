@@ -116,7 +116,8 @@ export const MiniOverlay: React.FC = () => {
     offsetY
   )
   const hudUiScale =
-    clamp((isChampSelect ? clientEffective.height : viewportH) / 1080, 0.66, 2.15) * userHudScale
+    clamp((isChampSelect ? clientEffective.height : !isSimulator
+      ? gameState.hudWindowContext?.clientDipHeight ?? viewportH : viewportH) / 1080, 0.66, 2.15) * userHudScale
 
   const topBarTopPx = isChampSelect
     ? Math.round(clientEffective.y + clientEffective.height * 0.158)

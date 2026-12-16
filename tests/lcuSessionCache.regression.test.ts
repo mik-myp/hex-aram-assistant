@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LcuChampSelectSnapshot } from '../src/main/game/lcuWatcher'
 const mocks = vi.hoisted(() => ({ request: vi.fn(), credentials: vi.fn(), invalidate: vi.fn(), sockets: [] as EventEmitter[] }))
-vi.mock('node:https', () => ({ default: { Agent: class {}, request: mocks.request } }))
+vi.mock('node:https', () => ({ default: { Agent: class { destroy = vi.fn() }, request: mocks.request } }))
 vi.mock('../src/main/game/lcuCredentials', () => ({ detectLcuCredentials: mocks.credentials, invalidateLcuCredentials: mocks.invalidate }))
 vi.mock('ws', () => ({ default: class extends EventEmitter {
   static OPEN = 1

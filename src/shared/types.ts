@@ -255,6 +255,8 @@ export interface WindowBoundsRect {
 }
 
 export interface GameLiveState {
+  isMelee?: boolean
+  hudWindowContext?: { mode: 'compact-bar' | 'full-canvas'; clientDipHeight: number }
   connectionMode: 'disconnected' | 'lcu-champ-select' | 'live-in-game' | 'simulator'
   modeSupport?: GameModeSupport
   simulatorScene?: 'champ-select' | 'level-7-pick' | 'fountain-buy'

@@ -10,7 +10,9 @@ import type {
   UserPreferences
 } from '@shared/types'
 import { TEN_BENCH_TEST_IDS } from './hudConstants'
-import { adviceContextKey, hudSessionReducer, INITIAL_HUD_SESSION, reconcileBenchSuggestions } from './hudPresentation'
+import { adviceContextKey, hudSessionReducer, INITIAL_HUD_SESSION, reconcileBenchSuggestions, shouldShowShoppingDrawer } from './hudPresentation'
+import { buildHudStateProjectionKey } from '@shared/hudProjection'
+import { buildHudAdviceRenderKey } from '@shared/hudAdviceProjection'
 import { ipcErrorMessage } from '@/lib/ipcError'
 import { useHudDrawerIdleTimer } from './useHudDrawerIdleTimer'
 
@@ -127,32 +129,14 @@ export function useHudSession() {
   }, [heroes])
 
   const heroId = gameState?.myHeroId || null
+  const drawerOpen = Boolean(gameState && shouldShowShoppingDrawer(gameState, drawerPreference, prefs?.enableFountainStrip !== false))
+  useEffect(() => {
+    window.hexbuddy.setHudDrawerOpen(drawerOpen)
+    return () => window.hexbuddy.setHudDrawerOpen(false)
+  }, [drawerOpen])
   const tacticalFingerprint =
     gameState && heroId
-      ? [
-          heroId,
-          gameState.connectionMode,
-          gameState.modeSupport?.status || '',
-          gameState.modeSupport?.gameId || '',
-          gameState.simulatorScene || '',
-          gameState.isDead,
-          gameState.augmentSelection?.phase || '',
-          gameState.augmentSelection?.offerId || '',
-          gameState.selectedArchetypeId || '',
-          gameState.currentLevel,
-          Math.floor((gameState.currentGold || 0) / 50),
-          gameState.allyHeroIds.join(','),
-          gameState.enemyHeroIds.join(','),
-          gameState.enemyPlayers
-            .map((e) => `${e.heroId}:${e.kills}/${e.deaths}:${e.itemIds.join('.')}`)
-            .join(';'),
-          JSON.stringify(gameState.allyPlayers), gameState.lastKillerHeroId,
-          JSON.stringify(gameState.resistanceFocus),
-          Math.round((gameState.liveStats?.stats.attackRange ?? 0) / 25),
-          gameState.pickedAugmentIds.join(','),
-          gameState.candidateAugmentIds.join(','),
-          gameState.currentItemIds.join(',')
-        ].join('|')
+      ? buildHudStateProjectionKey(gameState, drawerOpen)
       : ''
   const benchFingerprint = gameState
     ? [
@@ -198,11 +182,15 @@ export function useHudSession() {
       lastAdviceContext.current = contextKey
       setAdvice(null)
     }
-    window.hexbuddy.getTacticalAdvice(heroId).then((next) => { if (current) setAdvice(next) })
+    window.hexbuddy.getTacticalAdvice(heroId).then((next) => {
+      if (current && gameState) setAdvice(previous =>
+        buildHudAdviceRenderKey(previous, gameState, drawerOpen) === buildHudAdviceRenderKey(next, gameState, drawerOpen)
+          ? previous : next)
+    })
       .catch(() => { if (current) showActionError(gameState?.connectionMode === 'lcu-champ-select'
         ? '选人推荐读取失败，请稍候自动刷新' : '推荐读取失败，可重新识别后重试') })
     return () => { current = false }
-  }, [tacticalFingerprint, contextKey, heroId, heroes])
+  }, [tacticalFingerprint, contextKey, heroId, heroes, augments, items])
 
   useEffect(() => {
     if (!gameState) return

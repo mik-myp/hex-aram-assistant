@@ -39,5 +39,5 @@ export function hudOcrCaptureMasks(
   osRelease: string = release()
 ): HudCaptureMaskRect[] {
   const nativeEffective = exclusionActive ?? supportsWindowsExcludeFromCapture(platform, osRelease)
-  return platform === 'win32' && excludeHudFromCapture !== false && nativeEffective ? [] : masks
+  return platform === 'win32' && excludeHudFromCapture === true && nativeEffective ? [] : masks
 }

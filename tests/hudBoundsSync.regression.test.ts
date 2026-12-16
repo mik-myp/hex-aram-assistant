@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { makeGameState } from './helpers/regressionFixtures'
 
 const mocks = vi.hoisted(() => ({
   runtime: {} as typeof import('../src/main/state/runtimeStore').runtime,
@@ -9,7 +10,7 @@ vi.mock('electron', () => ({ screen: {
   getDisplayMatching: () => ({ bounds: { x: 0, y: 0, width: 1920, height: 1080 } }),
   getPrimaryDisplay: () => ({ bounds: { x: 0, y: 0, width: 1920, height: 1080 } })
 } }))
-vi.mock('../src/main/state/runtimeStore', () => ({ runtime: mocks.runtime }))
+vi.mock('../src/main/state/runtimeStore', () => ({ runtime: mocks.runtime, broadcastGameState: vi.fn() }))
 vi.mock('../src/main/game/windowTracker', () => ({ getActiveLeagueWindow: mocks.tracked, raiseWindowTopmostNoActivate: mocks.raise }))
 vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: vi.fn() }))
 vi.mock('../src/main/game/augmentClickObserver', () => ({ syncAugmentClickObserver: mocks.clickObserver }))
@@ -41,8 +42,9 @@ beforeEach(() => {
   Object.assign(mocks.runtime, {
     hudWindow: win, simulatorActive: false, manuallyHiddenHud: false, userPinnedHudWhileDisconnected: false,
     latestLcu: null, lastTrackedDipBounds: undefined, lastTrackedPhysicalBounds: undefined,
-    currentPrefs: { autoHideWhenUnfocused: true }, latestLive: { inGame: true, modeSupport: { status: 'supported' } },
-    gameState: { cardSlots: ['urgent'] }
+    currentPrefs: { autoHideWhenUnfocused: true, hudScale: 1 }, latestLive: { inGame: true, modeSupport: { status: 'supported' } },
+    hudLocalCaptureMaskRects: [], hudShoppingDrawerOpen: false,
+    gameState: makeGameState({ connectionMode: 'live-in-game', candidateAugmentIds: ['urgent'] })
   })
   mocks.tracked.mockReturnValue(null)
   syncHudBoundsToLeagueWindow()
@@ -52,7 +54,7 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers() })
 
 describe('WIN-P0-1 HUD topmost maintenance', () => {
-  it('raises fully on foreground transition, then uses one lightweight call per 1.5s with urgent cards', () => {
+  it('raises only on foreground, explicit force and bounds events, never a timed keepalive', () => {
     syncHudBoundsToLeagueWindow()
     expect(win.moveTop).toHaveBeenCalledTimes(1)
     expect(win.setAlwaysOnTop).toHaveBeenCalledTimes(1)
@@ -64,7 +66,7 @@ describe('WIN-P0-1 HUD topmost maintenance', () => {
     expect(mocks.raise).toHaveBeenCalledTimes(1)
     vi.advanceTimersByTime(300)
     syncHudBoundsToLeagueWindow()
-    expect(mocks.raise).toHaveBeenCalledTimes(2)
+    expect(mocks.raise).toHaveBeenCalledTimes(1)
     expect(win.moveTop).toHaveBeenCalledTimes(1)
     expect(win.setAlwaysOnTop).toHaveBeenCalledTimes(1)
     expect(mocks.hitSync).not.toHaveBeenCalled()
@@ -74,6 +76,12 @@ describe('WIN-P0-1 HUD topmost maintenance', () => {
     syncHudBoundsToLeagueWindow()
     expect(win.setBounds).toHaveBeenCalledWith(bounds, false)
     expect(win.moveTop).toHaveBeenCalledTimes(3)
+    // Fractional Windows DPI (125%/150%/175%) ±1 DIP rounding must not trigger repeated setBounds/topmost loops.
+    win.getBounds.mockReturnValue({ ...bounds, width: bounds.width - 1, height: bounds.height + 1 })
+    syncHudBoundsToLeagueWindow()
+    expect(win.setBounds).toHaveBeenCalledTimes(1)
+    expect(win.moveTop).toHaveBeenCalledTimes(3)
+    expect(mocks.raise).toHaveBeenCalledTimes(3)
   })
   it('raises once when revealing a previously hidden window and stays hidden while unfocused', () => {
     win.isVisible.mockReturnValue(false)
@@ -125,7 +133,7 @@ describe('Windows unknown-mode manual HUD confirmation', () => {
     expect(win.hide).not.toHaveBeenCalled()
     expect(mocks.stop).not.toHaveBeenCalled()
     expect(mocks.runtime.lastTrackedPhysicalBounds).toEqual(bounds)
-    expect(mocks.raise).toHaveBeenCalledTimes(2)
+    expect(mocks.raise).toHaveBeenCalledTimes(1)
   })
   it.each(['hidden', 'missing'] as const)('does not automatically show an unknown-mode %s HUD', (kind) => {
     setMode('unknown')
@@ -136,6 +144,14 @@ describe('Windows unknown-mode manual HUD confirmation', () => {
     syncHudBoundsToLeagueWindow()
     expect(create).not.toHaveBeenCalled()
     expect(win.showInactive).not.toHaveBeenCalled()
+  })
+  it('allows explicit manual reveal in unknown mode so the confirmation bar remains accessible', () => {
+    setMode('unknown')
+    win.isVisible.mockReturnValue(false)
+    syncHudBoundsToLeagueWindow(true, true)
+    expect(win.showInactive).toHaveBeenCalledOnce()
+    expect(win.hide).not.toHaveBeenCalled()
+    expect(mocks.raise).toHaveBeenCalledTimes(1)
   })
   it('hides an unknown-mode HUD when manually hidden or after three unfocused ticks', () => {
     setMode('unknown')

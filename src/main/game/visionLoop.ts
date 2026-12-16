@@ -26,8 +26,38 @@ import {
 
 import { resolveManualChampSelectMode, resolveManualMode } from './manualModeConfirmation'
 import { recordPickPerceptionTransition, resetPickPerceptionStats } from './pickPerceptionStats'
+import { internalLiveState } from './internalLiveState'
+import type { LiveMatchSnapshot } from './liveWatcher'
+import { perfTelemetry } from '../logger/perfTelemetry'
 
 let lastSeenMilestone = 0
+let lastProcessedLive: LiveMatchSnapshot | null = null
+
+function observeInternalPickSignals(now: number): void {
+  if (lastProcessedLive === runtime.latestLive || !runtime.latestLive?.inGame) return
+  lastProcessedLive = runtime.latestLive
+  const state = internalLiveState()
+  runtime.pickTracker = refreshPreDismissBaseline(runtime.pickTracker, state)
+  runtime.pickTracker = observeLiveRangeStability(runtime.pickTracker, state, now)
+  const inferred = inferredPick(syncService.getBundle(), state, runtime.pickTracker, now)
+  if (inferred && inferred.confidence >= 0.82) {
+    const previous = runtime.gameState
+    runtime.gameState = applyTrackedPick(previous, inferred)
+    recordPickPerceptionTransition(previous, runtime.gameState, runtime.pickTracker.click?.augmentId)
+    runtime.pickTracker = rememberAutoInferredPick(runtime.pickTracker, inferred,
+      runtime.pickTracker.offerId, runtime.pickTracker.candidateIds)
+  }
+}
+
+export function onInternalLiveTick(snapshot: LiveMatchSnapshot): void {
+  if (!runtime.wasLiveInGame || runtime.simulatorActive) return
+  runtime.latestLive = snapshot
+  runtime.midGameRecovery = observeMidGameProgress(runtime.midGameRecovery, { now: Date.now(),
+    level: snapshot.currentLevel, currentItemIds: snapshot.currentItemIds })
+  const previous = runtime.gameState
+  observeInternalPickSignals(Date.now())
+  if (previous !== runtime.gameState) broadcastGameState()
+}
 
 export { triggerManualHudOcr } from './manualHudOcr'
 
@@ -54,6 +84,7 @@ export function recomputeRealGameState(): void {
   }
 
   if (runtime.latestLive?.inGame) {
+    perfTelemetry.setActive(true)
     clearHudIdleDestroyTimer()
     runtime.userPinnedHudWhileDisconnected = false
 
@@ -69,6 +100,11 @@ export function recomputeRealGameState(): void {
       Boolean(support.gameId && runtime.liveGameId && support.gameId !== runtime.liveGameId)
     const now = Date.now()
     if (enteredNewMatch) {
+      lastProcessedLive = null
+      if (runtime.wasLiveInGame && runtime.liveGameId && support.gameId !== runtime.liveGameId) {
+        perfTelemetry.setActive(false)
+        perfTelemetry.setActive(true)
+      }
       resetPickPerceptionStats()
       runtime.manuallyHiddenHud = false
       runtime.manualModeSignature = ''
@@ -84,9 +120,9 @@ export function recomputeRealGameState(): void {
       runtime.closedOfferAt.clear()
       runtime.milestoneAttempts.clear()
       runtime.midGameRecovery = createMidGameRecoveryState(
-        now, runtime.latestLive.currentLevel, runtime.latestLive.currentGold
+        now, runtime.latestLive.currentLevel, runtime.latestLive.currentItemIds
       )
-      resetAutoOcrVisualCache()
+      resetAutoOcrVisualCache(true)
       logDiag(
         'LIVE',
         `Entered live match (hero=${runtime.latestLive.myHeroId}, lv=${runtime.latestLive.currentLevel})`
@@ -95,7 +131,7 @@ export function recomputeRealGameState(): void {
     runtime.midGameRecovery = observeMidGameProgress(runtime.midGameRecovery, {
       now,
       level: runtime.latestLive.currentLevel,
-      gold: runtime.latestLive.currentGold,
+      currentItemIds: runtime.latestLive.currentItemIds,
       enteredNewMatch: enteredNewMatch || becameSupported
     })
     const elevationMismatch = cachedWindowsElevationMismatch(enteredNewMatch || becameSupported, now)
@@ -132,7 +168,6 @@ export function recomputeRealGameState(): void {
       hudVisibilityAction = 'hide'
     }
 
-    const newRangeObservation = enteredNewMatch || runtime.gameState.liveStats !== runtime.latestLive.liveStats
     runtime.gameState = {
       ...runtime.gameState,
       connectionMode: 'live-in-game',
@@ -160,23 +195,15 @@ export function recomputeRealGameState(): void {
       isDead: runtime.latestLive.isDead,
       isAugmentMilestone: runtime.latestLive.isAugmentMilestone,
       liveStats: runtime.latestLive.liveStats,
+      isMelee: runtime.latestLive.isMelee,
       itemAcquisitionOrder: updateItemAcquisitionOrder(enteredNewMatch ? undefined : runtime.gameState.itemAcquisitionOrder,
         runtime.gameState.currentItemIds, runtime.latestLive.currentItemIds),
       currentItemIds: runtime.latestLive.currentItemIds
     }
-    runtime.pickTracker = refreshPreDismissBaseline(runtime.pickTracker, runtime.gameState)
-    if (newRangeObservation) runtime.pickTracker = observeLiveRangeStability(runtime.pickTracker, runtime.gameState, now)
+    observeInternalPickSignals(now)
     runtime.gameState.resistanceFocus = analyzeTeamComposition(syncService.getBundle(), runtime.gameState).resistanceFocus
     runtime.gameState.buildPathId = runtime.gameState.myHeroId
       ? trackBuildPath(syncService.getBundle(), runtime.gameState, runtime.gameState.myHeroId, runtime.gameState.buildPathId)?.id : undefined
-    const inferred = inferredPick(syncService.getBundle(), runtime.gameState, runtime.pickTracker, now)
-    if (inferred && inferred.confidence >= 0.82) {
-      const previousState = runtime.gameState
-      runtime.gameState = applyTrackedPick(previousState, inferred)
-      recordPickPerceptionTransition(previousState, runtime.gameState, runtime.pickTracker.click?.augmentId)
-      runtime.pickTracker = rememberAutoInferredPick(runtime.pickTracker, inferred,
-        runtime.pickTracker.offerId, runtime.pickTracker.candidateIds)
-    }
     if (support.status !== 'supported') {
       runtime.gameState = { ...runtime.gameState, candidateAugmentIds: [], cardSlots: [],
         augmentSelection: unobservedSelection(runtime.latestLive.currentLevel) }
@@ -189,6 +216,8 @@ export function recomputeRealGameState(): void {
       runtime.gameState.augmentSelection = unobservedSelection(runtime.latestLive.currentLevel)
     }
   } else if (runtime.latestLcu?.inChampSelect) {
+    perfTelemetry.setActive(false)
+    lastProcessedLive = null
     runtime.pickTracker = createPickTracker()
     runtime.manualModeSignature = ''
     runtime.wasLiveInGame = false
@@ -202,7 +231,7 @@ export function recomputeRealGameState(): void {
       runtime.milestoneAttempts.clear()
       lastSeenMilestone = 0
       resetVisionOfferPollingState()
-      resetAutoOcrVisualCache()
+      resetAutoOcrVisualCache(true)
     }
     runtime.wasInChampSelect = true
     clearHudIdleDestroyTimer()
@@ -241,6 +270,8 @@ export function recomputeRealGameState(): void {
       cardSlots: []
     }
   } else {
+    perfTelemetry.setActive(false)
+    lastProcessedLive = null
     runtime.pickTracker = createPickTracker()
     runtime.manualModeSignature = ''
     runtime.wasLiveInGame = false
@@ -251,7 +282,7 @@ export function recomputeRealGameState(): void {
     resetVisionOfferPollingState()
     runtime.closedOfferAt.clear()
     runtime.midGameRecovery = createMidGameRecoveryState()
-    resetAutoOcrVisualCache()
+    resetAutoOcrVisualCache(true)
     runtime.gameState = {
       ...runtime.gameState,
       connectionMode: 'disconnected',

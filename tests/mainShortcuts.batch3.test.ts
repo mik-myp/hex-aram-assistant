@@ -10,11 +10,11 @@ vi.mock('electron', () => ({ app: { commandLine: { appendSwitch: vi.fn() }, requ
 vi.mock('../src/main/game/lcuWatcher', () => ({ ReadOnlyLcuWatcher: class { start = vi.fn(); stop = vi.fn() } }))
 vi.mock('../src/main/game/liveWatcher', () => ({ ReadOnlyLiveWatcher: class { start = vi.fn(); stop = vi.fn() } }))
 vi.mock('../src/main/game/modeProbe', () => ({ readGameflowMode: vi.fn() }))
-vi.mock('../src/main/game/visionLoop', () => ({ recomputeRealGameState: vi.fn(), shouldTrackPreciseLiveStats: vi.fn(),
+vi.mock('../src/main/game/visionLoop', () => ({ recomputeRealGameState: vi.fn(), onInternalLiveTick: vi.fn(),
   tickSpatialVisionAndCursor: vi.fn(), triggerManualHudOcr: vi.fn() }))
 vi.mock('../src/main/game/windowTracker', () => ({ startLeagueWindowTracker: vi.fn(), stopLeagueWindowTracker: vi.fn() }))
 vi.mock('../src/main/ipc/registerIpcHandlers', () => ({ registerIpcHandlers: vi.fn() }))
-vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: vi.fn() }))
+vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: vi.fn(), startPerfDisplayTracking: () => vi.fn() }))
 vi.mock('../src/main/ocr/augmentOcr', () => ({ terminateOcrWorker: vi.fn() }))
 vi.mock('../src/main/ocr/iconFingerprintStore', () => ({ healMissingIconFingerprints: vi.fn(), initIconFingerprintStore: vi.fn() }))
 vi.mock('../src/main/shortcuts/shortcutManager', () => ({ registerGlobalShortcuts: mocks.register }))

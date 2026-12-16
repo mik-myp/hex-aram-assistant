@@ -40,10 +40,6 @@ export const HudTopControlBar: React.FC<HudTopControlBarProps> = ({
   const blocked = hasActiveAugmentOffer(gameState)
   const nextStep = advice?.immediateNextItem || advice?.dynamicBuildPlan.find((step) => !step.owned)
   const nextItem = nextStep ? items[nextStep.itemId] : null
-  const fountainPlan = advice?.fountainShopping
-  const fountainTarget = fountainPlan ? items[fountainPlan.targetItemId] : undefined
-  const fountainComponent = fountainPlan?.recommendedComponents[0]
-  const fountainComponentItem = fountainComponent ? items[fountainComponent.itemId] : undefined
   const showShoppingControls = canShowShoppingDrawer && !isChampSelect && Boolean(advice) && !blocked
   const containerStyle = blocked
     ? { right: 12, top: topBarTopPx,
@@ -58,30 +54,13 @@ export const HudTopControlBar: React.FC<HudTopControlBarProps> = ({
           resolveTopPillSurface(opacityMode, hoveredBar || gameState.isDead || isSimulator || showShoppingDrawer)}`}>
         {currentHero && !blocked && <span className="font-semibold text-[#F0E6D2]">{currentHero.name}</span>}
         {!blocked && gameState.pickedAugmentIds.length > 0 && <HudPickedAugmentsStrip gameState={gameState} augments={augments} />}
-        {gameState.isDead && fountainPlan?.canCompleteNow && fountainTarget && showShoppingControls ? (
-          <div title="商店可输入拼音首字母搜索"
-            className="flex items-center gap-1.5 border-l border-white/15 pl-2 text-[10px] text-[#5CF2E5]">
-            <span>下一件</span><img src={fountainTarget.iconUrl} alt="" className="h-5 w-5 rounded" />
-            <span>{shopItemSearchLabel(fountainTarget.name)} · 金币够</span>
-          </div>
-        ) : gameState.isDead && fountainPlan && fountainTarget && fountainComponent && fountainComponentItem && showShoppingControls ? (
-          <div title={`${fountainComponent.reason}；商店可输入拼音首字母搜索`}
-            className="flex items-center gap-1.5 border-l border-white/15 pl-2 text-[10px]">
-            <span className="text-[#94A3B8]">下一件</span><img src={fountainTarget.iconUrl} alt="" className="h-5 w-5 rounded" />
-            <span className="text-[#F0E6D2]">{shopItemSearchLabel(fountainTarget.name)}</span>
-            <span className="text-[#94A3B8]">差{fountainPlan.targetGoldRemaining}金 → 先买</span>
-            <img src={fountainComponentItem.iconUrl} alt="" className="h-5 w-5 rounded" />
-            <span className="text-[#5CF2E5]">{shopItemSearchLabel(fountainComponentItem.name)}</span>
-          </div>
-        ) : nextItem && nextStep && showShoppingControls && (
+        {nextItem && nextStep && showShoppingControls && (
           <div title={`${nextStep.reason}；商店可输入拼音首字母搜索`}
             className="flex items-center gap-1.5 border-l border-white/15 pl-2">
             <span className="text-[10px] text-[#94A3B8]">{gameState.isDead ? '下一件' : '预备'}</span>
             <img src={nextItem.iconUrl} alt="" className="w-5 h-5 rounded" />
             <span className="text-[#F0E6D2]">{shopItemSearchLabel(nextItem.name)}</span>
             {nextStep.sourceTag === '海克斯变阵' && <span className="text-[9px] text-amber-200">海克斯联动</span>}
-            {gameState.isDead && <span className={`text-[10px] tabular-nums ${nextStep.affordableNow ? 'text-[#5CF2E5]' : 'text-[#94A3B8]'}`}>
-              {nextStep.affordableNow ? '金币够' : `差${nextStep.goldRemaining}金`}</span>}
           </div>
         )}
         <div className={`flex items-center gap-1 ${blocked || (!currentHero && !showShoppingControls) ? '' : 'border-l border-white/15 pl-1.5'}`}>

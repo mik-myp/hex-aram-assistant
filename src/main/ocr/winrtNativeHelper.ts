@@ -117,6 +117,21 @@ async function ensureWorker(helperPath: string): Promise<NativeOcrLine> {
 }
 
 export function recognizeNativeOcr(png: Buffer, helperPath: string): Promise<NativeOcrLine> {
+  return queueNativeOcr(() => {
+    const image = nativeImage.createFromBuffer(png)
+    const { width, height } = image.getSize()
+    return encodeNativeOcrFrame(image.toBitmap(), width, height)
+  }, helperPath)
+}
+
+export function recognizeNativeOcrBgra(bgra: Buffer, width: number, height: number, helperPath: string): Promise<NativeOcrLine> {
+  let frame: Buffer
+  try { frame = encodeNativeOcrFrame(bgra, width, height) }
+  catch { return Promise.resolve(error('bitmap')) }
+  return queueNativeOcr(() => frame, helperPath)
+}
+
+function queueNativeOcr(makeFrame: () => Buffer, helperPath: string): Promise<NativeOcrLine> {
   if (stopping) return Promise.resolve(error('stopped'))
   if (supported === false) return Promise.resolve({ kind: 'unsupported' })
   const generation = requestGeneration
@@ -127,9 +142,7 @@ export function recognizeNativeOcr(png: Buffer, helperPath: string): Promise<Nat
     if (generation !== requestGeneration) return
     let frame: Buffer
     try {
-      const image = nativeImage.createFromBuffer(png)
-      const { width, height } = image.getSize()
-      frame = encodeNativeOcrFrame(image.toBitmap(), width, height)
+      frame = makeFrame()
     } catch { outcome = error('bitmap'); return }
     const ready = await ensureWorker(helperPath)
     if (generation !== requestGeneration) return

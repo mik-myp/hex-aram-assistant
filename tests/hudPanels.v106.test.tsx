@@ -47,7 +47,7 @@ beforeEach(() => vi.clearAllMocks())
 afterEach(() => { harnesses.splice(0).forEach(hooks => hooks.unmount()); vi.unstubAllGlobals() })
 
 describe('v1.0.6 HUD fountain panels', () => {
-  it('renders shoe plus five items, owned and next markers, gold states, and at most two searchable components', () => {
+  it('renders shoe plus five items, owned and next markers without gold or component hints', () => {
     const advice = baseAdvice()
     advice.dynamicBuildPlan = ['3031', '3089', '3157', '4645', '6653'].map((itemId, index) => ({ itemId,
       owned: index === 0, affordableNow: false, goldRemaining: 400, sourceTag: '常规核心', reason: `第${index + 1}件` }))
@@ -59,19 +59,18 @@ describe('v1.0.6 HUD fountain panels', () => {
     const tree = HudFountainItemStrip({ advice, items: seed.items }) as ReactNode
     expect(treeElements(tree).filter(node => node.type === 'img' && ['3006', '3031', '3089', '3157', '4645', '6653'].some(id => node.props.src === item(id).iconUrl))).toHaveLength(6)
     expect(treeText(tree)).toContain('✓')
-    expect(treeText(tree)).toContain('差400金')
-    expect(treeElements(tree).filter(node => node.type === 'img' && node.props.title)).toHaveLength(2)
+    expect(treeText(tree)).not.toMatch(/差\d+金|金币够|装备已齐/)
+    expect(treeElements(tree).filter(node => node.type === 'img' && node.props.title)).toHaveLength(0)
     const owned = findTreeElement(tree, node => node.type === 'span' && String(node.props.title).includes('第1件'))
     expect(owned.props.title).toContain(shopItemSearchLabel(item('3031').name))
     expect(owned.props.className).toContain('opacity-45')
     const next = findTreeElement(tree, node => node.type === 'span' && String(node.props.title).includes('第2件'))
-    expect(next.props.className).toContain('border-[#5CF2E5]')
-    expect(treeElements(tree).filter(node => node.type === 'img' && node.props.title).every(node => node.props.title?.includes('金；'))).toBe(true)
+    expect(next.props.className).toContain('border-white/20')
     expect(treeElements(tree).filter(node => node.type === 'button')).toHaveLength(0)
     advice.fountainShopping = { ...advice.fountainShopping, canCompleteNow: true, targetGoldRemaining: 0 }
-    expect(treeText(HudFountainItemStrip({ advice, items: seed.items }) as ReactNode)).toContain('金币够')
+    expect(treeText(HudFountainItemStrip({ advice, items: seed.items }) as ReactNode)).not.toMatch(/金币够|差\d+金/)
     advice.fountainShopping = undefined
-    expect(treeText(HudFountainItemStrip({ advice, items: seed.items }) as ReactNode)).toContain('当前路线装备已齐')
+    expect(treeText(HudFountainItemStrip({ advice, items: seed.items }) as ReactNode)).not.toContain('当前路线装备已齐')
   })
 
   it.each([

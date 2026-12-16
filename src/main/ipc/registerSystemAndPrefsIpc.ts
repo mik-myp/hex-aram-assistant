@@ -21,6 +21,7 @@ import {
 } from '../shortcuts/shortcutManager'
 import {
   broadcastCatalogUpdated,
+  broadcastGameState,
   cnStatsCollector,
   computeCacheStats,
   runtime,
@@ -31,6 +32,9 @@ import {
   updateService
 } from '../state/runtimeStore'
 import { setHudInteractiveRects, setHudRendererHover } from '../window/hudInteraction'
+import { internalLiveState } from '../game/internalLiveState'
+import { syncHudBoundsToLeagueWindow } from '../window/hudBoundsSync'
+import { hudMasksToClient } from '../window/hudWindowGeometry'
 import { openSafeExternalUrl, showMainWindow, toggleSpatialHud } from '../window/windowManager'
 
 async function saveRestoredPrefs(next: Partial<UserPreferences>): Promise<{ prefs: UserPreferences; message?: string }> {
@@ -201,10 +205,19 @@ export function registerSystemAndPrefsIpc(): void {
   ipcMain.handle('window:set-hud-interactive', (_, interactive: boolean) => {
     setHudRendererHover(Boolean(interactive))
   })
+  ipcMain.on('hud:set-drawer-open', (event, open: unknown) => {
+    if (event.sender !== runtime.hudWindow?.webContents || typeof open !== 'boolean' ||
+        runtime.hudShoppingDrawerOpen === open) return
+    runtime.hudShoppingDrawerOpen = open
+    if (open) runtime.gameState = { ...internalLiveState(), lastUpdatedAt: Date.now() }
+    syncHudBoundsToLeagueWindow()
+    broadcastGameState({ forceHud: open })
+  })
   ipcMain.on('window:set-hud-interactive-rects', (_, rects: WindowBoundsRect[]) => {
     setHudInteractiveRects(rects)
   })
-  ipcMain.on('window:set-hud-capture-mask-rects', (_, payload: unknown) => {
+  ipcMain.on('window:set-hud-capture-mask-rects', (event, payload: unknown) => {
+    if (event.sender !== runtime.hudWindow?.webContents) return
     if (!Array.isArray(payload)) return
     const masks: HudCaptureMaskRect[] = []
     for (const value of payload.slice(0, 32)) {
@@ -216,7 +229,10 @@ export function registerSystemAndPrefsIpc(): void {
           xRatio! + widthRatio! > 1.01 || yRatio! + heightRatio! > 1.01) continue
       masks.push({ xRatio: xRatio!, yRatio: yRatio!, widthRatio: widthRatio!, heightRatio: heightRatio! })
     }
-    runtime.hudCaptureMaskRects = masks
+    runtime.hudLocalCaptureMaskRects = masks
+    const client = runtime.lastTrackedDipBounds
+    runtime.hudCaptureMaskRects = client && runtime.hudWindow
+      ? hudMasksToClient(masks, runtime.hudWindow.getBounds(), client) : masks
   })
   ipcMain.handle('window:open-external', (_, url: string) => {
     openSafeExternalUrl(url)

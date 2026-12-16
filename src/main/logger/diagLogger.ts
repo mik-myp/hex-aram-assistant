@@ -7,12 +7,34 @@ import { sanitizeDiagnosticText } from '@shared/diagSanitizer'
 import { getPickPerceptionStats } from '../game/pickPerceptionStats'
 import { getOcrTelemetryStats } from '../ocr/ocrTelemetry'
 import packageJson from '../../../package.json'
+import { perfTelemetry, setPerfTelemetryWriter } from './perfTelemetry'
 
 const MAX_LOG_BYTES = 1024 * 1024 // 1 MB hard cap with automatic rotation
 const recentMemLines: string[] = []
 const MAX_MEM_LINES = 80
 
 let logWriteChain: Promise<void> = Promise.resolve()
+setPerfTelemetryWriter(snapshot => logDiag('PERF', sanitizeDiagnosticText(JSON.stringify(snapshot))))
+
+function refreshPerfDisplays(): void {
+  const displays = typeof screen?.getAllDisplays === 'function' ? screen.getAllDisplays() : []
+  perfTelemetry.updateEnvironment({ displays: displays.map(display => ({
+    width: display.bounds.width, height: display.bounds.height,
+    scalePercent: Math.round(display.scaleFactor * 100), displayFrequency: display.displayFrequency ?? 0
+  })) })
+}
+
+export function startPerfDisplayTracking(): () => void {
+  refreshPerfDisplays()
+  screen.on('display-added', refreshPerfDisplays)
+  screen.on('display-removed', refreshPerfDisplays)
+  screen.on('display-metrics-changed', refreshPerfDisplays)
+  return () => {
+    screen.removeListener('display-added', refreshPerfDisplays)
+    screen.removeListener('display-removed', refreshPerfDisplays)
+    screen.removeListener('display-metrics-changed', refreshPerfDisplays)
+  }
+}
 
 export function getLogDirPath(): string {
   if (typeof app?.getPath !== 'function') return process.cwd()
@@ -62,11 +84,14 @@ export interface DiagnosticExtra {
 }
 
 export async function buildDiagnosticSummary(extra: DiagnosticExtra): Promise<DiagnosticSummary> {
+  refreshPerfDisplays()
+  perfTelemetry.updateEnvironment({ exclusiveFullscreenSuspected: Boolean(extra.exclusiveFullscreenSuspected) })
+  const perf = perfTelemetry.snapshot()
   const displays =
     typeof screen?.getAllDisplays === 'function'
       ? screen.getAllDisplays().map(
           (d, idx) =>
-            `#${idx + 1}(${d.bounds.width}x${d.bounds.height}@${Math.round(d.scaleFactor * 100)}%)`
+            `#${idx + 1}(${d.bounds.width}x${d.bounds.height}@${Math.round(d.scaleFactor * 100)}%, ${d.displayFrequency ?? 0}Hz)`
         )
       : []
 
@@ -103,22 +128,24 @@ export async function buildDiagnosticSummary(extra: DiagnosticExtra): Promise<Di
     `OCR状态: ${extra.ocrEngineSummary}`,
     `WinRT后端: ${extra.winrtOcrBackend ?? 'none'}`,
     `数据集: ${extra.datasetSummary}`,
+    `性能诊断摘要: HUD=${perf.hudWindowMode} ${perf.hudBounds.width}x${perf.hudBounds.height} | 抓屏=${perf.gdiCaptureCount}(均值/P95=${perf.gdiAvgMs}/${perf.gdiP95Ms}ms) | OCR=${perf.winrtOcrCount}+${perf.tesseractOcrCount} | 广播发送/抑制=${perf.hudBroadcastSentCount}/${perf.hudBroadcastSuppressedCount} | 置顶=${perf.topmostRaiseCount} | 主进程延迟P95=${perf.eventLoopLagP95Ms}ms`,
     `本会话已选感知: 面板核验=${pickPerceptionStats.apiVerified} | 点击推断=${pickPerceptionStats.clickInferred} | 玩家确认=${pickPerceptionStats.userConfirmed} | 待确认兜底生成=${pickPerceptionStats.pendingFallbackShown} | 手动移除=${pickPerceptionStats.manualRemoved}`,
     `--- 最近运行日志 (最新 ${Math.min(30, tailLines.length)} 条) ---`,
     ...tailLines.slice(-30).map(line => sanitizeDiagnosticText(line))
   ]
 
   return {
+    perfTelemetry: perf,
     pickPerceptionStats,
     isWindows: process.platform === 'win32',
     isSelfElevated: extra.isSelfElevated,
     leagueElevatedMismatch: extra.leagueElevatedMismatch,
     exclusiveFullscreenSuspected: Boolean(extra.exclusiveFullscreenSuspected),
     connectionMode: extra.connectionMode,
-    trackedWindowSummary: extra.trackedWindowSummary,
-    ocrEngineSummary: extra.ocrEngineSummary,
+    trackedWindowSummary: sanitizeDiagnosticText(extra.trackedWindowSummary),
+    ocrEngineSummary: sanitizeDiagnosticText(extra.ocrEngineSummary),
     winrtOcrBackend: extra.winrtOcrBackend,
-    datasetSummary: extra.datasetSummary,
+    datasetSummary: sanitizeDiagnosticText(extra.datasetSummary),
     memoryRssMb: memMb,
     logDirPath: sanitizeDiagnosticText(getLogDirPath()),
     ocrTelemetry: getOcrTelemetryStats(),
@@ -142,21 +169,26 @@ export async function buildSanitizedDiagnosticBundle(extra: DiagnosticExtra): Pr
   const safePrefs = Object.fromEntries([
     'uiFontScale', 'overlayOpacity', 'hudScale', 'hudDensity', 'enableBenchBadges',
     'enableThreePickBadges', 'enableFountainStrip', 'ocrEngineMode', 'autoOcrOnMilestone',
-    'minimizeToTray', 'badgePosition', 'autoHideWhenUnfocused'
-  ].flatMap(key => key in prefs ? [[key, prefs[key as keyof UserPreferences]]] : []))
+    'minimizeToTray', 'badgePosition', 'autoHideWhenUnfocused', 'excludeHudFromCapture'
+  ].flatMap(key => {
+    const value = prefs[key as keyof UserPreferences]
+    return key in prefs ? [[key, typeof value === 'string' ? sanitizeDiagnosticText(value) : value]] : []
+  }))
   return {
     schemaVersion: 1,
-    version: typeof app?.getVersion === 'function' ? app.getVersion() : packageJson.version,
+    version: sanitizeDiagnosticText(typeof app?.getVersion === 'function' ? app.getVersion() : packageJson.version),
     distribution: process.env.PORTABLE_EXECUTABLE_FILE ? 'portable' : 'setup-or-development',
     environment: { isWindows: summary.isWindows, platform: process.platform, arch: process.arch,
       displays: typeof screen?.getAllDisplays === 'function' ? screen.getAllDisplays().map(display => ({
-        width: display.bounds.width, height: display.bounds.height, scalePercent: Math.round(display.scaleFactor * 100)
+        width: display.bounds.width, height: display.bounds.height, scalePercent: Math.round(display.scaleFactor * 100),
+        displayFrequency: display.displayFrequency ?? 0
       })) : [], memoryRssMb: summary.memoryRssMb },
     runtime: { isSelfElevated: summary.isSelfElevated, leagueElevatedMismatch: summary.leagueElevatedMismatch,
       exclusiveFullscreenSuspected: summary.exclusiveFullscreenSuspected, connectionMode: summary.connectionMode,
       trackedWindowSummary: sanitizeDiagnosticText(summary.trackedWindowSummary), ocrEngineSummary: sanitizeDiagnosticText(summary.ocrEngineSummary),
       datasetSummary: sanitizeDiagnosticText(summary.datasetSummary) },
     ocrTelemetry: summary.ocrTelemetry,
+    perfTelemetry: summary.perfTelemetry,
     preferences: safePrefs,
     logDirectory: summary.logDirPath,
     recentLogs: lines.slice(-80).map(line => sanitizeDiagnosticText(line))

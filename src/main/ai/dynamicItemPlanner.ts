@@ -12,7 +12,7 @@ import { scoreDynamicItemPool } from './dynamicItemScorer'
 import { computeEffectiveItemCost, planFountainSubItems } from './subItemPlanner'
 import { computeFountainRationale } from './fountainRationale'
 const BOOT_IDS = new Set(['3020', '3111', '3047', '3158', '3006', '3009', '3008'])
-export function planDynamicItems(bundle: SeedBundle, state: GameLiveState, guide: HeroDetailGuide | null, ctx: GlobalMatchContext) {
+export function planDynamicItems(bundle: SeedBundle, state: GameLiveState, guide: HeroDetailGuide | null, ctx: GlobalMatchContext, includeFountainShopping = true) {
   const { myHero, threatRadar, route } = ctx
   const shopping = shoppingAvailability(state)
   const activeArchetype = guide?.archetypes.find(a => a.id === state.selectedArchetypeId) ?? null
@@ -272,7 +272,7 @@ export function planDynamicItems(bundle: SeedBundle, state: GameLiveState, guide
   const hasAntiHeal = ['3033', '3165', '3075', '6609', '3123', '3916', '3076']
     .some(id => state.currentItemIds.includes(id))
   const antiHealTransition = ctx.threatRadar.enemyHealThreat >= 3 && !ctx.team.allyAntiHealNames.length &&
-    !hasAntiHeal && gold >= 800 && gold <= 1500
+    includeFountainShopping && !hasAntiHeal && gold >= 800 && gold <= 1500
     ? ({
         AP: '3916',
         SUPPORT: '3916',
@@ -282,7 +282,7 @@ export function planDynamicItems(bundle: SeedBundle, state: GameLiveState, guide
         TANK: '3076'
       } as const)[route.style]
     : undefined
-  const fountainShopping = shoppingTarget
+  const fountainShopping = includeFountainShopping && shoppingTarget
     ? planFountainSubItems(bundle, shoppingTarget.itemId, state.currentItemIds, gold, antiHealTransition)
     : undefined
   const fountainRationale = computeFountainRationale(bundle, state, ctx, dynamicBuildPlan, scored,
