@@ -19,7 +19,44 @@ export function getMissingMirrorSecrets(env) {
 }
 
 export function normalizePrivateKey(key) {
-  return key.endsWith('\n') ? key : key + '\n'
+  const normalized = key.replace(/\r\n/g, '\n')
+  return normalized.endsWith('\n') ? normalized : normalized + '\n'
+}
+
+export function validateDeployTargetEnv({ host, user, deployPath, runId, prefix = 'MIRROR', requireNormalizedPath = false }) {
+  const cleanHost = typeof host === 'string' ? host.trim() : ''
+  const cleanUser = typeof user === 'string' ? user.trim() : ''
+  const cleanPath = typeof deployPath === 'string' ? deployPath.trim() : ''
+  const cleanRunId = typeof runId === 'string' ? runId.trim() : ''
+
+  if (!safeHost(cleanHost)) {
+    const hint = cleanHost.includes('://') ? 'must not include URL scheme'
+      : cleanHost.includes('@') ? 'must not include user@ prefix'
+        : cleanHost.includes(':') ? 'must not include port'
+          : /\s/.test(cleanHost) ? 'must not contain whitespace'
+            : 'must be a bare hostname or IPv4'
+    throw new Error(`Invalid ${prefix}_SSH_HOST (${hint})`)
+  }
+  if (!safeUser(cleanUser)) {
+    const hint = /\s/.test(cleanUser) ? 'must not contain whitespace'
+      : 'must be a valid POSIX username'
+    throw new Error(`Invalid ${prefix}_SSH_USER (${hint})`)
+  }
+  const normalizedValid = /^\/(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+$/.test(cleanPath) &&
+    path.posix.normalize(cleanPath) === cleanPath && cleanPath !== '/' &&
+    !cleanPath.split('/').some(part => part === '.' || part === '..')
+  if (!(requireNormalizedPath ? normalizedValid : safeDeployPath(cleanPath))) {
+    const hint = !cleanPath.startsWith('/') ? 'must start with /'
+      : cleanPath.endsWith('/') && cleanPath.length > 1 ? 'must not end with /'
+        : /\s/.test(cleanPath) ? 'must not contain whitespace'
+          : cleanPath.includes('\\') ? 'must use POSIX / separators'
+            : 'must be a normalized absolute POSIX path'
+    throw new Error(`Invalid ${prefix}_DEPLOY_PATH (${hint})`)
+  }
+  if (!/^\d+$/.test(cleanRunId)) {
+    throw new Error('Invalid GITHUB_RUN_ID (must be digits)')
+  }
+  return { host: cleanHost, user: cleanUser, deployPath: cleanPath, runId: cleanRunId }
 }
 
 export function resolveMirrorSshTools({ platform = process.platform, env = process.env,
@@ -113,13 +150,14 @@ async function main() {
   const sshTools = resolveMirrorSshTools()
   const remoteCommand = (args, command) => run(sshTools.ssh, [...args, command])
 
-  const host = process.env.MIRROR_SSH_HOST
-  const user = process.env.MIRROR_SSH_USER
-  const deployPath = process.env.MIRROR_DEPLOY_PATH
-  const runId = process.env.GITHUB_RUN_ID
-  if (!safeHost(host) || !safeUser(user) || !safeDeployPath(deployPath) || !/^\d+$/.test(runId ?? '')) {
-    throw new Error('Invalid mirror host, user, deploy path, or workflow run ID')
-  }
+  const { host, user, deployPath, runId } = validateDeployTargetEnv({
+    host: process.env.MIRROR_SSH_HOST,
+    user: process.env.MIRROR_SSH_USER,
+    deployPath: process.env.MIRROR_DEPLOY_PATH,
+    runId: process.env.GITHUB_RUN_ID,
+    prefix: 'MIRROR',
+    requireNormalizedPath: false
+  })
   const manifest = JSON.parse(await fs.readFile(path.join('release', 'latest.json'), 'utf8'))
   const tag = process.env.GITHUB_REF_NAME
   const plannedAssets = buildReleaseAssetPlan(manifest, tag)
@@ -219,7 +257,10 @@ async function main() {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+const entryArg = process.argv[1]
+if (entryArg && (process.platform === 'win32'
+  ? path.resolve(entryArg).toLowerCase() === fileURLToPath(import.meta.url).toLowerCase()
+  : path.resolve(entryArg) === fileURLToPath(import.meta.url))) {
   main().catch(error => {
     console.error(error.message)
     process.exitCode = 1

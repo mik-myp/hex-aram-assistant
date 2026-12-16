@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { verifyReleaseVersion } from '../scripts/verify-release-version.mjs'
 import { buildReleaseBody } from '../scripts/extract-changelog.mjs'
 import { assertMirrorArtifactMatches, buildReleaseAssetPlan, buildRemoteCleanupCommand,
-  getMissingMirrorSecrets, normalizePrivateKey } from '../scripts/sync-release-mirror.mjs'
+  getMissingMirrorSecrets, normalizePrivateKey, validateDeployTargetEnv } from '../scripts/sync-release-mirror.mjs'
 import * as mirrorTools from '../scripts/sync-release-mirror.mjs'
 import { assertDistinctDeployPaths, buildSiteDeployCommand, buildSiteStageCommand, buildSiteStagePath,
   buildSiteTemporaryPaths, buildSiteTarArgs, buildSiteScpInvocation, isSiteMainModule,
@@ -157,6 +157,24 @@ describe('release workflow safety contracts', () => {
       .toThrow(/manifest entry/i)
     expect(normalizePrivateKey('private-key')).toBe('private-key\n')
     expect(normalizePrivateKey('private-key\n')).toBe('private-key\n')
+    expect(normalizePrivateKey('line1\r\nline2')).toBe('line1\nline2\n')
+    expect(validateDeployTargetEnv({
+      host: '  198.51.100.10 \n', user: ' deploy ', deployPath: ' /srv/hexbuddy/site ', runId: ' 42 ',
+      prefix: 'SITE', requireNormalizedPath: true
+    })).toEqual({ host: '198.51.100.10', user: 'deploy', deployPath: '/srv/hexbuddy/site', runId: '42' })
+    expect(() => validateDeployTargetEnv({
+      host: '198.51.100.10:22', user: 'deploy', deployPath: '/srv/hexbuddy/site', runId: '42', prefix: 'SITE'
+    })).toThrow('Invalid SITE_SSH_HOST (must not include port)')
+    expect(() => validateDeployTargetEnv({
+      host: 'https://hex.000328.xyz', user: 'deploy', deployPath: '/srv/hexbuddy/site', runId: '42', prefix: 'MIRROR'
+    })).toThrow('Invalid MIRROR_SSH_HOST (must not include URL scheme)')
+    expect(() => validateDeployTargetEnv({
+      host: 'hex.000328.xyz', user: 'deploy', deployPath: '/srv/hexbuddy/site/', runId: '42',
+      prefix: 'SITE', requireNormalizedPath: true
+    })).toThrow('Invalid SITE_DEPLOY_PATH (must not end with /)')
+    expect(() => validateDeployTargetEnv({
+      host: 'hex.000328.xyz', user: 'bad user', deployPath: '/srv/hexbuddy/downloads', runId: '42', prefix: 'MIRROR'
+    })).toThrow('Invalid MIRROR_SSH_USER (must not contain whitespace)')
     expect(buildRemoteCleanupCommand('/srv/hexbuddy/.tmp.42')).toBe("rm -rf -- '/srv/hexbuddy/.tmp.42'")
     expect(() => buildRemoteCleanupCommand('/srv/hexbuddy/\nrm -rf /')).toThrow(/staging path/i)
   })

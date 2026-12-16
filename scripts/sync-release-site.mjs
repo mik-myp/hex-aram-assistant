@@ -4,13 +4,11 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { normalizePrivateKey, remoteQuote, resolveMirrorSshTools } from './sync-release-mirror.mjs'
+import { normalizePrivateKey, remoteQuote, resolveMirrorSshTools, validateDeployTargetEnv } from './sync-release-mirror.mjs'
 
 const SITE_SECRETS = ['SITE_SSH_HOST', 'SITE_SSH_USER', 'SITE_SSH_KEY', 'SITE_SSH_KNOWN_HOSTS',
   'SITE_DEPLOY_PATH', 'MIRROR_DEPLOY_PATH']
 const SITE_FILES = ['index.html', 'styles.css', 'app.js', 'screenshots']
-const safeHost = value => /^[A-Za-z0-9.-]+$/.test(value)
-const safeUser = value => /^[A-Za-z_][A-Za-z0-9_-]*$/.test(value)
 const safeRemotePath = value => typeof value === 'string' && /^\/(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+$/.test(value) &&
   path.posix.normalize(value) === value && value !== '/' && !value.split('/').some(part => part === '.' || part === '..')
 
@@ -130,11 +128,21 @@ async function main() {
     console.log(message)
     return
   }
-  const { SITE_SSH_HOST: host, SITE_SSH_USER: user, SITE_SSH_KEY: privateKey,
-    SITE_SSH_KNOWN_HOSTS: knownHosts, SITE_DEPLOY_PATH: sitePath, MIRROR_DEPLOY_PATH: downloadPath,
-    GITHUB_RUN_ID: runId } = process.env
-  if (!safeHost(host) || !safeUser(user) || !safeRemotePath(sitePath) || !/^\d+$/.test(runId ?? '')) {
-    throw new Error('Invalid website host, user, deploy path, or workflow run ID')
+  const { SITE_SSH_KEY: privateKey, SITE_SSH_KNOWN_HOSTS: knownHosts } = process.env
+  const { host, user, deployPath: sitePath, runId } = validateDeployTargetEnv({
+    host: process.env.SITE_SSH_HOST,
+    user: process.env.SITE_SSH_USER,
+    deployPath: process.env.SITE_DEPLOY_PATH,
+    runId: process.env.GITHUB_RUN_ID,
+    prefix: 'SITE',
+    requireNormalizedPath: true
+  })
+  const downloadPath = typeof process.env.MIRROR_DEPLOY_PATH === 'string' ? process.env.MIRROR_DEPLOY_PATH.trim() : ''
+  if (!safeRemotePath(downloadPath)) {
+    const hint = !downloadPath.startsWith('/') ? 'must start with /'
+      : downloadPath.endsWith('/') && downloadPath.length > 1 ? 'must not end with /'
+        : 'must be a normalized absolute POSIX path'
+    throw new Error(`Invalid MIRROR_DEPLOY_PATH (${hint})`)
   }
   assertDistinctDeployPaths(downloadPath, sitePath)
   const tools = resolveMirrorSshTools()
