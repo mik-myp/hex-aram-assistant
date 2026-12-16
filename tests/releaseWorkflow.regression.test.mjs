@@ -9,7 +9,7 @@ import { assertMirrorArtifactMatches, buildReleaseAssetPlan, buildRemoteCleanupC
 import * as mirrorTools from '../scripts/sync-release-mirror.mjs'
 import { assertDistinctDeployPaths, buildSiteDeployCommand, buildSiteStageCommand, buildSiteStagePath,
   buildSiteTemporaryPaths, buildSiteTarArgs, buildSiteScpInvocation, isSiteMainModule,
-  getMissingSiteSecrets } from '../scripts/sync-release-site.mjs'
+  getMissingSiteSecrets, normalizeOnlineWebsiteHtml } from '../scripts/sync-release-site.mjs'
 
 const require = createRequire(import.meta.url)
 const builderRequire = createRequire(require.resolve('electron-builder/package.json'))
@@ -129,6 +129,8 @@ describe('release workflow safety contracts', () => {
     expect(steps[artifact].with.path).toContain('release/latest.json')
     expect(mirror).toBeGreaterThan(publish)
     expect(steps[mirror].shell).toBe('bash')
+    expect(steps[mirror].env.MSYS2_ENV_CONV_EXCL).toContain('MIRROR_DEPLOY_PATH')
+    expect(steps[mirror].env.MSYS_NO_PATHCONV).toBe('1')
     const mirrorScript = readFileSync(new URL('../scripts/sync-release-mirror.mjs', import.meta.url), 'utf8')
       .replace(/\r?\n/g, lineEnding)
     expect(mirrorScript).toContain('StrictHostKeyChecking=yes')
@@ -183,6 +185,9 @@ describe('release workflow safety contracts', () => {
     expect(deploy.run).toBe('node scripts/sync-release-site.mjs')
     expect(deploy.env.SITE_DEPLOY_PATH).toContain('SITE_DEPLOY_PATH')
     expect(deploy.env.SITE_SSH_KEY).toContain('SITE_SSH_KEY')
+    expect(deploy.env.MSYS2_ENV_CONV_EXCL).toContain('SITE_DEPLOY_PATH')
+    expect(deploy.env.MSYS2_ENV_CONV_EXCL).toContain('MIRROR_DEPLOY_PATH')
+    expect(deploy.env.MSYS_NO_PATHCONV).toBe('1')
     expect(deploy.if).toBe("always() && steps.publish_release.outcome == 'success'")
     expect(steps.indexOf(deploy)).toBeGreaterThan(steps.findIndex(step => step.uses?.startsWith('softprops/action-gh-release@')))
     expect(steps.find(step => step.name === 'Publish GitHub stable release').id).toBe('publish_release')
@@ -235,6 +240,19 @@ describe('release workflow safety contracts', () => {
       .toContain('SITE_SSH_KEY')
     expect(manualSiteDeploy.env.MIRROR_DEPLOY_PATH)
       .toContain('MIRROR_DEPLOY_PATH')
+    const baseHtml = '<!doctype html><html><body><h1>HexBuddy</h1></body></html>'
+    const cfInjectedHtml = baseHtml.replace('</body>',
+      '<script>(function(){window.__CF$cv$params={r:\'abc123\'};var u=\'/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=abc123\';})();</script></body>')
+    expect(normalizeOnlineWebsiteHtml(cfInjectedHtml)).toBe(baseHtml)
+    const tamperedHtml = baseHtml.replace('</body>', '<script>alert(1)</script></body>')
+    expect(normalizeOnlineWebsiteHtml(tamperedHtml)).toBe(tamperedHtml)
+    const manualMirror = load(readFileSync(new URL('../.github/workflows/sync-mirror.yml', import.meta.url), 'utf8'))
+    expect(manualMirror.jobs.sync.if).toContain("refs/heads/main")
+    expect(manualMirror.jobs.sync.steps.find(step => step.name === 'Checkout main').with.ref).toBe('main')
+    const manualMirrorSync = manualMirror.jobs.sync.steps.find(step => step.name === 'Sync verified release to download mirror')
+    expect(manualMirrorSync.run).toBe('node scripts/sync-release-mirror.mjs')
+    expect(manualMirrorSync.env.RELEASE_TAG).toContain('inputs.tag')
+    expect(manualMirrorSync.env.MIRROR_SSH_KEY).toContain('MIRROR_SSH_KEY')
   })
   it('keeps the CN stats deploy workflow scoped and preserves the signing policy contract', () => {
     const deploy = load(readFileSync(new URL('../.github/workflows/deploy-cn-stats.yml', import.meta.url), 'utf8'))

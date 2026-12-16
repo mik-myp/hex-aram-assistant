@@ -159,7 +159,7 @@ async function main() {
     requireNormalizedPath: false
   })
   const manifest = JSON.parse(await fs.readFile(path.join('release', 'latest.json'), 'utf8'))
-  const tag = process.env.GITHUB_REF_NAME
+  const tag = (process.env.RELEASE_TAG || process.env.GITHUB_REF_NAME || '').trim()
   const plannedAssets = buildReleaseAssetPlan(manifest, tag)
   const assets = []
   for (const planned of plannedAssets) {

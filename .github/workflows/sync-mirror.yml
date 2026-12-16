@@ -1,0 +1,66 @@
+name: Sync release to download mirror
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag to sync (e.g. v1.0.7)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-mirror-release
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Sync release to mirror
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+
+      - name: Setup Node.js 24 LTS
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - name: Download published release assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "Invalid release tag: $RELEASE_TAG" >&2
+            exit 1
+          fi
+          VERSION="${RELEASE_TAG#v}"
+          rm -rf release
+          mkdir -p release
+          gh release download "$RELEASE_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --dir release \
+            --clobber \
+            --pattern "HexBuddy-Setup-${VERSION}.exe" \
+            --pattern "HexBuddy-Portable-${VERSION}.exe" \
+            --pattern "latest.json"
+
+      - name: Sync verified release to download mirror
+        shell: bash
+        run: node scripts/sync-release-mirror.mjs
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          MIRROR_SSH_HOST: ${{ secrets.MIRROR_SSH_HOST }}
+          MIRROR_SSH_USER: ${{ secrets.MIRROR_SSH_USER }}
+          MIRROR_SSH_KEY: ${{ secrets.MIRROR_SSH_KEY }}
+          MIRROR_SSH_KNOWN_HOSTS: ${{ secrets.MIRROR_SSH_KNOWN_HOSTS }}
+          MIRROR_DEPLOY_PATH: ${{ secrets.MIRROR_DEPLOY_PATH }}

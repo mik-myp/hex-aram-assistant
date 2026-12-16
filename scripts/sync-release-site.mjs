@@ -9,8 +9,13 @@ import { normalizePrivateKey, remoteQuote, resolveMirrorSshTools, validateDeploy
 const SITE_SECRETS = ['SITE_SSH_HOST', 'SITE_SSH_USER', 'SITE_SSH_KEY', 'SITE_SSH_KNOWN_HOSTS',
   'SITE_DEPLOY_PATH', 'MIRROR_DEPLOY_PATH']
 const SITE_FILES = ['index.html', 'styles.css', 'app.js', 'screenshots']
+const CLOUDFLARE_CHALLENGE_SCRIPT = /<script\b[^>]*>(?:(?!<\/script>)[\s\S])*?(?:window\.__CF\$cv\$params=|\/cdn-cgi\/challenge-platform\/)(?:(?!<\/script>)[\s\S])*?<\/script>/gi
 const safeRemotePath = value => typeof value === 'string' && /^\/(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+$/.test(value) &&
   path.posix.normalize(value) === value && value !== '/' && !value.split('/').some(part => part === '.' || part === '..')
+
+export function normalizeOnlineWebsiteHtml(html) {
+  return html.replace(CLOUDFLARE_CHALLENGE_SCRIPT, '')
+}
 
 export function getMissingSiteSecrets(env) {
   return SITE_SECRETS.filter(name => !env[name])
@@ -173,11 +178,22 @@ async function main() {
       const localPath = path.join('site', file)
       const stat = await fs.lstat(localPath)
       if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('Website asset must be a regular file: ' + file)
-      const expectedHash = createHash('sha256').update(await fs.readFile(localPath)).digest('hex')
+      const expectedBuffer = await fs.readFile(localPath)
+      const expectedHash = createHash('sha256').update(expectedBuffer).digest('hex')
+      if (file === 'index.html') {
+        const originHash = run(tools.ssh, [...sshArgs, destination,
+          'sha256sum -- ' + remoteQuote(path.posix.join(sitePath, file)) + " | awk '{print $1}'"])
+        if (originHash !== expectedHash) throw new Error('Origin website asset does not match release: ' + file)
+      }
       const url = 'https://hex.000328.xyz/' + file.split('/').map(encodeURIComponent).join('/')
       run('curl', ['--fail', '--silent', '--show-error', '--max-time', '20', url, '--output', htmlPath])
-      const actualHash = createHash('sha256').update(await fs.readFile(htmlPath)).digest('hex')
-      if (actualHash !== expectedHash) throw new Error('Online website asset does not match release: ' + file)
+      const onlineBuffer = await fs.readFile(htmlPath)
+      const actualHash = createHash('sha256').update(onlineBuffer).digest('hex')
+      if (actualHash !== expectedHash) {
+        const normalizedMatch = file === 'index.html' &&
+          createHash('sha256').update(normalizeOnlineWebsiteHtml(onlineBuffer.toString('utf8')), 'utf8').digest('hex') === expectedHash
+        if (!normalizedMatch) throw new Error('Online website asset does not match release: ' + file)
+      }
     }
     console.log('Website static assets deployed and verified')
     if (process.env.GITHUB_STEP_SUMMARY) {

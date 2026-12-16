@@ -121,6 +121,8 @@ jobs:
         shell: bash
         run: node scripts/sync-release-mirror.mjs
         env:
+          MSYS2_ENV_CONV_EXCL: MIRROR_DEPLOY_PATH
+          MSYS_NO_PATHCONV: '1'
           MIRROR_SSH_HOST: ${{ secrets.MIRROR_SSH_HOST }}
           MIRROR_SSH_USER: ${{ secrets.MIRROR_SSH_USER }}
           MIRROR_SSH_KEY: ${{ secrets.MIRROR_SSH_KEY }}
@@ -132,6 +134,8 @@ jobs:
         shell: bash
         run: node scripts/sync-release-site.mjs
         env:
+          MSYS2_ENV_CONV_EXCL: MIRROR_DEPLOY_PATH;SITE_DEPLOY_PATH
+          MSYS_NO_PATHCONV: '1'
           SITE_SSH_HOST: ${{ secrets.SITE_SSH_HOST }}
           SITE_SSH_USER: ${{ secrets.SITE_SSH_USER }}
           SITE_SSH_KEY: ${{ secrets.SITE_SSH_KEY }}
