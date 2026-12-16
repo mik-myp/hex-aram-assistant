@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path'
 import { app, BrowserWindow, clipboard, globalShortcut, nativeImage, screen, session } from 'electron'
 import { registerIpcHandlers } from '../../src/main/ipc/registerIpcHandlers'
 import { broadcastGameState, runtime, syncService } from '../../src/main/state/runtimeStore'
+import { CURRENT_CONFIG_SCHEMA_VERSION } from '../../src/shared/configSchema'
 import { unknownGameMode } from '../../src/shared/gameMode'
 import { createSimulatorScene } from '../../src/main/game/mockSimulator'
 import { getWin32, loadKoffiSafe } from '../../src/main/game/win32Native'
@@ -132,7 +133,7 @@ async function run(): Promise<void> {
     await evaluate(main, `document.querySelector(${JSON.stringify(selector)}).click()`)
     await waitFor(main, `document.querySelector(${JSON.stringify(selector)}).getAttribute('aria-checked') === 'false'`)
     assert.equal(runtime.currentPrefs.enableCnStatsContribution, false)
-    assert.equal(runtime.currentPrefs.schemaVersion, 4)
+    assert.equal(runtime.currentPrefs.schemaVersion, CURRENT_CONFIG_SCHEMA_VERSION)
     await waitFor(main, switchIdle)
     await evaluate(main, `document.querySelector(${JSON.stringify(selector)}).click()`)
     await waitFor(main, `document.querySelector(${JSON.stringify(selector)}).getAttribute('aria-checked') === 'true'`)
