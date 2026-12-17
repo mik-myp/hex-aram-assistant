@@ -74,8 +74,8 @@ jobs:
             if [[ -z "${!name:-}" ]]; then missing+=("$name"); fi
           done
           if ((${#missing[@]})); then
-            printf 'CN stats deployment skipped; missing secrets: %s.\n' "${missing[*]}" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
+            printf 'CN stats deployment failed; missing required repository secrets: %s.\n' "${missing[*]}" | tee -a "$GITHUB_STEP_SUMMARY" >&2
+            exit 1
           fi
           [[ "$CN_STATS_DEPLOY_MODE" == docker || "$CN_STATS_DEPLOY_MODE" == systemd ]]
           [[ "$CN_STATS_SSH_HOST" =~ ^[A-Za-z0-9.-]+$ ]]
