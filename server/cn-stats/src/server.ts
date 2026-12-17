@@ -26,20 +26,18 @@ function json(res: ServerResponse, status: number, payload: object): void {
   res.end(JSON.stringify(payload))
 }
 async function body(req: IncomingMessage, limit = LIMIT): Promise<unknown> {
-  if (Number(req.headers['content-length'] ?? 0) > limit) throw new HttpError(413)
   const raw = await new Promise<Buffer>((resolveBody, reject) => {
-    let bytes = 0
-    let rejected = false
+    let bytes = 0, oversized = Number(req.headers['content-length'] ?? 0) > limit
     const chunks: Buffer[] = []
     req.on('data', (chunk: Buffer) => {
-      if (rejected) return
+      if (oversized) return
       bytes += chunk.length
-      if (bytes > limit) { rejected = true; chunks.length = 0; reject(new HttpError(413)); return }
+      if (bytes > limit) { oversized = true; chunks.length = 0; return }
       chunks.push(chunk)
     })
-    req.on('end', () => resolveBody(Buffer.concat(chunks)))
-    req.on('error', () => reject(new HttpError(400)))
-    req.on('aborted', () => reject(new HttpError(400)))
+    req.on('end', () => oversized ? reject(new HttpError(413)) : resolveBody(Buffer.concat(chunks)))
+    req.on('error', () => reject(new HttpError(oversized ? 413 : 400)))
+    req.on('aborted', () => reject(new HttpError(oversized ? 413 : 400)))
   })
   try { return JSON.parse(raw.toString('utf-8')) as unknown } catch { throw new HttpError(400) }
 }
@@ -52,7 +50,7 @@ export function createCnStatsServer(config: Config, dependencies: { githubFetch?
       if (res.headersSent || res.destroyed) return
       const code = error instanceof HttpError || error instanceof IssueReportError ? error.status : 500
       if (error instanceof IssueReportError) res.setHeader('Retry-After', String(error.retryAfter))
-      if (code === 413) { res.setHeader('Connection', 'close'); res.on('finish', () => req.destroy()) }
+      if (code === 413) res.setHeader('Connection', 'close')
       json(res, code, { ok: false, error: code === 500 ? 'Service unavailable' : 'Request rejected' })
     })
   })
