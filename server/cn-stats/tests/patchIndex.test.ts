@@ -72,3 +72,78 @@ it('keeps 136 old / 4 new matches stable across all public contracts, then switc
     assert.equal((await (await get('stats/16.23/cn-overlay.json')).json()).matchesCount, 136)
   } finally { await service.close(); await rm(directory, { recursive: true, force: true }) }
 })
+
+it('preserves the only 100-match patch across four patches until three newer patches qualify', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'cn-threshold-'))
+  const service = createCnStatsServer({ ...loadConfig({ MIN_LATEST_MATCHES: '100' }),
+    dbPath: join(directory, 'matches.db'), outDir: join(directory, 'stats') })
+  try {
+    await new Promise<void>(resolve => service.server.listen(0, '127.0.0.1', resolve))
+    const address = service.server.address(); assert(address && typeof address !== 'string')
+    const origin = `http://127.0.0.1:${address.port}`
+    const get = (name: string) => fetch(`${origin}/api/v1/${name}`,
+      { headers: { 'Accept-Encoding': 'identity' }, signal: AbortSignal.timeout(5000) })
+    for (const [patch, count] of [['16.21', 100], ['16.22', 30], ['16.23', 30], ['16.24', 30]] as const) {
+      for (let index = 0; index < count; index++) assert.equal(ingest(service.db, fixture(index, patch), randomUUID()), 'inserted')
+    }
+    await service.runAggregation()
+    assert.equal(service.db.prepare('SELECT count(*) n FROM matches WHERE patch=?').get('16.21')?.n, 100)
+    assert.equal(service.db.prepare('SELECT count(*) n FROM matches').get()?.n, 190)
+    const health = await (await get('health')).json()
+    assert.equal(health.activePatch, '16.21')
+    assert.equal(health.matchesCount, 100)
+    assert.deepEqual(health.patches.map((row: { patch: string }) => row.patch), ['16.24', '16.23', '16.21'])
+    const exportedIndex = await (await get('stats/index.json')).json()
+    assert.equal(exportedIndex.activePatch, '16.21')
+    assert.deepEqual(exportedIndex.patches.map((row: { patch: string }) => row.patch), ['16.24', '16.23', '16.21'])
+    for (const name of ['latest.json', 'summary.json', '16.21/cn-overlay.json', '16.21/summary.json']) {
+      const response = await get(`stats/${name}`)
+      assert.equal(response.status, 200)
+      const payload = await response.json()
+      assert.equal(payload.patch, '16.21')
+      assert.equal(payload.matchesCount, 100)
+    }
+    for (const patch of ['16.22', '16.23', '16.24']) {
+      for (let index = 30; index < 100; index++) assert.equal(ingest(service.db, fixture(index, patch), randomUUID()), 'inserted')
+    }
+    await service.runAggregation()
+    assert.equal(service.db.prepare('SELECT count(*) n FROM matches WHERE patch=?').get('16.21')?.n, 0)
+    assert.equal(service.db.prepare('SELECT count(*) n FROM matches').get()?.n, 300)
+    assert.equal((await (await get('health')).json()).activePatch, '16.24')
+    assert.equal((await (await get('stats/index.json')).json()).activePatch, '16.24')
+    for (const name of ['latest.json', 'summary.json']) {
+      const payload = await (await get(`stats/${name}`)).json()
+      assert.equal(payload.patch, '16.24')
+      assert.equal(payload.matchesCount, 100)
+    }
+    assert.equal((await get('stats/16.21/cn-overlay.json')).status, 404)
+  } finally { await service.close(); await rm(directory, { recursive: true, force: true }) }
+})
+
+it('uses configured thresholds below 30 for publication, health and pruning', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'cn-low-threshold-'))
+  const service = createCnStatsServer({ ...loadConfig({ MIN_LATEST_MATCHES: '10' }),
+    dbPath: join(directory, 'matches.db'), outDir: join(directory, 'stats') })
+  try {
+    await new Promise<void>(resolve => service.server.listen(0, '127.0.0.1', resolve))
+    const address = service.server.address(); assert(address && typeof address !== 'string')
+    const origin = `http://127.0.0.1:${address.port}`
+    const get = (name: string) => fetch(`${origin}/api/v1/${name}`,
+      { headers: { 'Accept-Encoding': 'identity' }, signal: AbortSignal.timeout(5000) })
+    for (const [patch, count] of [['16.21', 30], ['16.22', 9], ['16.23', 9], ['16.24', 9]] as const) {
+      for (let index = 0; index < count; index++) assert.equal(ingest(service.db, fixture(index, patch), randomUUID()), 'inserted')
+    }
+    await service.runAggregation()
+    assert.equal(service.db.prepare('SELECT count(*) n FROM matches WHERE patch=?').get('16.21')?.n, 30)
+    assert.equal((await (await get('health')).json()).activePatch, '16.21')
+    assert.equal((await (await get('stats/index.json')).json()).activePatch, '16.21')
+    for (const patch of ['16.22', '16.23', '16.24']) {
+      assert.equal(ingest(service.db, fixture(9, patch), randomUUID()), 'inserted')
+    }
+    await service.runAggregation()
+    assert.equal(service.db.prepare('SELECT count(*) n FROM matches WHERE patch=?').get('16.21')?.n, 0)
+    assert.equal(service.db.prepare('SELECT count(*) n FROM matches').get()?.n, 30)
+    assert.equal((await (await get('health')).json()).activePatch, '16.24')
+    assert.equal((await (await get('stats/index.json')).json()).activePatch, '16.24')
+  } finally { await service.close(); await rm(directory, { recursive: true, force: true }) }
+})

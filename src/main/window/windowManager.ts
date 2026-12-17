@@ -193,7 +193,8 @@ export function toggleSpatialHud(forceShow?: boolean, userInitiated = false): bo
   clearHudIdleDestroyTimer()
   const isDisconnectedIdle =
     runtime.gameState.connectionMode === 'disconnected' && !runtime.simulatorActive
-  const combatAutoHideEnabled = runtime.latestLive?.inGame === true &&
+  const combatAutoHideEnabled = runtime.gameState.connectionMode === 'live-in-game' &&
+    runtime.latestLive?.inGame === true &&
     runtime.currentPrefs.autoHideDuringCombat !== false
   const forcedCombatReveal = combatAutoHideEnabled && (runtime.latestLive?.isDead === true ||
     runtime.gameState.isDead === true ||
@@ -206,20 +207,36 @@ export function toggleSpatialHud(forceShow?: boolean, userInitiated = false): bo
       return false
     }
   }
-  if (userInitiated && combatAutoHideEnabled && forceShow === undefined &&
-      (!runtime.hudWindow || runtime.hudWindow.isDestroyed() || !runtime.hudWindow.isVisible())) {
+  if (userInitiated && combatAutoHideEnabled && !forcedCombatReveal && forceShow !== true) {
+    const currentHud = runtime.hudWindow
+    if (runtime.manualCombatPeekActive && (!currentHud || currentHud.isDestroyed() || !currentHud.isVisible())) {
+      hudDesiredVisible = false
+      runtime.manualCombatPeekActive = false
+      runtime.hudShoppingDrawerOpen = false
+      return false
+    }
+    if (forceShow === undefined && (!currentHud || currentHud.isDestroyed() || !currentHud.isVisible())) {
+      runtime.manuallyHiddenHud = false
+      runtime.manualCombatPeekActive = true
+      forceShow = true
+    }
+  }
+  if (userInitiated && combatAutoHideEnabled && forcedCombatReveal &&
+      runtime.manualCombatPeekActive && forceShow !== true) {
+    runtime.manualCombatPeekActive = false
     runtime.manuallyHiddenHud = false
-    runtime.manualCombatPeekActive = true
-    forceShow = true
+    return true
   }
   if (combatAutoHideEnabled && runtime.manualCombatPeekActive && !forcedCombatReveal &&
-      runtime.hudWindow && !runtime.hudWindow.isDestroyed() && runtime.hudWindow.isVisible() &&
+      runtime.hudWindow && !runtime.hudWindow.isDestroyed() &&
       userInitiated && forceShow !== true) {
     hudDesiredVisible = false
     runtime.manualCombatPeekActive = false
     runtime.hudShoppingDrawerOpen = false
-    runtime.hudWindow.hide()
-    syncHudBoundsToLeagueWindow()
+    if (runtime.hudWindowReady !== false && runtime.hudWindow.isVisible()) {
+      runtime.hudWindow.hide()
+      syncHudBoundsToLeagueWindow()
+    }
     return false
   }
 
@@ -239,7 +256,9 @@ export function toggleSpatialHud(forceShow?: boolean, userInitiated = false): bo
     if (forceShow === false) {
       hudDesiredVisible = false
       if (userInitiated) {
-        runtime.manuallyHiddenHud = true
+        const closingCombatPeek = combatAutoHideEnabled && runtime.manualCombatPeekActive &&
+          !forcedCombatReveal
+        runtime.manuallyHiddenHud = !closingCombatPeek
         runtime.manualCombatPeekActive = false
         runtime.userPinnedHudWhileDisconnected = false
       }
@@ -254,7 +273,9 @@ export function toggleSpatialHud(forceShow?: boolean, userInitiated = false): bo
     }
     if (runtime.hudWindow.isVisible()) {
       hudDesiredVisible = false
-      runtime.manuallyHiddenHud = true
+      const closingCombatPeek = combatAutoHideEnabled && runtime.manualCombatPeekActive &&
+        !forcedCombatReveal
+      runtime.manuallyHiddenHud = !closingCombatPeek
       runtime.manualCombatPeekActive = false
       runtime.userPinnedHudWhileDisconnected = false
       if (isDisconnectedIdle) {
@@ -331,7 +352,8 @@ export function toggleSpatialHud(forceShow?: boolean, userInitiated = false): bo
   perfTelemetry.updateEnvironment({ captureExclusionActive: runtime.hudCaptureExclusionActive })
 
   const canRevealNow = (): boolean => {
-    const latestMode = runtime.latestLive?.inGame ? runtime.latestLive.modeSupport : runtime.latestLcu?.modeSupport
+    const latestMode = runtime.gameState.connectionMode === 'live-in-game' && runtime.latestLive?.inGame
+      ? runtime.latestLive.modeSupport : runtime.latestLcu?.modeSupport
     if (!runtime.simulatorActive && (latestMode?.status === 'unsupported' ||
         runtime.gameState.modeSupport?.status === 'unsupported')) return false
     const stateManuallyConfirmed = runtime.gameState.modeSupport?.status === 'supported' &&
@@ -346,7 +368,8 @@ export function toggleSpatialHud(forceShow?: boolean, userInitiated = false): bo
       runtime.gameState.modeSupport?.status !== 'unsupported'
     const sessionEligible = runtime.simulatorActive || runtime.userPinnedHudWhileDisconnected ||
       Boolean(liveEligible || champEligible || stateEligible || manualReveal)
-    const hiddenCombat = runtime.latestLive?.inGame === true &&
+    const hiddenCombat = runtime.gameState.connectionMode === 'live-in-game' &&
+      runtime.latestLive?.inGame === true &&
       runtime.currentPrefs.autoHideDuringCombat !== false &&
       !runtime.gameState.isDead && !runtime.gameState.cardSlots.length &&
       !runtime.gameState.candidateAugmentIds.length && !runtime.gameState.pendingAugmentConfirmation &&

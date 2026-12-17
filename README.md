@@ -106,7 +106,9 @@ pnpm manifest:release           # 对最终安装包生成 release/latest.json �
 ```
 
 - **强制工程规范**：贡献前请阅读 [AGENTS.md](./AGENTS.md) 与 [CONTRIBUTING.md](./CONTRIBUTING.md)。每次提交自动触发 `pnpm check:win`（零显式 `any`、分层与服务隔离、`path.win32` 跨平台校验）。
+- **诊断公开反馈（自动报告默认关闭）**：设置中心「诊断与关于」可独立选择自动报告严重故障，或预览脱敏诊断后单独确认发送；项目服务器使用维护者的服务器侧凭据创建公开 GitHub Issue，玩家无需 GitHub 账号。局内暂缓、失败保留队列并退避重试、闪退可下次启动补报、重复故障归并；公开正文采用应用侧 20 KiB UTF-8 预算并标记截断。导出本地诊断包不会暗中上传；关闭自动报告不撤回已公开内容。部署凭据、接口与限制见 [服务部署说明](./server/cn-stats/README.md)。
 - **Windows-only CI 与两步发版**：[Verify Windows desktop (no release)](.github/workflows/verify-desktop.yml) 仅在 `windows-latest` 执行全量编译（含 C++/WinRT Helper 编译与 `--self-test`）、打包、原生校验与 NSIS/Portable 安装测试；[Build Windows (.exe)](.github/workflows/build-windows.yml) 仅在 `main` 全绿后推送 `v*` 标签触发正式发布；[sync-seed-data.yml](.github/workflows/sync-seed-data.yml) 每周定时巡检新补丁并自动提审草稿 PR。
+- **Windows 稳定性验收**：以 [自动化 QA 与实机问题处理说明](./docs/windows-qa.md) 中的 Windows CI、原生冒烟和离线回放为常规验收；不要求玩家填写测试表或手工记录 FPS，自动化结果与可选的维护者实机抽测分别说明。
 - **运维与官网部署**：独立官网见 [site/README.md](./site/README.md)，统计服务与同域名零日志反代部署见 [server/cn-stats/README.md](./server/cn-stats/README.md)。
 
 ---
@@ -120,5 +122,6 @@ pnpm manifest:release           # 对最终安装包生成 release/latest.json �
 ## 📜 数据来源与开源协议
 
 - **源代码协议**：基于 [MIT License](./LICENSE) 开源。
-- **统计数据署名**：国服海克斯大乱斗基础统计数据源自 [czgreat/aramhex-data](https://github.com/czgreat/aramhex-data)，遵循 [**CC BY-NC 4.0（署名-非商业性使用 4.0 国际）**](https://creativecommons.org/licenses/by-nc/4.0/deed.zh-hans) 协议。本项目完全免费开源，严禁用于任何商业售卖或收费引流。
+- **项目长期承诺**：HexBuddy 永久保持免费开源；项目官方发行、功能与服务不收费、不商业化。源代码许可证与数据许可证分别适用于各自内容。
+- **统计数据署名**：国服海克斯大乱斗基础统计数据源自 [czgreat/aramhex-data](https://github.com/czgreat/aramhex-data)，遵循 [**CC BY-NC 4.0（署名-非商业性使用 4.0 国际）**](https://creativecommons.org/licenses/by-nc/4.0/deed.zh-hans) 协议。该数据及其衍生内容不得用于商业用途。
 - **游戏资产版权**：英雄、装备、海克斯中文描述与图标源自腾讯官方公开图鉴接口与 CommunityDragon，版权归 Riot Games 所有。本项目与 Riot Games / 腾讯无任何隶属、授权或背书关系。

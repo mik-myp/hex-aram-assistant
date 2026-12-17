@@ -99,7 +99,7 @@ jobs:
           chmod 600 "$key_path" "$known_hosts_path"
           ssh_args=(-o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$known_hosts_path" -o BatchMode=yes -i "$key_path")
           destination="$CN_STATS_SSH_USER@$CN_STATS_SSH_HOST"
-          tar -czf "$archive_path" server/cn-stats/Dockerfile server/cn-stats/package.json server/cn-stats/docker-compose.yml server/cn-stats/scripts/build.mjs server/cn-stats/src server/cn-stats/data/item-catalog.json site
+          tar -czf "$archive_path" server/cn-stats/Dockerfile server/cn-stats/.dockerignore server/cn-stats/package.json server/cn-stats/docker-compose.yml server/cn-stats/scripts/build.mjs server/cn-stats/src server/cn-stats/data/item-catalog.json site
           ssh "${ssh_args[@]}" "$destination" "mkdir -p -- '$stage_path' '$CN_STATS_DEPLOY_PATH/src' '$CN_STATS_DEPLOY_PATH/scripts' '$CN_STATS_DEPLOY_PATH/data' '$CN_STATS_SITE_PATH'"
           scp "${ssh_args[@]}" "$archive_path" "$destination:$stage_path/payload.tar.gz"
           expected_patch="$(node -p "require('./server/cn-stats/data/item-catalog.json').patch")"
@@ -110,6 +110,7 @@ jobs:
           install -m 0644 '$stage_path/server/cn-stats/Dockerfile' '$CN_STATS_DEPLOY_PATH/Dockerfile'
           install -m 0644 '$stage_path/server/cn-stats/package.json' '$CN_STATS_DEPLOY_PATH/package.json'
           install -m 0644 '$stage_path/server/cn-stats/docker-compose.yml' '$CN_STATS_DEPLOY_PATH/docker-compose.yml'
+          install -m 0644 '$stage_path/server/cn-stats/.dockerignore' '$CN_STATS_DEPLOY_PATH/.dockerignore'
           install -m 0644 '$stage_path/server/cn-stats/scripts/build.mjs' '$CN_STATS_DEPLOY_PATH/scripts/build.mjs'
           install -m 0644 '$stage_path/server/cn-stats/data/item-catalog.json' '$CN_STATS_DEPLOY_PATH/data/item-catalog.json'
           cp -a '$stage_path/site/.' '$CN_STATS_SITE_PATH/'

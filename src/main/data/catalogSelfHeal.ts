@@ -188,7 +188,8 @@ export async function selfHealMissingCatalogEntries(params: {
   augments: Record<string, AugmentMeta>
   items: Record<string, ItemMeta>
   referencedItemIds: Set<string>
-}): Promise<void> {
+}, signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted()
   const { heroes, augments, items, referencedItemIds } = params
 
   const missingHeroes = Object.values(heroes).some(
@@ -201,7 +202,7 @@ export async function selfHealMissingCatalogEntries(params: {
   if (missingHeroes) {
     tasks.push(
       fetch('https://game.gtimg.cn/images/lol/act/img/js/heroList/hero_list.js', {
-        signal: AbortSignal.timeout(8000)
+        signal: AbortSignal.any([AbortSignal.timeout(8000), ...(signal ? [signal] : [])])
       })
         .then((r) => (r.ok ? (r.json() as Promise<{ hero?: Array<Record<string, unknown>> }>) : null))
         .then((data) => {
@@ -224,7 +225,7 @@ export async function selfHealMissingCatalogEntries(params: {
 
   tasks.push(
       fetch(GTIMG_KIWI_URL, {
-        signal: AbortSignal.timeout(8000)
+        signal: AbortSignal.any([AbortSignal.timeout(8000), ...(signal ? [signal] : [])])
       })
         .then((r): Promise<unknown> | null => r.ok ? r.json() : null)
         .then((data) => {
@@ -238,7 +239,7 @@ export async function selfHealMissingCatalogEntries(params: {
   if (missingItems) {
     tasks.push(
       fetch('https://game.gtimg.cn/images/lol/act/img/js/items/items.js', {
-        signal: AbortSignal.timeout(8000)
+        signal: AbortSignal.any([AbortSignal.timeout(8000), ...(signal ? [signal] : [])])
       })
         .then((r) =>
           r.ok ? (r.json() as Promise<{ items?: Array<Record<string, unknown>> }>) : null
@@ -274,4 +275,5 @@ export async function selfHealMissingCatalogEntries(params: {
   if (tasks.length > 0) {
     await Promise.all(tasks)
   }
+  signal?.throwIfAborted()
 }

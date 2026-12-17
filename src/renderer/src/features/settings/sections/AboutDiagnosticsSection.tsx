@@ -147,7 +147,7 @@ export const AboutDiagnosticsSection: React.FC<AboutDiagnosticsSectionProps> = (
                       </Button>
                     ) : (
                       <Button
-                        disabled={updateState.phase === 'downloading'}
+                        disabled={updateState.phase === 'checking' || updateState.phase === 'downloading'}
                         onClick={async () => {
                           try {
                             await window.hexbuddy.downloadUpdate()

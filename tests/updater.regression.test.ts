@@ -45,6 +45,59 @@ function mockRelease(name = assetName): void {
 }
 
 describe('updater cache validation', () => {
+  it('keeps downloads out of an active recheck even when an older release is available', async () => {
+    let resolveCheck!: (response: Response) => void
+    const pendingCheck = new Promise<Response>(resolve => { resolveCheck = resolve })
+    const release = (version: string) => ({ tag_name: `v${version}`, assets: [{
+      name: `HexBuddy-Setup-${version}.exe`, size: original.length, digest,
+      browser_download_url: 'https://example.invalid/setup.exe'
+    }] })
+    let checks = 0
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.includes('api.github.com')) {
+        checks++
+        return checks === 1 ? Response.json(release('0.5.3')) : pendingCheck
+      }
+      return new Response(original)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const updater = new AppUpdateService()
+    await updater.checkForUpdates()
+    const checking = updater.checkForUpdates()
+    try {
+      expect(await updater.downloadUpdate()).toMatchObject({ phase: 'checking', latestVersion: '0.5.3' })
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+      expect(await readdir(join(paths.temp, 'hexbuddy-updates'))).toEqual([])
+    } finally {
+      resolveCheck(Response.json(release('0.5.4')))
+      await checking
+    }
+    expect(await updater.downloadUpdate()).toMatchObject({ phase: 'downloaded', latestVersion: '0.5.4',
+      assetName: 'HexBuddy-Setup-0.5.4.exe' })
+  })
+
+  it('keeps checks and duplicate downloads out of an active transfer', async () => {
+    let resolveDownload!: (response: Response) => void
+    const pendingDownload = new Promise<Response>(resolve => { resolveDownload = resolve })
+    const fetchMock = vi.fn(async (url: string) => url.includes('api.github.com')
+      ? Response.json({ tag_name: 'v0.5.3', assets: [{ name: assetName, size: original.length, digest,
+        browser_download_url: 'https://example.invalid/setup.exe' }] }) : pendingDownload)
+    vi.stubGlobal('fetch', fetchMock)
+    const updater = new AppUpdateService()
+    await updater.checkForUpdates()
+    const downloading = updater.downloadUpdate()
+    try {
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+      expect(await updater.checkForUpdates()).toMatchObject({ phase: 'downloading' })
+      expect(await updater.downloadUpdate()).toMatchObject({ phase: 'downloading' })
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+    } finally {
+      resolveDownload(new Response(original))
+      await downloading
+    }
+    expect(updater.getState()).toMatchObject({ phase: 'downloaded', assetName })
+  })
+
   it('cleans failed mirror files and can retry a trusted download and installation', async () => {
     let corrupt = true
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {

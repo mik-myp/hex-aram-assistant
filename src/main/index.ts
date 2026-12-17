@@ -23,6 +23,7 @@ import {
 import { registerGlobalShortcuts } from './shortcuts/shortcutManager'
 import {
   cnStatsCollector,
+  diagnosticReports,
   initCnStats,
   isInActiveMatchOrChampSelect,
   loadSettingsAndPrefs,
@@ -50,12 +51,14 @@ app.commandLine.appendSwitch('js-flags', '--max-old-space-size=384')
 process.on('uncaughtException', (err) => {
   const msg = err instanceof Error ? err.stack || err.message : String(err)
   logDiag('FATAL-GUARD', `uncaughtException: ${msg.slice(0, 500)}`)
+  diagnosticReports.capture('uncaught-exception', err)
   console.error('[HexBuddy] Uncaught exception guarded:', err)
 })
 
 process.on('unhandledRejection', (reason) => {
   const msg = reason instanceof Error ? reason.stack || reason.message : String(reason)
   logDiag('FATAL-GUARD', `unhandledRejection: ${msg.slice(0, 500)}`)
+  diagnosticReports.capture('unhandled-rejection', reason)
   console.error('[HexBuddy] Unhandled rejection guarded:', reason)
 })
 
@@ -95,6 +98,7 @@ if (!gotSingleInstanceLock) {
     await initCnStats()
     await syncService.init()
     await initIconFingerprintStore()
+    await diagnosticReports.init().catch(() => logDiag('DIAGNOSTICS', 'Local diagnostic queue unavailable; automatic reports remain paused'))
     registerIpcHandlers()
     createSystemTray(() => {
       triggerManualHudOcr().catch(() => logDiag('OCR', 'Manual recognition unavailable; see current mode status'))
@@ -120,6 +124,7 @@ if (!gotSingleInstanceLock) {
       recomputeRealGameState()
     }, (phase, credentials) => {
       cnStatsCollector.onPhase(phase, credentials)
+      diagnosticReports.suspendIfBlocked()
       if (cnStatsCollector.canSync()) void syncService.refreshCnStats()
       else syncService.suspendCnStats()
     })
@@ -129,6 +134,7 @@ if (!gotSingleInstanceLock) {
         if (snap?.inGame) { cnStatsCollector.suspend(); syncService.suspendCnStats() }
         runtime.latestLive = snap
         recomputeRealGameState()
+        diagnosticReports.suspendIfBlocked()
       },
       readGameflowMode,
       onInternalLiveTick,
@@ -140,6 +146,7 @@ if (!gotSingleInstanceLock) {
     runtime.liveWatcher.start()
 
     runtime.hudLoopTimer = setInterval(() => {
+      diagnosticReports.suspendIfBlocked()
       tickSpatialVisionAndCursor().catch(() => {})
     }, 300)
 
@@ -148,7 +155,8 @@ if (!gotSingleInstanceLock) {
         if (!isInActiveMatchOrChampSelect()) {
           syncService
             .checkAndSync(false)
-            .then(() => healMissingIconFingerprints(syncService.getBundle().augments))
+            .then(() => healMissingIconFingerprints(
+              syncService.getBundle().augments, syncService.getBackgroundSyncSignal()))
             .catch(() => {})
         }
       }, 1500)
@@ -176,6 +184,15 @@ if (!gotSingleInstanceLock) {
 
 app.on('before-quit', () => {
   runtime.isQuitting = true
+  diagnosticReports.stop()
+})
+
+app.on('web-contents-created', (_, contents) => {
+  contents.on('render-process-gone', (_, details) => {
+    if (runtime.isQuitting || details.reason === 'clean-exit' ||
+        ![runtime.mainWindow?.webContents, runtime.hudWindow?.webContents].includes(contents)) return
+    diagnosticReports.capture('renderer-crash', details.reason)
+  })
 })
 
 app.on('window-all-closed', () => {

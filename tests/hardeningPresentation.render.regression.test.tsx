@@ -11,9 +11,10 @@ import { makeGameState, readSeedBundle } from './helpers/regressionFixtures'
 import type { BenchSuggestion } from '../src/shared/types'
 
 describe('stable champ select and single-starter presentation', () => {
-  it('retains advice within champ select but clears across modes or without a hero', () => {
+  it('retains advice for the same champ but clears it across heroes, modes, or without a hero', () => {
     const state = makeGameState({ connectionMode: 'lcu-champ-select', myHeroId: '22' })
-    expect(adviceContextKey(state, '22')).toBe(adviceContextKey(state, '99'))
+    expect(adviceContextKey(state, '22')).toBe(adviceContextKey(state, '22'))
+    expect(adviceContextKey(state, '22')).not.toBe(adviceContextKey(state, '99'))
     expect(adviceContextKey(state, null)).toBe('')
     expect(adviceContextKey({ ...state, connectionMode: 'live-in-game' }, '22')).not.toBe(adviceContextKey(state, '22'))
   })

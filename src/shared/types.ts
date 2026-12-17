@@ -200,6 +200,7 @@ export interface UserPreferences {
   autoSyncDataOnBoot: boolean
   enableCnStatsContribution?: boolean
   enableCnStatsOverlay?: boolean
+  enableAutomaticDiagnostics?: boolean
   cnStatsEndpoint?: string
   ocrEngineMode: OcrEngineMode
   onboardingDismissed: boolean

@@ -89,6 +89,17 @@ beforeEach(() => {
 })
 
 describe('vision offer residual handling', () => {
+  it.each(['timeout', 'ocr-error', 'capture-error'] as const)(
+    'keeps reliable icon observations when title OCR reports %s', diagnosticReason => {
+      const refreshed = ['1205', '1041', '1030']
+      const result = { ...observation(refreshed), diagnosticReason, iconMatchCount: 3 }
+      handleCurrentOffer(result, 13_000)
+      handleCurrentOffer(result, 13_500)
+      expect(mocks.runtime.gameState.candidateAugmentIds).toEqual(refreshed)
+      expect(mocks.runtime.emptyOfferScans).toBe(0)
+    }
+  )
+
   it('clears a stale missing timestamp through a partial flash and infers the later clicked pick', () => {
     mocks.runtime.pickTracker = { ...mocks.runtime.pickTracker, firstMissingAt: 10_500 }
     handleCurrentOffer(observation(['1048', '1006'], slots(originalIds.slice(0, 2))), 11_000)
@@ -180,6 +191,9 @@ describe('slow OCR completion timestamps', () => {
     mocks.runtime.manuallyHiddenHud = false
     mocks.runtime.currentPrefs.autoHideDuringCombat = true
     mocks.runtime.midGameRecovery = createMidGameRecoveryState(0, 3)
+    mocks.runtime.currentPrefs.autoOcrOnMilestone = true
+    mocks.runtime.simulatorActive = false
+    mocks.runtime.ocrBusy = false
     mocks.runtime.lastOcrScanAt = 0
     mocks.capture.mockResolvedValueOnce(observation(originalIds))
     await tickSpatialOfferRecognition()
@@ -195,6 +209,12 @@ describe('slow OCR completion timestamps', () => {
       gameTimeSec: 100, isDead: false }
     mocks.runtime.midGameRecovery = createMidGameRecoveryState(0, 7)
     mocks.runtime.closedOfferAt = new Map([[7, 1]])
+    mocks.runtime.currentPrefs.autoOcrOnMilestone = true
+    mocks.runtime.currentPrefs.ocrEngineMode = 'auto'
+    mocks.runtime.currentPrefs.excludeHudFromCapture = true
+    mocks.runtime.manuallyHiddenHud = false
+    mocks.runtime.simulatorActive = false
+    mocks.runtime.ocrBusy = false
     mocks.runtime.lastOcrScanAt = 20_000
     vi.setSystemTime(24_000)
     mocks.capture.mockResolvedValueOnce(observation([]))

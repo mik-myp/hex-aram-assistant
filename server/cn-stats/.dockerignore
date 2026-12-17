@@ -3,5 +3,10 @@ dist
 public
 backups
 data/*.db*
+secrets/
+.env
+.env.*
+*.key
+*.pem
 Caddyfile
 tests

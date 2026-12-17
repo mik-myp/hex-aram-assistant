@@ -55,7 +55,7 @@ export interface ExtendedOcrResult extends OcrRecognizeResult {
   partialIconEvidence?: boolean
   iconMatchCount?: number
   iconConfidence?: number
-  diagnosticReason?: 'low-contrast' | 'residual-too-high' | 'short-name-only-guard' | 'ocr-error' | 'timeout'
+  diagnosticReason?: 'low-contrast' | 'residual-too-high' | 'short-name-only-guard' | 'ocr-error' | 'capture-error' | 'timeout'
 }
 
 export function getOcrDiagnosticStatus(preferredMode: OcrEngineMode = 'auto'): string {
@@ -94,6 +94,7 @@ async function recognizeAugmentsFromNativeImage(
       rawTexts: [],
       confidence: 0,
       elapsedMs: Date.now() - start,
+      diagnosticReason: 'capture-error',
       error: '画面图像为空'
     }
   }
@@ -249,6 +250,7 @@ export async function captureScreenAndRecognizeAugments(
         rawTexts: [],
         confidence: 0,
         elapsedMs: Date.now() - start,
+        diagnosticReason: 'capture-error',
         error: '未获取到屏幕画面（请在游戏视频设置中使用无边框模式，或在 HUD 位置校准台导入截图验证）'
       }
     }
@@ -262,6 +264,7 @@ export async function captureScreenAndRecognizeAugments(
       rawTexts: [],
       confidence: 0,
       elapsedMs: Date.now() - start,
+      diagnosticReason: 'capture-error',
       error: err instanceof Error ? err.message : '屏幕捕获失败'
     }
   }

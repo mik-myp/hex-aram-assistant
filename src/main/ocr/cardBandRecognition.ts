@@ -31,9 +31,9 @@ import {
 import {
   cropBgraSubRegion
 } from './win32ScreenCapture'
-import { getWinNativeOcrSupportState } from './winrtOcrAdapter'
 import { isTwoCharacterAugmentName } from '@shared/pinyin'
 import { perfTelemetry } from '../logger/perfTelemetry'
+import { getWinNativeOcrSupportState } from './winrtOcrAdapter'
 
 let lastOcrStatsSummary = '尚未触发选卡识屏'
 let lastAutoStripSig: Uint8Array | null = null
@@ -228,15 +228,9 @@ export async function recognizeFromCardBandBgra(params: {
       { count: iconPass.matchedIds.length, confidence: iconConfidence }))
   }
 
-  const winrtUnavailable = process.platform === 'win32' && getWinNativeOcrSupportState() === false
-  if (isAutoPoll && engineMode === 'auto' && winrtUnavailable && iconPass.matchedIds.length === 0) {
-    perfTelemetry.record('iconShortCircuitCount')
-    const fused = mergeIconAndOcrPasses(iconPass, null)
-    return commitCompletedResult(buildResultFromPass(fused, gameW, gameH, startMs, `${sourceTag}图标`, visualChanged, isAutoPoll,
-      { count: iconPass.matchedIds.length, confidence: iconConfidence }))
-  }
-
-  if (isAutoPoll && getIconFingerprintCount() > 0 && iconPass.matchedIds.length === 0 &&
+  const winrtUnavailable = process.platform === 'win32' && engineMode === 'auto' &&
+    getWinNativeOcrSupportState() === false
+  if (isAutoPoll && (getIconFingerprintCount() > 0 || winrtUnavailable) && iconPass.matchedIds.length === 0 &&
       !offerCurrentlyOpen && iconConfidence < 0.58) {
     combatFrameFirstAt ??= Date.now()
     if (visualChanged) skippedCombatFrames++

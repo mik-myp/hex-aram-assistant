@@ -28,6 +28,7 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   autoSyncDataOnBoot: true,
   enableCnStatsContribution: true,
   enableCnStatsOverlay: true,
+  enableAutomaticDiagnostics: false,
   cnStatsEndpoint: DEFAULT_CN_STATS_ENDPOINT,
   ocrEngineMode: 'auto',
   onboardingDismissed: false,
@@ -146,6 +147,7 @@ export function sanitizeUserPreferences(raw: unknown): UserPreferences {
     enableCnStatsContribution: rawSchemaVersion > 0 && rawSchemaVersion < 4
       ? true : asBool(src.enableCnStatsContribution, true),
     enableCnStatsOverlay: asBool(src.enableCnStatsOverlay, true),
+    enableAutomaticDiagnostics: asBool(src.enableAutomaticDiagnostics, false),
     cnStatsEndpoint: src.cnStatsEndpoint === 'https://cn-stats.hexbuddy.invalid'
       ? DEFAULT_CN_STATS_ENDPOINT : parseCnStatsEndpoint(src.cnStatsEndpoint, true) ?? DEFAULT_CN_STATS_ENDPOINT,
     ocrEngineMode,
@@ -237,6 +239,7 @@ export function parseConfigBackupJson(jsonText: string): { prefs: UserPreference
   const prefs = sanitizeUserPreferences(rawPrefs)
   // Importing a backup never constitutes fresh consent to contribute from this installation.
   prefs.enableCnStatsContribution = false
+  prefs.enableAutomaticDiagnostics = false
   const settings = sanitizeAppSettings(rawSettings)
   return { prefs, settings }
 }

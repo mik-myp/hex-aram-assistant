@@ -24,6 +24,23 @@ export class ReactHookHarness {
     return this.values[index] as MutableRefObject<T>
   }
 
+  useReducer<State, Action>(
+    reducer: (state: State, action: Action) => State, initial: State
+  ): [State, Dispatch<Action>] {
+    const [state, setState] = this.useState(initial)
+    const dispatch = this.useRef<Dispatch<Action>>(action => setState(previous => reducer(previous, action)))
+    return [state, dispatch.current]
+  }
+
+  useCallback<Callback extends (...args: never[]) => unknown>(callback: Callback, deps: DependencyList): Callback {
+    const cached = this.useRef({ callback, deps })
+    if (deps.length !== cached.current.deps.length ||
+        deps.some((value, index) => !Object.is(value, cached.current.deps[index]))) {
+      cached.current = { callback, deps }
+    }
+    return cached.current.callback
+  }
+
   useEffect(effect: EffectCallback, deps?: DependencyList): void {
     const index = this.cursor++
     const previous = this.effects.get(index)

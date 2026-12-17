@@ -46,12 +46,21 @@ describe('mid-game recovery windows', () => {
     const reordered = observeMidGameProgress(largePurchase, { now: now + 26_000, level: 8, currentItemIds: ['3002', '1001'] })
     expect(reordered.bootstrapUntil).toBe(largePurchase.bootstrapUntil)
   })
-  it.each([[6, 7], [10, 11], [14, 15], [2, 7], [6, 11], [10, 15]])(
+  it.each([[2, 3], [2, 4], [6, 7], [10, 11], [14, 15], [2, 7], [6, 11], [10, 15]])(
     'renews across milestone levels %i -> %i, including +1 level jumps', (previousLevel, level) => {
       const previous = createMidGameRecoveryState(1_000, previousLevel)
       expect(observeMidGameProgress(previous, { now: 2_000, level, currentItemIds: [] }).bootstrapUntil)
         .toBe(37_000)
     })
+  it('does not renew a milestone recovery window after a transient level rollback', () => {
+    const beforeMilestone = createMidGameRecoveryState(1_000, 6)
+    const atMilestone = observeMidGameProgress(beforeMilestone, { now: 2_000, level: 7, currentItemIds: [] })
+    const rolledBack = observeMidGameProgress(atMilestone, { now: 30_000, level: 6, currentItemIds: [] })
+    const recovered = observeMidGameProgress(rolledBack, { now: 31_000, level: 7, currentItemIds: [] })
+
+    expect(rolledBack.lastLevel).toBe(7)
+    expect(recovered.bootstrapUntil).toBe(atMilestone.bootstrapUntil)
+  })
   it('clears a completed recovery hot window immediately', () => {
     const active = observeMidGameProgress(createMidGameRecoveryState(0),
       { now: 1_000, level: 3, currentItemIds: [], enteredNewMatch: true })

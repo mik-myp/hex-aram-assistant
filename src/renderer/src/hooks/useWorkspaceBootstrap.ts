@@ -51,43 +51,68 @@ export function useWorkspaceBootstrap() {
 
   useEffect(() => {
     let mounted = true
+    const updated = { catalog: false, game: false, prefs: false, settings: false, updater: false }
+    let shortcutRequest = 0
+    const applyCatalog = (catalog: {
+      meta: DatasetMetadata
+      heroes: Record<string, HeroMeta>
+      augments: Record<string, AugmentMeta>
+      items: Record<string, ItemMeta>
+      itemRecipes?: Record<string, ItemRecipe>
+    }): void => {
+      setMeta(catalog.meta)
+      setHeroes(catalog.heroes)
+      setAugments(catalog.augments)
+      setItems(catalog.items)
+      setItemRecipes(catalog.itemRecipes ?? {})
+      setSelectedHeroId(previous => previous || Object.values(catalog.heroes)
+        .sort((left, right) => right.smoothedWinRate - left.smoothedWinRate)[0]?.id || null)
+    }
     window.hexbuddy
       .getBootstrap()
       .then((boot) => {
         if (!mounted) return
-        setMeta(boot.meta)
-        setHeroes(boot.heroes)
-        setAugments(boot.augments)
-        setItems(boot.items)
-        setItemRecipes(boot.itemRecipes ?? {})
-        setGameState(boot.gameState)
-        setSettings(boot.settings)
-        setPrefs(boot.prefs)
-        setShortcutStatus(boot.shortcutStatus)
-        setUpdateState(boot.updateState)
-
-        const sorted = Object.values(boot.heroes).sort(
-          (a, b) => b.smoothedWinRate - a.smoothedWinRate
-        )
-        setSelectedHeroId((prev) => prev || sorted[0]?.id || null)
+        if (!updated.catalog) applyCatalog(boot)
+        if (!updated.game) setGameState(boot.gameState)
+        if (!updated.settings) {
+          setSettings(boot.settings)
+          setShortcutStatus(boot.shortcutStatus)
+        }
+        if (!updated.prefs) setPrefs(boot.prefs)
+        if (!updated.updater) setUpdateState(boot.updateState)
       })
       .catch(() => {
         if (mounted) showNotice('初始化数据加载失败，请重启软件重试')
       })
 
-    const unsubGame = window.hexbuddy.onGameStateUpdated(setGameState)
-    const unsubPrefs = window.hexbuddy.onPrefsUpdated(setPrefs)
-    const unsubSettings = window.hexbuddy.onSettingsUpdated((nextSettings) => {
-      setSettings(nextSettings)
-      window.hexbuddy.getShortcutStatus().then(setShortcutStatus).catch(() => {})
+    const unsubGame = window.hexbuddy.onGameStateUpdated((nextState) => {
+      if (!mounted) return
+      updated.game = true
+      setGameState(nextState)
     })
-    const unsubUpdater = window.hexbuddy.onUpdateStateChanged(setUpdateState)
+    const unsubPrefs = window.hexbuddy.onPrefsUpdated((nextPrefs) => {
+      if (!mounted) return
+      updated.prefs = true
+      setPrefs(nextPrefs)
+    })
+    const unsubSettings = window.hexbuddy.onSettingsUpdated((nextSettings) => {
+      if (!mounted) return
+      updated.settings = true
+      setSettings(nextSettings)
+      const request = ++shortcutRequest
+      window.hexbuddy.getShortcutStatus().then((status) => {
+        if (mounted && request === shortcutRequest) setShortcutStatus(status)
+      }).catch(() => {})
+    })
+    const unsubUpdater = window.hexbuddy.onUpdateStateChanged((nextState) => {
+      if (!mounted) return
+      updated.updater = true
+      setUpdateState(nextState)
+    })
     const unsubCatalog = window.hexbuddy.onCatalogUpdated((cat) => {
-      setMeta(cat.meta)
-      setHeroes(cat.heroes)
-      setAugments(cat.augments)
-      setItems(cat.items)
-      setItemRecipes(cat.itemRecipes ?? {})
+      if (!mounted) return
+      updated.catalog = true
+      applyCatalog(cat)
       setCatalogRevision(revision => revision + 1)
     })
 

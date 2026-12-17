@@ -123,20 +123,24 @@ export function getIconFingerprintCount(): number {
  * Lazily fetches & caches fingerprints for newly added patch augments not yet in the bundled file.
  */
 export async function healMissingIconFingerprints(
-  augments: Record<string, AugmentMeta>
+  augments: Record<string, AugmentMeta>,
+  signal?: AbortSignal
 ): Promise<void> {
-  if (healingInFlight) return
+  if (healingInFlight || signal?.aborted) return
   const missing = Object.values(augments).filter((a) => a.iconUrl && !rawEntries[a.id])
   if (missing.length === 0) return
 
   healingInFlight = true
   try {
-    let added = 0
+    const healedEntries: Record<string, string> = {}
     for (const aug of missing.slice(0, 24)) {
+      if (signal?.aborted) break
       try {
-        const res = await fetch(aug.iconUrl, { signal: AbortSignal.timeout(8000) })
+        const res = await fetch(aug.iconUrl, {
+          signal: AbortSignal.any([AbortSignal.timeout(8000), ...(signal ? [signal] : [])]) })
         if (!res.ok) continue
         const buf = Buffer.from(await res.arrayBuffer())
+        if (signal?.aborted) break
         const img = nativeImage.createFromBuffer(buf)
         if (img.isEmpty()) continue
         const sz = img.getSize()
@@ -148,15 +152,17 @@ export async function healMissingIconFingerprints(
           true
         )
         const encoded = encodeFingerprintBytesBase64(fp)
-        rawEntries[aug.id] = encoded
-        userHealedEntries[aug.id] = encoded
-        added++
+        healedEntries[aug.id] = encoded
       } catch {
         // non-fatal
       }
     }
 
-    if (added > 0) {
+    if (signal?.aborted) return
+    const healedIds = Object.keys(healedEntries)
+    if (healedIds.length > 0) {
+      Object.assign(rawEntries, healedEntries)
+      Object.assign(userHealedEntries, healedEntries)
       storeVersion++
       const userPath = resolveUserCacheFpPath()
       if (userPath) {
@@ -170,7 +176,7 @@ export async function healMissingIconFingerprints(
         await writeFile(tmpPath, JSON.stringify(payload), 'utf-8')
         await rename(tmpPath, userPath)
       }
-      logDiag('ICON-FP', `Auto-healed ${added} new patch augment icon fingerprints`)
+      logDiag('ICON-FP', `Auto-healed ${healedIds.length} new patch augment icon fingerprints`)
     }
   } finally {
     healingInFlight = false

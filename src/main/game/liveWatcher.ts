@@ -4,6 +4,7 @@ import { hasActiveGameWindow } from './windowTracker'
 import type { AllyPlayerLiveInfo, EnemyPlayerLiveInfo, GameModeSupport, HeroMeta, LivePickSignals } from '@shared/types'
 import { assessLiveMode, type GameflowModeEvidence } from './gameflowMode'
 import { unknownGameMode } from '@shared/gameMode'
+import { normalizeCritChance } from '@shared/liveStats'
 import { findLocalPlayer } from './liveIdentity'
 import { livePlayerProjection } from '@shared/hudProjection'
 import { perfTelemetry } from '../logger/perfTelemetry'
@@ -138,6 +139,7 @@ export class ReadOnlyLiveWatcher {
           JSON.stringify(snap.modeSupport),
           snap.liveStats?.summonerSpells.join(','),
           snap.isMelee,
+          normalizeCritChance(snap.liveStats?.stats.critChance ?? 0) >= 0.9,
           snap.currentLevel,
           snap.isDead ? 1 : 0,
           snap.isAugmentMilestone ? 1 : 0,

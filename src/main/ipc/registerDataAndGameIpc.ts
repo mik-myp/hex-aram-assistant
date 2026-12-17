@@ -93,7 +93,7 @@ export function registerDataAndGameplayIpc(): void {
   ipcMain.handle('data:sync-now', async (_, force?: boolean) => {
     const res = await syncService.checkAndSync(Boolean(force))
     const b = syncService.getBundle()
-    healMissingIconFingerprints(b.augments).catch(() => {})
+    healMissingIconFingerprints(b.augments, syncService.getBackgroundSyncSignal()).catch(() => {})
     broadcastCatalogUpdated()
     return { ...res, heroes: b.heroes, augments: b.augments, items: b.items, itemRecipes: b.itemRecipes ?? {} }
   })

@@ -122,6 +122,16 @@ describe('v1.0.6 AboutDiagnosticsSection update and diagnostics flows', () => {
     expect(treeElements(tree).some(node => node.props.style?.width === '42%')).toBe(true)
   })
 
+  it.each(['checking', 'downloading'] as const)('disables both update actions while %s', phase => {
+    const tree = mount({ updateState: update({ phase, hasVerifiedDigest: true }), diag: null, meta }).render()
+    const check = findTreeElement(tree, node => Boolean(node.props.onClick) &&
+      /正在检查|检查新版本/.test(treeText(node.props.children)))
+    const download = findTreeElement(tree, node => Boolean(node.props.onClick) &&
+      /一键下载更新|下载中/.test(treeText(node.props.children)))
+    expect(check.props.disabled).toBe(true)
+    expect(download.props.disabled).toBe(true)
+  })
+
   it('guards diagnostic export against concurrent clicks and reports completion', async () => {
     const pending = deferred<{ ok: boolean; message: string }>()
     const exportDiagnostics = vi.fn(() => pending.promise)

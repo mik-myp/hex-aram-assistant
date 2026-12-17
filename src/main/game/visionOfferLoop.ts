@@ -141,6 +141,8 @@ export function handleCurrentOffer(
   result: Awaited<ReturnType<typeof captureScreenAndRecognizeAugments>>,
   now: number
 ): void {
+  if (result.matchedAugmentIds.length === 0 && (result.diagnosticReason === 'timeout' ||
+      result.diagnosticReason === 'ocr-error' || result.diagnosticReason === 'capture-error')) return
   runtime.pickTracker = trackResidual(runtime.pickTracker, result.matchedAugmentIds)
   if (result.matchedAugmentIds.length > 0) {
     runtime.pickTracker = clearFirstMissingFrame(runtime.pickTracker)
@@ -223,7 +225,6 @@ export function handleCurrentOffer(
     return
   }
 
-  if (result.diagnosticReason === 'timeout' || result.diagnosticReason === 'ocr-error') return
   pendingUpdateOfferKey = ''
   runtime.midGameRecovery = clearPartialOfferHold(runtime.midGameRecovery)
   runtime.pickTracker = markFirstMissingFrame(runtime.pickTracker, now)

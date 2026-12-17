@@ -6,12 +6,13 @@ const mocks = vi.hoisted(() => ({
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
   runtime: {} as typeof import('../src/main/state/runtimeStore').runtime,
   capture: vi.fn(), image: vi.fn(), reset: vi.fn(), broadcast: vi.fn(), bundle: vi.fn(),
-  heal: vi.fn(), catalogUpdated: vi.fn()
+  heal: vi.fn(), catalogUpdated: vi.fn(), sync: vi.fn(), syncSignal: vi.fn()
 }))
 vi.mock('electron', () => ({ ipcMain: { handle: (name: string, handler: (...args: unknown[]) => unknown) => mocks.handlers.set(name, handler) }, screen: {} }))
 vi.mock('../src/main/state/runtimeStore', () => ({ runtime: mocks.runtime, broadcastGameState: mocks.broadcast,
   broadcastCatalogUpdated: mocks.catalogUpdated,
-  syncService: { getBundle: mocks.bundle, getSeedBundle: mocks.bundle }, updateService: { getState: vi.fn() } }))
+  syncService: { getBundle: mocks.bundle, getSeedBundle: mocks.bundle, checkAndSync: mocks.sync,
+    getBackgroundSyncSignal: mocks.syncSignal }, updateService: { getState: vi.fn() } }))
 vi.mock('../src/main/ocr/augmentOcr', () => ({ captureScreenAndRecognizeAugments: mocks.capture,
   recognizeAugmentsFromDataUrl: mocks.image, resetAutoOcrVisualCache: mocks.reset }))
 vi.mock('../src/main/ocr/iconFingerprintStore', () => ({ healMissingIconFingerprints: mocks.heal }))
@@ -37,6 +38,14 @@ beforeEach(() => {
 })
 
 describe('manual OCR IPC boundaries', () => {
+  it.each([false, true])('passes the current game-entry cancellation signal to icon enrichment (blocked=%s)', async blocked => {
+    const signal = blocked ? AbortSignal.abort() : new AbortController().signal
+    mocks.syncSignal.mockReturnValue(signal)
+    mocks.sync.mockResolvedValue({ updated: false, meta: mocks.bundle().meta, message: 'offline' })
+    await mocks.handlers.get('data:sync-now')!(undefined, true)
+    expect(mocks.heal).toHaveBeenCalledWith(mocks.bundle().augments, signal)
+  })
+
   it('passes no software masks to OCR when Windows capture exclusion is enabled', async () => {
     const spy = vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
     try {

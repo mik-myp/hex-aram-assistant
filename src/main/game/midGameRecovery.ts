@@ -45,10 +45,12 @@ export function observeMidGameProgress(
   previous: MidGameRecoveryState,
   input: MidGameRecoveryInput
 ): MidGameRecoveryState {
-  const levelUp = input.level > previous.lastLevel
+  const level = Math.max(previous.lastLevel, input.level)
+  const levelUp = level > previous.lastLevel
   const itemKey = [...input.currentItemIds].sort().join(',')
   const crossedMilestone = levelUp && previous.lastLevel > 0 &&
-    augmentMilestone(input.level) > augmentMilestone(previous.lastLevel)
+    (previous.lastLevel < 3 && level >= 3 ||
+      augmentMilestone(level) > augmentMilestone(previous.lastLevel))
   const shouldRenew = input.enteredNewMatch || crossedMilestone
   const progressHotUntil = input.enteredNewMatch ? input.now + MID_GAME_BOOTSTRAP_MS
     : crossedMilestone ? input.now + MID_GAME_RENEWAL_MS
@@ -57,7 +59,7 @@ export function observeMidGameProgress(
     ...previous,
     bootstrapUntil: shouldRenew ? Math.max(previous.bootstrapUntil, progressHotUntil) : previous.bootstrapUntil,
     progressHotUntil,
-    lastLevel: input.level,
+    lastLevel: level,
     lastItemKey: itemKey,
     lastObservedAt: input.now,
     lastCompleteOfferAt: input.hadCompleteOffer ? input.now : previous.lastCompleteOfferAt

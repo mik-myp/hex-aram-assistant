@@ -23,6 +23,8 @@ import type {
 } from '@shared/types'
 import { DataSyncService } from '../data/syncService'
 import { CnStatsCollector } from '../data/cnStatsCollector'
+import { DiagnosticReportService } from '../diagnostics/diagnosticReportService'
+import { isDiagnosticReportNetworkBlocked } from '../diagnostics/reportScheduling'
 import { lcuReadOnlyGet } from '../game/lcuWatcher'
 import { hasActiveGameWindow } from '../game/windowTracker'
 import type { LcuChampSelectSnapshot, ReadOnlyLcuWatcher } from '../game/lcuWatcher'
@@ -118,6 +120,23 @@ export const cnStatsCollector = new CnStatsCollector({
   networkBlocked: () => runtime.isQuitting || runtime.latestLive?.inGame === true || runtime.gameState.connectionMode === 'live-in-game' ||
     process.platform === 'win32' && hasActiveGameWindow(),
   log: message => logDiag('CN-STATS', message)
+})
+
+export const diagnosticReports = new DiagnosticReportService({
+  directory: () => join(app.getPath('userData'), 'diagnostic-reports'),
+  version: () => app.getVersion(),
+  automaticEnabled: () => runtime.currentPrefs.enableAutomaticDiagnostics === true,
+  networkBlocked: () => isDiagnosticReportNetworkBlocked({ quitting: runtime.isQuitting,
+    champSelect: runtime.latestLcu?.inChampSelect === true || isInActiveMatchOrChampSelect(),
+    inGame: runtime.latestLive?.inGame === true,
+    gameWindowActive: process.platform === 'win32' && hasActiveGameWindow(), platform: process.platform }),
+  buildDiagnostics: async () => {
+    const [{ collectDiagnosticExtra }, { buildSanitizedDiagnosticBundle }] = await Promise.all([
+      import('../logger/runtimeDiagnosticContext'), import('../logger/diagLogger')
+    ])
+    return buildSanitizedDiagnosticBundle(collectDiagnosticExtra())
+  },
+  log: message => logDiag('DIAGNOSTICS', message)
 })
 
 export async function initCnStats(): Promise<void> {
@@ -236,6 +255,9 @@ async function persistPrefs(next: Partial<UserPreferences>): Promise<UserPrefere
     throw err
   }
   runtime.currentPrefs = prefs
+  if (prefs.enableAutomaticDiagnostics !== previousPrefs.enableAutomaticDiagnostics) {
+    await diagnosticReports.preferencesChanged()
+  }
   if (next.autoHideDuringCombat !== undefined || next.autoHideWhenUnfocused !== undefined) {
     perfTelemetry.updateEnvironment({ autoHideDuringCombat: prefs.autoHideDuringCombat })
     const { syncHudBoundsToLeagueWindow } = await import('../window/hudBoundsSync')

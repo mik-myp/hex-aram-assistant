@@ -60,8 +60,10 @@ export interface RawDatasetPayload {
 
 export async function materializeDatasetTables(
   refBundle: SeedBundle,
-  raw: RawDatasetPayload
+  raw: RawDatasetPayload,
+  signal?: AbortSignal
 ): Promise<Omit<SeedBundle, 'meta'>> {
+  signal?.throwIfAborted()
   const mapped = mapRawDatasetTables({
     refBundle,
     rawHeroes: raw.rawHeroes,
@@ -75,7 +77,7 @@ export async function materializeDatasetTables(
     augments: mapped.augments,
     items: nextItems,
     referencedItemIds: collectRecommendedItemIds(raw.rawCoreBuilds, raw.rawHeroItems, raw.rawHeroAugmentItems)
-  })
+  }, signal)
   for (const [heroId, hero] of Object.entries(mapped.heroes)) {
     hero.topShoes = extractObservedTopShoes(raw.rawHeroItems[heroId] ?? {}, nextItems, hero.games)
       .map(({ itemId, pickRate, winRate }) => ({ itemId, pickRate, winRate }))

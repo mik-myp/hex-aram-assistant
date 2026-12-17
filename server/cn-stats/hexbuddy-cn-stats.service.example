@@ -8,6 +8,8 @@ User=hexbuddy-stats
 Group=hexbuddy-stats
 WorkingDirectory=/opt/hexbuddy-cn-stats
 Environment=HOST=127.0.0.1 PORT=8787 TRUST_PROXY=1 DB_PATH=/var/lib/hexbuddy-cn-stats/matches.db OUT_DIR=/var/lib/hexbuddy-cn-stats/public/stats
+LoadCredential=diagnostics_github_token:/etc/hexbuddy-cn-stats.token
+Environment=DIAGNOSTICS_GITHUB_TOKEN_FILE=%d/diagnostics_github_token
 ExecStart=/usr/bin/node --max-old-space-size=64 --max-semi-space-size=1 /opt/hexbuddy-cn-stats/dist/server.js
 Restart=on-failure
 UMask=0077

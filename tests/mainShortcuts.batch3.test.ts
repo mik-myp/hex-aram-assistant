@@ -19,6 +19,7 @@ vi.mock('../src/main/ocr/augmentOcr', () => ({ terminateOcrWorker: vi.fn() }))
 vi.mock('../src/main/ocr/iconFingerprintStore', () => ({ healMissingIconFingerprints: vi.fn(), initIconFingerprintStore: vi.fn() }))
 vi.mock('../src/main/shortcuts/shortcutManager', () => ({ registerGlobalShortcuts: mocks.register }))
 vi.mock('../src/main/state/runtimeStore', () => ({ runtime: mocks.runtime, loadSettingsAndPrefs: vi.fn(), initCnStats: vi.fn(),
+  diagnosticReports: { init: diagnosticInit, stop: vi.fn(), capture: vi.fn(), suspendIfBlocked: vi.fn() },
   isInActiveMatchOrChampSelect: () => false, cnStatsCollector: { stop: vi.fn(), suspend: vi.fn(), onPhase: vi.fn(), canSync: () => false },
   syncService: { init: vi.fn(), suspendCnStats: vi.fn(), refreshCnStats: vi.fn() },
   updateService: { onStateChanged: vi.fn(), checkForUpdates: vi.fn() } }))
@@ -45,3 +46,4 @@ it('registers the initial global HUD shortcut as a manual invocation', async () 
   mocks.register.mock.calls[0][0].onToggleHud()
   expect(mocks.toggle).toHaveBeenCalledWith(undefined, true)
 })
+const diagnosticInit = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))

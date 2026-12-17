@@ -12,6 +12,7 @@ import { HudSimulatorDock } from './components/HudSimulatorDock'
 import { HudSimulatorUnderlay } from './components/HudSimulatorUnderlay'
 import { HudSpatialBadgesLayer } from './components/HudSpatialBadgesLayer'
 import { HudTopControlBar } from './components/HudTopControlBar'
+import { HudBootstrapFallback } from './components/HudBootstrapFallback'
 import { useHudSession, type CustomScreenshotState } from './useHudSession'
 import { hasActiveAugmentOffer, shouldShowShoppingDrawer } from './hudPresentation'
 
@@ -22,7 +23,12 @@ export const MiniOverlay: React.FC = () => {
   const [customScreenshot, setCustomScreenshot] = useState<CustomScreenshotState | null>(null)
 
   const { gameState, prefs, heroes, augments, items, benchList, advice, hostSize } = session
-  if (!gameState) return null
+  if (!gameState) return <HudBootstrapFallback
+    message={session.hudBootstrapError ?? session.actionError}
+    onRetry={session.retryHudBootstrap}
+    onOpenMain={() => { void window.hexbuddy.showMainWindow() }}
+    onHideHud={() => { session.leaveInteractive(); void window.hexbuddy.toggleMiniOverlay(false) }}
+  />
   const restriction = modeRestriction(gameState)
   if (restriction) return (
     <div className="pointer-events-none fixed inset-0 text-xs text-[#AEBCD0]">

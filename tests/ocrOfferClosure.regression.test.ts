@@ -106,6 +106,40 @@ beforeEach(async () => {
 afterEach(() => vi.useRealTimers())
 
 describe('BUG-024/025 closure through the real OCR signature cache', () => {
+  it.each(['missing', 'empty', 'exception'] as const)(
+    'preserves the current offer and click evidence through repeated %s captures', async failure => {
+      mocks.frame = 'cards'
+      await triggerManualHudOcr()
+      const offered = mocks.runtime.gameState
+      const click = { augmentId: '1205', at: Date.now() }
+      mocks.runtime.pickTracker = { ...mocks.runtime.pickTracker, click }
+      if (failure === 'missing') mocks.readFrame.mockResolvedValue(null)
+      else if (failure === 'empty') mocks.readFrame.mockResolvedValue({ ...image(), isEmpty: () => true })
+      else mocks.readFrame.mockRejectedValue(new Error('capture unavailable'))
+
+      for (let frame = 0; frame < 3; frame++) {
+        vi.advanceTimersByTime(500)
+        await tickSpatialVisionAndCursor()
+      }
+
+      expect(mocks.runtime.gameState.candidateAugmentIds).toEqual(offered.candidateAugmentIds)
+      expect(mocks.runtime.gameState.cardSlots).toEqual(offered.cardSlots)
+      expect(mocks.runtime.gameState.pickedAugmentIds).toEqual([])
+      expect(mocks.runtime.pickTracker.click).toEqual(click)
+      expect(mocks.runtime.pickTracker.firstMissingAt).toBe(0)
+      expect(mocks.runtime.emptyOfferScans).toBe(0)
+      expect(mocks.runtime.closedOfferAt.size).toBe(0)
+
+      mocks.frame = 'empty'
+      mocks.readFrame.mockImplementation(async () => image())
+      for (let frame = 0; frame < 3; frame++) {
+        vi.advanceTimersByTime(500)
+        await tickSpatialVisionAndCursor()
+      }
+      expect(mocks.runtime.gameState.candidateAugmentIds).toEqual([])
+    }
+  )
+
   it('publishes two stable partial cards on the second 2200ms cold-window scan', async () => {
     mocks.runtime.latestLive!.isDead = false
     mocks.runtime.midGameRecovery.bootstrapUntil = 0

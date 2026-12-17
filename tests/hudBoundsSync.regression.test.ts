@@ -101,6 +101,25 @@ describe('WIN-P0-1 HUD topmost maintenance', () => {
 
 
 describe('HUD recreation and bounds retention on Windows', () => {
+  it('shows the champ-select HUD when a stale live snapshot belongs to another game', () => {
+    mocks.runtime.latestLive = { inGame: true, modeSupport: { status: 'unsupported', queueId: 420,
+      gameId: 'old-game', ruleset: 'unverified', reason: '' }, myHeroId: null, allyHeroIds: [],
+      enemyHeroIds: [], enemyPlayers: [], currentLevel: 3, currentGold: 0, isDead: false,
+      isAugmentMilestone: false, currentItemIds: [], gameTimeSec: 0 }
+    mocks.runtime.latestLcu = { inChampSelect: true, gameId: 'new-game',
+      modeSupport: { status: 'supported', queueId: 2400, gameId: 'new-game', ruleset: 'unverified', reason: '' },
+      myHeroId: '22', allyHeroIds: ['22'], benchHeroIds: [] }
+    mocks.runtime.gameState = makeGameState({ connectionMode: 'lcu-champ-select',
+      modeSupport: mocks.runtime.latestLcu.modeSupport })
+    win.isVisible.mockReturnValue(false)
+
+    syncHudBoundsToLeagueWindow()
+
+    expect(mocks.tracked).toHaveBeenLastCalledWith('client')
+    expect(win.showInactive).toHaveBeenCalledOnce()
+    expect(mocks.broadcast).toHaveBeenCalledWith({ forceHud: true })
+  })
+
   it('keeps physical and DIP game bounds fresh while hiding the combat HUD', () => {
     mocks.runtime.currentPrefs.autoHideDuringCombat = true
     mocks.runtime.gameState = makeGameState({ connectionMode: 'live-in-game' })

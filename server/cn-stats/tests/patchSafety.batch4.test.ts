@@ -72,6 +72,40 @@ it('requires three qualified retained versions before deletion and preserves a n
   } finally { db.close() }
 })
 
+for (const minimum of [10, 100]) {
+  it(`retains and prunes patches at the configured ${minimum}-match threshold`, () => {
+    const db = openDatabase(':memory:')
+    try {
+      addMatches(db, '16.21', minimum)
+      for (const patch of ['16.22', '16.23', '16.24']) addMatches(db, patch, minimum - 1)
+      assert.deepEqual(latestPatches(db, '16.24', minimum), ['16.24', '16.23', '16.21'])
+      assert.equal(pruneOldMatches(db, '16.24', minimum), 0)
+      for (const patch of ['16.22', '16.23']) addMatches(db, patch, 1, minimum - 1)
+      assert.deepEqual(latestPatches(db, '16.24', minimum), ['16.23', '16.22', '16.21'])
+      assert.equal(pruneOldMatches(db, '16.24', minimum), 0)
+      assert.equal(db.prepare('SELECT count(*) n FROM matches WHERE patch=?').get('16.24')?.n, minimum - 1)
+      addMatches(db, '16.24', 1, minimum - 1)
+      assert.deepEqual(latestPatches(db, '16.24', minimum), ['16.24', '16.23', '16.22'])
+      assert.equal(pruneOldMatches(db, '16.24', minimum), minimum)
+      assert.equal(db.prepare('SELECT count(*) n FROM matches WHERE patch=?').get('16.21')?.n, 0)
+      assert.equal(db.prepare('SELECT count(*) n FROM matches').get()?.n, minimum * 3)
+    } finally { db.close() }
+  })
+}
+
+it('uses a configured one-match threshold without changing the default retention threshold', () => {
+  const db = openDatabase(':memory:')
+  try {
+    addMatches(db, '16.21', 30)
+    for (const patch of ['16.22', '16.23', '16.24']) addMatches(db, patch, 1)
+    assert.deepEqual(latestPatches(db, '16.24'), ['16.24', '16.23', '16.21'])
+    assert.equal(pruneOldMatches(db, '16.24'), 0)
+    assert.deepEqual(latestPatches(db, '16.24', 1), ['16.24', '16.23', '16.22'])
+    assert.equal(pruneOldMatches(db, '16.24', 1), 30)
+    assert.equal(db.prepare('SELECT count(*) n FROM matches').get()?.n, 3)
+  } finally { db.close() }
+})
+
 it('defaults to the standalone item catalog and permits a canonical environment reference override', () => {
   const previous = process.env.CN_STATS_REFERENCE_PATCH
   try {

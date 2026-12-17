@@ -10,6 +10,7 @@ vi.mock('electron', () => ({
 }))
 import { DataSyncService } from '../src/main/data/syncService'
 import { remoteExtensions } from '../src/main/data/remoteDataset'
+import { DEFAULT_USER_PREFERENCES } from '../src/shared/configSchema'
 
 const datasetPath = 'patches/regression/normal'
 const fingerprint = (value: unknown): string => createHash('sha256').update(JSON.stringify(value)).digest('hex')
@@ -113,6 +114,56 @@ describe('latest default dataset sync and cache migration', () => {
     await expect(service.checkAndSync()).rejects.toThrow('503')
     expect(service.getBundle()).toBe(previous)
   })
+
+  it.each(['catalog', 'versions', 'mechanics'] as const)(
+    'aborts %s enrichment and does not publish or cache it after entering a game', async stage => {
+      const previous = service.getBundle()
+      const patch = nextMinorPatch(previous.meta.patch)
+      prepareMechanicsSync(patch)
+      const prefs = { ...DEFAULT_USER_PREFERENCES, enableCnStatsOverlay: false }
+      let blocked = false
+      service.configureCnStats({ directory: paths.userData, preferences: () => prefs,
+        canSync: () => !blocked, development: false, onUpdated: vi.fn(), log: vi.fn() })
+      const versionsUrl = 'https://ddragon.leagueoflegends.com/api/versions.json'
+      responses[versionsUrl] = [`${patch}.1`]
+      const signals: Array<AbortSignal | null | undefined> = []
+      const releases: Array<() => void> = []
+      const fetcher = vi.mocked(fetch)
+      const implementation = fetcher.getMockImplementation()!
+      fetcher.mockImplementation((input, init) => {
+        const url = String(input)
+        const targeted = stage === 'catalog' ? url.includes('kiwi_augments.json')
+          : stage === 'versions' ? url === versionsUrl
+            : url.includes('/data/zh_CN/')
+        if (!targeted) return implementation(input, init)
+        signals.push(init?.signal)
+        return new Promise<Response>((resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true })
+          releases.push(() => resolve(new Response(JSON.stringify(
+            stage === 'versions' ? [`${patch}.1`] : stage === 'catalog' ? [] : { data: {} }
+          ))))
+        })
+      })
+      const outcome = service.checkAndSync().then(() => false, () => true)
+      await vi.waitFor(() => expect(signals).toHaveLength(stage === 'mechanics' ? 2 : 1))
+      blocked = true
+      service.suspendCnStats()
+      const callsAtSuspend = fetcher.mock.calls.length
+      const aborted = signals.every(signal => signal?.aborted)
+      for (const release of releases) release()
+      const rejected = await outcome
+      expect(aborted).toBe(true)
+      expect(rejected).toBe(true)
+      expect(fetcher).toHaveBeenCalledTimes(callsAtSuspend)
+      expect(service.getBundle()).toBe(previous)
+      await expect(readFile(join(paths.userData, 'cached-seed-bundle-v2.json'))).rejects.toMatchObject({ code: 'ENOENT' })
+      expect(service.getBackgroundSyncSignal().aborted).toBe(true)
+      blocked = false
+      fetcher.mockImplementation(implementation)
+      expect((await service.checkAndSync()).updated).toBe(true)
+      expect(service.getBackgroundSyncSignal().aborted).toBe(false)
+    }
+  )
 
   it.each(['high', 'old-patch', 'old-sequence', 'other-mode'] as const)(
     'discards an obsolete %s cache and repairs it with the bundled default dataset', async kind => {

@@ -1,6 +1,7 @@
 import type { ItemRecipe } from '../shared/seedExtensions'
 import { contextBridge, ipcRenderer, webFrame } from 'electron'
 import type { CnStatsFlushResult, CnStatsStatus } from '@shared/cnStatsTypes'
+import type { DiagnosticReportActionResult, DiagnosticReportPreview, DiagnosticReportStatus } from '@shared/diagnosticReports'
 import type {
   AppSettings,
   AppUpdateState,
@@ -24,6 +25,11 @@ import type {
 } from '@shared/types'
 
 export interface HexBuddyApi {
+  getDiagnosticReportStatus: () => Promise<DiagnosticReportStatus>
+  previewDiagnosticReport: (description: string) => Promise<DiagnosticReportPreview>
+  submitDiagnosticReport: (payload: { reportId: string; consent: true }) => Promise<DiagnosticReportActionResult>
+  flushDiagnosticReports: () => Promise<DiagnosticReportActionResult>
+  clearDiagnosticReports: () => Promise<DiagnosticReportActionResult>
   flushCnStats: () => Promise<CnStatsFlushResult>
   getCnStatsStatus: () => Promise<CnStatsStatus>
   clearCnStatsContribution: () => Promise<CnStatsStatus>
@@ -146,6 +152,11 @@ export interface HexBuddyApi {
 }
 
 const api: HexBuddyApi = {
+  getDiagnosticReportStatus: () => ipcRenderer.invoke('diagnostics:get-status'),
+  previewDiagnosticReport: description => ipcRenderer.invoke('diagnostics:preview', description),
+  submitDiagnosticReport: payload => ipcRenderer.invoke('diagnostics:submit', payload),
+  flushDiagnosticReports: () => ipcRenderer.invoke('diagnostics:flush'),
+  clearDiagnosticReports: () => ipcRenderer.invoke('diagnostics:clear'),
   flushCnStats: () => ipcRenderer.invoke('cn-stats:flush-now'),
   getCnStatsStatus: () => ipcRenderer.invoke('cn-stats:get-status'),
   clearCnStatsContribution: () => ipcRenderer.invoke('cn-stats:clear'),

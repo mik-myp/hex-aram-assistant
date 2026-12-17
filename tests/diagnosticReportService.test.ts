@@ -1,0 +1,190 @@
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { diagnosticReportFingerprint, DiagnosticReportService } from '../src/main/diagnostics/diagnosticReportService'
+import { DIAGNOSTIC_REPORT_ENDPOINT, DIAGNOSTIC_REPORT_FLUSH_INTERVAL_MS, sanitizeDiagnosticReportDiagnostics, sanitizeDiagnosticReportText } from '../src/shared/diagnosticReports'
+
+const directories: string[] = []
+const services: DiagnosticReportService[] = []
+const issueUrl = 'https://github.com/mik-myp/hex-aram-assistant/issues/42'
+
+afterEach(() => {
+  services.splice(0).forEach(service => service.stop())
+  directories.splice(0).forEach(directory => rmSync(directory, { recursive: true, force: true }))
+  vi.useRealTimers()
+})
+
+function makeService(options: { directory?: string; enabled?: boolean; blocked?: boolean } = {}) {
+  const directory = options.directory ?? mkdtempSync(join(tmpdir(), 'hexbuddy-reports-'))
+  if (!directories.includes(directory)) directories.push(directory)
+  const state = { enabled: options.enabled ?? true, blocked: options.blocked ?? false, now: 1_800_000_000_000,
+    version: '1.0.7', diagnostics: { environment: { platform: 'win32', arch: 'x64', memoryRssMb: 123 },
+      runtime: { connectionMode: 'lcu', ocrEngineSummary: 'WinRT 就绪', datasetSummary: '旧会话数据集' },
+      recentLogs: ['旧会话日志'] } as Record<string, unknown> }
+  const fetcher = vi.fn<typeof fetch>(async (_input, init) => {
+    const payload = JSON.parse(String(init?.body)) as { reportId: string }
+    return Response.json({ ok: true, reportId: payload.reportId, issueUrl, duplicate: false, logsTruncated: false })
+  })
+  const log = vi.fn<(message: string) => void>()
+  const buildDiagnostics = vi.fn(async () => state.diagnostics)
+  const service = new DiagnosticReportService({ directory: () => directory, version: () => state.version,
+    automaticEnabled: () => state.enabled, networkBlocked: () => state.blocked,
+    buildDiagnostics, log, fetcher, now: () => state.now })
+  services.push(service)
+  return { service, state, fetcher, log, buildDiagnostics, directory }
+}
+
+function requestBody(fetcher: ReturnType<typeof makeService>['fetcher'], index = 0): Record<string, unknown> {
+  return JSON.parse(String(fetcher.mock.calls[index][1]?.body)) as Record<string, unknown>
+}
+
+describe('诊断报告脱敏白名单', () => {
+  it('仅保留已知摘要和有限数值，去除截图、OCR 原文与任意账号字段', () => {
+    const diagnostics = sanitizeDiagnosticReportDiagnostics({
+      environment: { platform: 'win32', arch: 'x64', memoryRssMb: 125, username: 'alice' },
+      runtime: { connectionMode: 'lcu', ocrEngineSummary: '正常', datasetSummary: '可用', puuid: 'private' },
+      summary: { fingerprint: 'a'.repeat(64), accountId: 123 },
+      ocrTelemetry: { winrtHits: 3, winrtAttempts: Infinity, text: 'OCR_SECRET' },
+      perfTelemetry: { gdiCaptureCount: 2, eventLoopLagP95Ms: -1, secret: 'TOKEN' },
+      screenshot: 'IMAGE_SECRET', ocrText: 'OCR_SECRET',
+      recentLogs: ['启动正常', 'ocrText=OCR_SECRET', 'screenshot=data:image/png;base64,IMAGE_SECRET']
+    })
+    expect(diagnostics.ocrTelemetry).toEqual({ winrtHits: 3 })
+    expect(diagnostics.perfTelemetry).toEqual({ gdiCaptureCount: 2 })
+    expect(diagnostics.recentLogs).toEqual(['启动正常'])
+    expect(JSON.stringify(diagnostics)).not.toMatch(/alice|private|OCR_SECRET|IMAGE_SECRET|TOKEN|accountId/)
+  })
+
+  it('完整隐藏路径、凭据、账号、安装标识和 URL', () => {
+    const secret = [
+      'C:\\Users\\alice\\AppData\\secret.log', 'D:/Games/Private/client.log',
+      '\\\\nas\\alice\\log.txt', '/Users/alice/Library/secret.log', '/tmp/private/log.txt',
+      'https://example.com/private?token=hidden', 'Bearer secret-token', 'Basic c2VjcmV0',
+      'username=alice accountId=123 puuid=player riotId=Alice#123',
+      'cookie=session=private authorization=hidden token=secret',
+      'alice@example.com', '550e8400-e29b-41d4-a716-446655440000'
+    ].join('\n')
+    const clean = sanitizeDiagnosticReportText(secret, 8000)
+    expect(clean).not.toMatch(/alice|secret|private|hidden|example|c2VjcmV0|player|550e8400|D:\/|C:|nas/i)
+  })
+})
+
+describe('DiagnosticReportService 授权与手动快照', () => {
+  it('首次启动与正常退出后重启不会排队异常退出报告', async () => {
+    const context = makeService()
+    await context.service.init()
+    expect(context.service.status().pendingCount).toBe(0)
+    expect(existsSync(join(context.directory, 'session.json'))).toBe(true)
+    await context.service.flush()
+    expect(context.fetcher).not.toHaveBeenCalled()
+    context.service.stop()
+    expect(existsSync(join(context.directory, 'session.json'))).toBe(false)
+    const restarted = makeService({ directory: context.directory })
+    await restarted.service.init()
+    expect(restarted.service.status().pendingCount).toBe(0)
+    await restarted.service.flush()
+    expect(restarted.fetcher).not.toHaveBeenCalled()
+  })
+
+  it('仅在上次进程异常退出且仍有恢复标记时排队异常退出报告', async () => {
+    const previous = makeService()
+    await previous.service.init()
+    const marker = readFileSync(join(previous.directory, 'session.json'), 'utf8')
+    const restarted = makeService({ directory: previous.directory })
+    await restarted.service.init()
+    expect(restarted.service.status().automaticPendingCount).toBe(1)
+    await restarted.service.flush()
+    expect(requestBody(restarted.fetcher).category).toBe('unclean-exit')
+    expect(marker).toContain('"automaticConsent":true')
+  })
+
+  it('闪退前已捕获的故障只恢复一次，不再叠加异常退出报告', async () => {
+    const previous = makeService({ blocked: true })
+    await previous.service.init()
+    previous.state.blocked = true
+    previous.service.capture('uncaught-exception', new Error('fixture crash'))
+    await previous.service.flush()
+    const restarted = makeService({ directory: previous.directory })
+    await restarted.service.init()
+    expect(restarted.service.status().automaticPendingCount).toBe(1)
+    await restarted.service.flush()
+    expect(restarted.fetcher).toHaveBeenCalledOnce()
+    expect(requestBody(restarted.fetcher).category).toBe('uncaught-exception')
+  })
+
+  it('离线队列中的重复崩溃继续复用原故障，不生成额外异常退出 Issue', async () => {
+    const first = makeService({ blocked: true })
+    await first.service.init()
+    first.service.capture('renderer-crash', 'same renderer failure')
+    const second = makeService({ directory: first.directory, blocked: true })
+    await second.service.init()
+    second.service.capture('renderer-crash', 'same renderer failure')
+    const third = makeService({ directory: first.directory, blocked: true })
+    await third.service.init()
+    expect(third.service.status()).toMatchObject({ pendingCount: 1, automaticPendingCount: 1 })
+    expect(third.fetcher).not.toHaveBeenCalled()
+  })
+
+  it('定期刷新运行摘要不会覆盖离线故障的日志与去重指纹，恢复联网仍发送原始快照', async () => {
+    vi.useFakeTimers()
+    const previous = makeService({ blocked: true })
+    await previous.service.init()
+    previous.service.capture('renderer-crash', 'offline-renderer-failure')
+    previous.state.diagnostics = { runtime: { datasetSummary: '恢复后的运行摘要' }, recentLogs: ['恢复后的常规日志'] }
+    await vi.advanceTimersByTimeAsync(DIAGNOSTIC_REPORT_FLUSH_INTERVAL_MS)
+    previous.service.capture('renderer-crash', 'offline-renderer-failure')
+    expect(previous.service.status().automaticPendingCount).toBe(1)
+    previous.state.blocked = false
+    await previous.service.flush()
+    const payload = requestBody(previous.fetcher)
+    expect(payload.category).toBe('renderer-crash')
+    expect(payload.diagnostics).toMatchObject({
+      summary: { fingerprint: diagnosticReportFingerprint('renderer-crash', 'offline-renderer-failure') },
+      recentLogs: ['旧会话日志', 'renderer-crash: offline-renderer-failure']
+    })
+    expect(JSON.stringify(payload.diagnostics)).not.toContain('恢复后')
+  })
+
+  it('撤销自动授权会删除自动待发报告，但保留单独授权的手动报告', async () => {
+    const context = makeService({ enabled: false, blocked: true })
+    await context.service.init()
+    context.state.enabled = true
+    await context.service.preferencesChanged()
+    context.service.capture('renderer-crash', 'crash fixture')
+    const preview = await context.service.preview('手动确认的故障')
+    expect(await context.service.submitManual({ reportId: preview.reportId, consent: true })).toMatchObject({ ok: false, queued: true })
+    expect(context.service.status()).toMatchObject({ pendingCount: 2, automaticPendingCount: 1 })
+    context.state.enabled = false
+    await context.service.preferencesChanged()
+    expect(context.service.status()).toMatchObject({ pendingCount: 1, automaticPendingCount: 0 })
+    context.state.blocked = false
+    await context.service.flush()
+    expect(context.fetcher).toHaveBeenCalledOnce()
+    expect(requestBody(context.fetcher).category).toBe('user-report')
+  })
+
+  it('预览只存内存，明确确认后仅发送当时快照，安装标识不进入公开状态', async () => {
+    const context = makeService({ enabled: false })
+    await context.service.init()
+    const preview = await context.service.preview('画面异常')
+    expect(preview.reportId).toMatch(/^[0-9a-f-]{36}$/)
+    expect(Object.isFrozen(preview.diagnostics)).toBe(true)
+    expect(context.service.status().pendingCount).toBe(0)
+    expect(context.fetcher).not.toHaveBeenCalled()
+    expect(readdirSync(context.directory).map(name => readFileSync(join(context.directory, name), 'utf8')).join('')).not.toContain('画面异常')
+    context.state.diagnostics = { recentLogs: ['新日志不能混进预览'] }
+    expect(await context.service.submitManual({ reportId: preview.reportId, consent: false } as unknown as { reportId: string; consent: true })).toMatchObject({ ok: false })
+    const result = await context.service.submitManual({ reportId: preview.reportId, consent: true })
+    expect(result).toMatchObject({ ok: true, issueUrl })
+    const body = requestBody(context.fetcher)
+    expect(body).toMatchObject({ reportId: preview.reportId, kind: 'manual', category: 'user-report', description: '画面异常' })
+    expect(JSON.stringify(body.diagnostics)).toContain('旧会话日志')
+    expect(JSON.stringify(body.diagnostics)).not.toContain('新日志')
+    expect(body.installationId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+    expect(JSON.stringify({ preview, status: context.service.status(), logs: context.log.mock.calls })).not.toContain(body.installationId)
+    expect(context.fetcher.mock.calls[0]).toMatchObject([DIAGNOSTIC_REPORT_ENDPOINT, { method: 'POST', redirect: 'error', credentials: 'omit' }])
+    expect(new Headers(context.fetcher.mock.calls[0][1]?.headers).has('Authorization')).toBe(false)
+    expect(context.service.status()).toMatchObject({ pendingCount: 0, lastIssueUrl: issueUrl, lastSubmittedAt: context.state.now, isSending: false })
+  })
+})

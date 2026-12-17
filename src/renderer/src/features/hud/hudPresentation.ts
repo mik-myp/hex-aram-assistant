@@ -46,7 +46,7 @@ export function hasActiveAugmentOffer(state: GameLiveState): boolean {
 export function adviceContextKey(state: GameLiveState | null, heroId: string | null): string {
   if (!state || !heroId) return ''
   return [
-    state.connectionMode === 'lcu-champ-select' ? 'champ-select' : heroId,
+    heroId,
     state.connectionMode,
     state.modeSupport?.status || '',
     state.modeSupport?.gameId || '',

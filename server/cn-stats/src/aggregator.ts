@@ -117,7 +117,7 @@ async function* aggregateHeroes(db: DatabaseSync, patch: string, cancelled: () =
 export async function aggregate(db: DatabaseSync, outDir: string, cancelled: () => boolean = () => false,
   minimum = MIN_LATEST_MATCHES, referencePatch?: string): Promise<OverlayMetadata | null> {
   await mkdir(outDir, { recursive: true, mode: 0o700 })
-  const patches = latestPatches(db, referencePatch)
+  const patches = latestPatches(db, referencePatch, minimum)
   const summaries: OverlaySummary[] = []
   for (const patch of patches) {
     const matchesCount = Number(db.prepare('SELECT count(*) n FROM matches WHERE patch=?').get(patch)?.n ?? 0)

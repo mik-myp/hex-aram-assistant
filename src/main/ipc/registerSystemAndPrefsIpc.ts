@@ -10,11 +10,8 @@ import {
 } from '@shared/configSchema'
 import type { AppSettings, HudCaptureMaskRect, UserPreferences, WindowBoundsRect } from '@shared/types'
 import { triggerManualHudOcr } from '../game/visionLoop'
-import { checkWindowsElevationParity } from '../game/windowTracker'
-import { buildDiagnosticSummary, buildSanitizedDiagnosticBundle, getLogDirPath, logDiag, type DiagnosticExtra } from '../logger/diagLogger'
-import { getOcrDiagnosticStatus } from '../ocr/augmentOcr'
-import { getWinrtOcrBackend } from '../ocr/winrtOcrAdapter'
-import { isExclusiveFullscreenSuspected } from '../ocr/win32ScreenCapture'
+import { buildDiagnosticSummary, buildSanitizedDiagnosticBundle, getLogDirPath, logDiag } from '../logger/diagLogger'
+import { collectDiagnosticExtra } from '../logger/runtimeDiagnosticContext'
 import {
   registerGlobalShortcuts,
   setShortcutRecordingPaused
@@ -43,23 +40,6 @@ async function saveRestoredPrefs(next: Partial<UserPreferences>): Promise<{ pref
     if (!(error instanceof StartupTaskUpdateError)) throw error
     const prefs = await savePrefsToDisk({ ...next, launchAtLogin: runtime.currentPrefs.launchAtLogin })
     return { prefs, message: '其余配置已生效，但开机自启项更新失败，请以管理员身份单独调整' }
-  }
-}
-
-function collectDiagnosticExtra(): DiagnosticExtra {
-  const elev = checkWindowsElevationParity()
-  const meta = syncService.getMeta()
-  const bounds = runtime.lastTrackedDipBounds
-  return {
-    isSelfElevated: elev.isSelfElevated,
-    leagueElevatedMismatch: elev.leagueElevatedMismatch,
-    exclusiveFullscreenSuspected: isExclusiveFullscreenSuspected(),
-    connectionMode: runtime.gameState.connectionMode,
-    trackedWindowSummary: bounds ? `${runtime.gameState.targetWindowKind || 'game'} ${bounds.width}x${bounds.height} @(${bounds.x},${bounds.y})` : '未锁定游戏窗口',
-    ocrEngineSummary: getOcrDiagnosticStatus(runtime.currentPrefs.ocrEngineMode),
-    winrtOcrBackend: getWinrtOcrBackend(),
-    datasetSummary: `${meta.patch} (${meta.modeLabel} · seq#${meta.seq} · ${meta.fromSource})`,
-    prefs: runtime.currentPrefs
   }
 }
 

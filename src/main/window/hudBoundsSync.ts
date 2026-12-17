@@ -14,6 +14,7 @@ import {
 
 import { initialHudVisibility, stepHudVisibility } from './hudVisibilityMachine'
 import { hasHudOffer } from '@shared/hudProjection'
+import { isNewChampSelectMatch } from '@shared/matchSession'
 
 let visibility = initialHudVisibility()
 let lastLoggedVisible: boolean | null = null
@@ -51,10 +52,13 @@ export function ensureHudTopmost(win: BrowserWindow | null = runtime.hudWindow):
 
 export function syncHudBoundsToLeagueWindow(forceRaiseTopmost = false, allowManualReveal = false): void {
   if (runtime.simulatorActive) return
-  const inLiveGame = Boolean(runtime.latestLive?.inGame)
+  const newChampSelectMatch = isNewChampSelectMatch(
+    runtime.latestLive, runtime.latestLcu, runtime.liveGameId
+  )
+  const inLiveGame = Boolean(runtime.latestLive?.inGame && !newChampSelectMatch)
   const inChampSelect = Boolean(runtime.latestLcu?.inChampSelect && !inLiveGame)
   const tracked = getActiveLeagueWindow(inChampSelect ? 'client' : 'game')
-  const latestMode = runtime.latestLive?.inGame ? runtime.latestLive.modeSupport : runtime.latestLcu?.modeSupport
+  const latestMode = inLiveGame ? runtime.latestLive?.modeSupport : runtime.latestLcu?.modeSupport
   const modeStatus = latestMode?.status === 'unsupported' ? 'unsupported'
     : latestMode?.status === 'supported' || runtime.gameState.modeSupport?.status === 'supported' &&
       runtime.gameState.modeSupport.manualConfirmed === true ? 'supported' : 'unknown'
@@ -103,11 +107,11 @@ export function syncHudBoundsToLeagueWindow(forceRaiseTopmost = false, allowManu
     lastBlockedLogAt = Date.now()
     logDiag('HUD', `blocked reason=${blockedReason} session=${runtime.latestLcu?.inChampSelect ? 'champ' : 'live'} mode=${modeStatus === 'unsupported' ? 'unknown' : modeStatus}`)
   }
-  if (decision.clearBounds) {
+  if (decision.clearBounds && !combatAutoHide) {
     runtime.lastTrackedDipBounds = undefined
     runtime.lastTrackedPhysicalBounds = undefined
   }
-  if (tracked && !decision.clearBounds) {
+  if (tracked && (!decision.clearBounds || combatAutoHide)) {
     runtime.lastTrackedPhysicalBounds = tracked.physicalBounds
     runtime.gameState.targetWindowKind = tracked.kind
     try {

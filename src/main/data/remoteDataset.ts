@@ -54,7 +54,8 @@ function cachedMechanics(ref: SeedBundle, draft: SeedBundle, samePatch: boolean)
 }
 
 export async function remoteExtensions(ref: SeedBundle, patch: string, mode: string,
-  raw: RawDatasetPayload, tables: Omit<SeedBundle, 'meta'>) {
+  raw: RawDatasetPayload, tables: Omit<SeedBundle, 'meta'>, signal?: AbortSignal) {
+  signal?.throwIfAborted()
   const draft: SeedBundle = { ...ref, ...tables, items: { ...tables.items } }
   const extension = datasetExtensions(raw.rawMeta, patch, `${mode}/all`)
   const fallback = () => ({ ...cachedMechanics(ref, draft, patch === ref.meta.patch), ...extension,
@@ -62,16 +63,19 @@ export async function remoteExtensions(ref: SeedBundle, patch: string, mode: str
     extensionSources: [...extension.extensionSources ?? [], ...ref.extensionSources?.filter(s => s.source.includes('riotgames')) ?? []] })
   if (patch === ref.meta.patch) return fallback()
   try {
-    const response = await fetch('https://ddragon.leagueoflegends.com/api/versions.json', { signal: AbortSignal.timeout(8000) })
+    const response = await fetch('https://ddragon.leagueoflegends.com/api/versions.json', {
+      signal: AbortSignal.any([AbortSignal.timeout(8000), ...(signal ? [signal] : [])]) })
     if (!response.ok) throw new Error(`Data Dragon versions HTTP ${response.status}`)
     const versions: unknown = await response.json()
     const version = Array.isArray(versions) ? versions.find((v: unknown) => typeof v === 'string' && v.startsWith(`${patch}.`)) : undefined
     if (typeof version !== 'string') throw new Error(`Data Dragon version unavailable: ${patch}`)
     const [items, champions] = await Promise.all(['item', 'champion'].map(async name => {
-      const r = await fetch(`https://ddragon.leagueoflegends.com/cdn/${version}/data/zh_CN/${name}.json`, { signal: AbortSignal.timeout(15000) })
+      const r = await fetch(`https://ddragon.leagueoflegends.com/cdn/${version}/data/zh_CN/${name}.json`, {
+        signal: AbortSignal.any([AbortSignal.timeout(15000), ...(signal ? [signal] : [])]) })
       if (!r.ok) throw new Error(`Data Dragon ${r.status}`)
       return r.json() as Promise<unknown>
     }))
+    signal?.throwIfAborted()
     if (!isRecord(items) || !isRecord(items.data) || !Object.keys(items.data).length ||
         !isRecord(champions) || !isRecord(champions.data) || !Object.keys(champions.data).length) {
       throw new Error('Data Dragon mechanics payload is empty or invalid')
@@ -84,6 +88,7 @@ export async function remoteExtensions(ref: SeedBundle, patch: string, mode: str
       { source: 'https://developer.riotgames.com/docs/lol#data-dragon', version,
         scope: 'descriptive mechanics; damage share uses labeled role priors', license: 'Riot Games Legal Jibber Jabber' }] }
   } catch (error) {
+    signal?.throwIfAborted()
     logDiag('DataSync', `Data Dragon mechanics fallback for ${patch}: ${error instanceof Error ? error.message : String(error)}`)
     return fallback()
   }

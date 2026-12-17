@@ -24,8 +24,8 @@ function storedPatches(db: DatabaseSync,
   }
   return [...unique.values()].sort((a, b) => b.order - a.order)
 }
-function retainedPatches(rows: readonly PatchSamples[]): PatchSamples[] {
-  const selected = new Set(rows.filter(row => row.matchesCount >= MIN_RETAINED_MATCHES).slice(0, 3).map(row => row.order))
+function retainedPatches(rows: readonly PatchSamples[], minimum: number): PatchSamples[] {
+  const selected = new Set(rows.filter(row => row.matchesCount >= minimum).slice(0, 3).map(row => row.order))
   for (const row of rows) if (selected.size < 3) selected.add(row.order)
   return rows.filter(row => selected.has(row.order))
 }
@@ -88,18 +88,18 @@ export function ingest(db: DatabaseSync, match: Match, client: string, now = Dat
     return 'inserted'
   } catch (err) { db.exec('ROLLBACK'); throw err }
 }
-export function latestPatches(db: DatabaseSync, referencePatch?: string): string[] {
-  return retainedPatches(storedPatches(db, referencePatch)).map(row => row.patch)
+export function latestPatches(db: DatabaseSync, referencePatch?: string, minimum = MIN_RETAINED_MATCHES): string[] {
+  return retainedPatches(storedPatches(db, referencePatch), minimum).map(row => row.patch)
 }
 
 /** Call only on the writer after successful publication; never mutate the aggregation snapshot. */
-export function pruneOldMatches(db: DatabaseSync, referencePatch?: string): number {
+export function pruneOldMatches(db: DatabaseSync, referencePatch?: string, minimum = MIN_RETAINED_MATCHES): number {
   db.exec('BEGIN IMMEDIATE')
   try {
-    const rows = storedPatches(db, referencePatch), retained = retainedPatches(rows)
+    const rows = storedPatches(db, referencePatch), retained = retainedPatches(rows, minimum)
     let deleted = 0
     // Only three established pools justify deleting history. Newer accumulating pools stay intact.
-    if (retained.length === 3 && retained.every(row => row.matchesCount >= MIN_RETAINED_MATCHES)) {
+    if (retained.length === 3 && retained.every(row => row.matchesCount >= minimum)) {
       const cutoff = retained[retained.length - 1].order
       const remove = db.prepare('DELETE FROM matches WHERE patch=?')
       for (const row of rows) if (row.order < cutoff) deleted += Number(remove.run(row.patch).changes)

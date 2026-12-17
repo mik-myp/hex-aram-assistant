@@ -4,6 +4,11 @@ services:
     restart: unless-stopped
     environment:
       TRUST_PROXY: "1"
+      DIAGNOSTICS_GITHUB_TOKEN_FILE: /run/secrets/diagnostics_github_token
+    secrets:
+      - diagnostics_github_token
+    group_add:
+      - "10001"
     volumes:
       - stats-data:/var/lib/cn-stats
       - stats-public:/app/public/stats
@@ -34,3 +39,6 @@ volumes:
   stats-public:
   caddy-data:
   caddy-config:
+secrets:
+  diagnostics_github_token:
+    file: ./secrets/diagnostics_github_token

@@ -136,6 +136,42 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 describe('OCR confirmation and live session regressions', () => {
+  it('updates visible anvil advice only when live crit crosses its cap threshold', async () => {
+    const data = { ...liveDataFixture(), activePlayer: { summonerName: 'player', level: 7,
+      championStats: { attackRange: 550, critChance: 0.85 } } }
+    mockLiveEndpoint(() => data)
+    const onUpdate = vi.fn((snapshot: LiveMatchSnapshot | null) => {
+      mocks.runtime.latestLive = snapshot
+      recomputeRealGameState()
+    })
+    const watcher = new ReadOnlyLiveWatcher(() => readSeedBundle().heroes, onUpdate, readModeFixture,
+      onInternalLiveTick, () => true)
+    try {
+      watcher.start()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(onUpdate).toHaveBeenCalledOnce()
+      const advice = () => computeLocalTacticalAdvice(mocks.getBundle(), mocks.runtime.gameState, '222',
+        { forHud: true, drawerOpen: true })
+      expect(advice().anvilFocus?.avoid).not.toContain('暴击率已近满')
+
+      data.activePlayer.championStats.critChance = 0.88
+      await vi.advanceTimersByTimeAsync(1500)
+      expect(onUpdate).toHaveBeenCalledOnce()
+      data.activePlayer.championStats.critChance = 0.9
+      await vi.advanceTimersByTimeAsync(1500)
+      expect(advice().anvilFocus?.avoid).toContain('暴击率已近满')
+      expect(onUpdate).toHaveBeenCalledTimes(2)
+
+      data.activePlayer.championStats.critChance = 0.95
+      await vi.advanceTimersByTimeAsync(1500)
+      expect(onUpdate).toHaveBeenCalledTimes(2)
+      data.activePlayer.championStats.critChance = 0.8
+      await vi.advanceTimersByTimeAsync(1500)
+      expect(advice().anvilFocus?.avoid).not.toContain('暴击率已近满')
+      expect(onUpdate).toHaveBeenCalledTimes(3)
+    } finally { watcher.stop() }
+  })
+
   it('does not rebroadcast ten Live API polls that only advance game time', async () => {
     const data = liveDataFixture()
     mockLiveEndpoint(() => data)

@@ -8,7 +8,7 @@
 
 1. 准备已解析到目标服务器的域名（如海外 Linux VPS 无需备案，将 A 记录指向服务器公网 IP 即可）。防火墙仅开放 `22`、`80`、`443`，不对外开放 `8787`。
 2. 将本目录复制到 `/opt/hexbuddy-cn-stats`，安装 Docker Engine 与 Compose 插件。另将仓库 `site/` 中的三个运行文件及 `screenshots/` 目录（含三个实体 PNG）完整复制到 `/srv/hexbuddy/site`，创建 `/srv/hexbuddy/downloads` 存放发布产物。服务本身依旧独立运行，不需要客户端源码。
-3. 执行：
+3. 首次启动前，先按下方「自动创建公开 GitHub Issues」一节创建权限受限的 secret 文件；暂不启用诊断也必须准备空文件，否则 Compose 无法挂载。然后执行：
 
 ```sh
 cd /opt/hexbuddy-cn-stats
@@ -18,7 +18,26 @@ docker compose up -d --build
 curl --fail https://实际域名/api/v1/health
 ```
 
-Compose 不将 8787 发布到宿主机。API 只在私有 Docker 网络内监听 `0.0.0.0`，Caddy 负责 HTTPS 并覆盖 `X-Real-IP`，应用进行精确的每 IP 30 次/小时滑动窗口限流。Caddy 不开启访问日志，并丢弃默认运行日志，避免反代异常时将 IP 或安装标识写入错误日志。通过应用健康接口和容器状态监控服务，不要在应用外再启用会收集这些信息的访问日志。每日配额在 SQLite 中按 UTC 日期限制为 40 局/安装标识，重复对局不消耗该配额，但仍消耗 IP 请求额度。
+Compose 不将 8787 发布到宿主机。API 只在私有 Docker 网络内监听 `0.0.0.0`，Caddy 负责 HTTPS 并覆盖 `X-Real-IP`，应用进行精确的每 IP 限流。Caddy 不开启访问日志，并丢弃默认运行日志，避免反代异常时将 IP 或安装标识写入错误日志。通过应用健康接口和容器状态监控服务，不要在应用外再启用会收集这些信息的访问日志。每日配额在 SQLite 中按 UTC 日期限制为 40 局/安装标识，重复对局不消耗该配额，但仍消耗 IP 请求额度。
+
+### 自动创建公开 GitHub Issues（独立选择加入）
+
+诊断上报路由为 `POST /api/v1/diagnostics/issues`，与匿名对局贡献拥有独立的用途说明、授权、限流及数据库表。请求体在压缩/解析前硬限为 128 KiB；服务端只选取认可的遥测字段并再次清洗日志，再以 20 KiB UTF-8 最终 Markdown 正文上限创建 Issue。描述、换行、HTML 转义及截断提示均包含在这份预算中；保留最新日志，摘要超限则回退到带提交编号的最短 Issue，不会因日志过大就整单失败。公开内容中写入不含安装标识的随机提交编号，以供服务端在 GitHub 写操作返回不确定时检查 Issue 列表并安全恢复；服务端不存完整诊断日志或安装 UUID。诊断安装标识以用途隔离的 SHA-256 摘要形式仅用于本地配额和去重，并在 30 天内删除；日志和请求访问记录不启用。故障报告同特征 7 日内归并到一个 Issue、不附加评论，降低反复报错的打扰。服务器按单安装标识、IP、小时与全局日配额限流，并尊重 GitHub `Retry-After`。
+
+不得在桌面程序或工作流中配置维护者令牌。Docker Compose 将凭据作为只授予统计容器的 secret 文件挂载到 `/run/secrets/diagnostics_github_token`，服务从私有文件读取，不进入进程环境、镜像或部署归档。Compose 的 file secret 是只读宿主机文件 bind mount；Docker Compose 对 file source 不实现 UID/GID/mode 重映射，这不是 Docker Swarm 加密 secret。容器进程以 `node` 用户（UID 1000）运行，并加入专用附加组 GID `10001`，不改变其主组 GID `1000`。常见 rootful Linux Docker 主机上，此 secret 目录设为 `root:10001`、`0710`，文件设为 `root:10001`、`0640`：仅 root 与专用容器组可穿越目录/读取文件，避免把令牌授予应用主组、`docker` 组或所有本机普通用户。只有该 Compose 容器获授权访问令牌；共享内核 file secret 仍不是 Docker Swarm 加密 secret。若使用 rootless Docker 或 user namespace，按容器 GID `10001` 映射到的宿主机 GID 设置属组。首次部署时，以 root 创建权限受限的文件和目录：
+
+```sh
+if getent group 10001 >/dev/null; then echo 'Choose an unused host GID and update Dockerfile plus group_add'; exit 1; fi
+sudo install -d -o root -g 10001 -m 710 /opt/hexbuddy-cn-stats/secrets
+sudo install -o root -g 10001 -m 640 /dev/null /opt/hexbuddy-cn-stats/secrets/diagnostics_github_token
+sudoedit /opt/hexbuddy-cn-stats/secrets/diagnostics_github_token
+cd /opt/hexbuddy-cn-stats
+docker compose up -d --force-recreate cn-stats
+```
+
+GitHub fine-grained token 只授予目标仓库 mik-myp/hex-aram-assistant 的 Issues: write 权限；不授予 Contents: write。Token 不回显、不入库、不输出应用日志。轮换令牌时，不要重跑上述会清空文件的 `install` 命令；在宿主机安全地替换 secret 文件并保留属组与权限，再执行 `docker compose up -d --force-recreate cn-stats` 重建统计容器，更新只读挂载与进程启动时读取的凭据。Compose secret 文件必须在目标主机上手动维护，部署归档只更新应用白名单文件，不会覆盖凭据。若尚未启用诊断反馈，可准备一个空文件并跳过 `sudoedit`；静态统计服务不受影响。可选 Nginx 反代仅为该路由设置 client_max_body_size 128k，并使用专用限流区；Caddy 示例沿用同一 HTTPS API 反代和禁用访问日志。
+
+systemd 推荐使用由 root 维护的 `LoadCredential=diagnostics_github_token:/etc/hexbuddy-cn-stats.token` 并设置 `Environment=DIAGNOSTICS_GITHUB_TOKEN_FILE=%d/diagnostics_github_token`，服务通过 systemd credential 目录读取，不会将令牌暴露为环境变量。兼容旧部署仍可通过 `/etc/hexbuddy-cn-stats.env` 配置 `DIAGNOSTICS_GITHUB_TOKEN=...`，权限设为 `0640`、拥有者 `root:hexbuddy-stats`，但令牌会存在服务进程环境中。更新权限或单位后执行 `sudo systemctl daemon-reload && sudo systemctl restart hexbuddy-cn-stats`。
 
 SQLite、聚合 JSON 和证书分别存放在独立命名卷。重建镜像不丢失这些数据；不要执行 `docker compose down -v`。镜像以非 root 用户运行。生产环境应记录已验证镜像 digest，并在安全更新后重跑测试。
 
@@ -69,6 +88,8 @@ sudo systemctl enable --now hexbuddy-cn-stats
 | `OUT_DIR` | `public/stats` | 静态统计输出目录 |
 | `AGGREGATE_INTERVAL_MS` | `1800000` | 每 30 分钟聚合 |
 | `TRUST_PROXY` | 关闭 | 仅 `1` 开启代理 IP 信任 |
+| `DIAGNOSTICS_GITHUB_TOKEN_FILE` | 未配置 | 推荐；GitHub Token 私有文件路径；Compose 和 systemd credential 均使用此项 |
+| `DIAGNOSTICS_GITHUB_TOKEN` | 未配置 | 旧 systemd 环境文件兼容项；不用于 Docker Compose |
 
 ## 客户端配置与协议
 
@@ -76,7 +97,7 @@ sudo systemctl enable --now hexbuddy-cn-stats
 
 这个偏好也控制可执行更新镜像：客户端先查 GitHub Releases API；失败才读该域名的 `/downloads/latest.json`，随后才尝试 GitHub HTML。只有取得可信 SHA-256 才启用镜像下载，并对每个来源都校验精确大小与摘要。自定义域名持有者在 API 不可用时能够提供版本、摘要和 EXE，因此配置它等同于信任该发布者；SHA-256 不能防御清单和文件同时被篡改。默认镜像下载优先，失败后依次回退 GitHub、`ghfast.top` 与 `gh-proxy.com`。
 
-`POST /api/v1/matches/ingest` 接收单条匿名 JSON，必须携带 UUIDv4 `X-HexBuddy-Client`。请求体上限 16384 字节；不接受压缩上传。所有未知字段都被拒绝，包含参与者内多余的账号字段。服务端重算 SHA-256，而非仅检查哈希长度。
+`POST /api/v1/matches/ingest` 接收单条匿名 JSON，必须携带 UUIDv4 `X-HexBuddy-Client`。对局统计请求体上限 16384 字节；不接受压缩上传。所有未知字段都被拒绝，包含参与者内多余的账号字段。服务端重算 SHA-256，而非仅检查哈希长度。该较小门槛只适用于对局统计；诊断问题使用独立的 128 KiB 入口。
 
 规格中的哈希含五分钟时间桶，原上传类型遗漏了它，服务端无法重算。实现双方增加 `gameCreationBucket = floor(gameCreation / 300000)`，不传精确时间、游戏 ID 或任何账号信息。指纹为：
 

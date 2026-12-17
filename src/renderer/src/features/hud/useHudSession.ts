@@ -15,6 +15,7 @@ import { buildHudStateProjectionKey } from '@shared/hudProjection'
 import { buildHudAdviceRenderKey } from '@shared/hudAdviceProjection'
 import { ipcErrorMessage } from '@/lib/ipcError'
 import { useHudDrawerIdleTimer } from './useHudDrawerIdleTimer'
+import { loadHudRequest } from './hudRequestLifecycle'
 
 export interface CustomScreenshotState {
   url: string
@@ -35,6 +36,8 @@ export function useHudSession() {
 
   const [ocrBusy, setOcrBusy] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
+  const [hudBootstrapError, setHudBootstrapError] = useState<string | null>(null)
+  const [hudBootstrapRetry, setHudBootstrapRetry] = useState(0)
   const actionErrorTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const hudMounted = useRef(true)
   const lastAdviceContext = useRef('')
@@ -45,6 +48,20 @@ export function useHudSession() {
   const collapseDrawer = useCallback(() => dispatchHud({ type: 'set-drawer', expanded: false }), [])
   useHudDrawerIdleTimer(gameState, drawerPreference, hoveredBar, collapseDrawer)
   const lastGameStateTs = useRef(0)
+  const showActionError = useCallback((message: string | null): void => {
+    if (!hudMounted.current) return
+    if (actionErrorTimer.current) {
+      clearTimeout(actionErrorTimer.current)
+      actionErrorTimer.current = null
+    }
+    setActionError(message)
+    if (message) {
+      actionErrorTimer.current = setTimeout(() => {
+        actionErrorTimer.current = null
+        setActionError(previous => previous === message ? null : previous)
+      }, 4000)
+    }
+  }, [])
 
   const [hostSize, setHostSize] = useState<{ w: number; h: number }>({
     w: typeof window !== 'undefined' ? window.innerWidth : 1920,
@@ -60,42 +77,58 @@ export function useHudSession() {
 
   useEffect(() => {
     let mounted = true
-    window.hexbuddy
-      .getHudBootstrap()
-      .then((boot) => {
+    const updated = { catalog: false, prefs: false, game: false }
+    const cancelBootstrap = loadHudRequest(
+      () => window.hexbuddy.getHudBootstrap(),
+      boot => {
         if (!mounted) return
-        setHeroes(boot.heroes)
-        setAugments(boot.augments)
-        setItems(boot.items)
-        if (boot.gameState.lastUpdatedAt >= lastGameStateTs.current) {
+        setHudBootstrapError(null)
+        showActionError(null)
+        if (!updated.catalog) {
+          setHeroes(boot.heroes)
+          setAugments(boot.augments)
+          setItems(boot.items)
+        }
+        if (!updated.game && boot.gameState.lastUpdatedAt >= lastGameStateTs.current) {
           lastGameStateTs.current = boot.gameState.lastUpdatedAt
           dispatchHud({ type: 'game-state', state: boot.gameState })
         }
-        setPrefs(boot.prefs)
-      })
-      .catch(() => {})
+        if (!updated.prefs) setPrefs(boot.prefs)
+      },
+      (_error, willRetry) => {
+        if (willRetry) showActionError('HUD 初始化失败，正在自动重试')
+        else setHudBootstrapError('HUD 初始化失败，请检查数据或重启助手重试')
+      }
+    )
 
     const unsubState = window.hexbuddy.onGameStateUpdated((st) => {
+      if (!mounted) return
       if (st.lastUpdatedAt >= lastGameStateTs.current) {
+        updated.game = true
         lastGameStateTs.current = st.lastUpdatedAt
         dispatchHud({ type: 'game-state', state: st })
       }
     })
     const unsubPrefs = window.hexbuddy.onPrefsUpdated((p) => {
+      if (!mounted) return
+      updated.prefs = true
       setPrefs(p)
     })
     const unsubCatalog = window.hexbuddy.onCatalogUpdated((cat) => {
+      if (!mounted) return
+      updated.catalog = true
       setHeroes(cat.heroes)
       setAugments(cat.augments)
       setItems(cat.items)
     })
     return () => {
       mounted = false
+      cancelBootstrap()
       unsubState()
       unsubPrefs()
       unsubCatalog()
     }
-  }, [])
+  }, [showActionError, hudBootstrapRetry])
 
   const previousGameState = useRef<GameLiveState | null>(null)
   useEffect(() => {
@@ -147,21 +180,6 @@ export function useHudSession() {
         (prefs?.favoriteHeroIds || []).join(','),
       ].join('|')
     : ''
-  const showActionError = (message: string | null): void => {
-    if (!hudMounted.current) return
-    if (actionErrorTimer.current) {
-      clearTimeout(actionErrorTimer.current)
-      actionErrorTimer.current = null
-    }
-    setActionError(message)
-    if (message) {
-      actionErrorTimer.current = setTimeout(() => {
-        actionErrorTimer.current = null
-        setActionError((prev) => (prev === message ? null : prev))
-      }, 4000)
-    }
-  }
-
   useEffect(() => {
     hudMounted.current = true
     return () => {
@@ -177,35 +195,33 @@ export function useHudSession() {
       setAdvice(null)
       return
     }
-    let current = true
     if (lastAdviceContext.current !== contextKey) {
       lastAdviceContext.current = contextKey
       setAdvice(null)
     }
-    window.hexbuddy.getTacticalAdvice(heroId).then((next) => {
-      if (current && gameState) setAdvice(previous =>
+    return loadHudRequest(() => window.hexbuddy.getTacticalAdvice(heroId), next => {
+      if (gameState) setAdvice(previous =>
         buildHudAdviceRenderKey(previous, gameState, drawerOpen) === buildHudAdviceRenderKey(next, gameState, drawerOpen)
           ? previous : next)
-    })
-      .catch(() => { if (current) showActionError(gameState?.connectionMode === 'lcu-champ-select'
-        ? '选人推荐读取失败，请稍候自动刷新' : '推荐读取失败，可重新识别后重试') })
-    return () => { current = false }
-  }, [tacticalFingerprint, contextKey, heroId, heroes, augments, items])
+    }, (_error, willRetry) => showActionError(gameState?.connectionMode === 'lcu-champ-select'
+      ? willRetry ? '选人推荐读取失败，请稍候自动刷新' : '选人推荐暂不可用，请重启助手重试'
+      : '推荐读取失败，可重新识别后重试'))
+  }, [tacticalFingerprint, contextKey, heroId, heroes, augments, items, showActionError])
 
   useEffect(() => {
     if (!gameState) return
-    let current = true
     setBenchList(previous => reconcileBenchSuggestions(previous, gameState.benchHeroIds))
     if (gameState.benchHeroIds.length > 0) {
-      window.hexbuddy
-        .getBenchSuggestions(gameState.myHeroId, gameState.allyHeroIds, gameState.benchHeroIds)
-        .then((next) => { if (current) setBenchList(next) })
-        .catch(() => { if (current) setBenchList(previous => reconcileBenchSuggestions(previous, gameState.benchHeroIds)) })
+      return loadHudRequest(
+        () => window.hexbuddy.getBenchSuggestions(gameState.myHeroId, gameState.allyHeroIds, gameState.benchHeroIds),
+        setBenchList,
+        (_error, willRetry) => showActionError(willRetry
+          ? '替补席胜率读取失败，正在自动重试' : '替补席胜率暂不可用，请重启助手重试')
+      )
     } else {
       setBenchList([])
     }
-    return () => { current = false }
-  }, [benchFingerprint])
+  }, [benchFingerprint, heroes, augments, items, showActionError])
 
   const enterInteractive = (): void => {
     setHoveredBar(true)
@@ -253,6 +269,8 @@ export function useHudSession() {
     setSimPresetId,
     ocrBusy,
     actionError,
+    hudBootstrapError,
+    retryHudBootstrap: () => setHudBootstrapRetry(attempt => attempt + 1),
     handleManualOcr,
     handleConfirmMayhemMode,
     modeConfirmBusy,

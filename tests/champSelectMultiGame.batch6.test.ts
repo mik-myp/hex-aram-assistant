@@ -161,6 +161,7 @@ vi.mock('../src/main/game/pickPerceptionStats', () => ({ recordPickPerceptionTra
 import { assessChampSelectModeWithFallback, parseGameflowMode, parseLobbyMode } from '../src/main/game/gameflowMode'
 import { ReadOnlyLcuWatcher, type LcuChampSelectSnapshot } from '../src/main/game/lcuWatcher'
 import { findMainLeagueClientWindow, getActiveLeagueWindow } from '../src/main/game/windowTracker'
+import { createPickTracker } from '../src/main/game/augmentPickTracker'
 import { syncHudBoundsToLeagueWindow, resetHudVisibility } from '../src/main/window/hudBoundsSync'
 import * as hudBoundsSync from '../src/main/window/hudBoundsSync'
 import * as windowManager from '../src/main/window/windowManager'
@@ -325,6 +326,55 @@ describe('Batch 6 cross-game champ-select stability', () => {
     expect(hud.isVisible()).toBe(true)
   })
 
+  it.each([undefined, false] as const)('cancels an unready combat peek with %s without hiding the next offer', forceShow => {
+    const liveMode = { ...mayhemMode }
+    mocks.runtime.latestLive = { inGame: true, modeSupport: liveMode, myHeroId: '22', allyHeroIds: [],
+      enemyHeroIds: [], enemyPlayers: [], currentLevel: 3, currentGold: 1000, isDead: false,
+      isAugmentMilestone: false, currentItemIds: [], gameTimeSec: 100 }
+    mocks.runtime.currentPrefs = { ...DEFAULT_USER_PREFERENCES, autoHideWhenUnfocused: false,
+      autoHideDuringCombat: true, releaseMainOnMatch: false, excludeHudFromCapture: false }
+    mocks.runtime.manuallyHiddenHud = true
+    mocks.runtime.gameState = { ...mocks.runtime.gameState, connectionMode: 'live-in-game',
+      modeSupport: liveMode, isDead: false, candidateAugmentIds: [], cardSlots: [] }
+
+    expect(windowManager.toggleSpatialHud(undefined, true)).toBe(true)
+    const hud = mocks.browserWindows.at(-1)!
+    expect(mocks.runtime.manualCombatPeekActive).toBe(true)
+    expect(hud.showInactive).not.toHaveBeenCalled()
+
+    expect(windowManager.toggleSpatialHud(forceShow, true)).toBe(false)
+    expect(mocks.runtime.manualCombatPeekActive).toBe(false)
+    expect(mocks.runtime.manuallyHiddenHud).toBe(false)
+    hud.emit('ready-to-show')
+    expect(hud.showInactive).not.toHaveBeenCalled()
+
+    mocks.runtime.gameState = { ...mocks.runtime.gameState, candidateAugmentIds: ['1048'] }
+    expect(windowManager.toggleSpatialHud(true, false)).toBe(true)
+    expect(hud.isVisible()).toBe(true)
+  })
+
+  it.each([undefined, false] as const)('reveals an active augment offer when closing a combat peek with %s', forceShow => {
+    mocks.runtime.latestLive = { inGame: true, modeSupport: { ...mayhemMode }, myHeroId: '22', allyHeroIds: [],
+      enemyHeroIds: [], enemyPlayers: [], currentLevel: 3, currentGold: 1000, isDead: false,
+      isAugmentMilestone: false, currentItemIds: [], gameTimeSec: 100 }
+    mocks.runtime.currentPrefs = { ...DEFAULT_USER_PREFERENCES, autoHideWhenUnfocused: false,
+      autoHideDuringCombat: true, releaseMainOnMatch: false, excludeHudFromCapture: false }
+    mocks.runtime.manuallyHiddenHud = true
+    mocks.runtime.gameState = { ...mocks.runtime.gameState, connectionMode: 'live-in-game',
+      modeSupport: mayhemMode, isDead: false, candidateAugmentIds: [], cardSlots: [] }
+    windowManager.toggleSpatialHud(undefined, true)
+    const hud = mocks.browserWindows.at(-1)!
+    hud.emit('ready-to-show')
+    expect(hud.isVisible()).toBe(true)
+
+    mocks.runtime.gameState = { ...mocks.runtime.gameState, candidateAugmentIds: ['1048'] }
+    expect(windowManager.toggleSpatialHud(forceShow, true)).toBe(true)
+
+    expect(mocks.runtime.manualCombatPeekActive).toBe(false)
+    expect(mocks.runtime.manuallyHiddenHud).toBe(false)
+    expect(hud.isVisible()).toBe(true)
+  })
+
   it('keeps a combat HUD hidden when its precreated renderer becomes ready', () => {
     mocks.runtime.latestLive = { inGame: true, modeSupport: { ...mayhemMode }, myHeroId: '22',
       allyHeroIds: [], enemyHeroIds: [], enemyPlayers: [], currentLevel: 3, currentGold: 1000,
@@ -344,6 +394,144 @@ describe('Batch 6 cross-game champ-select stability', () => {
     syncHudBoundsToLeagueWindow()
     expect(hud.showInactive).toHaveBeenCalledOnce()
     expect(mocks.broadcast).toHaveBeenCalledWith({ forceHud: true })
+  })
+
+  it('reveals the HUD when the next champ-select follows a live match without a disconnected tick', () => {
+    const firstChampSelect: LcuChampSelectSnapshot = { inChampSelect: true, gameId: '199',
+      modeSupport: { ...mayhemMode, gameId: '199' }, myHeroId: '22', allyHeroIds: ['22'], benchHeroIds: [] }
+    mocks.runtime.latestLcu = firstChampSelect
+    recomputeRealGameState()
+    const hud = mocks.browserWindows.at(-1)!
+    hud.emit('ready-to-show')
+    expect(hud.isVisible()).toBe(true)
+
+    mocks.runtime.latestLive = { inGame: true, modeSupport: { ...mayhemMode, gameId: '199' },
+      myHeroId: '22', allyHeroIds: ['22'], enemyHeroIds: ['1', '2', '3'], enemyPlayers: [],
+      currentLevel: 3, currentGold: 1400, isDead: false, isAugmentMilestone: true,
+      currentItemIds: [], gameTimeSec: 30 }
+    mocks.runtime.currentPrefs = { ...DEFAULT_USER_PREFERENCES, autoHideDuringCombat: true,
+      releaseMainOnMatch: false, excludeHudFromCapture: false }
+    recomputeRealGameState()
+    expect(hud.isVisible()).toBe(false)
+    expect(mocks.runtime.wasInChampSelect).toBe(false)
+
+    mocks.runtime.latestLcu = { inChampSelect: true, gameId: '200',
+      modeSupport: { ...mayhemMode, gameId: '200' }, myHeroId: '22', allyHeroIds: ['22'], benchHeroIds: [] }
+    recomputeRealGameState()
+
+    expect(hud.isVisible()).toBe(true)
+    expect(mocks.runtime.gameState.connectionMode).toBe('lcu-champ-select')
+    expect(mocks.runtime.latestLive).toBeNull()
+    expect(hud.showInactive).toHaveBeenCalledTimes(2)
+    expect(mocks.runtime.gameState.targetWindowKind).toBe('client')
+  })
+
+  it('reveals the next champ-select when the previous live snapshot had no game id', () => {
+    mocks.runtime.latestLive = { inGame: true, modeSupport: { ...mayhemMode, gameId: null },
+      myHeroId: '22', allyHeroIds: ['22', '1', '2', '3', '4'],
+      enemyHeroIds: ['5', '6', '7', '8', '9'], enemyPlayers: [],
+      currentLevel: 15, currentGold: 1400, isDead: false, isAugmentMilestone: true,
+      currentItemIds: [], gameTimeSec: 1200 }
+    mocks.runtime.currentPrefs = { ...DEFAULT_USER_PREFERENCES, autoHideDuringCombat: true,
+      releaseMainOnMatch: false, excludeHudFromCapture: false }
+    mocks.runtime.wasLiveInGame = true
+    mocks.runtime.liveGameId = null
+    mocks.runtime.gameState = { ...mocks.runtime.gameState, connectionMode: 'live-in-game',
+      modeSupport: { ...mayhemMode, gameId: null } }
+    mocks.runtime.midGameRecovery = { ...mocks.runtime.midGameRecovery!, lastLevel: 15 }
+    mocks.runtime.pickTracker = createPickTracker()
+    mocks.runtime.latestLcu = { inChampSelect: true, gameId: '201',
+      modeSupport: { ...mayhemMode, gameId: '201' }, myHeroId: '22',
+      allyHeroIds: ['22', '11', '12', '13', '14'], benchHeroIds: ['14'] }
+
+    recomputeRealGameState()
+
+    const hud = mocks.browserWindows.at(-1)!
+    hud.emit('ready-to-show')
+    expect(mocks.runtime.gameState.connectionMode).toBe('lcu-champ-select')
+    expect(mocks.runtime.latestLive).toBeNull()
+    expect(mocks.runtime.gameState.benchHeroIds).toEqual(['14'])
+    expect(mocks.runtime.gameState.targetWindowKind).toBe('client')
+    expect(hud.isVisible()).toBe(true)
+  })
+
+  it('keeps the active live match when a stale champ-select snapshot has the same game id', () => {
+    mocks.runtime.latestLcu = { inChampSelect: true, gameId: '200',
+      modeSupport: { ...mayhemMode, gameId: '200' }, myHeroId: '22', allyHeroIds: ['22'], benchHeroIds: [] }
+    mocks.runtime.latestLive = { inGame: true, modeSupport: { ...mayhemMode, gameId: '200' },
+      myHeroId: '22', allyHeroIds: ['22'], enemyHeroIds: ['1', '2', '3'], enemyPlayers: [],
+      currentLevel: 7, currentGold: 1400, isDead: false, isAugmentMilestone: true,
+      currentItemIds: [], gameTimeSec: 300 }
+    recomputeRealGameState()
+    expect(mocks.runtime.gameState.connectionMode).toBe('live-in-game')
+  })
+
+  it('reveals a new champ-select roster when its game id is unavailable', () => {
+    mocks.runtime.latestLive = { inGame: true, modeSupport: { ...mayhemMode, gameId: '199' },
+      myHeroId: '22', allyHeroIds: ['22', '1', '2', '3', '4'],
+      enemyHeroIds: ['5', '6', '7', '8', '9'], enemyPlayers: [],
+      currentLevel: 15, currentGold: 1400, isDead: false, isAugmentMilestone: true,
+      currentItemIds: [], gameTimeSec: 1200 }
+    recomputeRealGameState()
+    mocks.runtime.latestLcu = { inChampSelect: true, gameId: null,
+      modeSupport: { ...mayhemMode, gameId: null }, myHeroId: '22',
+      allyHeroIds: ['22', '11', '12', '13', '14'], benchHeroIds: ['15'] }
+
+    recomputeRealGameState()
+
+    const hud = mocks.browserWindows.at(-1)!
+    hud.emit('ready-to-show')
+    expect(mocks.runtime.gameState.connectionMode).toBe('lcu-champ-select')
+    expect(mocks.runtime.latestLive).toBeNull()
+    expect(mocks.runtime.gameState.targetWindowKind).toBe('client')
+    expect(mocks.runtime.gameState.benchHeroIds).toEqual(['15'])
+    expect(hud.isVisible()).toBe(true)
+  })
+
+  it.each([null, '200'])('keeps an active live match with a stale same-roster champ-select and live id %s', liveGameId => {
+    mocks.runtime.latestLcu = { inChampSelect: true, gameId: null,
+      modeSupport: { ...mayhemMode, gameId: null }, myHeroId: '22',
+      allyHeroIds: ['22', '1', '2', '3', '4'], benchHeroIds: [] }
+    mocks.runtime.latestLive = { inGame: true, modeSupport: { ...mayhemMode, gameId: liveGameId },
+      myHeroId: '22', allyHeroIds: ['22', '1', '2', '3', '4'],
+      enemyHeroIds: ['5', '6', '7', '8', '9'], enemyPlayers: [],
+      currentLevel: 7, currentGold: 1400, isDead: false, isAugmentMilestone: true,
+      currentItemIds: [], gameTimeSec: 300 }
+    recomputeRealGameState()
+    expect(mocks.runtime.gameState.connectionMode).toBe('live-in-game')
+  })
+
+  it('uses the remembered live game id when a mode probe temporarily omits it', () => {
+    mocks.runtime.latestLcu = { inChampSelect: true, gameId: '200', modeSupport: mayhemMode,
+      myHeroId: '22', allyHeroIds: ['22'], benchHeroIds: [] }
+    mocks.runtime.latestLive = { inGame: true, modeSupport: mayhemMode,
+      myHeroId: '22', allyHeroIds: ['22'], enemyHeroIds: [], enemyPlayers: [],
+      currentLevel: 7, currentGold: 1400, isDead: false, isAugmentMilestone: true,
+      currentItemIds: [], gameTimeSec: 300 }
+    recomputeRealGameState()
+    mocks.runtime.latestLive = { ...mocks.runtime.latestLive, modeSupport: { ...mayhemMode, gameId: null } }
+    recomputeRealGameState()
+    expect(mocks.runtime.gameState.connectionMode).toBe('live-in-game')
+    expect(mocks.runtime.liveGameId).toBe('200')
+  })
+
+  it('enters live play without a game id while the preceding champ-select snapshot is still present', () => {
+    mocks.runtime.latestLcu = { inChampSelect: true, gameId: '200', modeSupport: mayhemMode,
+      myHeroId: '22', allyHeroIds: ['22', '1', '2', '3', '4'], benchHeroIds: [] }
+    recomputeRealGameState()
+    mocks.runtime.latestLive = { inGame: true, modeSupport: { ...mayhemMode, gameId: null },
+      myHeroId: '22', allyHeroIds: ['22', '1', '2', '3', '4'],
+      enemyHeroIds: ['5', '6', '7', '8', '9'], enemyPlayers: [],
+      currentLevel: 3, currentGold: 1400, isDead: false, isAugmentMilestone: true,
+      currentItemIds: [], gameTimeSec: 30 }
+
+    recomputeRealGameState()
+    recomputeRealGameState()
+
+    expect(mocks.runtime.gameState.connectionMode).toBe('live-in-game')
+    expect(mocks.runtime.latestLive).not.toBeNull()
+    expect(mocks.runtime.liveGameId).toBe('200')
+    expect(mocks.runtime.gameState.targetWindowKind).toBe('game')
   })
 
   it('respects a manual hide that occurs while the recreated HUD is loading', () => {

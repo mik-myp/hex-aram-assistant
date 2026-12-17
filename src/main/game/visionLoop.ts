@@ -6,6 +6,7 @@ import { createPickTracker, inferredPick, applyTrackedPick, refreshPreDismissBas
   rememberAutoInferredPick, observeLiveRangeStability, needsMeleeRangeConfirmation } from './augmentPickTracker'
 import { augmentMilestone as currentActiveMilestone, getAugmentSelection } from '@shared/augmentSelection'
 import { unknownGameMode } from '@shared/gameMode'
+import { isNewChampSelectMatch } from '@shared/matchSession'
 import { unobservedSelection } from './augmentSelection'
 import { logDiag } from '../logger/diagLogger'
 import { observeMidGameProgress, createMidGameRecoveryState } from './midGameRecovery'
@@ -85,6 +86,15 @@ export function recomputeRealGameState(): void {
   let synchronizeHudBounds = false
   let resetHudSessionState = false
   const previous = runtime.gameState
+  const confirmedLiveAfterChampSelect = previous.connectionMode === 'lcu-champ-select' &&
+    runtime.latestLive?.inGame === true && runtime.latestLive.modeSupport?.status === 'supported' &&
+    runtime.latestLive.allyHeroIds.length + runtime.latestLive.enemyHeroIds.length >= 6
+  if (confirmedLiveAfterChampSelect) runtime.latestLcu = null
+  const newChampSelectMatch = runtime.gameState.connectionMode === 'live-in-game' &&
+    isNewChampSelectMatch(
+    runtime.latestLive, runtime.latestLcu, runtime.liveGameId
+  )
+  if (newChampSelectMatch) runtime.latestLive = null
   if (!runtime.latestLcu?.inChampSelect || runtime.latestLive?.inGame || runtime.simulatorActive) {
     runtime.manualChampModeSignature = ''
   }
@@ -122,7 +132,8 @@ export function recomputeRealGameState(): void {
       runtime.manualCombatPeekActive = false
       runtime.manualModeSignature = ''
       runtime.pickTracker = createPickTracker()
-      runtime.liveGameId = null
+      runtime.liveGameId = previous.connectionMode === 'lcu-champ-select'
+        ? runtime.latestLcu?.gameId ?? previous.modeSupport?.gameId ?? null : null
       runtime.lastOcrScanAt = 0
       runtime.emptyOfferScans = 0
       runtime.lastRespawnedAt = 0
@@ -235,7 +246,7 @@ export function recomputeRealGameState(): void {
     if (selection.phase === 'confirmed' && selection.milestone < milestone) {
       runtime.gameState.augmentSelection = unobservedSelection(runtime.latestLive.currentLevel)
     }
-  } else if (runtime.latestLcu?.inChampSelect) {
+  } else if (runtime.latestLcu?.inChampSelect && !confirmedLiveAfterChampSelect) {
     perfTelemetry.setActive(false)
     lastProcessedLive = null
     runtime.pickTracker = createPickTracker()

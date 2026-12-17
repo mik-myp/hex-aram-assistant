@@ -10,6 +10,8 @@ import { loadConfig, type Config } from './config.ts'
 import { ingest, latestPatches, openDatabase, pruneOldMatches } from './db.ts'
 import { RateLimiter, requestIp } from './rateLimiter.ts'
 import { validateMatch } from './validator.ts'
+import { parseIssueReport } from './issueContent.ts'
+import { IssueReportError, IssueReportGateway } from './issueReports.ts'
 
 const LIMIT = 16 * 1024
 const uuid = (value: unknown): value is string => typeof value === 'string' &&
@@ -23,14 +25,16 @@ function json(res: ServerResponse, status: number, payload: object): void {
     'X-Content-Type-Options': 'nosniff' })
   res.end(JSON.stringify(payload))
 }
-async function body(req: IncomingMessage): Promise<unknown> {
-  if (Number(req.headers['content-length'] ?? 0) > LIMIT) throw new HttpError(413)
+async function body(req: IncomingMessage, limit = LIMIT): Promise<unknown> {
+  if (Number(req.headers['content-length'] ?? 0) > limit) throw new HttpError(413)
   const raw = await new Promise<Buffer>((resolveBody, reject) => {
     let bytes = 0
+    let rejected = false
     const chunks: Buffer[] = []
     req.on('data', (chunk: Buffer) => {
+      if (rejected) return
       bytes += chunk.length
-      if (bytes > LIMIT) { chunks.length = 0; reject(new HttpError(413)); return }
+      if (bytes > limit) { rejected = true; chunks.length = 0; reject(new HttpError(413)); return }
       chunks.push(chunk)
     })
     req.on('end', () => resolveBody(Buffer.concat(chunks)))
@@ -39,18 +43,32 @@ async function body(req: IncomingMessage): Promise<unknown> {
   })
   try { return JSON.parse(raw.toString('utf-8')) as unknown } catch { throw new HttpError(400) }
 }
-export function createCnStatsServer(config: Config) {
+export function createCnStatsServer(config: Config, dependencies: { githubFetch?: typeof fetch } = {}) {
   const db = openDatabase(config.dbPath), limiter = new RateLimiter()
+  const diagnosticLimiter = new RateLimiter(10)
+  const diagnosticGateway = new IssueReportGateway(db, { token: config.diagnosticGithubToken }, dependencies.githubFetch)
   const server = createServer({ requestTimeout: 10_000, headersTimeout: 5000, maxHeaderSize: 8192 }, (req, res) => {
     void route(req, res).catch(error => {
       if (res.headersSent || res.destroyed) return
-      const code = error instanceof HttpError ? error.status : 500
+      const code = error instanceof HttpError || error instanceof IssueReportError ? error.status : 500
+      if (error instanceof IssueReportError) res.setHeader('Retry-After', String(error.retryAfter))
       if (code === 413) { res.setHeader('Connection', 'close'); res.on('finish', () => req.destroy()) }
       json(res, code, { ok: false, error: code === 500 ? 'Service unavailable' : 'Request rejected' })
     })
   })
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1')
+    if (req.method === 'POST' && url.pathname === '/api/v1/diagnostics/issues') {
+      if (!diagnosticLimiter.allow(requestIp(req, config.trustProxy))) {
+        res.setHeader('Retry-After', '3600'); throw new HttpError(429)
+      }
+      if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? '') || req.headers['content-encoding']) throw new HttpError(400)
+      const report = parseIssueReport(await body(req, 128 * 1024))
+      if (!report) throw new HttpError(400)
+      const result = await diagnosticGateway.submit(report)
+      json(res, 200, { ok: true, reportId: report.reportId, ...result })
+      return
+    }
     if (req.method === 'POST' && url.pathname === '/api/v1/matches/ingest') {
       if (!limiter.allow(requestIp(req, config.trustProxy))) { res.setHeader('Retry-After', '3600'); throw new HttpError(429) }
       if (!uuid(req.headers['x-hexbuddy-client'])) throw new HttpError(400)
@@ -64,7 +82,7 @@ export function createCnStatsServer(config: Config) {
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405)
     if (url.pathname === '/api/v1/health') {
-      const patches = latestPatches(db).map(patch => ({ patch,
+      const patches = latestPatches(db, undefined, config.minLatestMatches).map(patch => ({ patch,
         matchesCount: Number(db.prepare('SELECT count(*) AS n FROM matches WHERE patch=?').get(patch)?.n ?? 0) }))
       const active = selectActivePatch(patches, config.minLatestMatches)
       json(res, 200, { ok: true, schemaVersion: 1, patch: active?.patch ?? null, matchesCount: active?.matchesCount ?? 0,
@@ -124,7 +142,7 @@ export function createCnStatsServer(config: Config) {
       try { await aggregate(reader, config.outDir, () => stopping, config.minLatestMatches) }
       finally { reader.exec('ROLLBACK'); reader.close() }
       // Recompute retention from the writer: newer patches can arrive while the reader yields.
-      if (!stopping) pruneOldMatches(db)
+      if (!stopping) pruneOldMatches(db, undefined, config.minLatestMatches)
     })().finally(() => { aggregation = null })
     return aggregation
   }
@@ -138,6 +156,8 @@ export function createCnStatsServer(config: Config) {
     await new Promise<void>((resolveClose, reject) => server.close(error => error ? reject(error) : resolveClose()))
     await aggregation?.catch(() => {})
     limiter.clear()
+    diagnosticLimiter.clear()
+    await diagnosticGateway.close()
     db.close()
   }
   return { server, db, close, runAggregation, backgroundAggregate }

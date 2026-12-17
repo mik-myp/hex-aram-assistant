@@ -28,9 +28,14 @@ export class DataSyncService {
   cnPreferencesChanged(): Promise<void> { return this.cnStats.preferencesChanged() }
   refreshCnStats(): Promise<void> { return this.cnStats.refresh() }
 
+  getBackgroundSyncSignal(): AbortSignal {
+    if (!this.cnStats.canSync()) return AbortSignal.abort(new Error('对局期间暂停数据同步'))
+    if (this.syncController.signal.aborted) this.syncController = new AbortController()
+    return this.syncController.signal
+  }
+
   private fetchRemote(url: string, init: RequestInit): Promise<Response> {
     if (!this.cnStats.canSync()) return Promise.reject(new Error('对局期间暂停数据同步'))
-    if (this.syncController.signal.aborted) this.syncController = new AbortController()
     return fetch(url, { ...init, signal: AbortSignal.any([
       this.syncController.signal, ...(init.signal ? [init.signal] : [])
     ]) })
@@ -101,11 +106,11 @@ export class DataSyncService {
     })
   }
 
-  private async pickMirror(): Promise<{ source: 'mirror' | 'github'; baseUrl: string } | null> {
+  private async pickMirror(signal: AbortSignal): Promise<{ source: 'mirror' | 'github'; baseUrl: string } | null> {
     for (const candidate of MIRROR_BASES) {
       try {
         const res = await this.fetchRemote(`${candidate.baseUrl}/latest.json`, {
-          signal: AbortSignal.timeout(8000),
+          signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
           headers: { 'Cache-Control': 'no-cache' }
         })
         if (res.ok) return candidate
@@ -125,7 +130,8 @@ export class DataSyncService {
       void this.refreshCnStats()
       const current = this.getBundle()
       if (!this.cnStats.canSync()) return { updated: false, meta: current.meta, message: '对局期间暂停数据同步，继续使用当前离线数据' }
-      const chosenMirror = await this.pickMirror()
+      const signal = this.getBackgroundSyncSignal()
+      const chosenMirror = await this.pickMirror(signal)
       if (!chosenMirror) {
         return {
           updated: false,
@@ -135,7 +141,7 @@ export class DataSyncService {
       }
 
       const response = await this.fetchRemote(
-        chosenMirror.baseUrl + '/latest.json', { signal: AbortSignal.timeout(10000) })
+        chosenMirror.baseUrl + '/latest.json', { signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]) })
       if (!response.ok) throw new Error('拉取 latest.json 失败: HTTP ' + response.status)
       const latestJson = await response.json() as RemoteLatestManifest
 
@@ -154,7 +160,7 @@ export class DataSyncService {
       const fetchVerifiedJson = async <T>(relPath: string, optional = false): Promise<T> => {
         const fileName = relPath.slice(latestJson.path.length + 1)
         const res = await this.fetchRemote(`${chosenMirror.baseUrl}/${latestJson.path}/${fileName}`, {
-          signal: AbortSignal.timeout(25000)
+          signal: AbortSignal.any([signal, AbortSignal.timeout(25000)])
         })
         if (optional && res.status === 404) return {} as T
         if (!res.ok) throw new Error(`拉取 ${fileName} 失败: HTTP ${res.status}`)
@@ -168,8 +174,9 @@ export class DataSyncService {
 
       const raw = await fetchDatasetPayload(fetchVerifiedJson, latestJson.path)
       const refBundle = (await readBundledFromDisk()) || current
-      const tables = await materializeDatasetTables(refBundle, raw)
-      const extensions = await remoteExtensions(refBundle, latestJson.patch, latestJson.mode, raw, tables)
+      const tables = await materializeDatasetTables(refBundle, raw, signal)
+      const extensions = await remoteExtensions(refBundle, latestJson.patch, latestJson.mode, raw, tables, signal)
+      signal.throwIfAborted()
 
       const updatedBundle = parseSeedBundle({
         meta: {

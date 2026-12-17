@@ -184,7 +184,7 @@ export class AppUpdateService {
   }
 
   async downloadUpdate(): Promise<AppUpdateState> {
-    if (this.state.phase === 'downloading') {
+    if (this.state.phase === 'checking' || this.state.phase === 'downloading') {
       return this.getState()
     }
     if (!this.state.hasUpdate || !this.selectedAsset) {
