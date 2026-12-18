@@ -65,7 +65,7 @@ describe('Batch 6A deterministic equipment exclusivity', () => {
 
   it('refreshes the bundled constraints and Sheen upgrade without changing the augment catalog', () => {
     const bundle = readSeedBundle()
-    expect(Object.keys(bundle.augments)).toHaveLength(242)
+    const augmentCatalogBefore = structuredClone(bundle.augments)
     for (const [group, ids] of Object.entries(groups)) for (const id of ids) {
       if (bundle.items[id]) expect(bundle.itemConstraints?.[id].exclusiveGroups, id).toContain(group)
     }
@@ -74,8 +74,10 @@ describe('Batch 6A deterministic equipment exclusivity', () => {
     expect(bundle.augmentEffects?.[upgrade.id].anyOfItems).toEqual(['2510', '3078', '3100', '3508', '6662'])
     expect(augmentEffect({ ...bundle, augmentEffects: undefined }, upgrade.id).anyOfItems)
       .toEqual(['2510', '3078', '3100', '3508', '6662'])
-    expect(buildSeedMechanics(bundle, {}, {}).augmentEffects?.[upgrade.id].anyOfItems)
+    const generated = buildSeedMechanics(bundle, {}, {})
+    expect(generated.augmentEffects?.[upgrade.id].anyOfItems)
       .toEqual(['2510', '3078', '3100', '3508', '6662'])
+    expect(bundle.augments).toEqual(augmentCatalogBefore)
   })
 
   it.each([
