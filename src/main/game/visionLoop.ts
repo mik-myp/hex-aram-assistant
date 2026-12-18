@@ -112,6 +112,7 @@ export function recomputeRealGameState(): void {
     const milestone = currentActiveMilestone(runtime.latestLive.currentLevel)
     if (milestone !== lastSeenMilestone) {
       lastSeenMilestone = milestone
+      runtime.lastOcrScanAt = 0
       resetAutoOcrVisualCache()
     }
 

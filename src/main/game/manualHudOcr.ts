@@ -1,4 +1,5 @@
 import { modeRestriction } from '@shared/gameMode'
+import { hasHudOffer } from '@shared/hudProjection'
 import { selectionToken, observeAugmentOffer } from './augmentSelection'
 import { recordPartialOfferFrame, resolveOfferSlotCount, findMissingOfferSlots } from './midGameRecovery'
 import { trackOffer } from './augmentPickTracker'
@@ -45,7 +46,7 @@ export async function triggerManualHudOcr(): Promise<ExtendedOcrResult> {
           mode: 'manual',
           trackedPhysicalBounds: runtime.lastTrackedPhysicalBounds,
           hudCaptureMaskRects: hudOcrCaptureMasks(
-            runtime.hudCaptureMaskRects,
+            hasHudOffer(runtime.gameState) ? runtime.hudCaptureMaskRects : [],
             runtime.currentPrefs.excludeHudFromCapture,
             process.platform,
             exclusionActive

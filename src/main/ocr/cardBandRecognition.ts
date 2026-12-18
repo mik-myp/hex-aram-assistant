@@ -42,6 +42,7 @@ let skippedCombatFrames = 0
 let lastTextFallbackAt = -Infinity
 let combatFrameFirstAt: number | null = null
 let lastHotWindowKey = ''
+const HOT_WINDOW_TEXT_RETRY_MS = 300
 export function getLastOcrStatsSummary(): string { return lastOcrStatsSummary }
 export function resetAutoOcrVisualCache(resetSession = false): void {
   lastAutoStripSig = null
@@ -147,6 +148,9 @@ export async function recognizeFromCardBandBgra(params: {
     hudCaptureMaskRects = [],
     offerCurrentlyOpen = false, hotWindowKey = ''
   } = params
+  const hotWindowEntry = hotWindowKey !== '' && hotWindowKey !== lastHotWindowKey
+  const hotWindowTextRetryDue = hotWindowKey !== '' &&
+    (hotWindowEntry || Date.now() - lastTextFallbackAt >= HOT_WINDOW_TEXT_RETRY_MS)
   const bandBgra = maskHudPixelsFromCapture(
     capturedBandBgra, bandRect.width, bandRect.height, bandRect, gameW, gameH, hudCaptureMaskRects
   )
@@ -156,7 +160,7 @@ export async function recognizeFromCardBandBgra(params: {
   if (isAutoPoll) {
     const { sig, contrastSpan } = computeBgraVisualSignature(bandBgra, bandRect.width, bandRect.height)
     visualChanged = hasVisualFrameChanged(lastAutoStripSig, sig)
-    const hotRescueDue = hotWindowKey !== '' && hotWindowKey !== lastHotWindowKey
+    const hotRescueDue = hotWindowTextRetryDue
     const staticRescueDue = lastCombatShortCircuit &&
       Date.now() - Math.max(lastTextFallbackAt, combatFrameFirstAt ?? Date.now()) >= 16_800 &&
       (hotWindowKey !== '' || Date.now() - lastTextFallbackAt >= 30_000)
@@ -235,10 +239,10 @@ export async function recognizeFromCardBandBgra(params: {
     combatFrameFirstAt ??= Date.now()
     if (visualChanged) skippedCombatFrames++
     const elapsed = Date.now() - lastTextFallbackAt
-    const hotEntry = hotWindowKey !== '' && hotWindowKey !== lastHotWindowKey
+    const hotEntry = hotWindowEntry
     lastHotWindowKey = hotWindowKey
     const hotWindow = hotWindowKey !== ''
-    const allowText = hotWindow && hotEntry || elapsed >= 4500 &&
+    const allowText = hotWindow && (hotEntry || hotWindowTextRetryDue) || elapsed >= 4500 &&
       (hotWindow && skippedCombatFrames >= 3 || !hotWindow && skippedCombatFrames >= 10 ||
       !visualChanged && lastCombatShortCircuit &&
         Date.now() - Math.max(lastTextFallbackAt, combatFrameFirstAt) >= 16_800 &&

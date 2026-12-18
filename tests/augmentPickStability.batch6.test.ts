@@ -240,10 +240,10 @@ describe('Batch 6 augment pick stability', () => {
 
     vi.setSystemTime(100_000)
     setupPolling(7, ['1048'], 100_000)
-    mocks.runtime.lastOcrScanAt = 99_500
+    mocks.runtime.lastOcrScanAt = 99_501
     await tickSpatialOfferRecognition()
     expect(mocks.capture).not.toHaveBeenCalled()
-    vi.setSystemTime(100_500)
+    vi.setSystemTime(100_001)
     await tickSpatialOfferRecognition()
     expect(mocks.capture).toHaveBeenCalledOnce()
 

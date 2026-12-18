@@ -50,6 +50,7 @@ let pendingUpdateOfferKey = ''
 const diagnosticAt = new Map<string, number>()
 let pendingHotKey = ''
 let pendingHotSince = 0
+const HOT_WINDOW_SCAN_INTERVAL_MS = 500
 
 export function logOcrDiagnostic(reason: string, result?: { elapsedMs: number; iconMatchCount?: number;
   confidence: number; matchedAugmentIds?: string[] }): void {
@@ -342,7 +343,7 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
   }
   const isHotWindow = isRecoveryHotWindow(runtime.midGameRecovery, now) ||
     pendingMilestone && now - pendingHotSince < 35_000
-  const pollIntervalMs = pendingOpenOfferKey !== '' ? 250 : isHotWindow ? 1000 : pickedCount < 4 ? 2800 : 3500
+  const pollIntervalMs = pendingOpenOfferKey !== '' ? 250 : isHotWindow ? HOT_WINDOW_SCAN_INTERVAL_MS : pickedCount < 4 ? 2800 : 3500
   if (!milestoneUnresolved || now - runtime.lastOcrScanAt < pollIntervalMs) return
 
   runtime.ocrBusy = true
@@ -362,7 +363,7 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
         skipIfUnchanged: pendingOpenOfferKey === '',
         trackedPhysicalBounds: runtime.lastTrackedPhysicalBounds,
         hudCaptureMaskRects: hudOcrCaptureMasks(
-          runtime.hudCaptureMaskRects,
+          hasHudOffer(runtime.gameState) ? runtime.hudCaptureMaskRects : [],
           runtime.currentPrefs.excludeHudFromCapture,
           process.platform,
           exclusionActive
