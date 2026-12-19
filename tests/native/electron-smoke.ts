@@ -107,7 +107,7 @@ async function run(): Promise<void> {
     const originalUpdateState = updateService.getState()
     main.webContents.send('updater:state-updated', { ...originalUpdateState, hasUpdate: true,
       phase: 'available', latestVersion: '1.1.0-beta.1' })
-    await waitFor(main, "document.querySelector('[aria-label=\"新版本 v1.1.0-beta.1\"]')")
+    await waitFor(main, `document.querySelector('[aria-label="新版本 v1.1.0-beta.1"]')`)
     try {
       for (const fontScale of ['normal', 'comfortable', 'large']) {
         await evaluate(main, "document.documentElement.dataset.fontScale = " + JSON.stringify(fontScale))
@@ -117,8 +117,8 @@ async function run(): Promise<void> {
           const failure = await evaluate<string | null>(main, `(() => {
             const header = document.querySelector(".app-titlebar")
             const search = header.querySelector(".titlebar-search")
-            const refresh = header.querySelector("[aria-label=\"刷新选人 HUD\"]")
-            const update = header.querySelector("[aria-label=\"新版本 v1.1.0-beta.1\"]")
+            const refresh = header.querySelector('[aria-label="刷新选人 HUD"]')
+            const update = header.querySelector('[aria-label="新版本 v1.1.0-beta.1"]')
             for (const refreshLabel of ["刷新 HUD", "刷新选人 HUD…"]) {
               refresh.querySelector(".titlebar-action-label").textContent = refreshLabel
               for (const updateLabel of ["新版本 v1.1.0-beta.1", "v1.1.0-beta.1 已就绪·点击安装",

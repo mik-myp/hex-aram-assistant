@@ -35,6 +35,15 @@ describe.each([
     }
   })
 
+  it('checks titlebar layout with native Windows at real resize boundaries and update states', () => {
+    const smoke = readFileSync(new URL('../tests/native/electron-smoke.ts', import.meta.url), 'utf8')
+    expect(smoke).toContain('titlebar controls remain separated across widths, font scales and update states')
+    for (const width of ['980', '1100', '1401', '1500', '1501', '1540']) expect(smoke).toContain(width)
+    expect(smoke).toContain('刷新选人 HUD…')
+    expect(smoke).toContain('v1.1.0-beta.12345678901234567890 已下载·查看替换')
+    expect(smoke).toContain('Search text wraps outside titlebar')
+  })
+
   it('keeps Windows-only packaging and requires packaged verification after building the installers', () => {
     expect(job['runs-on']).toBe('windows-latest')
     expect(job.strategy).toBeUndefined()
