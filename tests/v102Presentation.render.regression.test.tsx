@@ -89,6 +89,10 @@ describe('simulator menu real-session guidance', () => {
     expect(html).toContain('aria-label="开关原位 HUD"')
     expect(html).toContain('titlebar-action-label')
     expect(html).toContain('titlebar-tab-label')
+    expect(html).toContain('flex min-w-0 flex-1 items-center gap-2.5')
+    expect(html).toContain('hidden min-w-0 lg:flex')
+    expect(html).toContain('inline-flex min-w-0 items-center gap-1.5')
+    expect(html).toContain('<span class="truncate">全局速查...</span>')
   })
 
   it('offers the manual champion-select HUD refresh while the real client is temporarily disconnected', () => {

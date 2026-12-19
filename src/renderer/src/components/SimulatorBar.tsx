@@ -95,21 +95,21 @@ export const SimulatorBar: React.FC<SimulatorBarProps> = ({
       }`}
     >
       {/* Left: Base UI 3-Tab Workspace Switcher + Global Ctrl+K Trigger */}
-      <div className="flex min-w-0 items-center gap-2.5">
+      <div className="flex min-w-0 flex-1 items-center gap-2.5">
         <div
           title={
             gameState.connectionMode === 'disconnected'
               ? '待命监听中（零后台轮询损耗）'
               : restriction || `已连接：${gameState.connectionMode}`
           }
-          className={`size-2 rounded-full ${
+          className={`size-2 shrink-0 rounded-full ${
             gameState.connectionMode === 'disconnected'
               ? 'bg-primary/70'
               : restriction ? 'bg-amber-400' : 'bg-accent shadow-[0_0_8px_#0ac8b9]'
           }`}
         />
 
-        <div className="app-no-drag">
+        <div className="app-no-drag shrink-0">
           <Tabs
             value={mainView}
             onValueChange={(val) => onChangeMainView(val as MainViewTab)}
@@ -138,13 +138,13 @@ export const SimulatorBar: React.FC<SimulatorBarProps> = ({
           type="button"
           onClick={onOpenCommandPalette}
           title="速查英雄 / 海克斯 / 装备 / 设置项"
-          className="titlebar-search app-no-drag hidden lg:flex items-center justify-between gap-3 h-7 px-2.5 rounded-md bg-[#111b2c] hover:bg-[#162338] border border-border text-xs text-muted-foreground hover:text-foreground transition cursor-pointer"
+          className="titlebar-search app-no-drag hidden min-w-0 lg:flex items-center justify-between gap-3 h-7 px-2.5 rounded-md bg-[#111b2c] hover:bg-[#162338] border border-border text-xs text-muted-foreground hover:text-foreground transition cursor-pointer"
         >
-          <span className="inline-flex items-center gap-1.5">
-            <Search className="size-3 text-primary" />
-            <span>全局速查...</span>
+          <span className="inline-flex min-w-0 items-center gap-1.5">
+            <Search className="size-3 shrink-0 text-primary" />
+            <span className="truncate">全局速查...</span>
           </span>
-          <kbd className="px-1.5 py-0.2 rounded bg-black/35 border border-white/10 text-[10px] font-mono text-[#c8c1b2]">
+          <kbd className="shrink-0 px-1.5 py-0.2 rounded bg-black/35 border border-white/10 text-[10px] font-mono text-[#c8c1b2]">
             {commandShortcut
               ? commandShortcut
                   .replace(/CommandOrControl/g, isMac ? '⌘' : 'Ctrl')

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { app, BrowserWindow, clipboard, globalShortcut, nativeImage, screen, session } from 'electron'
 import { registerIpcHandlers } from '../../src/main/ipc/registerIpcHandlers'
-import { broadcastGameState, runtime, syncService } from '../../src/main/state/runtimeStore'
+import { broadcastGameState, runtime, syncService, updateService } from '../../src/main/state/runtimeStore'
 import { CURRENT_CONFIG_SCHEMA_VERSION } from '../../src/shared/configSchema'
 import { unknownGameMode } from '../../src/shared/gameMode'
 import { createSimulatorScene } from '../../src/main/game/mockSimulator'
@@ -100,6 +100,54 @@ async function run(): Promise<void> {
     const info = await evaluate<{ heroes: number; requireType: string }>(main, `(async()=>({heroes:Object.keys((await window.hexbuddy.getBootstrap()).heroes).length,requireType:typeof window.require}))()`)
     assert.ok(info.heroes > 0)
     assert.equal(info.requireType, 'undefined')
+  })
+  await check('titlebar controls remain separated across widths, font scales and update states', async () => {
+    const originalSize = main.getContentSize()
+    const originalFontScale = await evaluate<string | undefined>(main, 'document.documentElement.dataset.fontScale')
+    const originalUpdateState = updateService.getState()
+    main.webContents.send('updater:state-updated', { ...originalUpdateState, hasUpdate: true,
+      phase: 'available', latestVersion: '1.1.0-beta.1' })
+    await waitFor(main, "document.querySelector('[aria-label=\"新版本 v1.1.0-beta.1\"]')")
+    try {
+      for (const fontScale of ['normal', 'comfortable', 'large']) {
+        await evaluate(main, "document.documentElement.dataset.fontScale = " + JSON.stringify(fontScale))
+        for (const width of [980, 1100, 1401, 1500, 1501, 1540]) {
+          main.setContentSize(width, 720)
+          await waitFor(main, "window.innerWidth === " + width)
+          const failure = await evaluate<string | null>(main, `(() => {
+            const header = document.querySelector(".app-titlebar")
+            const search = header.querySelector(".titlebar-search")
+            const refresh = header.querySelector("[aria-label=\"刷新选人 HUD\"]")
+            const update = header.querySelector("[aria-label=\"新版本 v1.1.0-beta.1\"]")
+            for (const refreshLabel of ["刷新 HUD", "刷新选人 HUD…"]) {
+              refresh.querySelector(".titlebar-action-label").textContent = refreshLabel
+              for (const updateLabel of ["新版本 v1.1.0-beta.1", "v1.1.0-beta.1 已就绪·点击安装",
+                "v1.1.0-beta.12345678901234567890 已下载·查看替换", "下载更新 100%"]) {
+                update.querySelector(".titlebar-action-label").textContent = updateLabel
+                const buttons = [...header.querySelectorAll("button")].filter(button => button.offsetWidth > 0)
+                for (let index = 1; index < buttons.length; index++) {
+                  if (buttons[index - 1].getBoundingClientRect().right > buttons[index].getBoundingClientRect().left + 1) {
+                    return "Overlapping controls: " + refreshLabel + " / " + updateLabel
+                  }
+                }
+                if (!search.offsetWidth) continue
+                const bounds = header.getBoundingClientRect()
+                for (const element of search.querySelectorAll("span,kbd")) {
+                  const box = element.getBoundingClientRect()
+                  if (box.top < bounds.top - 1 || box.bottom > bounds.bottom + 1) return "Search text wraps outside titlebar"
+                }
+              }
+            }
+            return null
+          })()`)
+          assert.equal(failure, null, fontScale + " / " + width + ": " + failure)
+        }
+      }
+    } finally {
+      main.setContentSize(originalSize[0], originalSize[1])
+      await evaluate(main, "document.documentElement.dataset.fontScale = " + JSON.stringify(originalFontScale ?? "normal"))
+      main.webContents.send('updater:state-updated', originalUpdateState)
+    }
   })
   await check('CN stats privacy UI defaults, opt-out, preview and local-record clearing through real IPC', async () => {
     await evaluate(main, "Array.from(document.querySelectorAll('[role=tab]')).find(el=>el.textContent.includes('助手设置')).click()")
