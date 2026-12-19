@@ -18,8 +18,8 @@ hex.000328.xyz {
   }
   handle_path /downloads/* {
     root * /srv/hexbuddy/downloads
-    @latest path /latest.json
-    header @latest Cache-Control "public, max-age=60" {
+    @releaseManifest path /latest.json /prerelease.json
+    header @releaseManifest Cache-Control "public, max-age=60" {
       match status 200 304
     }
     @exe path *.exe

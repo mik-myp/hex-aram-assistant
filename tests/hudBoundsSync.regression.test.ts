@@ -43,6 +43,7 @@ beforeEach(() => {
   win = windowFixture()
   Object.assign(mocks.runtime, {
     hudWindow: win, simulatorActive: false, manuallyHiddenHud: false, userPinnedHudWhileDisconnected: false,
+    manualChampSelectHudReveal: false,
     latestLcu: null, lastTrackedDipBounds: undefined, lastTrackedPhysicalBounds: undefined, manualCombatPeekActive: false,
     currentPrefs: { autoHideWhenUnfocused: true, autoHideDuringCombat: false, hudScale: 1 }, latestLive: { inGame: true, modeSupport: { status: 'supported' } },
     hudLocalCaptureMaskRects: [], hudShoppingDrawerOpen: false,
@@ -225,6 +226,18 @@ describe('Windows unknown-mode manual HUD confirmation', () => {
     expect(win.hide).not.toHaveBeenCalled()
     expect(mocks.raise).toHaveBeenCalledTimes(1)
     expect(mocks.broadcast).toHaveBeenCalledWith({ forceHud: true })
+  })
+  it('keeps a manually recovered unknown-mode HUD admitted after the immediate reveal call', () => {
+    setMode('unknown')
+    mocks.runtime.manualChampSelectHudReveal = true
+    win.isVisible.mockReturnValue(false)
+    syncHudBoundsToLeagueWindow(true)
+    win.isVisible.mockReturnValue(true)
+    mocks.runtime.latestLive = null
+    mocks.runtime.latestLcu = { inChampSelect: true, modeSupport: { status: 'unknown', queueId: null,
+      gameId: '123', ruleset: 'unverified', reason: '' }, myHeroId: '22', allyHeroIds: ['22'], benchHeroIds: [] }
+    syncHudBoundsToLeagueWindow()
+    expect(win.hide).not.toHaveBeenCalled()
   })
   it('hides an unknown-mode HUD when manually hidden or after three unfocused ticks', () => {
     setMode('unknown')

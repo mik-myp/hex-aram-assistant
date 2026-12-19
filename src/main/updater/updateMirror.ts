@@ -1,4 +1,6 @@
 import { DEFAULT_CN_STATS_ENDPOINT, parseCnStatsEndpoint } from '@shared/cnStatsEndpoint'
+import type { UpdateChannel } from '@shared/types'
+import { isPrereleaseVersion, normalizeVersion } from '@shared/semver'
 import { isSafeReleaseAssetName, type GithubReleaseAsset } from './changelogFallback'
 import { publishedSha256 } from './updateIntegrity'
 
@@ -21,7 +23,6 @@ export interface MirrorReleaseManifest {
 
 export const MAX_RELEASE_ASSET_BYTES = 512 * 1024 * 1024
 const MAX_MANIFEST_BYTES = 64 * 1024
-const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][\dA-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][\dA-Za-z-]*))*))?(?:\+[\dA-Za-z-]+(?:\.[\dA-Za-z-]+)*)?$/
 const record = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 
@@ -47,7 +48,7 @@ export function parseMirrorReleaseManifest(
   raw: unknown, mirrorEndpoint = DEFAULT_CN_STATS_ENDPOINT
 ): MirrorReleaseManifest | null {
   if (!record(raw) || raw.schemaVersion !== 1 || typeof raw.version !== 'string' ||
-      raw.version.length > 64 || !SEMVER.test(raw.version) || raw.tag !== `v${raw.version}` ||
+      !raw.version || normalizeVersion(raw.version) !== raw.version || raw.tag !== `v${raw.version}` ||
       !Array.isArray(raw.assets) || raw.assets.length < 1 || raw.assets.length > 8) return null
   if (raw.publishedAt !== null && (typeof raw.publishedAt !== 'string' || raw.publishedAt.length > 64 ||
       !/^\d{4}-\d{2}-\d{2}T/.test(raw.publishedAt) || !Number.isFinite(Date.parse(raw.publishedAt)))) return null
@@ -84,14 +85,19 @@ export function buildMirrorDownloadUrls(asset: GithubReleaseAsset, githubUrl: st
 }
 
 /** Bound the decoded stream too: Content-Length is optional and can be dishonest. */
-export async function fetchMirrorLatestManifest(mirrorEndpoint: string, userAgent: string): Promise<MirrorReleaseManifest | null> {
+export async function fetchMirrorLatestManifest(
+  mirrorEndpoint: string, userAgent: string, channel: UpdateChannel = 'stable', signal?: AbortSignal
+): Promise<MirrorReleaseManifest | null> {
   const origin = mirrorOrigin(mirrorEndpoint)
   if (!origin) return null
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
   try {
-    const response = await fetch(`${origin}/downloads/latest.json`, {
+    signal?.throwIfAborted()
+    const filename = channel === 'prerelease' ? 'prerelease.json' : 'latest.json'
+    const response = await fetch(`${origin}/downloads/${filename}`, {
       headers: { Accept: 'application/json', 'User-Agent': userAgent },
-      signal: AbortSignal.timeout(8000), redirect: 'error', credentials: 'omit'
+      signal: AbortSignal.any([AbortSignal.timeout(8000), ...(signal ? [signal] : [])]),
+      redirect: 'error', credentials: 'omit'
     })
     if (!response.ok || Number(response.headers.get('content-length')) > MAX_MANIFEST_BYTES || !response.body) {
       await response.body?.cancel()
@@ -107,7 +113,8 @@ export async function fetchMirrorLatestManifest(mirrorEndpoint: string, userAgen
       if (size > MAX_MANIFEST_BYTES) return null
       chunks.push(chunk.value)
     }
-    return parseMirrorReleaseManifest(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks))), origin)
+    const manifest = parseMirrorReleaseManifest(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks))), origin)
+    return manifest && (channel === 'prerelease' || !isPrereleaseVersion(manifest.version)) ? manifest : null
   } catch { return null }
   finally {
     if (reader) {

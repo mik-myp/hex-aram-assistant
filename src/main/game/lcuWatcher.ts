@@ -31,14 +31,16 @@ export class ReadOnlyLcuWatcher {
   private currentPort: string | null = null
   private hadActiveSession = false
   private lastSnapKey = ''
-  private pollInFlight = false
+  private pollTask: Promise<LcuChampSelectSnapshot | null> | null = null
   private pendingPoll = false
+  private freshPollRequested = false
   private running = false
   private sessionRevision = 0
   private latestSession: RawChampSelectSession | null = null
   private currentPhase: string | null = null
   private phaseFailures = 0
   private lastLobbyMode: ReturnType<typeof parseLobbyMode> = null
+  private lastLobbyModeGameId: string | null = null
   private quickRetryTimer: NodeJS.Timeout | null = null
   private quickRetryCount = 0
   private quickRetryGameId: string | null = null
@@ -51,7 +53,10 @@ export class ReadOnlyLcuWatcher {
     this.cachedChampSelectMode = null
     this.resetQuickRetries()
     this.quickRetryGameId = null
-    if (clearLobbyEvidence) this.lastLobbyMode = null
+    if (clearLobbyEvidence) {
+      this.lastLobbyMode = null
+      this.lastLobbyModeGameId = null
+    }
   }
   private freshLobbyMode(): ReturnType<typeof parseLobbyMode> {
     const evidence = this.lastLobbyMode
@@ -67,6 +72,11 @@ export class ReadOnlyLcuWatcher {
       Date.now() - evidence.observedAt <= LOBBY_MODE_MAX_AGE_MS &&
       (evidence.queueId !== 2400 || evidence.customGame === true)
   }
+  private lobbyEvidenceForSession(session: RawChampSelectSession | null): ReturnType<typeof parseLobbyMode> {
+    const evidence = this.freshLobbyMode()
+    const sessionId = gameId(session?.gameId)
+    return evidence && sessionId !== null && this.lastLobbyModeGameId === sessionId ? evidence : null
+  }
   private isChampSelectCandidatePhase(phase: string | null): boolean {
     return phase === null || phase === 'ChampSelect' || DELAYED_CHAMP_SELECT_PHASES.has(phase)
   }
@@ -81,6 +91,7 @@ export class ReadOnlyLcuWatcher {
     this.currentPhase = typeof phase === 'string' ? phase : null
     if (typeof phase === 'string' && TERMINAL_LOBBY_PHASES.has(phase)) {
       this.lastLobbyMode = null
+      this.lastLobbyModeGameId = null
     }
     if (typeof phase === 'string' && phase !== 'ChampSelect' && !DELAYED_CHAMP_SELECT_PHASES.has(phase)) {
       this.clearSession(TERMINAL_LOBBY_PHASES.has(phase))
@@ -119,9 +130,20 @@ export class ReadOnlyLcuWatcher {
     }, 3500)
   }
 
+  async refresh(): Promise<LcuChampSelectSnapshot> {
+    if (!this.running) throw new Error('选人监听尚未启动或已停止，请重启助手后重试')
+    this.freshPollRequested = true
+    if (this.pollTask) await this.pollTask
+    if (!this.running) throw new Error('选人监听尚未启动或已停止，请重启助手后重试')
+    const refreshed = await (this.pollTask ?? this.pollOnce())
+    if (!this.running || !refreshed?.inChampSelect) throw new Error('读取选人状态失败，请确认客户端仍在选人后重试')
+    return refreshed
+  }
+
   stop(): void {
     this.running = false
     this.pendingPoll = false
+    this.freshPollRequested = false
     this.clearSession(true)
     this.currentPhase = null
     this.phaseFailures = 0
@@ -167,16 +189,28 @@ export class ReadOnlyLcuWatcher {
     if (!preservePort) this.currentPort = null
   }
 
-  private async pollOnce(): Promise<void> {
-    if (!this.running) return
-    if (this.pollInFlight) {
+  private pollOnce(): Promise<LcuChampSelectSnapshot | null> {
+    if (!this.running) return Promise.resolve(null)
+    if (this.pollTask) {
       this.pendingPoll = true
-      return
+      return this.pollTask
     }
-    this.pollInFlight = true
+    const requireFreshSession = this.freshPollRequested
+    this.freshPollRequested = false
+    this.pollTask = this.readCurrentSession(requireFreshSession).finally(() => {
+      this.pollTask = null
+      if (this.running && this.pendingPoll) {
+        this.pendingPoll = false
+        void this.pollOnce()
+      }
+    })
+    return this.pollTask
+  }
+
+  private async readCurrentSession(requireFreshSession: boolean): Promise<LcuChampSelectSnapshot | null> {
     try {
       const creds = await detectLcuCredentials()
-      if (!this.running) return
+      if (!this.running) return null
       if (!creds) {
         this.phaseFailures = 0
         this.clearSession(true)
@@ -186,7 +220,7 @@ export class ReadOnlyLcuWatcher {
           this.hadActiveSession = false
           this.emitIfChanged(null)
         }
-        return
+        return null
       }
 
       const wsAlive =
@@ -202,27 +236,31 @@ export class ReadOnlyLcuWatcher {
       }
 
       const phase = await lcuReadOnlyGet<unknown>(creds, '/lol-gameflow/v1/gameflow-phase')
-      if (!this.running) return
+      if (!this.running) return null
       this.phaseFailures = phase === null ? this.phaseFailures + 1 : 0
       if (this.phaseFailures >= 2) {
         this.expireCredentials()
-        return
+        return null
       }
       this.phaseChanged(phase, creds)
       if (typeof phase === 'string' && DELAYED_CHAMP_SELECT_PHASES.has(phase)) {
         const lobby = await lcuReadOnlyGet<unknown>(creds, '/lol-lobby/v2/lobby')
-        if (!this.running || this.currentPhase !== phase) return
+        if (!this.running || this.currentPhase !== phase) return null
         const evidence = parseLobbyMode(lobby)
-        if (evidence) this.lastLobbyMode = evidence
+        if (evidence) {
+          this.lastLobbyMode = evidence
+          this.lastLobbyModeGameId = null
+        }
       }
       if (typeof phase === 'string' && !this.isChampSelectCandidatePhase(phase)) {
-        return
+        return null
       }
       const revision = this.sessionRevision
       const readSession = await lcuReadOnlyGet<RawChampSelectSession>(creds, '/lol-champ-select/v1/session')
-      if (!this.running || !this.isChampSelectCandidatePhase(this.currentPhase)) return
-      if (revision !== this.sessionRevision && !this.latestSession) return
-      const session = this.latestSession ?? readSession
+      if (!this.running || !this.isChampSelectCandidatePhase(this.currentPhase)) return null
+      if (revision !== this.sessionRevision && !this.latestSession) return null
+      const session = requireFreshSession && this.sessionRevision === revision
+        ? readSession : this.latestSession ?? readSession
       const snap = parseSession(session)
       if (!snap.inChampSelect) {
         this.resetQuickRetries()
@@ -231,7 +269,7 @@ export class ReadOnlyLcuWatcher {
           this.hadActiveSession = false
           this.emitIfChanged(null)
         }
-        return
+        return null
       }
       if (snap.gameId && this.quickRetryGameId && snap.gameId !== this.quickRetryGameId) {
         this.resetQuickRetries()
@@ -239,10 +277,13 @@ export class ReadOnlyLcuWatcher {
       if (snap.gameId) this.quickRetryGameId = snap.gameId
       const flow = await lcuReadOnlyGet<unknown>(creds, '/lol-gameflow/v1/session')
       if (!this.running || !this.isChampSelectCandidatePhase(this.currentPhase) ||
-        revision !== this.sessionRevision && !this.latestSession) return
+        revision !== this.sessionRevision && !this.latestSession) return null
       const flowEvidence = parseGameflowMode(flow)
+      if (this.lastLobbyMode && this.lastLobbyModeGameId === null) {
+        this.lastLobbyModeGameId = flowEvidence?.gameId ?? gameId(session?.gameId)
+      }
       let lobbyRaw: unknown = null
-      let lobbyEvidence = this.freshLobbyMode()
+      let lobbyEvidence = this.lobbyEvidenceForSession(session)
       let assessed = assessChampSelectModeWithFallback(flowEvidence, null, session?.gameId)
       if (assessed.status === 'unknown' || flowEvidence?.phase === 'ChampSelect') {
         assessed = assessChampSelectModeWithFallback(flowEvidence, lobbyEvidence, session?.gameId,
@@ -252,17 +293,24 @@ export class ReadOnlyLcuWatcher {
         flowEvidence.queueId === 2400 && flowEvidence.customGame === null
       if (assessed.status === 'unknown' || lobbyMustConfirmMissingCustomFlag) {
         lobbyRaw = await lcuReadOnlyGet<unknown>(creds, '/lol-lobby/v2/lobby')
-        if (!this.running || !this.isChampSelectCandidatePhase(this.currentPhase)) return
+        if (!this.running || !this.isChampSelectCandidatePhase(this.currentPhase) ||
+          revision !== this.sessionRevision && !this.latestSession) return null
         const liveLobbyEvidence = parseLobbyMode(lobbyRaw)
-        if (liveLobbyEvidence) this.lastLobbyMode = liveLobbyEvidence
-        lobbyEvidence = liveLobbyEvidence ?? this.freshLobbyMode()
+        if (liveLobbyEvidence) {
+          this.lastLobbyMode = liveLobbyEvidence
+          this.lastLobbyModeGameId = flowEvidence?.gameId ?? gameId(session?.gameId)
+        }
+        lobbyEvidence = liveLobbyEvidence ?? this.lobbyEvidenceForSession(session)
         assessed = assessChampSelectModeWithFallback(flowEvidence, lobbyEvidence, session?.gameId,
           Date.now(), LOBBY_MODE_MAX_AGE_MS)
       }
-      if (!this.isChampSelectCandidatePhase(this.currentPhase)) return
-      const currentSession = this.latestSession ?? session
+      if (!this.isChampSelectCandidatePhase(this.currentPhase)) return null
+      const currentSession = requireFreshSession && this.sessionRevision === revision
+        ? session : this.latestSession ?? session
       const currentSnap = parseSession(currentSession)
-      if (!currentSnap.inChampSelect) return
+      if (!currentSnap.inChampSelect) return null
+      assessed = assessChampSelectModeWithFallback(flowEvidence, lobbyEvidence, currentSession?.gameId,
+        Date.now(), LOBBY_MODE_MAX_AGE_MS)
       if (assessed.status !== 'unknown') {
         this.cachedChampSelectMode = { gameId: gameId(currentSession?.gameId) ?? assessed.gameId ?? null,
           modeSupport: assessed, verifiedAt: Date.now() }
@@ -282,14 +330,10 @@ export class ReadOnlyLcuWatcher {
       }
       this.hadActiveSession = true
       this.emitIfChanged(currentSnap)
+      return currentSnap
     } catch {
-      // ignore transient LCU startup/teardown errors
-    } finally {
-      this.pollInFlight = false
-      if (this.running && this.pendingPoll) {
-        this.pendingPoll = false
-        void this.pollOnce()
-      }
+      logDiag('LCU', 'Session read failed; retaining state until the next read-only poll')
+      return null
     }
   }
 

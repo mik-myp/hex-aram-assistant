@@ -121,6 +121,8 @@ describe('updater cache validation', () => {
       vi.useFakeTimers()
       const quit = vi.fn()
       expect(await updater.installDownloadedUpdate(quit)).toEqual({ ok: true })
+      expect(quit).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(150)
       expect(quit).toHaveBeenCalledOnce()
       expect(paths.spawn).toHaveBeenCalledOnce()
     } finally { Object.defineProperty(process, 'platform', platform) }

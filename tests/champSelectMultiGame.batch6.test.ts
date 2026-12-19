@@ -108,7 +108,7 @@ const mocks = vi.hoisted(() => {
     startCursorLoop: vi.fn(), stopCursorLoop: vi.fn(), resetInteractiveState: vi.fn(),
     appendMatch: vi.fn(), recordOrder: vi.fn(), toggleOrder: [] as string[],
     modeResolver: vi.fn((_snapshot: unknown, fallback: unknown) => fallback),
-    updateWarning: vi.fn()
+    updateWarning: vi.fn(), checkUpdates: vi.fn(() => Promise.resolve())
   }
 })
 
@@ -124,7 +124,8 @@ vi.mock('electron', () => ({
   shell: { openExternal: vi.fn(() => Promise.resolve()) }
 }))
 vi.mock('../src/main/state/runtimeStore', () => ({ runtime: mocks.runtime,
-  syncService: { getBundle: mocks.getBundle, getSeedBundle: mocks.getBundle }, broadcastGameState: mocks.broadcast }))
+  syncService: { getBundle: mocks.getBundle, getSeedBundle: mocks.getBundle }, broadcastGameState: mocks.broadcast,
+  updateService: { checkForUpdates: mocks.checkUpdates } }))
 vi.mock('../src/main/ocr/augmentOcr', () => ({ terminateOcrWorker: mocks.ocrWorkerStop,
   resetAutoOcrVisualCache: vi.fn(), prewarmWindowsNativeOcr: vi.fn() }))
 vi.mock('../src/main/game/hudOcrCapturePolicy', () => ({ applyHudCaptureExclusion: mocks.applyCaptureExclusion }))
@@ -217,7 +218,8 @@ function setupRuntime(overrides: Partial<GameLiveState> = {}): void {
     closedOfferMilestones: new Set<number>(), closedOfferAt: new Map<number, number>(),
     milestoneAttempts: new Map<number, number>(), midGameRecovery: undefined,
     pickTracker: undefined, ocrBusy: false, lastOcrScanAt: 0, emptyOfferScans: 0,
-    manuallyHiddenHud: false, manualCombatPeekActive: false, userPinnedHudWhileDisconnected: false, wasLiveInGame: false,
+    manuallyHiddenHud: false, manualCombatPeekActive: false, manualChampSelectHudReveal: false,
+    pendingUpdateRecheck: false, userPinnedHudWhileDisconnected: false, wasLiveInGame: false,
     wasInChampSelect: false, wasDeadInLive: false, liveGameId: null, lastTrackedDipBounds: undefined,
     lastTrackedPhysicalBounds: undefined, hudLocalCaptureMaskRects: [], hudShoppingDrawerOpen: false, hudCaptureMaskRects: [], hudCaptureExclusionActive: false,
     elevationMismatchActive: false, manualModeSignature: '', manualChampModeSignature: '',
@@ -296,6 +298,85 @@ describe('Batch 6 cross-game champ-select stability', () => {
     hud.emitLoad('did-finish-load')
     expect(mocks.broadcast).toHaveBeenCalledTimes(2)
     expect(mocks.runtime.gameState.targetWindowKind).toBe('client')
+  })
+
+  it('reveals a manually recovered unknown-mode HUD after loading and returning to the client', () => {
+    const mode = { ...mayhemMode, status: 'unknown' as const }
+    mocks.runtime.latestLcu = { inChampSelect: true, gameId: '200', modeSupport: mode,
+      myHeroId: '22', allyHeroIds: ['22'], benchHeroIds: [] }
+    mocks.runtime.gameState = { ...mocks.runtime.gameState, connectionMode: 'lcu-champ-select', modeSupport: mode }
+    mocks.runtime.currentPrefs.autoHideWhenUnfocused = true
+    mocks.runtime.manualChampSelectHudReveal = true
+    mocks.trackedApi.GetForegroundWindow.mockReturnValue(13n)
+
+    windowManager.toggleSpatialHud(true, true)
+    const hud = mocks.browserWindows.at(-1)!
+    syncHudBoundsToLeagueWindow(true, true)
+    hud.emit('ready-to-show')
+    expect(hud.isVisible()).toBe(false)
+    mocks.trackedApi.GetForegroundWindow.mockReturnValue(12n)
+    syncHudBoundsToLeagueWindow()
+
+    expect(hud.showInactive).toHaveBeenCalledOnce()
+    expect(mocks.runtime.gameState.modeSupport?.status).toBe('unknown')
+    expect(mocks.runtime.gameState.modeSupport?.manualConfirmed).not.toBe(true)
+  })
+
+  it.each([undefined, false] as const)('clears manual champion-select admission when hiding with %s', forceShow => {
+    const mode = { ...mayhemMode, status: 'unknown' as const }
+    mocks.runtime.latestLcu = { inChampSelect: true, gameId: '200', modeSupport: mode,
+      myHeroId: '22', allyHeroIds: ['22'], benchHeroIds: [] }
+    mocks.runtime.gameState = { ...mocks.runtime.gameState, connectionMode: 'lcu-champ-select', modeSupport: mode }
+    mocks.runtime.manualChampSelectHudReveal = true
+    windowManager.toggleSpatialHud(true, true)
+    const hud = mocks.browserWindows.at(-1)!
+    hud.emit('ready-to-show')
+    expect(hud.isVisible()).toBe(true)
+
+    expect(windowManager.toggleSpatialHud(forceShow, true)).toBe(false)
+    expect(mocks.runtime.manualChampSelectHudReveal).toBe(false)
+    syncHudBoundsToLeagueWindow()
+    expect(hud.isVisible()).toBe(false)
+    mocks.runtime.manuallyHiddenHud = false
+    syncHudBoundsToLeagueWindow()
+    expect(hud.isVisible()).toBe(false)
+  })
+
+  it('cancels manual champion-select admission before an unready HUD can open', () => {
+    mocks.runtime.manualChampSelectHudReveal = true
+    mocks.runtime.latestLcu = { inChampSelect: true, gameId: '200', modeSupport: mayhemMode,
+      myHeroId: '22', allyHeroIds: ['22'], benchHeroIds: [] }
+    mocks.runtime.gameState = { ...mocks.runtime.gameState, connectionMode: 'lcu-champ-select', modeSupport: mayhemMode }
+    windowManager.toggleSpatialHud(true, true)
+    const hud = mocks.browserWindows.at(-1)!
+    windowManager.toggleSpatialHud(false, true)
+    hud.emit('ready-to-show')
+    expect(mocks.runtime.manualChampSelectHudReveal).toBe(false)
+    expect(hud.showInactive).not.toHaveBeenCalled()
+  })
+
+  it.each(['lcu-champ-select', 'live-in-game'] as const)('defers a channel recheck until %s ends', connectionMode => {
+    mocks.runtime.pendingUpdateRecheck = true
+    if (connectionMode === 'lcu-champ-select') {
+      mocks.runtime.latestLcu = { inChampSelect: true, gameId: '200', modeSupport: mayhemMode,
+        myHeroId: '22', allyHeroIds: ['22'], benchHeroIds: [] }
+    } else {
+      mocks.runtime.latestLive = { inGame: true, modeSupport: mayhemMode, myHeroId: '22', allyHeroIds: [],
+        enemyHeroIds: [], enemyPlayers: [], currentLevel: 3, currentGold: 1000, isDead: false,
+        isAugmentMilestone: false, currentItemIds: [], gameTimeSec: 100 }
+    }
+    recomputeRealGameState()
+    expect(mocks.checkUpdates).not.toHaveBeenCalled()
+    expect(mocks.runtime.pendingUpdateRecheck).toBe(true)
+
+    mocks.runtime.latestLcu = null
+    mocks.runtime.latestLive = null
+    recomputeRealGameState()
+    expect(mocks.runtime.gameState.connectionMode).toBe('disconnected')
+    expect(mocks.runtime.pendingUpdateRecheck).toBe(false)
+    expect(mocks.checkUpdates).toHaveBeenCalledOnce()
+    recomputeRealGameState()
+    expect(mocks.checkUpdates).toHaveBeenCalledOnce()
   })
 
   it.each([undefined, false] as const)('closes a combat peek with %s without permanently hiding future offers', forceShow => {

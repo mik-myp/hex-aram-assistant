@@ -20,7 +20,7 @@ vi.mock('electron', () => ({
 }))
 vi.mock('../src/main/data/syncService', () => ({ DataSyncService: class { cnPreferencesChanged = vi.fn(); getMeta = () => ({ patch: '26.24', modeLabel: '海斗', seq: 1, fromSource: 'seed' }) } }))
 vi.mock('../src/main/data/cnStatsCollector', () => ({ CnStatsCollector: class { preferencesChanged = vi.fn() } }))
-vi.mock('../src/main/updater/updateService', () => ({ AppUpdateService: class {} }))
+vi.mock('../src/main/updater/updateService', () => ({ AppUpdateService: class { setChannel = vi.fn() } }))
 vi.mock('../src/main/system/windowsStartupTask', () => ({ updateWindowsStartupTask: mocks.startup }))
 vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: vi.fn(), getLogDirPath: vi.fn(), buildDiagnosticSummary: vi.fn(), buildSanitizedDiagnosticBundle: mocks.bundle }))
 vi.mock('../src/main/game/visionLoop', () => ({ triggerManualHudOcr: vi.fn() }))

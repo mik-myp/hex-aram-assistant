@@ -185,12 +185,13 @@ function revealSpatialHud(userInitiated = false): void {
       ensureHudTopmost(hud)
     }
   } else {
-    syncHudBoundsToLeagueWindow(true, userInitiated)
+    syncHudBoundsToLeagueWindow(true, userInitiated || runtime.manualChampSelectHudReveal)
   }
 }
 
 export function toggleSpatialHud(forceShow?: boolean, userInitiated = false): boolean {
   clearHudIdleDestroyTimer()
+  if (userInitiated && forceShow === false) runtime.manualChampSelectHudReveal = false
   const isDisconnectedIdle =
     runtime.gameState.connectionMode === 'disconnected' && !runtime.simulatorActive
   const combatAutoHideEnabled = runtime.gameState.connectionMode === 'live-in-game' &&
@@ -273,6 +274,7 @@ export function toggleSpatialHud(forceShow?: boolean, userInitiated = false): bo
     }
     if (runtime.hudWindow.isVisible()) {
       hudDesiredVisible = false
+      runtime.manualChampSelectHudReveal = false
       const closingCombatPeek = combatAutoHideEnabled && runtime.manualCombatPeekActive &&
         !forcedCombatReveal
       runtime.manuallyHiddenHud = !closingCombatPeek
@@ -364,7 +366,7 @@ export function toggleSpatialHud(forceShow?: boolean, userInitiated = false): bo
       (runtime.latestLcu.modeSupport?.status === 'supported' || stateManuallyConfirmed)
     const stateEligible = ['live-in-game', 'lcu-champ-select'].includes(runtime.gameState.connectionMode) &&
       (runtime.gameState.modeSupport?.status === 'supported' || stateManuallyConfirmed)
-    const manualReveal = userInitiated && latestMode?.status !== 'unsupported' &&
+    const manualReveal = (userInitiated || runtime.manualChampSelectHudReveal) && latestMode?.status !== 'unsupported' &&
       runtime.gameState.modeSupport?.status !== 'unsupported'
     const sessionEligible = runtime.simulatorActive || runtime.userPinnedHudWhileDisconnected ||
       Boolean(liveEligible || champEligible || stateEligible || manualReveal)
@@ -376,7 +378,7 @@ export function toggleSpatialHud(forceShow?: boolean, userInitiated = false): bo
       !runtime.hudShoppingDrawerOpen && !runtime.manualCombatPeekActive && latestMode?.status !== 'unknown'
     if (hiddenCombat) return false
     return hudDesiredVisible && !runtime.manuallyHiddenHud && sessionEligible &&
-      (runtime.simulatorActive || runtime.userPinnedHudWhileDisconnected ||
+      (runtime.simulatorActive || runtime.userPinnedHudWhileDisconnected || runtime.manualChampSelectHudReveal ||
         !runtime.currentPrefs.autoHideWhenUnfocused || isLeagueCurrentlyForeground())
   }
 

@@ -10,7 +10,8 @@ import {
   Search,
   Settings,
   Square,
-  X
+  X,
+  RefreshCw
 } from 'lucide-react'
 import type { AppUpdateState, GameLiveState, MainViewTab } from '@shared/types'
 import { modeRestriction } from '@shared/gameMode'
@@ -26,6 +27,8 @@ interface SimulatorBarProps {
   onOpenCommandPalette: () => void
   onSelectSimScene: (scene: 'off' | 'champ-select' | 'level-7-pick' | 'fountain-buy') => void
   onToggleHud: () => void
+  onRefreshChampSelectHud?: () => void | Promise<void>
+  champSelectRefreshBusy?: boolean
   onJumpToUpdateSection: () => void
 }
 
@@ -38,13 +41,27 @@ export const SimulatorBar: React.FC<SimulatorBarProps> = ({
   onOpenCommandPalette,
   onSelectSimScene,
   onToggleHud,
+  onRefreshChampSelectHud,
+  champSelectRefreshBusy = false,
   onJumpToUpdateSection
 }) => {
   const [showDemoMenu, setShowDemoMenu] = useState(false)
   const [isMaximized, setIsMaximized] = useState(false)
+  const [internalChampSelectRefreshBusy, setInternalChampSelectRefreshBusy] = useState(false)
   const demoMenuRef = useRef<HTMLDivElement | null>(null)
   const isMac = navigator.userAgent.includes('Mac')
   const restriction = modeRestriction(gameState)
+  const refreshBusy = champSelectRefreshBusy || internalChampSelectRefreshBusy
+  const updateLabel = !updateState?.hasUpdate ? ''
+    : updateState.phase === 'downloading' ? `下载更新 ${updateState.downloadPercent}%`
+      : updateState.phase === 'downloaded'
+        ? updateState.isPortable ? `v${updateState.latestVersion} 已下载·查看替换` : `v${updateState.latestVersion} 已就绪·点击安装`
+        : `新版本 v${updateState.latestVersion}`
+  const refreshChampSelectHud = (): void => {
+    if (!onRefreshChampSelectHud || refreshBusy) return
+    setInternalChampSelectRefreshBusy(true)
+    Promise.resolve(onRefreshChampSelectHud()).finally(() => setInternalChampSelectRefreshBusy(false))
+  }
 
   useEffect(() => {
     return window.hexbuddy.onWindowMaximizedChanged(setIsMaximized)
@@ -73,12 +90,12 @@ export const SimulatorBar: React.FC<SimulatorBarProps> = ({
       onDoubleClick={() => {
         if (!isMac) window.hexbuddy.toggleMaximizeMain()
       }}
-      className={`app-drag h-12 flex items-center justify-between border-b border-border bg-[#090e18] shrink-0 ${
+      className={`app-titlebar app-drag h-12 flex items-center justify-between gap-2 border-b border-border bg-[#090e18] shrink-0 ${
         isMac ? 'pl-20 pr-3' : 'pl-3.5 pr-0'
       }`}
     >
       {/* Left: Base UI 3-Tab Workspace Switcher + Global Ctrl+K Trigger */}
-      <div className="flex items-center gap-2.5">
+      <div className="flex min-w-0 items-center gap-2.5">
         <div
           title={
             gameState.connectionMode === 'disconnected'
@@ -98,17 +115,17 @@ export const SimulatorBar: React.FC<SimulatorBarProps> = ({
             onValueChange={(val) => onChangeMainView(val as MainViewTab)}
           >
             <TabsList>
-              <TabsTrigger value="heroes">
+              <TabsTrigger value="heroes" title="英雄攻略图鉴" aria-label="英雄攻略图鉴">
                 <Compass />
-                <span>英雄攻略图鉴</span>
+                <span className="titlebar-tab-label">英雄攻略图鉴</span>
               </TabsTrigger>
-              <TabsTrigger value="augments">
+              <TabsTrigger value="augments" title="海克斯百科反查" aria-label="海克斯百科反查">
                 <BookMarked />
-                <span>海克斯百科反查</span>
+                <span className="titlebar-tab-label">海克斯百科反查</span>
               </TabsTrigger>
-              <TabsTrigger value="settings">
+              <TabsTrigger value="settings" title="助手设置" aria-label="助手设置">
                 <Settings />
-                <span>助手设置</span>
+                <span className="titlebar-tab-label">助手设置</span>
                 {updateState?.hasUpdate && (
                   <span className="size-1.5 rounded-full bg-accent shadow-[0_0_6px_#0ac8b9]" />
                 )}
@@ -121,7 +138,7 @@ export const SimulatorBar: React.FC<SimulatorBarProps> = ({
           type="button"
           onClick={onOpenCommandPalette}
           title="速查英雄 / 海克斯 / 装备 / 设置项"
-          className="app-no-drag hidden lg:flex items-center justify-between gap-3 h-7 px-2.5 rounded-md bg-[#111b2c] hover:bg-[#162338] border border-border text-xs text-muted-foreground hover:text-foreground transition cursor-pointer"
+          className="titlebar-search app-no-drag hidden lg:flex items-center justify-between gap-3 h-7 px-2.5 rounded-md bg-[#111b2c] hover:bg-[#162338] border border-border text-xs text-muted-foreground hover:text-foreground transition cursor-pointer"
         >
           <span className="inline-flex items-center gap-1.5">
             <Search className="size-3 text-primary" />
@@ -139,23 +156,34 @@ export const SimulatorBar: React.FC<SimulatorBarProps> = ({
       </div>
 
       {/* Right: Action Buttons + Custom Frameless Window Controls on Windows/Linux */}
-      <div className="app-no-drag flex items-center h-full">
-        <div className="flex items-center gap-2 pr-3">
+      <div className="app-no-drag flex shrink-0 items-center h-full">
+        <div className="flex items-center gap-1.5 pr-2">
+          {(gameState.connectionMode === 'lcu-champ-select' || gameState.connectionMode === 'disconnected') &&
+            onRefreshChampSelectHud && (
+            <Button
+              variant="secondary"
+              size="sm"
+              className="max-w-44"
+              disabled={refreshBusy}
+              onClick={refreshChampSelectHud}
+              title="立即重新读取选人状态并显示原位 HUD"
+              aria-label="刷新选人 HUD"
+            >
+              <RefreshCw data-icon="inline-start" className={refreshBusy ? 'animate-spin' : undefined} />
+              <span className="titlebar-action-label truncate">{refreshBusy ? '刷新选人 HUD…' : '刷新 HUD'}</span>
+            </Button>
+          )}
           {updateState?.hasUpdate && (
             <Button
               variant="cyan"
               size="sm"
               className="rounded-full"
               onClick={onJumpToUpdateSection}
+              title={updateLabel}
+              aria-label={updateLabel}
             >
               <ArrowUpCircle data-icon="inline-start" />
-              <span>
-                {updateState.phase === 'downloading'
-                  ? `下载更新 ${updateState.downloadPercent}%`
-                  : updateState.phase === 'downloaded'
-                    ? updateState.isPortable ? `v${updateState.latestVersion} 已下载·查看替换` : `v${updateState.latestVersion} 已就绪·点击安装`
-                    : `新版本 v${updateState.latestVersion}`}
-              </span>
+              <span className="titlebar-action-label max-w-52 truncate">{updateLabel}</span>
             </Button>
           )}
 
@@ -164,9 +192,11 @@ export const SimulatorBar: React.FC<SimulatorBarProps> = ({
               variant={gameState.connectionMode === 'simulator' ? 'default' : 'secondary'}
               size="sm"
               onClick={() => setShowDemoMenu((v) => !v)}
+              title="HUD 位置校准"
+              aria-label="HUD 位置校准"
             >
               <FlaskConical data-icon="inline-start" />
-              <span>HUD 位置校准</span>
+              <span className="titlebar-action-label">HUD 位置校准</span>
             </Button>
 
             {showDemoMenu && (
@@ -208,9 +238,10 @@ export const SimulatorBar: React.FC<SimulatorBarProps> = ({
             size="sm"
             onClick={onToggleHud}
             title="显示/隐藏全屏透明穿透原位 HUD"
+            aria-label="开关原位 HUD"
           >
             <Eye data-icon="inline-start" />
-            <span>开关原位 HUD</span>
+            <span className="titlebar-action-label">开关原位 HUD</span>
           </Button>
         </div>
 

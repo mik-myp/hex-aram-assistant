@@ -28,6 +28,7 @@ import { normalizeIntegerBounds } from '../window/hudBoundsSync'
 import { toggleSpatialHud } from '../window/windowManager'
 
 import { confirmCurrentMayhemMode } from '../game/manualModeConfirmation'
+import { refreshChampSelectHud } from '../game/champSelectRecovery'
 
 const VALID_SIM_SCENES = new Set(['off', 'champ-select', 'level-7-pick', 'fountain-buy'])
 
@@ -36,6 +37,7 @@ export function registerDataAndGameplayIpc(): void {
   ipcMain.handle('game:remove-live-augment', (_, id: string) => removeLiveAugmentPick(id))
   ipcMain.handle('game:skip-live-confirmation', (_, offerId: string) => skipLiveAugmentConfirmation(offerId))
   ipcMain.handle('game:confirm-mayhem-mode', () => confirmCurrentMayhemMode())
+  ipcMain.handle('game:refresh-champ-select', () => refreshChampSelectHud())
   ipcMain.handle('data:get-bootstrap', () => {
     const bundle = syncService.getBundle()
     return {

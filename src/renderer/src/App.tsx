@@ -93,6 +93,14 @@ const MainWorkspace: React.FC = () => {
           const visible = await window.hexbuddy.toggleMiniOverlay()
           ws.showNotice(visible ? '已开启全屏透明穿透原位 HUD' : '已隐藏原位 HUD')
         }}
+        onRefreshChampSelectHud={async () => {
+          try {
+            await window.hexbuddy.refreshChampSelectHud()
+            ws.showNotice('已重新读取选人状态并显示原位 HUD')
+          } catch (error: unknown) {
+            ws.showNotice(ipcErrorMessage(error, '选人 HUD 刷新失败，请稍后重试'))
+          }
+        }}
         onJumpToUpdateSection={() => {
           setSettingsSection('about')
           setMainView('settings')

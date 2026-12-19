@@ -1,5 +1,5 @@
 import React from 'react'
-import { BookOpen, Camera, ChevronDown, ChevronUp, Loader2, X } from 'lucide-react'
+import { BookOpen, Camera, ChevronDown, ChevronUp, Loader2, RefreshCw, X } from 'lucide-react'
 import type { AugmentMeta, GameLiveState, HeroMeta, ItemMeta, OverlayOpacityMode, TacticalAdvice } from '@shared/types'
 import { shopItemSearchLabel } from '@shared/shopSearch'
 import { resolveTopPillSurface } from '../hudConstants'
@@ -26,6 +26,8 @@ interface HudTopControlBarProps {
   opacityMode: OverlayOpacityMode
   ocrBusy: boolean
   onManualOcr: () => void
+  champSelectRefreshBusy?: boolean
+  onChampSelectRefresh?: () => void
   actionError: string | null
   enterInteractive: () => void
   leaveInteractive: () => void
@@ -35,7 +37,7 @@ export const HudTopControlBar: React.FC<HudTopControlBarProps> = ({
   currentHero, gameState, augments, items, advice, isChampSelect, isSimulator,
   canShowShoppingDrawer, showShoppingDrawer, onToggleShoppingDrawer, hoveredBar, topBarCenterX, topBarTopPx,
   hudUiScale, maxPanelHeight, opacityMode, ocrBusy, onManualOcr, actionError,
-  enterInteractive, leaveInteractive
+  champSelectRefreshBusy = false, onChampSelectRefresh = () => {}, enterInteractive, leaveInteractive
 }) => {
   const blocked = hasActiveAugmentOffer(gameState)
   const nextStep = advice?.immediateNextItem || advice?.dynamicBuildPlan.find((step) => !step.owned)
@@ -64,6 +66,12 @@ export const HudTopControlBar: React.FC<HudTopControlBarProps> = ({
           </div>
         )}
         <div className={`flex items-center gap-1 ${blocked || (!currentHero && !showShoppingControls) ? '' : 'border-l border-white/15 pl-1.5'}`}>
+          {isChampSelect && !isSimulator && <button type="button" onClick={onChampSelectRefresh} disabled={champSelectRefreshBusy}
+            title="立即重新读取选人状态并显示原位 HUD" aria-label="刷新选人 HUD"
+            className="flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[#E2C992] hover:bg-white/10 cursor-pointer disabled:opacity-50">
+            <RefreshCw className={champSelectRefreshBusy ? 'w-3 h-3 animate-spin' : 'w-3 h-3'} />
+            <span>刷新选人 HUD</span>
+          </button>}
           {showShoppingControls && <button type="button" onClick={onToggleShoppingDrawer}
             aria-label={showShoppingDrawer ? '收起出装' : '展开出装'} title={showShoppingDrawer ? '收起出装' : '展开简要出装'}
             className="px-1.5 py-0.5 rounded-full hover:bg-white/15 text-[#CBD5E1] flex items-center gap-0.5 cursor-pointer">

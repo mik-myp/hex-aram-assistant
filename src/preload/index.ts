@@ -76,6 +76,7 @@ export interface HexBuddyApi {
   removeLiveAugmentPick: (id: string) => Promise<GameLiveState>
   skipLiveAugmentConfirmation: (offerId: string) => Promise<GameLiveState>
   confirmCurrentMayhemMode: () => Promise<GameLiveState>
+  refreshChampSelectHud: () => Promise<GameLiveState>
   setArchetype: (archetypeId: string | null) => Promise<GameLiveState>
   pickSimulatorAugment: (augmentId: string, offerId: string) => Promise<GameLiveState>
   rerollSimSlot: (slotIndex: AugmentOfferSlotIndex) => Promise<GameLiveState>
@@ -179,6 +180,7 @@ const api: HexBuddyApi = {
   removeLiveAugmentPick: id => ipcRenderer.invoke('game:remove-live-augment', id),
   skipLiveAugmentConfirmation: offerId => ipcRenderer.invoke('game:skip-live-confirmation', offerId),
   confirmCurrentMayhemMode: () => ipcRenderer.invoke('game:confirm-mayhem-mode'),
+  refreshChampSelectHud: () => ipcRenderer.invoke('game:refresh-champ-select'),
   setArchetype: (archetypeId) => ipcRenderer.invoke('game:set-archetype', archetypeId),
   pickSimulatorAugment: (augmentId, offerId) => ipcRenderer.invoke('game:pick-simulator-augment', augmentId, offerId),
   rerollSimSlot: (slotIndex) => ipcRenderer.invoke('game:reroll-sim-slot', slotIndex),

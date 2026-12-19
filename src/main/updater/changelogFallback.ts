@@ -1,31 +1,11 @@
 import { extractChangelogSection } from '@shared/changelogParser'
+export { normalizeVersion, compareSemver } from '@shared/semver'
 
 export interface GithubReleaseAsset {
   name: string
   size: number
   digest?: string | null
   browser_download_url: string
-}
-
-export function normalizeVersion(ver: string): string {
-  return ver.trim().replace(/^[vV]/, '').split('-')[0]
-}
-
-export function compareSemver(a: string, b: string): -1 | 0 | 1 {
-  const pa = normalizeVersion(a)
-    .split('.')
-    .map((n) => Number.parseInt(n, 10) || 0)
-  const pb = normalizeVersion(b)
-    .split('.')
-    .map((n) => Number.parseInt(n, 10) || 0)
-  const len = Math.max(pa.length, pb.length, 3)
-  for (let i = 0; i < len; i++) {
-    const va = pa[i] ?? 0
-    const vb = pb[i] ?? 0
-    if (va > vb) return 1
-    if (va < vb) return -1
-  }
-  return 0
 }
 
 export function isSafeReleaseAssetName(name: unknown): name is string {
@@ -65,15 +45,19 @@ export function selectMatchingReleaseAsset(
 export async function fetchFallbackChangelogSection(
   githubRepo: string,
   tag: string,
-  ver: string
+  ver: string,
+  signal?: AbortSignal
 ): Promise<string> {
   const candidates = [
     `https://cdn.jsdelivr.net/gh/${githubRepo}@${tag}/CHANGELOG.md`,
     `https://raw.githubusercontent.com/${githubRepo}/${tag}/CHANGELOG.md`
   ]
   for (const url of candidates) {
+    signal?.throwIfAborted()
     try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(5000) })
+      const res = await fetch(url, {
+        signal: AbortSignal.any([AbortSignal.timeout(5000), ...(signal ? [signal] : [])])
+      })
       if (!res.ok) continue
       const md = await res.text()
       const section = extractChangelogSection(md, ver)

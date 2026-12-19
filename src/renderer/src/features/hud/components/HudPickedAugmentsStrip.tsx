@@ -16,7 +16,7 @@ export const HudPickedAugmentsStrip: React.FC<Props> = ({
   gameState, augments, showNames = false
 }) => {
   const picked = gameState.pickedAugmentIds.slice(0, 6)
-  return <span className="inline-flex flex-wrap items-center gap-1">
+  return <span className={`inline-flex items-center gap-1 ${showNames ? 'flex-wrap' : 'h-[18px] shrink-0 flex-nowrap'}`}>
     {picked.map(id => {
       const augment = augments[id]
       if (!augment) return null

@@ -87,20 +87,6 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
               onToggleFavorite={onToggleFavorite}
             />
 
-            {guide.augmentPivotBuilds.length > 0 && (
-              <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
-                <span>特定海克斯变阵首件：</span>
-                {guide.augmentPivotBuilds.slice(0, 2).map((pv) => {
-                  const am = augments[pv.augmentId]
-                  if (!am || !pv.items.length) return null
-                  return (
-                    <span key={pv.augmentId} className="text-secondary-foreground font-medium">
-                      【{am.name}】各路线首件（择一）：{pv.items.map((it) => `${it.style || '未分流派'} ${it.name}${it.lowSample ? '·低样本' : ''}`).join(' / ')}
-                    </span>
-                  )
-                })}
-              </div>
-            )}
           </div>
         </div>
 
@@ -156,11 +142,28 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
         </div>
       </div>
 
-      <HeroArchetypeStrip archetypes={guide.archetypes} augments={augments} />
       <HeroGuideHover hoveredAug={hoveredAug} hoveredItem={hoveredItem} augments={augments} />
 
-      {/* 2. Three-Column Parallel Augment Tier Board: 棱彩 | 黄金 | 白银 */}
-      <div className="flex-1 grid grid-cols-3 divide-x divide-[#C8AA6E]/15 min-h-0">
+      <div aria-label="英雄海克斯推荐" className="flex-1 min-h-0 overflow-y-auto">
+        <HeroArchetypeStrip archetypes={guide.archetypes} augments={augments} />
+        {guide.augmentPivotBuilds.length > 0 && (
+          <section aria-label="特定海克斯变阵首件" className="border-b border-[#C8AA6E]/20 px-5 py-3 space-y-2">
+            <h2 className="text-xs font-semibold text-secondary-foreground">特定海克斯变阵首件</h2>
+            <p className="text-xs text-muted-foreground">各路线首件（择一），不是连续购买顺序。</p>
+            {guide.augmentPivotBuilds.map(pivot => {
+              const augment = augments[pivot.augmentId]
+              if (!augment || !pivot.items.length) return null
+              return <div key={pivot.augmentId} className="text-xs leading-relaxed">
+                <div className="font-medium text-secondary-foreground">{augment.name}</div>
+                <ul className="mt-1 space-y-1 text-muted-foreground">
+                  {pivot.items.map((item, index) => <li key={`${item.style}-${item.itemId}-${index}`}>
+                    {item.style || '未分流派'}：{item.name}{item.lowSample ? ' · 低样本' : ''}
+                  </li>)}
+                </ul>
+              </div>
+            })}
+          </section>
+        )}
         {(
           [
             {
@@ -183,7 +186,7 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
             }
           ] as const
         ).map((col) => (
-          <div key={col.key} className="flex flex-col min-h-0">
+          <section key={col.key} aria-label={col.title} className="border-b border-[#C8AA6E]/15">
             <div
               className={`px-3.5 py-2.5 border-b flex items-center justify-between text-xs font-semibold shrink-0 ${col.accent}`}
             >
@@ -193,7 +196,7 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
               </span>
             </div>
 
-            <div className="flex-1 overflow-y-auto divide-y divide-white/6">
+            <div className="divide-y divide-white/6">
               {col.list.map((st) => {
                 const m = augments[st.augmentId]
                 if (!m) return null
@@ -259,7 +262,7 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
                 )
               })}
             </div>
-          </div>
+          </section>
         ))}
       </div>
     </div>

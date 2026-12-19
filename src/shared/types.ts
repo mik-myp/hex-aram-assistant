@@ -187,6 +187,8 @@ export interface SeedBundle extends SeedBundleV2Extensions {
   heroSpells: Record<string, Array<[string, number, number]>>
 }
 
+export type UpdateChannel = 'stable' | 'prerelease'
+
 export interface UserPreferences {
   schemaVersion: number
   uiFontScale: UiFontScale
@@ -198,6 +200,7 @@ export interface UserPreferences {
   enableThreePickBadges: boolean
   enableFountainStrip: boolean
   autoSyncDataOnBoot: boolean
+  updateChannel?: UpdateChannel
   enableCnStatsContribution?: boolean
   enableCnStatsOverlay?: boolean
   enableAutomaticDiagnostics?: boolean

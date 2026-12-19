@@ -39,10 +39,7 @@ jobs:
           RELEASE_TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
-          if [[ ! "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-            echo "Invalid release tag: $RELEASE_TAG" >&2
-            exit 1
-          fi
+          MANIFEST="$(node --input-type=module -e 'import { releaseChannelConfig } from "./scripts/verify-release-version.mjs"; console.log(releaseChannelConfig(process.env.RELEASE_TAG).manifestName)')"
           VERSION="${RELEASE_TAG#v}"
           rm -rf release
           mkdir -p release
@@ -52,7 +49,7 @@ jobs:
             --clobber \
             --pattern "HexBuddy-Setup-${VERSION}.exe" \
             --pattern "HexBuddy-Portable-${VERSION}.exe" \
-            --pattern "latest.json"
+            --pattern "$MANIFEST"
 
       - name: Sync verified release to download mirror
         shell: bash

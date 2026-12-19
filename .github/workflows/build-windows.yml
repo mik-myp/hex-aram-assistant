@@ -36,6 +36,7 @@ jobs:
         run: pnpm install --frozen-lockfile --registry=https://registry.npmjs.org
 
       - name: Verify tag matches the application version
+        id: release_channel
         env:
           RELEASE_TAG: ${{ github.ref_name }}
         run: node scripts/verify-release-version.mjs
@@ -72,7 +73,7 @@ jobs:
         run: pnpm test:native
 
       - name: Build Windows Installer (NSIS) & Portable (.exe)
-        run: pnpm exec electron-builder --win --x64 --publish never
+        run: pnpm exec electron-builder --win --x64 --publish never --config.publish.provider=github --config.publish.channel="${{ steps.release_channel.outputs.electronChannel }}"
 
       # SignPath signing step insertion point; keep signing after packaging and before manifest hashing.
 
@@ -82,13 +83,15 @@ jobs:
       - name: Verify Windows NSIS upgrade and Portable runtime
         run: pnpm test:install
 
-      - name: Create verified latest.json download manifest
+      - name: Create verified channel download manifest
         shell: bash
         env:
           RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_MANIFEST: ${{ steps.release_channel.outputs.manifestName }}
         run: |
+          set -euo pipefail
           PUBLISHED_AT="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
-          pnpm manifest:release --dir release --version "${RELEASE_TAG#v}" --output release/latest.json --published-at "$PUBLISHED_AT"
+          pnpm manifest:release --dir release --version "${RELEASE_TAG#v}" --output "release/$RELEASE_MANIFEST" --published-at "$PUBLISHED_AT"
 
       - name: Upload Windows .exe Artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -97,25 +100,24 @@ jobs:
           path: |
             release/*-Setup-*.exe
             release/*-Portable-*.exe
-            release/latest.json
+            release/${{ steps.release_channel.outputs.manifestName }}
           if-no-files-found: error
           retention-days: 14
 
-      # Publish the verified build as the stable release and make it latest.
-      - name: Publish GitHub stable release
+      - name: Publish GitHub release for selected channel
         id: publish_release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
-          prerelease: false
-          make_latest: true
+          prerelease: ${{ steps.release_channel.outputs.prerelease == 'true' }}
+          make_latest: ${{ steps.release_channel.outputs.prerelease == 'true' && 'false' || 'true' }}
           body_path: release-notes.md
           generate_release_notes: false
           fail_on_unmatched_files: true
           files: |
             release/*-Setup-*.exe
             release/*-Portable-*.exe
-            release/latest.yml
-            release/latest.json
+            release/${{ steps.release_channel.outputs.updateMetadata }}
+            release/${{ steps.release_channel.outputs.manifestName }}
 
       - name: Sync verified release to download mirror
         shell: bash

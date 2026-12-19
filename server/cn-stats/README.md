@@ -49,7 +49,7 @@ SQLite、聚合 JSON 和证书分别存放在独立命名卷。重建镜像不�
 | --- | --- | --- |
 | /ocr-data/<name>.traineddata.gz | 预先创建 /srv/hexbuddy/ocr-data 并只放入可信 OCR 语言文件 | 只读静态文件，长期不可变缓存；仅允许 gzip 语言文件，其他路径 404，不开放目录浏览 |
 | `/`、`/styles.css`、`/app.js`、`/screenshots/*.png` | `/srv/hexbuddy/site` | `no-cache`，浏览器重新验证；未知路径不回退首页 |
-| `/downloads/latest.json` | `/srv/hexbuddy/downloads/latest.json` | 成功响应缓存 60 秒，缺失返回 404 |
+| `/downloads/latest.json`、`/downloads/prerelease.json` | `/srv/hexbuddy/downloads` 对应清单 | 成功响应缓存 60 秒，缺失返回 404 |
 | `/downloads/HexBuddy-Setup-<ver>.exe`、`Portable` 对应文件 | `/srv/hexbuddy/downloads` | 成功响应长期不可变缓存，缺失返回 404 |
 | `/api/v1/*` | Docker 的 `cn-stats:8787` 或裸机 `127.0.0.1:8787` | 保留完整 API 路径与服务端缓存头 |
 
@@ -62,9 +62,9 @@ pnpm manifest:release
 # 可选：pnpm manifest:release --dir release --version 1.0.0 --published-at 2026-12-07T00:00:00.000Z
 ```
 
-该命令读取当前包版本与对应更新说明，缺少任一 EXE 或版本不符时退出非零。先把清单中的两份 EXE 上传到下载目录，核对大小、SHA-256 与 GitHub Release 最终文件一致，再将清单上传为同目录临时文件并用 rename 原子替换 `latest.json`。不要在生成清单后继续签名或重打包；不要覆盖带旧版本号的 EXE。`latest.json` 与 electron-builder 的 `latest.yml` 是不同协议，不能互相替代。发布门禁见 [开发与发布规范](../../CONTRIBUTING.md)。
+该命令读取当前包版本与对应更新说明，缺少任一 EXE 或版本不符时退出非零。先把清单中的两份 EXE 上传到下载目录，核对大小、SHA-256 与 GitHub Release 最终文件一致，再将清单上传为同目录临时文件并用 rename 原子替换 `latest.json` 或 `prerelease.json`。不要在生成清单后继续签名或重打包；不要覆盖带旧版本号的 EXE。两个镜像清单都与 electron-builder 的 `latest.yml` / `beta.yml` 不同协议，不能互相替代。发布门禁见 [开发与发布规范](../../CONTRIBUTING.md)。
 
-部署后检查 `/`、两份静态资源、`/screenshots/` 下三张 PNG、`/downloads/latest.json`、两份 EXE 的响应头与 `/api/v1/stats/summary.json`；确认不存在的 EXE 返回 404，且错误响应不带长期缓存。未产生聚合时摘要返回 404 属正常冷启动状态。Caddy 可先运行 `docker compose run --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile`；Nginx 用 `nginx -t` 验证后 reload。外层 CDN、负载均衡和系统日志采集也必须关闭请求访问记录；HTTPS 签发/更新仍需保持可用。
+部署后检查 `/`、两份静态资源、`/screenshots/` 下三张 PNG、两个下载清单、两份 EXE 的响应头与 `/api/v1/stats/summary.json`；确认不存在的 EXE 返回 404，且错误响应不带长期缓存。未产生聚合时摘要返回 404 属正常冷启动状态。Caddy 可先运行 `docker compose run --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile`；Nginx 用 `nginx -t` 验证后 reload。外层 CDN、负载均衡和系统日志采集也必须关闭请求访问记录；HTTPS 签发/更新仍需保持可用。
 
 ## 已有 Nginx 的裸机部署
 
@@ -95,7 +95,7 @@ sudo systemctl enable --now hexbuddy-cn-stats
 
 客户端的 `DEFAULT_CN_STATS_ENDPOINT` 为 `https://hex.000328.xyz`。桌面端新安装与旧版配置升级均默认开启纯匿名众包贡献；升级后在设置中手动关闭会持续保留，支持预览脱敏 JSON、一键关闭与清理本地匿名标识。上传前彻底剥离账号、昵称、QQ、Riot ID、PUUID、Account ID、原始对局 ID、精确时间与聊天记录，局内自动暂停；关闭贡献仍可只读使用静态聚合，离线使用本地缓存与种子。部署健康检查成功后，可将客户端偏好 `cnStatsEndpoint` 配置为自己信任的 `https://实际域名`。仅未打包开发环境的统计服务允许 `http://127.0.0.1:8787`；更新器只接受 HTTPS、无端口的合格来源，跳过 `.invalid`。端点禁止用户名、密码、路径、查询参数或片段。
 
-这个偏好也控制可执行更新镜像：客户端先查 GitHub Releases API；失败才读该域名的 `/downloads/latest.json`，随后才尝试 GitHub HTML。只有取得可信 SHA-256 才启用镜像下载，并对每个来源都校验精确大小与摘要。自定义域名持有者在 API 不可用时能够提供版本、摘要和 EXE，因此配置它等同于信任该发布者；SHA-256 不能防御清单和文件同时被篡改。默认镜像下载优先，失败后依次回退 GitHub、`ghfast.top` 与 `gh-proxy.com`。
+这个偏好也控制可执行更新镜像：客户端先查 GitHub Releases API；失败才读该域名的 `/downloads/prerelease.json`（预发布渠道）或 `/downloads/latest.json`（正式版渠道），随后才尝试 GitHub HTML。只有取得可信 SHA-256 才启用镜像下载，并对每个来源都校验精确大小与摘要。自定义域名持有者在 API 不可用时能够提供版本、摘要和 EXE，因此配置它等同于信任该发布者；SHA-256 不能防御清单和文件同时被篡改。默认镜像下载优先，失败后依次回退 GitHub、`ghfast.top` 与 `gh-proxy.com`。
 
 `POST /api/v1/matches/ingest` 接收单条匿名 JSON，必须携带 UUIDv4 `X-HexBuddy-Client`。对局统计请求体上限 16384 字节；不接受压缩上传。所有未知字段都被拒绝，包含参与者内多余的账号字段。服务端重算 SHA-256，而非仅检查哈希长度。该较小门槛只适用于对局统计；诊断问题使用独立的 128 KiB 入口。
 

@@ -47,6 +47,80 @@ beforeEach(() => {
   watcher = new ReadOnlyLcuWatcher(snap => updates.push(snap))
 })
 
+describe('manual read-only champ-select refresh', () => {
+  it('immediately reads the current selection without waiting for the background interval', async () => {
+    watcher.start(); await vi.advanceTimersByTimeAsync(0)
+    current = session(99)
+    await watcher.refresh()
+    expect(updates.at(-1)).toMatchObject({ myHeroId: '99', modeSupport: { status: 'supported' } })
+    expect(pollTimes).toEqual([100000, 100000])
+    expect(mocks.request.mock.calls.every(call => call[0].method === 'GET')).toBe(true)
+  })
+
+  it('rejects an unavailable selection GET instead of reporting the retained snapshot as fresh', async () => {
+    watcher.start(); await vi.advanceTimersByTimeAsync(0)
+    const retained = updates.at(-1)
+    current = null
+    await expect(watcher.refresh()).rejects.toThrow('读取选人状态失败')
+    expect(updates.at(-1)).toBe(retained)
+    current = session()
+    await expect(watcher.refresh()).resolves.toMatchObject({ inChampSelect: true })
+  })
+
+  it('waits for a fresh queued read when a background read is already running', async () => {
+    const request = mocks.request.getMockImplementation()!
+    let release: (() => void) | undefined
+    mocks.request.mockImplementation((options: { path: string }, callback: (res: EventEmitter) => void) => {
+      if (options.path !== '/lol-gameflow/v1/gameflow-phase') return request(options, callback)
+      return Object.assign(new EventEmitter(), { destroy: vi.fn(), end: () => {
+        release = () => {
+          const response = Object.assign(new EventEmitter(), { statusCode: 200, resume: vi.fn() })
+          callback(response); response.emit('data', Buffer.from(JSON.stringify(phase))); response.emit('end')
+        }
+      } })
+    })
+    watcher.start(); await vi.advanceTimersByTimeAsync(0)
+    let finished = false
+    const refresh = watcher.refresh().then(() => { finished = true })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(finished).toBe(false)
+    mocks.request.mockImplementation(request)
+    release!()
+    await refresh
+    expect(pollTimes).toHaveLength(1)
+    expect(updates.at(-1)?.modeSupport?.status).toBe('supported')
+  })
+
+  it('uses the fresh queued HTTP selection instead of a WS snapshot from before that read', async () => {
+    watcher.start(); await vi.advanceTimersByTimeAsync(0)
+    const request = mocks.request.getMockImplementation()!
+    let release: (() => void) | undefined
+    mocks.request.mockImplementation((options: { path: string }, callback: (res: EventEmitter) => void) => {
+      if (options.path !== '/lol-gameflow/v1/session') return request(options, callback)
+      return Object.assign(new EventEmitter(), { destroy: vi.fn(), end: () => {
+        release = () => {
+          const response = Object.assign(new EventEmitter(), { statusCode: 200, resume: vi.fn() })
+          callback(response); response.emit('data', Buffer.from(JSON.stringify(flow))); response.emit('end')
+        }
+      } })
+    })
+    send(session(99)); await vi.advanceTimersByTimeAsync(0)
+    send(session(12))
+    current = session(13)
+    const refresh = watcher.refresh()
+    mocks.request.mockImplementation(request)
+    release!()
+    await refresh
+    expect(updates.at(-1)).toMatchObject({ myHeroId: '13', modeSupport: { status: 'supported' } })
+  })
+
+  it('rejects refreshes after the watcher stops', async () => {
+    watcher.start(); await vi.advanceTimersByTimeAsync(0)
+    watcher.stop()
+    await expect(watcher.refresh()).rejects.toThrow('监听尚未启动或已停止')
+  })
+})
+
 describe('bounded unknown champ-select retries', () => {
   it('extends quick retries through 11.8 seconds and keeps the regular poll alive', async () => {
     flow = null
@@ -210,6 +284,22 @@ describe('LCU WS admission cache and ordered updates', () => {
     await vi.advanceTimersByTimeAsync(3500)
     expect(updates.at(-1)?.modeSupport?.status).toBe('supported')
   })
+  it('does not reuse an old game Lobby queue after flow evidence points to another game', async () => {
+    phase = 'ReadyCheck'
+    current = session(22, 123)
+    flow = { phase, gameData: { gameId: 123, queue: { id: 0 }, isCustomGame: null } }
+    lobby = { gameConfig: { queueId: 2400, isCustom: false } }
+    watcher.start(); await vi.advanceTimersByTimeAsync(0)
+    expect(updates.at(-1)?.modeSupport?.status).toBe('supported')
+
+    phase = 'ChampSelect'
+    current = session(99, 124)
+    flow = { phase: 'ReadyCheck', gameData: { gameId: 123, queue: { id: 0 }, isCustomGame: null } }
+    lobby = null
+    await vi.advanceTimersByTimeAsync(3500)
+
+    expect(updates.at(-1)).toMatchObject({ gameId: '124', myHeroId: '99', modeSupport: { status: 'unknown' } })
+  })
   it.each(['InProgress', 'EndOfGame', 'None'])('clears cached lobby evidence on %s', async terminalPhase => {
     phase = 'ReadyCheck'
     current = null
@@ -261,6 +351,34 @@ describe('LCU WS admission cache and ordered updates', () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(updates.at(-1)?.modeSupport?.status).not.toBe('supported')
   })
+  it.each(['/lol-gameflow/v1/session', '/lol-lobby/v2/lobby'])(
+    'does not resurrect a deleted selection while awaiting %s', async delayedPath => {
+      watcher.start(); await vi.advanceTimersByTimeAsync(0)
+      const request = mocks.request.getMockImplementation()!
+      let release: (() => void) | undefined
+      flow = { phase, gameData: { gameId: 123, queue: { id: 2400 }, isCustomGame: null } }
+      lobby = { gameConfig: { queueId: 2400, isCustom: false } }
+      mocks.request.mockImplementation((options: { path: string }, callback: (res: EventEmitter) => void) => {
+        if (options.path !== delayedPath) return request(options, callback)
+        return Object.assign(new EventEmitter(), { destroy: vi.fn(), end: () => {
+          release = () => {
+            const response = Object.assign(new EventEmitter(), { statusCode: 200, resume: vi.fn() })
+            callback(response)
+            response.emit('data', Buffer.from(JSON.stringify(delayedPath.includes('/lol-lobby/') ? lobby : flow)))
+            response.emit('end')
+          }
+        } })
+      })
+      await vi.advanceTimersByTimeAsync(3500)
+      expect(release).toBeDefined()
+      send(null, 'Delete')
+      const count = updates.length
+      release!()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(updates).toHaveLength(count)
+      expect(updates.at(-1)?.inChampSelect).toBe(false)
+    }
+  )
   it('does not reuse supported cache over an explicitly conflicting queue', async () => {
     watcher.start(); await vi.advanceTimersByTimeAsync(0)
     flow = { phase, gameData: { gameId: 123, queue: { id: 450 }, isCustomGame: false } }
@@ -296,6 +414,29 @@ describe('LCU WS admission cache and ordered updates', () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(updates.at(-1)?.myHeroId).toBe('99')
     expect(updates.slice(1).every(snap => snap?.myHeroId !== '22')).toBe(true)
+  })
+  it.each([2400, 450])('does not attach an old game queue %s to a new selection received mid-poll', async queueId => {
+    watcher.start(); await vi.advanceTimersByTimeAsync(0)
+    const request = mocks.request.getMockImplementation()!
+    const release: Array<() => void> = []
+    mocks.request.mockImplementation((options: { path: string }, callback: (res: EventEmitter) => void) => {
+      if (options.path !== '/lol-gameflow/v1/session') return request(options, callback)
+      return Object.assign(new EventEmitter(), { destroy: vi.fn(), end: () => {
+        release.push(() => {
+          const response = Object.assign(new EventEmitter(), { statusCode: 200, resume: vi.fn() })
+          callback(response)
+          response.emit('data', Buffer.from(JSON.stringify({ phase,
+            gameData: { gameId: 123, queue: { id: queueId }, isCustomGame: false } })))
+          response.emit('end')
+        })
+      } })
+    })
+    await vi.advanceTimersByTimeAsync(3500)
+    current = session(99, 124)
+    send(current)
+    release[0]()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(updates.at(-1)).toMatchObject({ gameId: '124', myHeroId: '99', modeSupport: { status: 'unknown' } })
   })
   it('clears cached mode immediately on a WS phase leave and on lost credentials', async () => {
     watcher.start(); await vi.advanceTimersByTimeAsync(0)

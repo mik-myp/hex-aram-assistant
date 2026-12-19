@@ -52,6 +52,7 @@ export function ensureHudTopmost(win: BrowserWindow | null = runtime.hudWindow):
 
 export function syncHudBoundsToLeagueWindow(forceRaiseTopmost = false, allowManualReveal = false): void {
   if (runtime.simulatorActive) return
+  const manualChampSelectReveal = runtime.manualChampSelectHudReveal === true
   const newChampSelectMatch = isNewChampSelectMatch(
     runtime.latestLive, runtime.latestLcu, runtime.liveGameId
   )
@@ -65,7 +66,8 @@ export function syncHudBoundsToLeagueWindow(forceRaiseTopmost = false, allowManu
   const existingHud = runtime.hudWindow && !runtime.hudWindow.isDestroyed() ? runtime.hudWindow : null
   const wasVisible = existingHud?.isVisible() === true
   const inActiveSession = Boolean(runtime.latestLive?.inGame || runtime.latestLcu?.inChampSelect)
-  const effectiveWindowVisible = wasVisible || (allowManualReveal && Boolean(existingHud) && modeStatus === 'unknown')
+  const effectiveWindowVisible = wasVisible ||
+    ((allowManualReveal || manualChampSelectReveal) && Boolean(existingHud) && modeStatus === 'unknown')
   const combatRevealActive = hasHudOffer(runtime.gameState) ||
     Boolean(runtime.gameState.pendingAugmentConfirmation) || runtime.gameState.isDead === true ||
     runtime.latestLive?.isDead === true || runtime.hudShoppingDrawerOpen === true ||
@@ -132,7 +134,8 @@ export function syncHudBoundsToLeagueWindow(forceRaiseTopmost = false, allowManu
     return
   }
   if (!tracked) {
-    if (allowManualReveal && decision.action === 'show' && !hud.isVisible() && runtime.hudWindowReady !== false) {
+    if ((allowManualReveal || manualChampSelectReveal) && decision.action === 'show' &&
+        !hud.isVisible() && runtime.hudWindowReady !== false) {
       const shown = !hud.isVisible()
       hud.showInactive()
       if (shown) broadcastGameState({ forceHud: true })

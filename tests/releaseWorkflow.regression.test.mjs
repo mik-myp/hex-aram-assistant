@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { verifyReleaseVersion } from '../scripts/verify-release-version.mjs'
+import { releaseChannelConfig, verifyReleaseVersion } from '../scripts/verify-release-version.mjs'
 import { buildReleaseBody } from '../scripts/extract-changelog.mjs'
 import { assertMirrorArtifactMatches, buildReleaseAssetPlan, buildRemoteCleanupCommand,
   getMissingMirrorSecrets, normalizePrivateKey, validateDeployTargetEnv } from '../scripts/sync-release-mirror.mjs'
@@ -46,6 +46,9 @@ describe('release workflow safety contracts', () => {
     for (const tag of [undefined, '', 'v0.5.2', 'v0.5.3-beta.1', 'v0.5.3\n']) {
       expect(() => verifyReleaseVersion(tag, '0.5.3')).toThrow()
     }
+    expect(() => verifyReleaseVersion('v1.1.0-beta.1', '1.1.0-beta.1')).not.toThrow()
+    expect(releaseChannelConfig('v1.1.0-beta.1')).toEqual({ prerelease: true, manifestName: 'prerelease.json', electronChannel: 'beta', updateMetadata: 'beta.yml' })
+    expect(() => releaseChannelConfig('v1.1.0-0.1')).toThrow(/start with a letter/i)
     const versionGuard = steps.findIndex(step => step.run === 'node scripts/verify-release-version.mjs')
     expect(versionGuard).toBeGreaterThanOrEqual(0)
     expect(versionGuard).toBeLessThan(steps.findIndex(step => step.run === 'pnpm check'))
@@ -74,11 +77,29 @@ describe('release workflow safety contracts', () => {
     const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
     expect(manifest.scripts.check).toBe('pnpm check:arch && pnpm check:rules && pnpm typecheck && pnpm test')
   })
-  it('publishes tag builds as stable releases and promotes them to latest', () => {
+  it('publishes tag builds according to the selected release channel', () => {
     const publish = steps.find(step => step.uses?.startsWith('softprops/action-gh-release@'))
-    expect(publish.name).toBe('Publish GitHub stable release')
-    expect(publish.with.prerelease).toBe(false)
-    expect(publish.with.make_latest).toBe(true)
+    expect(publish.name).toBe('Publish GitHub release for selected channel')
+    expect(publish.with.prerelease).toContain('steps.release_channel.outputs.prerelease')
+    expect(publish.with.make_latest).toContain('steps.release_channel.outputs.prerelease')
+  })
+  it('serves and caches both release manifest filenames in the Caddy example', () => {
+    const caddy = readFileSync(new URL('../server/cn-stats/Caddyfile.example', import.meta.url), 'utf8')
+    expect(caddy).toContain('@releaseManifest path /latest.json /prerelease.json')
+    expect(caddy).toContain('header @releaseManifest Cache-Control "public, max-age=60"')
+  })
+  it.each([
+    ['v1.1.0', 'latest', 'latest.json', false],
+    ['v1.1.0-beta.1', 'beta', 'prerelease.json', true],
+    ['v1.1.0-rc.2', 'rc', 'prerelease.json', true]
+  ])('generates the same electron-builder metadata channel that %s uploads', (tag, channel, manifestName, prerelease) => {
+    expect(releaseChannelConfig(tag)).toEqual({ electronChannel: channel, updateMetadata: `${channel}.yml`, manifestName, prerelease })
+    const packaging = steps.find(step => step.run?.includes('electron-builder --win'))
+    expect(packaging.run).toContain('--config.publish.provider=github')
+    expect(packaging.run).toContain('--config.publish.channel="${{ steps.release_channel.outputs.electronChannel }}"')
+  })
+  it.each(['v1.1.0-beta.01', 'v01.1.0-beta.1', 'v1.1.0-beta..1', 'v1.1.0-beta_1'])('rejects invalid channel tag %s', tag => {
+    expect(() => releaseChannelConfig(tag)).toThrow()
   })
   it('refuses to publish an empty version section without falling back to Unreleased', () => {
     const md = '## [Unreleased]\n- pending\n\n## [v0.6.2] - 2026-12-01\n\n## [v0.6.1] - 2026-12-01\n- ok\n'
@@ -122,11 +143,11 @@ describe('release workflow safety contracts', () => {
     const install = steps.findIndex(step => step.run === 'pnpm test:install')
     const manifest = steps.findIndex(step => step.run?.includes('pnpm manifest:release'))
     const artifact = steps.findIndex(step => step.name === 'Upload Windows .exe Artifacts')
-    const publish = steps.findIndex(step => step.name === 'Publish GitHub stable release')
+    const publish = steps.findIndex(step => step.name === 'Publish GitHub release for selected channel')
     const mirror = steps.findIndex(step => step.run === 'node scripts/sync-release-mirror.mjs')
     expect(manifest).toBeGreaterThan(install)
     expect(manifest).toBeLessThan(artifact)
-    expect(steps[artifact].with.path).toContain('release/latest.json')
+    expect(steps[artifact].with.path).toContain('release/\${{ steps.release_channel.outputs.manifestName }}')
     expect(mirror).toBeGreaterThan(publish)
     expect(steps[mirror].shell).toBe('bash')
     expect(steps[mirror].env.MSYS2_ENV_CONV_EXCL).toContain('MIRROR_DEPLOY_PATH')
@@ -139,7 +160,7 @@ describe('release workflow safety contracts', () => {
     expect(mirrorScript).toContain('mv -fT')
     expect(mirrorScript).toContain('GITHUB_STEP_SUMMARY')
     expect(mirrorScript).toContain('normalizePrivateKey(process.env.MIRROR_SSH_KEY)')
-    expect(mirrorScript).toContain("path.join('release', 'latest.json')")
+    expect(mirrorScript).toContain("path.join('release', manifestName)")
     expect(mirrorScript).toContain('if (stageCreated)')
     expect(mirrorScript.match(/remoteCommand\(sshArgs\.concat\(destination\), buildRemoteCleanupCommand\(stagePath\)\)/g)).toHaveLength(2)
   })
@@ -190,7 +211,7 @@ describe('release workflow safety contracts', () => {
     expect(deploy.env.MSYS_NO_PATHCONV).toBe('1')
     expect(deploy.if).toBe("always() && steps.publish_release.outcome == 'success'")
     expect(steps.indexOf(deploy)).toBeGreaterThan(steps.findIndex(step => step.uses?.startsWith('softprops/action-gh-release@')))
-    expect(steps.find(step => step.name === 'Publish GitHub stable release').id).toBe('publish_release')
+    expect(steps.find(step => step.name === 'Publish GitHub release for selected channel').id).toBe('publish_release')
     expect(getMissingSiteSecrets({})).toEqual(['SITE_SSH_HOST', 'SITE_SSH_USER', 'SITE_SSH_KEY',
       'SITE_SSH_KNOWN_HOSTS', 'SITE_DEPLOY_PATH', 'MIRROR_DEPLOY_PATH'])
     const stagePath = buildSiteStagePath('42')

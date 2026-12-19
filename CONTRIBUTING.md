@@ -99,10 +99,12 @@ HexBuddy 仅交付 Windows（`win32`）安装包与便携版，因此**本地提
    - 推送到 `main` 或发起 PR 时，仅在 `windows-latest` 上完整运行 `pnpm check`、`pnpm audit:deps`、`pnpm build`、`pnpm test:native`、`electron-builder --win --x64 --publish never`、`pnpm test:package` 与 `pnpm test:install`（不再运行 `macos-latest` 矩阵）。
    - `pnpm test:install` 仅允许在隔离的 Windows GitHub runner 中执行，不可在日常用户环境直接运行；自动化通过仍不替代 Windows 真实游戏、多屏 DPI、输入穿透、安装器与在线更新实机验收。
 3. **两步发版铁律（先验 `main` 再打 `v*` 标签）**：
-   - 严禁把未经 Windows CI 验证的新改动与 `v*` 标签同时推送；必须先推送 `main` 并确认 `Verify Windows desktop (no release)` 在 `windows-latest` 全绿后，再推送匹配 `package.json` 的 `vX.Y.Z` 标签触发正式 Windows 打包发布。
+   - 严禁把未经 Windows CI 验证的新改动与 `v*` 标签同时推送；必须先推送 `main` 并确认 `Verify Windows desktop (no release)` 在 `windows-latest` 全绿后，再更新版本与日志并推送匹配 `package.json` 的 `vX.Y.Z` 或 `vX.Y.Z-beta.N` 标签触发对应渠道的 Windows 打包发布。版本提交也须先通过 Windows CI，不得绕过预发布门禁。
    - 正式 Windows 发布工作流（`build-windows.yml`）在发布前同样完整执行上述全部门禁；发版使用已提交种子，不在构建中刷新可变数据；PowerShell 中通过 `pnpm check` 短路链执行检查，禁止由最后一条成功命令掩盖前面的失败。开发 Node 建议使用 24 LTS，完整兼容范围以 `package.json` engines 为准。
 
 #### 可选签名、下载镜像与服务端部署凭据
+
+- 更新渠道隔离：正式版最后原子替换 `latest.json`，预发布最后原子替换 `prerelease.json`，两者不得互相覆盖；Nginx / Caddy 必须同时允许这两个固定清单路径。两渠道的 EXE 均先核验字节数与 SHA-256，再发布对应清单。
 
 - SignPath 尚未启用自动签名。启用前需配置 SIGNPATH_API_TOKEN Secret，以及 SIGNPATH_ORGANIZATION_ID、SIGNPATH_PROJECT_SLUG、SIGNPATH_SIGNING_POLICY_SLUG 和可选 SIGNPATH_ARTIFACT_CONFIGURATION_SLUG Actions Variables；只允许版本标签触发的 GitHub-hosted windows-latest 构建提交签名请求。Committer、Reviewer、Approver 按 SECURITY.md 分离，Approver 不得批准自己的请求。
 - build-windows.yml 的下载镜像流程使用 MIRROR_SSH_HOST、MIRROR_SSH_USER、MIRROR_SSH_KEY、MIRROR_SSH_KNOWN_HOSTS 和 MIRROR_DEPLOY_PATH；官网部署另用 SITE_SSH_HOST、SITE_SSH_USER、SITE_SSH_KEY、SITE_SSH_KNOWN_HOSTS 和 SITE_DEPLOY_PATH，避免下载流程尚未配置时意外把镜像凭据交给官网部署脚本。两个目标目录必须分别指向 /srv/hexbuddy/downloads 与 /srv/hexbuddy/site，不能互换。官网脚本同时验证两个路径不相同且互不嵌套；缺少任一对应 Secret 时相应步骤在 Actions Summary 中报告并跳过，发布 GitHub Release 并不代表镜像或官网自动完成同步。EXE 按字节数和 SHA-256 核验后原子发布；同名不同摘要会阻止覆盖，latest.json 最后原子替换。官网只同步 site/index.html、styles.css、app.js 与 screenshots/，使用固定主机指纹、拒绝符号链接并先替换静态资源、最后原子替换 HTML；不会更改 /srv/hexbuddy/downloads、Caddy、统计容器或数据库。首次启用前，在仓库 Settings → Secrets and variables → Actions 配置下载镜像五项 Secret，以及官网五项 SITE_* Secret；官网另复用 MIRROR_DEPLOY_PATH 检查目标边界。镜像与官网两流程共需十项不同的 repository secrets。每个 *_SSH_KEY Secret 保存专用私钥的完整文本，而不是本机文件路径；每个 *_SSH_KNOWN_HOSTS Secret 保存经核验的服务端公钥，禁止使用 StrictHostKeyChecking=no。官网 SSH 账号仅需写入站点目录和 /tmp 暂存区，不应使用 root 私钥。
@@ -116,4 +118,5 @@ HexBuddy 仅交付 Windows（`win32`）安装包与便携版，因此**本地提
 - **打标签前必须先在 `CHANGELOG.md` 写好 `## [vX.Y.Z] - YYYY-MM-DD` 段落**：构建流程第一步即以 `--release` 严格模式提取该段落作为 Release 正文（附下载说明），缺失时 CI 直接失败，不会发布空白说明。
 - 标签必须与 `package.json` 的应用版本一致；`scripts/verify-release-version.mjs` 在说明提取和打包前检查，不通过时禁止发布。
 - **发布后修订说明**：直接修改 `main` 上的 `CHANGELOG.md` 并推送，`sync-release-notes.yml` 会自动把所有已发布版本的 Release 正文同步为最新内容；也可在 Actions 页手动触发。
-- **稳定版发布**：推送匹配 `package.json` 版本的 `v*` 标签后，tag 工作流会运行完整检查并发布稳定版，设置 `make_latest: true`。合并代码和发布版本时，应在更新日志及发布说明中准确记录尚未完成的实机验收范围；自动化通过不等于真实游戏环境已验证。
+- **稳定版发布**：推送匹配 `package.json` 版本且不含预发布后缀的 `vX.Y.Z` 标签后，tag 工作流会运行完整检查并发布稳定版，设置 `make_latest: true`。合并代码和发布版本时，应在更新日志及发布说明中准确记录尚未完成的实机验收范围；自动化通过不等于真实游戏环境已验证。
+- **预发布**：使用 `1.1.0-beta.1` / `v1.1.0-beta.1` 形式，首个预发布标识符必须以字母开头以兼容 electron-builder 的渠道元数据。工作流发布 `beta.yml` 与 `prerelease.json`，设置 `prerelease: true`、`make_latest: false`，不更改稳定版 Latest 或 `latest.json`。默认更新渠道仍为正式版；预发布渠道接受稳定版与预发布中 SemVer 较新的版本，切回正式版不会自动降级。从 `1.0.9` 及更早版本首次体验预发布需手动下载安装。

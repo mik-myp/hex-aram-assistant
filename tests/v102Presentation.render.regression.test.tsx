@@ -66,6 +66,54 @@ describe('simulator menu real-session guidance', () => {
     if (connectionMode === 'disconnected') expect(html).not.toContain('已检测到真实')
     else expect(html).toContain(`已检测到真实${connectionMode === 'lcu-champ-select' ? '选人' : '对局'}，请直接点击右侧「开关原位 HUD」`)
   })
+
+  it('offers a manual champion-select HUD refresh from the main window', () => {
+    vi.stubGlobal('navigator', { userAgent: 'Windows' })
+    vi.mocked(useState).mockReturnValueOnce([false, vi.fn()])
+    const html = renderToStaticMarkup(<SimulatorBar gameState={makeGameState({ connectionMode: 'lcu-champ-select' })}
+      commandShortcut="Ctrl+K" updateState={null} mainView="heroes" onChangeMainView={() => {}}
+      onOpenCommandPalette={() => {}} onSelectSimScene={() => {}} onToggleHud={() => {}}
+      onRefreshChampSelectHud={() => {}} onJumpToUpdateSection={() => {}} />)
+    expect(html).toContain('刷新选人 HUD')
+    expect(html).toContain('立即重新读取选人状态并显示原位 HUD')
+    expect(html).toContain('aria-label="刷新选人 HUD"')
+    expect(html).toContain('aria-label="英雄攻略图鉴"')
+    expect(html).toContain('aria-label="HUD 位置校准"')
+    expect(html).toContain('aria-label="开关原位 HUD"')
+    expect(html).toContain('titlebar-action-label')
+    expect(html).toContain('titlebar-tab-label')
+  })
+
+  it('offers the manual champion-select HUD refresh while the real client is temporarily disconnected', () => {
+    vi.stubGlobal('navigator', { userAgent: 'Windows' })
+    vi.mocked(useState).mockReturnValueOnce([false, vi.fn()])
+    const html = renderToStaticMarkup(<SimulatorBar gameState={makeGameState({ connectionMode: 'disconnected' })}
+      commandShortcut="Ctrl+K" updateState={null} mainView="heroes" onChangeMainView={() => {}}
+      onOpenCommandPalette={() => {}} onSelectSimScene={() => {}} onToggleHud={() => {}}
+      onRefreshChampSelectHud={() => {}} onJumpToUpdateSection={() => {}} />)
+    expect(html).toContain('刷新选人 HUD')
+  })
+
+  it.each(['live-in-game', 'simulator'] as const)('does not offer champion-select recovery from %s', connectionMode => {
+    vi.stubGlobal('navigator', { userAgent: 'Windows' })
+    vi.mocked(useState).mockReturnValueOnce([false, vi.fn()])
+    const html = renderToStaticMarkup(<SimulatorBar gameState={makeGameState({ connectionMode })}
+      commandShortcut="Ctrl+K" updateState={null} mainView="heroes" onChangeMainView={() => {}}
+      onOpenCommandPalette={() => {}} onSelectSimScene={() => {}} onToggleHud={() => {}}
+      onRefreshChampSelectHud={() => {}} onJumpToUpdateSection={() => {}} />)
+    expect(html).not.toContain('刷新选人 HUD')
+  })
+
+  it('disables the manual champion-select HUD refresh while its request is pending', () => {
+    vi.stubGlobal('navigator', { userAgent: 'Windows' })
+    vi.mocked(useState).mockReturnValueOnce([false, vi.fn()])
+    const html = renderToStaticMarkup(<SimulatorBar gameState={makeGameState({ connectionMode: 'lcu-champ-select' })}
+      commandShortcut="Ctrl+K" updateState={null} mainView="heroes" onChangeMainView={() => {}}
+      onOpenCommandPalette={() => {}} onSelectSimScene={() => {}} onToggleHud={() => {}}
+      champSelectRefreshBusy onRefreshChampSelectHud={() => {}} onJumpToUpdateSection={() => {}} />)
+    expect(html).toContain('disabled=""')
+    expect(html).toContain('刷新选人 HUD…')
+  })
 })
 
 describe('IPC error presentation', () => {

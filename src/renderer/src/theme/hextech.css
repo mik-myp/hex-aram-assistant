@@ -162,6 +162,19 @@ body {
   -webkit-app-region: no-drag;
 }
 
+@media (max-width: 1400px) {
+  .app-titlebar .titlebar-action-label,
+  .app-titlebar .titlebar-search {
+    display: none;
+  }
+}
+
+@media (max-width: 1100px) {
+  .app-titlebar .titlebar-tab-label {
+    display: none;
+  }
+}
+
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;

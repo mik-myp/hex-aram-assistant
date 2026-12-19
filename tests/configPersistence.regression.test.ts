@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { DEFAULT_APP_SETTINGS, DEFAULT_USER_PREFERENCES } from '../src/shared/configSchema'
 
 const mocks = vi.hoisted(() => ({ write: vi.fn(), rename: vi.fn(), mkdir: vi.fn(),
-  exists: vi.fn(), read: vi.fn(), log: vi.fn(), startupTask: vi.fn() }))
+  exists: vi.fn(), read: vi.fn(), log: vi.fn(), startupTask: vi.fn(), channel: vi.fn() }))
 const hudSync = vi.hoisted(() => ({ sync: vi.fn() }))
 vi.mock('electron', () => ({ app: { getPath: () => '/tmp/hexbuddy-config-test', isPackaged: false } }))
 vi.mock('node:fs', async (original) => ({
@@ -14,7 +14,7 @@ vi.mock('node:fs/promises', async (original) => ({
   writeFile: mocks.write, rename: mocks.rename, mkdir: mocks.mkdir, readFile: mocks.read
 }))
 vi.mock('../src/main/data/syncService', () => ({ DataSyncService: class {} }))
-vi.mock('../src/main/updater/updateService', () => ({ AppUpdateService: class {} }))
+vi.mock('../src/main/updater/updateService', () => ({ AppUpdateService: class { setChannel = mocks.channel } }))
 vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: mocks.log, getLogDirPath: vi.fn() }))
 vi.mock('../src/main/system/windowsStartupTask', () => ({ updateWindowsStartupTask: mocks.startupTask }))
 vi.mock('../src/main/window/hudBoundsSync', () => ({ syncHudBoundsToLeagueWindow: hudSync.sync }))
@@ -33,12 +33,24 @@ beforeEach(() => {
   mocks.rename.mockResolvedValue(undefined)
   mocks.exists.mockReturnValue(false)
   mocks.startupTask.mockResolvedValue(true)
+  mocks.channel.mockResolvedValue({})
   runtime.currentSettings = { ...DEFAULT_APP_SETTINGS }
   runtime.currentPrefs = { ...DEFAULT_USER_PREFERENCES }
+  runtime.gameState = { ...runtime.gameState, connectionMode: 'disconnected' }
+  runtime.pendingUpdateRecheck = false
   hudSync.sync.mockClear()
 })
 
 describe('configuration persistence', () => {
+  it.each(['disconnected', 'lcu-champ-select', 'live-in-game'] as const)('queues channel checks only while %s is active', async connectionMode => {
+    runtime.gameState = { ...runtime.gameState, connectionMode }
+    await savePrefsToDisk({ updateChannel: 'prerelease' })
+    const deferred = connectionMode !== 'disconnected'
+    expect(runtime.pendingUpdateRecheck).toBe(deferred)
+    expect(mocks.channel).toHaveBeenCalledWith('prerelease', !deferred)
+    expect(runtime.currentPrefs.updateChannel).toBe('prerelease')
+  })
+
   it('BUG-011 does not activate settings when saving fails', async () => {
     mocks.write.mockRejectedValueOnce(new Error('disk full'))
     const previous = runtime.currentSettings
@@ -66,10 +78,10 @@ describe('configuration persistence', () => {
     const final = JSON.parse(mocks.write.mock.calls.at(-1)![1])
     expect(final).toEqual(runtime.currentSettings)
   })
-  it('atomically writes an older schema back to the existing preferences path as v6', async () => {
+  it('atomically writes an older schema back to the existing preferences path as v7', async () => {
     diskPrefs({ schemaVersion: 3, enableCnStatsContribution: false, hudScale: 1.2 })
     await loadSettingsAndPrefs()
-    expect(runtime.currentPrefs).toMatchObject({ schemaVersion: 6, enableCnStatsContribution: true, hudScale: 1.2 })
+    expect(runtime.currentPrefs).toMatchObject({ schemaVersion: 7, enableCnStatsContribution: true, hudScale: 1.2, updateChannel: 'stable' })
     expect(mocks.write).toHaveBeenCalledWith(`${prefsPath}.tmp`, JSON.stringify(runtime.currentPrefs, null, 2), 'utf-8')
     expect(mocks.rename).toHaveBeenCalledWith(`${prefsPath}.tmp`, prefsPath)
     expect(mocks.write.mock.invocationCallOrder[0]).toBeLessThan(mocks.rename.mock.invocationCallOrder[0])
@@ -79,7 +91,7 @@ describe('configuration persistence', () => {
     await loadSettingsAndPrefs()
     await savePrefsToDisk({ enableCnStatsContribution: false })
     const stored: unknown = JSON.parse(mocks.write.mock.calls.at(-1)![1])
-    expect(stored).toMatchObject({ schemaVersion: 6, enableCnStatsContribution: false })
+    expect(stored).toMatchObject({ schemaVersion: 7, enableCnStatsContribution: false })
     diskPrefs(stored)
     mocks.write.mockClear(); mocks.rename.mockClear()
     await loadSettingsAndPrefs()
@@ -91,20 +103,20 @@ describe('configuration persistence', () => {
     diskPrefs({ schemaVersion: 3, enableCnStatsContribution: false, hudScale: 1.2 })
     mocks[stage].mockRejectedValueOnce(new Error('PRIVATE filesystem details'))
     return expect(loadSettingsAndPrefs()).resolves.toBeUndefined().then(() => {
-      expect(runtime.currentPrefs).toMatchObject({ schemaVersion: 6, enableCnStatsContribution: true, hudScale: 1.2 })
-      expect(mocks.log).toHaveBeenCalledWith('PREFS', expect.stringContaining('sanitized v6 preferences remain active'))
+      expect(runtime.currentPrefs).toMatchObject({ schemaVersion: 7, enableCnStatsContribution: true, hudScale: 1.2 })
+      expect(mocks.log).toHaveBeenCalledWith('PREFS', expect.stringContaining('sanitized v7 preferences remain active'))
       expect(JSON.stringify(mocks.log.mock.calls)).not.toContain('PRIVATE')
     })
   })
   it('migrates v5 combat defaults without resetting capture privacy and persists a v6 combat opt-out', async () => {
     diskPrefs({ schemaVersion: 5, excludeHudFromCapture: true })
     await loadSettingsAndPrefs()
-    expect(runtime.currentPrefs).toMatchObject({ schemaVersion: 6, autoHideDuringCombat: true, excludeHudFromCapture: true })
+    expect(runtime.currentPrefs).toMatchObject({ schemaVersion: 7, autoHideDuringCombat: true, excludeHudFromCapture: true })
     await savePrefsToDisk({ autoHideDuringCombat: false })
     diskPrefs(JSON.parse(mocks.write.mock.calls.at(-1)![1]))
     mocks.write.mockClear()
     await loadSettingsAndPrefs()
-    expect(runtime.currentPrefs).toMatchObject({ schemaVersion: 6, autoHideDuringCombat: false, excludeHudFromCapture: true })
+    expect(runtime.currentPrefs).toMatchObject({ schemaVersion: 7, autoHideDuringCombat: false, excludeHudFromCapture: true })
     expect(mocks.write).not.toHaveBeenCalled()
   })
   it('syncs the HUD once when either visibility preference changes', async () => {

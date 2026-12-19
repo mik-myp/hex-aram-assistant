@@ -11,7 +11,7 @@ vi.mock('electron', () => ({ app: { getVersion: () => '1.0.4', getPath: () => 'C
 vi.mock('../src/main/updater/updateIntegrity', () => ({ isValidUpdateAsset: mocks.valid, publishedSha256: vi.fn() }))
 import { AppUpdateService } from '../src/main/updater/updateService'
 
-let child: EventEmitter & { unref: ReturnType<typeof vi.fn> }
+let child: EventEmitter & { unref: ReturnType<typeof vi.fn>; kill: ReturnType<typeof vi.fn> }
 let updater: AppUpdateService
 const filePath = win32.join('C:\\', 'Temp', 'HexBuddy-Setup-1.0.5.exe')
 const flush = async (): Promise<void> => { for (let i = 0; i < 6; i++) await Promise.resolve() }
@@ -23,7 +23,7 @@ beforeEach(() => {
   vi.stubEnv('PORTABLE_EXECUTABLE_FILE', '')
   mocks.valid.mockResolvedValue(true)
   mocks.write.mockResolvedValue(undefined)
-  child = Object.assign(new EventEmitter(), { unref: vi.fn() })
+  child = Object.assign(new EventEmitter(), { unref: vi.fn(), kill: vi.fn(() => true) })
   mocks.spawn.mockReturnValue(child)
   updater = new AppUpdateService()
   Object.assign(updater, { state: { ...updater.getState(), phase: 'downloaded', downloadedFilePath: filePath },
@@ -45,9 +45,11 @@ describe('setup installer startup acknowledgement', () => {
     child.emit('spawn')
     await expect(result).resolves.toEqual({ ok: true })
     expect(child.unref).toHaveBeenCalledOnce()
+    expect(child.kill).not.toHaveBeenCalled()
+    expect(prepareQuit).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(150)
     expect(prepareQuit).toHaveBeenCalledOnce()
     expect(child.unref.mock.invocationCallOrder[0]).toBeLessThan(prepareQuit.mock.invocationCallOrder[0])
-    await vi.advanceTimersByTimeAsync(150)
     expect(mocks.quit).toHaveBeenCalledOnce()
     expect(() => child.emit('error', new Error('late child error'))).not.toThrow()
   })
@@ -82,7 +84,9 @@ describe('setup installer startup acknowledgement', () => {
     child.emit('spawn')
     expect(prepareQuit).not.toHaveBeenCalled()
     expect(child.unref).not.toHaveBeenCalled()
+    expect(child.kill).toHaveBeenCalledOnce()
     expect(mocks.quit).not.toHaveBeenCalled()
+    child.emit('spawn')
   })
 
   it('rejects another installation while waiting for the startup event', async () => {
@@ -95,6 +99,22 @@ describe('setup installer startup acknowledgement', () => {
     await first
   })
 
+  it('cancels a stale installer transaction when the channel changes at startup', async () => {
+    const prepareQuit = vi.fn()
+    let switching!: Promise<unknown>
+    child.once('spawn', () => { switching = updater.setChannel('prerelease', false) })
+    const result = updater.installDownloadedUpdate(prepareQuit)
+    await flush()
+    child.emit('spawn')
+    await expect(switching).resolves.toMatchObject({ phase: 'idle' })
+    await expect(result).resolves.toEqual({ ok: false, message: '更新渠道已变更，请重新检查更新' })
+    expect(child.unref).not.toHaveBeenCalled()
+    expect(child.kill).toHaveBeenCalledOnce()
+    expect(prepareQuit).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(150)
+    expect(mocks.quit).not.toHaveBeenCalled()
+  })
+
   it('does not spawn twice when concurrent invocations overlap integrity validation', async () => {
     const prepareQuit = vi.fn()
     const first = updater.installDownloadedUpdate(prepareQuit)
@@ -104,7 +124,22 @@ describe('setup installer startup acknowledgement', () => {
     await expect(second).resolves.toMatchObject({ ok: false })
     child.emit('spawn')
     await expect(first).resolves.toEqual({ ok: true })
+    await vi.advanceTimersByTimeAsync(150)
     expect(prepareQuit).toHaveBeenCalledOnce()
+  })
+
+  it('does not leave the application quitting when switching channels after installer startup', async () => {
+    const prepareQuit = vi.fn()
+    const result = updater.installDownloadedUpdate(prepareQuit)
+    await flush()
+    child.emit('spawn')
+    await expect(result).resolves.toEqual({ ok: true })
+    await updater.setChannel('prerelease', false)
+    expect(child.kill).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(150)
+    expect(prepareQuit).not.toHaveBeenCalled()
+    expect(mocks.quit).not.toHaveBeenCalled()
+    expect(updater['installing']).toBe(false)
   })
 })
 

@@ -40,6 +40,10 @@ export const MiniOverlay: React.FC = () => {
         className="pointer-events-auto absolute top-2 left-1/2 -translate-x-1/2 rounded-full bg-[#0B1424]/95 border border-white/15 pl-3 pr-1.5 py-1 flex items-center gap-1.5"
       >
         <span>{restriction}</span>
+        {gameState.connectionMode === 'lcu-champ-select' && <button type="button" disabled={session.champSelectRefreshBusy}
+          className="text-[#E2C992] px-2 cursor-pointer disabled:opacity-50"
+          onClick={() => { void session.handleChampSelectRefresh() }}>
+          {session.champSelectRefreshBusy ? '刷新中…' : '刷新选人 HUD'}</button>}
         {(gameState.connectionMode === 'live-in-game' || gameState.connectionMode === 'lcu-champ-select') && gameState.modeSupport?.status === 'unknown' &&
           <button type="button" disabled={session.modeConfirmBusy} className="text-amber-200 px-2 cursor-pointer disabled:opacity-50"
             onClick={() => { void session.handleConfirmMayhemMode() }}>
@@ -203,6 +207,8 @@ export const MiniOverlay: React.FC = () => {
           opacityMode={opacityMode}
           ocrBusy={session.ocrBusy}
           onManualOcr={session.handleManualOcr}
+          champSelectRefreshBusy={session.champSelectRefreshBusy}
+          onChampSelectRefresh={() => { void session.handleChampSelectRefresh() }}
           actionError={session.actionError}
           maxPanelHeight={Math.max(140, viewportH / hudUiScale - 76)}
           enterInteractive={session.enterInteractive}

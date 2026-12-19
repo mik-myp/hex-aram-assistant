@@ -8,7 +8,7 @@ import type {
 } from './types'
 import { DEFAULT_CN_STATS_ENDPOINT, parseCnStatsEndpoint } from './cnStatsEndpoint'
 
-export const CURRENT_CONFIG_SCHEMA_VERSION = 6
+export const CURRENT_CONFIG_SCHEMA_VERSION = 7
 
 const VALID_OPACITY = new Set<OverlayOpacityMode>(['solid', 'glass', 'clear'])
 const VALID_DENSITY = new Set<HudDensityMode>(['detailed', 'compact'])
@@ -26,6 +26,7 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   enableThreePickBadges: true,
   enableFountainStrip: true,
   autoSyncDataOnBoot: true,
+  updateChannel: 'stable',
   enableCnStatsContribution: true,
   enableCnStatsOverlay: true,
   enableAutomaticDiagnostics: false,
@@ -144,6 +145,7 @@ export function sanitizeUserPreferences(raw: unknown): UserPreferences {
       DEFAULT_USER_PREFERENCES.enableFountainStrip
     ),
     autoSyncDataOnBoot: asBool(src.autoSyncDataOnBoot, DEFAULT_USER_PREFERENCES.autoSyncDataOnBoot),
+    updateChannel: src.updateChannel === 'prerelease' ? 'prerelease' : 'stable',
     enableCnStatsContribution: rawSchemaVersion > 0 && rawSchemaVersion < 4
       ? true : asBool(src.enableCnStatsContribution, true),
     enableCnStatsOverlay: asBool(src.enableCnStatsOverlay, true),

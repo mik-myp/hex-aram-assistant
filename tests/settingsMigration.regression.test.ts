@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const paths = vi.hoisted(() => ({ userData: '' }))
 vi.mock('electron', () => ({ app: { getPath: () => paths.userData } }))
 vi.mock('../src/main/data/syncService', () => ({ DataSyncService: class {} }))
-vi.mock('../src/main/updater/updateService', () => ({ AppUpdateService: class {} }))
+vi.mock('../src/main/updater/updateService', () => ({ AppUpdateService: class { setChannel = vi.fn() } }))
 vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: vi.fn(), getLogDirPath: vi.fn() }))
 
 import { loadSettingsAndPrefs, runtime } from '../src/main/state/runtimeStore'

@@ -4,6 +4,7 @@ import * as fs from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { extractExactChangelogSection } from './extract-changelog.mjs'
+import { releaseChannelConfig } from './verify-release-version.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const MAX_SIZE = 512 * 1024 * 1024
@@ -40,10 +41,12 @@ export async function generateReleaseManifest({ releaseDir = path.join(root, 're
   packagePath = path.join(root, 'package.json'), changelogPath = path.join(root, 'CHANGELOG.md'),
   outputPath, publishedAt = null, pathApi = path, fsApi = fs, streamFile = createReadStream } = {}) {
   const directory = pathApi.resolve(releaseDir)
-  const target = pathApi.resolve(outputPath ?? pathApi.join(directory, 'latest.json'))
   const selectedVersion = version ?? JSON.parse(await fsApi.readFile(pathApi.resolve(packagePath), 'utf8')).version
   // Validate before constructing filenames or reading any artifacts.
   if (typeof selectedVersion !== 'string' || selectedVersion.length > 64 || !SEMVER.test(selectedVersion)) throw new Error('Invalid release version')
+  const manifestName = releaseChannelConfig(`v${selectedVersion}`).manifestName
+  const target = pathApi.resolve(outputPath ?? pathApi.join(directory, manifestName))
+  if (pathApi.basename(target) !== manifestName) throw new Error(`Release channel requires ${manifestName}`)
   const names = await fsApi.readdir(directory), assets = []
   for (const kind of ['Setup', 'Portable']) {
     const name = `HexBuddy-${kind}-${selectedVersion}.exe`

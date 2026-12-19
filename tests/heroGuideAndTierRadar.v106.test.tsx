@@ -76,7 +76,21 @@ describe('v1.0.6 HeroGuide interactions', () => {
     expect(treeElements(view.render()).filter(node => node.type === 'img').map(node => node.props.alt)).not.toContain(seed.items['1001'].name)
   })
 
-  it('keeps three rarity columns, filters by pinyin, and exposes TRAP warnings', () => {
+  it('uses one scrollable reading column for rarity groups and pivot references', () => {
+    const tree = heroGuide().render()
+    const recommendations = findTreeElement(tree, node => node.props['aria-label'] === '英雄海克斯推荐')
+    expect(recommendations.props.className).toContain('overflow-y-auto')
+    expect(recommendations.props.className).not.toContain('grid-cols-3')
+    for (const title of ['棱彩阶强化', '黄金阶强化', '白银阶强化']) {
+      const group = findTreeElement(recommendations, node => node.type === 'section' && node.props['aria-label'] === title)
+      expect(treeElements(group).some(node => node.props.className?.includes('overflow-y-auto'))).toBe(false)
+    }
+    const pivots = findTreeElement(recommendations, node => node.type === 'section' && node.props['aria-label'] === '特定海克斯变阵首件')
+    expect(treeText(pivots)).toContain('各路线首件（择一）')
+    expect(treeText(pivots)).toContain(seed.items['4645'].name)
+  })
+
+  it('keeps three rarity groups, filters by pinyin, and exposes TRAP warnings', () => {
     const view = heroGuide(); const initial = treeText(view.render())
     for (const title of ['棱彩阶强化','黄金阶强化','白银阶强化','避坑']) expect(initial).toContain(title)
     changeQuery(view.render(), 'zghs')

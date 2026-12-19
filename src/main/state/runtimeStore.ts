@@ -67,7 +67,9 @@ export const runtime = {
   emptyOfferScans: 0,
   manuallyHiddenHud: false,
   manualCombatPeekActive: false,
+  manualChampSelectHudReveal: false,
   userPinnedHudWhileDisconnected: false,
+  pendingUpdateRecheck: false,
   hudIdleDestroyTimer: null as NodeJS.Timeout | null,
 
   wasLiveInGame: false,
@@ -187,6 +189,7 @@ export async function loadSettingsAndPrefs(): Promise<void> {
   if (runtime.currentPrefs.launchAtLogin) {
     await updateWindowsStartupTask(true)
   }
+  await updateService.setChannel(runtime.currentPrefs.updateChannel ?? 'stable', false)
   perfTelemetry.updateEnvironment({ autoHideDuringCombat: runtime.currentPrefs.autoHideDuringCombat })
 }
 
@@ -255,6 +258,12 @@ async function persistPrefs(next: Partial<UserPreferences>): Promise<UserPrefere
     throw err
   }
   runtime.currentPrefs = prefs
+  if (prefs.updateChannel !== previousPrefs.updateChannel) {
+    const deferRecheck = isInActiveMatchOrChampSelect()
+    runtime.pendingUpdateRecheck = deferRecheck
+    void updateService.setChannel(prefs.updateChannel ?? 'stable', !deferRecheck)
+      .catch(() => logDiag('UPDATER', 'Channel changed; automatic recheck failed'))
+  }
   if (prefs.enableAutomaticDiagnostics !== previousPrefs.enableAutomaticDiagnostics) {
     await diagnosticReports.preferencesChanged()
   }

@@ -3,8 +3,20 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { HudAugmentConfirmationBar, HudPickedAugmentsStrip } from '../src/renderer/src/features/hud/components/HudPickedAugmentsStrip'
 import type { AugmentMeta, GameLiveState } from '../src/shared/types'
+import { makeGameState } from './helpers/regressionFixtures'
 
 describe('picked augment confirmation strip', () => {
+  it.each([1, 3, 6])('keeps %s compact picked augments in one fixed-height horizontal row', count => {
+    const pickedAugmentIds = Array.from({ length: count }, (_, index) => `picked-${index}`)
+    const augments: Record<string, AugmentMeta> = Object.fromEntries(pickedAugmentIds.map(id => [id,
+      { id, name: id, rarity: 'gold', desc: '', iconUrl: '', tags: [], pinyinFull: '', pinyinInitials: '' }]))
+    const strip = HudPickedAugmentsStrip({ gameState: makeGameState({ pickedAugmentIds }), augments }) as React.ReactElement<{ className: string }>
+    expect(strip.props.className.split(' ')).toEqual(expect.arrayContaining(['flex-nowrap', 'shrink-0', 'h-[18px]']))
+    expect(strip.props.className.split(' ')).not.toContain('flex-wrap')
+    const markup = renderToStaticMarkup(strip)
+    expect((markup.match(/aria-label="移除误识海克斯：/g) ?? [])).toHaveLength(count)
+  })
+
   it('renders every candidate in a four-choice confirmation offer', () => {
     const candidateIds = ['four-1', 'four-2', 'four-3', 'four-4']
     const state: GameLiveState = { connectionMode: 'live-in-game', myHeroId: '22', allyHeroIds: [], benchHeroIds: [],

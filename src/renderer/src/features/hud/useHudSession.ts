@@ -44,6 +44,8 @@ export function useHudSession() {
   const ocrInFlight = useRef(false)
   const modeConfirmInFlight = useRef(false)
   const [modeConfirmBusy, setModeConfirmBusy] = useState(false)
+  const champSelectRefreshInFlight = useRef(false)
+  const [champSelectRefreshBusy, setChampSelectRefreshBusy] = useState(false)
   const [hoveredBar, setHoveredBar] = useState(false)
   const collapseDrawer = useCallback(() => dispatchHud({ type: 'set-drawer', expanded: false }), [])
   useHudDrawerIdleTimer(gameState, drawerPreference, hoveredBar, collapseDrawer)
@@ -255,6 +257,21 @@ export function useHudSession() {
     finally { modeConfirmInFlight.current = false; if (hudMounted.current) setModeConfirmBusy(false) }
   }
 
+  const handleChampSelectRefresh = async (): Promise<void> => {
+    if (!hudMounted.current || champSelectRefreshInFlight.current) return
+    champSelectRefreshInFlight.current = true
+    setChampSelectRefreshBusy(true)
+    showActionError(null)
+    try {
+      await window.hexbuddy.refreshChampSelectHud()
+    } catch (error: unknown) {
+      showActionError(ipcErrorMessage(error, '选人 HUD 刷新失败，请稍后重试'))
+    } finally {
+      champSelectRefreshInFlight.current = false
+      if (hudMounted.current) setChampSelectRefreshBusy(false)
+    }
+  }
+
   return {
     heroes,
     augments,
@@ -274,6 +291,8 @@ export function useHudSession() {
     handleManualOcr,
     handleConfirmMayhemMode,
     modeConfirmBusy,
+    handleChampSelectRefresh,
+    champSelectRefreshBusy,
     setOcrBusy,
     hoveredBar,
     drawerPreference,

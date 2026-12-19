@@ -20,6 +20,7 @@ import type {
 } from '@shared/types'
 import { Badge } from '@/components/ui/badge'
 import { AboutDiagnosticsSection } from './sections/AboutDiagnosticsSection'
+import { UpdateChannelSection } from './sections/UpdateChannelSection'
 import { DiagnosticReportsSection } from './sections/DiagnosticReportsSection'
 import { GeneralSection } from './sections/GeneralSection'
 import { HotkeysOcrSection } from './sections/HotkeysOcrSection'
@@ -223,6 +224,7 @@ export const SettingsCenter: React.FC<SettingsCenterProps> = ({
 
           {activeSection === 'about' && (
             <>
+              <UpdateChannelSection prefs={prefs} onPatchPref={patchPref} onNotify={onNotify} />
               <AboutDiagnosticsSection
                 updateState={updateState}
                 diag={diag}

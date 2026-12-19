@@ -14,7 +14,7 @@ import { resetVisionOfferPollingState, tickSpatialOfferRecognition } from './vis
 import {
   resetAutoOcrVisualCache
 } from '../ocr/augmentOcr'
-import { broadcastGameState, runtime, syncService } from '../state/runtimeStore'
+import { broadcastGameState, runtime, syncService, updateService } from '../state/runtimeStore'
 import { prewarmWindowsNativeOcr } from '../ocr/ocrEngineRouter'
 import { cachedWindowsElevationMismatch } from './elevationParityCache'
 import {
@@ -85,6 +85,7 @@ export function recomputeRealGameState(): void {
   let hudVisibilityAction: 'show' | 'hide' | null = null
   let synchronizeHudBounds = false
   let resetHudSessionState = false
+  let runPendingUpdateRecheck = false
   const previous = runtime.gameState
   const confirmedLiveAfterChampSelect = previous.connectionMode === 'lcu-champ-select' &&
     runtime.latestLive?.inGame === true && runtime.latestLive.modeSupport?.status === 'supported' &&
@@ -107,6 +108,7 @@ export function recomputeRealGameState(): void {
     perfTelemetry.setActive(true)
     perfTelemetry.updateEnvironment({ autoHideDuringCombat: runtime.currentPrefs.autoHideDuringCombat })
     clearHudIdleDestroyTimer()
+    runtime.manualChampSelectHudReveal = false
     runtime.userPinnedHudWhileDisconnected = false
 
     const milestone = currentActiveMilestone(runtime.latestLive.currentLevel)
@@ -313,6 +315,9 @@ export function recomputeRealGameState(): void {
     runtime.liveGameId = null
     runtime.wasInChampSelect = false
     runtime.manualCombatPeekActive = false
+    runtime.manualChampSelectHudReveal = false
+    runPendingUpdateRecheck = runtime.pendingUpdateRecheck === true
+    runtime.pendingUpdateRecheck = false
     runtime.wasDeadInLive = false
     lastSeenMilestone = 0
     resetVisionOfferPollingState()
@@ -348,5 +353,8 @@ export function recomputeRealGameState(): void {
   }
   if (synchronizeHudBounds && hudVisibilityAction === null) {
     syncHudBoundsToLeagueWindow(true)
+  }
+  if (runPendingUpdateRecheck) {
+    updateService.checkForUpdates().catch(() => logDiag('UPDATER', 'Deferred channel recheck failed'))
   }
 }

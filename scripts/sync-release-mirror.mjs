@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { releaseChannelConfig, verifyReleaseVersion } from './verify-release-version.mjs'
 
 const HASH = /^[a-f\d]{64}$/i
 const safeHost = value => /^[A-Za-z0-9.-]+$/.test(value)
@@ -87,9 +88,10 @@ export function resolveMirrorSshTools({ platform = process.platform, env = proce
 }
 
 export function buildReleaseAssetPlan(manifest, releaseTag, { releaseDirectory = 'release', pathApi = path } = {}) {
-  if (manifest.tag !== releaseTag || !/^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?$/.test(releaseTag ?? '')) {
+  if (manifest.tag !== releaseTag) {
     throw new Error('Release manifest tag does not match the workflow tag')
   }
+  verifyReleaseVersion(releaseTag, manifest.version)
   if (manifest.version !== releaseTag.slice(1)) throw new Error('Release manifest version does not match the workflow tag')
   if (!Array.isArray(manifest.assets) || manifest.assets.length !== 2) {
     throw new Error('Release manifest must contain two assets')
@@ -158,8 +160,10 @@ async function main() {
     prefix: 'MIRROR',
     requireNormalizedPath: false
   })
-  const manifest = JSON.parse(await fs.readFile(path.join('release', 'latest.json'), 'utf8'))
   const tag = (process.env.RELEASE_TAG || process.env.GITHUB_REF_NAME || '').trim()
+  const { manifestName } = releaseChannelConfig(tag)
+  const manifestPath = path.join('release', manifestName)
+  const manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8'))
   const plannedAssets = buildReleaseAssetPlan(manifest, tag)
   const assets = []
   for (const planned of plannedAssets) {
@@ -208,13 +212,12 @@ async function main() {
       remoteCommand(sshArgs.concat(destination), 'bash -c ' + remoteQuote(command))
     }
 
-    const manifestPath = path.join('release', 'latest.json')
     const manifestHash = (await sha256(manifestPath)).hash
-    const stagedManifest = stagePath + '/latest.json.tmp.' + runId
+    const stagedManifest = path.posix.join(stagePath, manifestName + '.tmp.' + runId)
     run(sshTools.scp, ['-S', sshTools.ssh, ...sshArgs, manifestPath, destination + ':' + stagedManifest])
     const promoteManifest = [
       'source=' + remoteQuote(stagedManifest),
-      'target=' + remoteQuote(deployPath + '/latest.json'),
+      'target=' + remoteQuote(path.posix.join(deployPath, manifestName)),
       'expected_hash=' + remoteQuote(manifestHash),
       'actual_hash=$(sha256sum -- "$source" | awk \'{print $1}\')',
       '[ "$actual_hash" = "$expected_hash" ] || { echo "Uploaded manifest failed integrity check" >&2; exit 1; }',
@@ -225,10 +228,10 @@ async function main() {
     remoteCommand(sshArgs.concat(destination), buildRemoteCleanupCommand(stagePath))
     stageCreated = false
 
-    const downloadedManifest = path.join(os.tmpdir(), 'hexbuddy-mirror-latest-' + runId + '.json')
+    const downloadedManifest = path.join(os.tmpdir(), 'hexbuddy-mirror-' + runId + '-' + manifestName)
     try {
       run('curl', ['--fail', '--silent', '--show-error', '--max-time', '20',
-        'https://hex.000328.xyz/downloads/latest.json', '--output', downloadedManifest])
+        'https://hex.000328.xyz/downloads/' + manifestName, '--output', downloadedManifest])
       const online = JSON.parse(await fs.readFile(downloadedManifest, 'utf8'))
       if (online.tag !== manifest.tag || assets.some(asset =>
         online.assets?.find(row => row.name === asset.name)?.sha256 !== asset.hash)) {

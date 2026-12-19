@@ -10,7 +10,7 @@ import type { TacticalAdvice } from '../src/shared/types'
 
 vi.mock('electron', () => ({ app: { getPath: () => '/tmp/hexbuddy-fps-test', isPackaged: false } }))
 vi.mock('../src/main/data/syncService', () => ({ DataSyncService: class {} }))
-vi.mock('../src/main/updater/updateService', () => ({ AppUpdateService: class {} }))
+vi.mock('../src/main/updater/updateService', () => ({ AppUpdateService: class { setChannel = vi.fn() } }))
 vi.mock('../src/main/data/cnStatsCollector', () => ({ CnStatsCollector: class {} }))
 vi.mock('../src/main/game/lcuWatcher', () => ({ lcuReadOnlyGet: vi.fn() }))
 vi.mock('../src/main/game/windowTracker', () => ({ hasActiveGameWindow: vi.fn(() => false) }))

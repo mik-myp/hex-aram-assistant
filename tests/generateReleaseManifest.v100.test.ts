@@ -46,6 +46,20 @@ describe('release manifest reproducible assets and atomic publication', () => {
     expect(manifest.version).toBe(version)
     expect(manifest.releaseNotes).toBeUndefined()
   })
+  it('isolates prerelease publication from the existing stable manifest', async () => {
+    const prereleaseVersion = '1.1.0-beta.1'
+    await writeFile(path.join(directory, 'latest.json'), 'stable manifest')
+    await Promise.all(['Setup', 'Portable'].map(kind =>
+      writeFile(path.join(directory, `HexBuddy-${kind}-${prereleaseVersion}.exe`), installer)))
+    const result = await generateReleaseManifest({ releaseDir: directory, version: prereleaseVersion, changelogPath: null })
+    expect(result.outputPath).toBe(path.join(directory, 'prerelease.json'))
+    expect(parseMirrorReleaseManifest(result.manifest)?.version).toBe(prereleaseVersion)
+    expect(await readFile(path.join(directory, 'latest.json'), 'utf8')).toBe('stable manifest')
+    await expect(generateReleaseManifest({ releaseDir: directory, version: prereleaseVersion,
+      outputPath: path.join(directory, 'latest.json'), changelogPath: null })).rejects.toThrow('requires prerelease.json')
+    await expect(generateReleaseManifest({ releaseDir: directory, version,
+      outputPath: path.join(directory, 'prerelease.json'), changelogPath: null })).rejects.toThrow('requires latest.json')
+  })
   it('refuses missing/mismatched artifacts and preserves the previous manifest', async () => {
     await writeFile(path.join(directory, 'latest.json'), 'previous')
     await rm(path.join(directory, filenames[1]))
@@ -67,22 +81,25 @@ describe('release manifest reproducible assets and atomic publication', () => {
       fsApi: { ...fs, rename: async () => { throw new Error('disk rename failed') } } })).rejects.toThrow('disk rename failed')
     expect((await readdir(directory)).some(name => name.endsWith('.tmp'))).toBe(false)
   })
-  it('uses path.win32 drive resolution, streams and atomic destination paths', async () => {
+  it.each(['0.9.4', '1.1.0-beta.1'])('uses path.win32 drive resolution, streams and atomic destination paths for %s', async selectedVersion => {
     const base = 'C:\\repo\\release'
-    const files = new Map<string, Buffer>(filenames.map((name, index) => [path.win32.join(base, name), [installer, portable][index]]))
+    const names = ['Setup', 'Portable'].map(kind => `HexBuddy-${kind}-${selectedVersion}.exe`)
+    const manifestName = selectedVersion.includes('-') ? 'prerelease.json' : 'latest.json'
+    const target = path.win32.join('C:\\repo\\public\\downloads', manifestName)
+    const files = new Map<string, Buffer>(names.map((name, index) => [path.win32.join(base, name), [installer, portable][index]]))
     const fsApi = {
-      readdir: vi.fn(async () => filenames), lstat: vi.fn(async (name: string) => ({ isFile: () => true, size: files.get(name)!.length })),
+      readdir: vi.fn(async () => names), lstat: vi.fn(async (name: string) => ({ isFile: () => true, size: files.get(name)!.length })),
       mkdir: vi.fn(), writeFile: vi.fn(async (name: string, text: string) => { files.set(name, Buffer.from(text)) }),
       rename: vi.fn(async (from: string, to: string) => { files.set(to, files.get(from)!); files.delete(from) }),
       rm: vi.fn(async (name: string) => { files.delete(name) })
     }
     const streamFile = async function* (name: string) { yield files.get(name)! }
-    const result = await generateReleaseManifest({ releaseDir: 'C:\\repo\\build\\..\\release', version,
-      outputPath: 'C:\\repo\\public\\downloads\\latest.json', changelogPath: null, pathApi: path.win32, fsApi, streamFile })
-    expect(result.outputPath).toBe('C:\\repo\\public\\downloads\\latest.json')
-    expect(fsApi.lstat).toHaveBeenCalledWith('C:\\repo\\release\\HexBuddy-Setup-0.9.4.exe')
+    const result = await generateReleaseManifest({ releaseDir: 'C:\\repo\\build\\..\\release', version: selectedVersion,
+      outputPath: target, changelogPath: null, pathApi: path.win32, fsApi, streamFile })
+    expect(result.outputPath).toBe(target)
+    expect(fsApi.lstat).toHaveBeenCalledWith(path.win32.join(base, names[0]))
     expect(fsApi.mkdir).toHaveBeenCalledWith('C:\\repo\\public\\downloads', { recursive: true })
-    expect(fsApi.rename).toHaveBeenCalledWith(expect.stringMatching(/^C:\\repo\\public\\downloads\\latest\.json\.[\da-f-]+\.tmp$/), result.outputPath)
+    expect(fsApi.rename).toHaveBeenCalledWith(expect.stringContaining(`${target}.`), result.outputPath)
     expect(parseMirrorReleaseManifest(JSON.parse(files.get(result.outputPath)!.toString()))).toEqual(result.manifest)
   })
   it('returns CLI exit 1 on missing artifacts/version mismatch/invalid arguments and exit 0 on success', () => {
