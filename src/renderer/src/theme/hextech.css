@@ -162,7 +162,7 @@ body {
   -webkit-app-region: no-drag;
 }
 
-@media (max-width: 1400px) {
+@media (max-width: 1500px) {
   .app-titlebar .titlebar-action-label,
   .app-titlebar .titlebar-search {
     display: none;

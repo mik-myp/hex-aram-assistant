@@ -1,4 +1,6 @@
 import React, { useState } from 'react'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { unknownGameMode } from '../src/shared/gameMode'
@@ -55,6 +57,11 @@ describe('first-run contribution transparency', () => {
 })
 
 describe('simulator menu real-session guidance', () => {
+  it('compacts titlebar labels before the search and refresh controls can overlap', () => {
+    const styles = readFileSync(resolve(import.meta.dirname, '../src/renderer/src/theme/hextech.css'), 'utf8')
+    expect(styles).toMatch(/@media \(max-width: 1500px\) \{\s+\.app-titlebar \.titlebar-action-label,\s+\.app-titlebar \.titlebar-search \{\s+display: none;/)
+  })
+
   it.each(['lcu-champ-select', 'live-in-game', 'disconnected'] as const)('guides real sessions to the HUD in %s', connectionMode => {
     vi.stubGlobal('navigator', { userAgent: 'Windows' })
     vi.mocked(useState).mockReturnValueOnce([true, vi.fn()]) // Open the actual menu for static rendering.
