@@ -126,7 +126,7 @@ describe('v1.0.6 HeroGuide interactions', () => {
     const guide = guideFixture()
     const view = mount(HeroPivotBuilds, { pivots: guide.augmentPivotBuilds, augments: seed.augments, items: seed.items })
     const initial = view.render()
-    expect(treeText(initial)).toContain('各路线首件（择一）')
+    expect(treeText(initial)).toContain('每行都是替代选择')
     expect(treeText(initial)).not.toContain('低样本')
     const second = findTreeElement(initial, node => node.type === 'button' && treeText(node.props.children).includes(seed.augments['1097'].name))
     second.props.onClick?.({} as React.MouseEvent<HTMLButtonElement>)
@@ -135,6 +135,18 @@ describe('v1.0.6 HeroGuide interactions', () => {
     expect(findTreeElement(selected, node => node.type === 'button' && treeText(node.props.children).includes(seed.augments['1097'].name))
       .props['aria-pressed']).toBe(true)
     expect(treeText(findTreeElement(selected, node => node.type === 'table'))).toContain(seed.items['3089'].name)
+  })
+
+  it('explains upstream unclassified first-item styles without hiding their evidence', () => {
+    const guide = guideFixture()
+    guide.augmentPivotBuilds[0].items[0].style = '不拆'
+    guide.augmentPivotBuilds[0].items[0].styleHolders = 2500
+    const view = mount(HeroPivotBuilds, { pivots: guide.augmentPivotBuilds, augments: seed.augments, items: seed.items })
+    const tree = view.render()
+    expect(treeText(tree)).toContain('未区分流派')
+    expect(treeText(tree)).toContain('流派样本 2,500')
+    expect(treeText(tree)).toContain('并非该装备的购买次数')
+    expect(treeText(tree)).not.toContain('不拆')
   })
 
   it('keeps three rarity groups, filters by pinyin, and exposes TRAP warnings', () => {

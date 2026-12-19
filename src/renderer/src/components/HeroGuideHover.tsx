@@ -61,7 +61,7 @@ export function HeroGuideHover({ hoveredAug, hoveredItem, augments }: { hoveredA
                 <div className="pt-1 text-xs text-[#5CF2E5] font-medium">
                   分路线首件参考（择一，非购买顺序）：
                   {hoveredAug.boundItems
-                    .map((bi) => `${bi.style || '未分流派'}：${bi.name}（${bi.games}局${bi.lowSample ? '·低样本' : ''}）`)
+                    .map((bi) => `${bi.style === '不拆' ? '未区分流派' : bi.style || '未区分流派'}：${bi.name}（${bi.games}局${bi.lowSample ? '·低样本' : ''}）`)
                     .join(' / ')}
                 </div>
               )}
