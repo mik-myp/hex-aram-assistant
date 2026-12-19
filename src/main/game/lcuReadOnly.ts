@@ -73,7 +73,8 @@ export interface RawChampSelectSession {
   benchChampions?: Array<{ championId: number }>
 }
 
-export function parseSession(session: RawChampSelectSession | null): LcuChampSelectSnapshot {
+export function parseSession(value: unknown): LcuChampSelectSnapshot {
+  const session = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null
   if (!session || !Array.isArray(session.myTeam)) {
     return { inChampSelect: false, myHeroId: null, allyHeroIds: [], benchHeroIds: [] }
   }
@@ -81,7 +82,7 @@ export function parseSession(session: RawChampSelectSession | null): LcuChampSel
   const allyHeroIds: string[] = []
 
   for (const member of session.myTeam) {
-    if (!member.championId || member.championId <= 0) continue
+    if (!member || typeof member !== 'object' || !Number.isSafeInteger(member.championId) || member.championId <= 0) continue
     const idStr = String(member.championId)
     if (member.cellId === session.localPlayerCellId) {
       myHeroId = idStr
@@ -89,14 +90,17 @@ export function parseSession(session: RawChampSelectSession | null): LcuChampSel
     allyHeroIds.push(idStr)
   }
 
-  const benchHeroIds = (session.benchChampions || [])
-    .filter((b) => b.championId > 0)
-    .map((b) => String(b.championId))
+  const benchChampions = Array.isArray(session.benchChampions) ? session.benchChampions : []
+  const benchHeroIds = benchChampions
+    .filter(member => member && typeof member === 'object' && Number.isSafeInteger(member.championId) && member.championId > 0)
+    .map(member => String(member.championId))
 
   return {
     inChampSelect: true,
     gameId: (typeof session.gameId === 'number' && Number.isSafeInteger(session.gameId) && session.gameId > 0 ||
       typeof session.gameId === 'string' && /^[1-9]\d{0,19}$/.test(session.gameId)) ? String(session.gameId) : null,
+    benchEnabled: typeof session.benchEnabled === 'boolean' ? session.benchEnabled : undefined,
+    benchPayloadState: Array.isArray(session.benchChampions) ? 'array' : session.benchChampions === undefined ? 'missing' : 'invalid',
     myHeroId,
     allyHeroIds,
     benchHeroIds

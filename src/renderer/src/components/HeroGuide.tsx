@@ -1,4 +1,4 @@
-import { HeroArchetypeStrip } from './HeroArchetypeStrip'
+import { HeroBuildReference } from './HeroBuildReference'
 import { HeroGuideHover } from './HeroGuideHover'
 import React, { useMemo, useState } from 'react'
 import { ArrowRight, Search } from 'lucide-react'
@@ -69,7 +69,7 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
   const topShoe = resolvedShoe?.item ?? null
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 bg-[#070B12] relative">
+    <div className="flex-1 flex flex-col min-h-0 min-w-0 bg-[#070B12] relative">
       {/* 1. Unified Compact Hero & Core Build Top Strip */}
       <div className="px-5 py-3.5 border-b border-[#C8AA6E]/20 bg-[#0B111E] flex flex-wrap items-center justify-between gap-4 shrink-0">
         {/* Left: Hero Summary */}
@@ -144,26 +144,8 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
 
       <HeroGuideHover hoveredAug={hoveredAug} hoveredItem={hoveredItem} augments={augments} />
 
-      <div aria-label="英雄海克斯推荐" className="flex-1 min-h-0 overflow-y-auto">
-        <HeroArchetypeStrip archetypes={guide.archetypes} augments={augments} />
-        {guide.augmentPivotBuilds.length > 0 && (
-          <section aria-label="特定海克斯变阵首件" className="border-b border-[#C8AA6E]/20 px-5 py-3 space-y-2">
-            <h2 className="text-xs font-semibold text-secondary-foreground">特定海克斯变阵首件</h2>
-            <p className="text-xs text-muted-foreground">各路线首件（择一），不是连续购买顺序。</p>
-            {guide.augmentPivotBuilds.map(pivot => {
-              const augment = augments[pivot.augmentId]
-              if (!augment || !pivot.items.length) return null
-              return <div key={pivot.augmentId} className="text-xs leading-relaxed">
-                <div className="font-medium text-secondary-foreground">{augment.name}</div>
-                <ul className="mt-1 space-y-1 text-muted-foreground">
-                  {pivot.items.map((item, index) => <li key={`${item.style}-${item.itemId}-${index}`}>
-                    {item.style || '未分流派'}：{item.name}{item.lowSample ? ' · 低样本' : ''}
-                  </li>)}
-                </ul>
-              </div>
-            })}
-          </section>
-        )}
+      <HeroBuildReference key={hero.id} guide={guide} augments={augments} items={items} />
+      <div aria-label="英雄海克斯推荐" className="flex-1 grid grid-cols-3 divide-x divide-[#C8AA6E]/15 min-h-0 min-w-0">
         {(
           [
             {
@@ -186,7 +168,7 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
             }
           ] as const
         ).map((col) => (
-          <section key={col.key} aria-label={col.title} className="border-b border-[#C8AA6E]/15">
+          <section key={col.key} aria-label={col.title} className="flex min-h-0 min-w-0 flex-col">
             <div
               className={`px-3.5 py-2.5 border-b flex items-center justify-between text-xs font-semibold shrink-0 ${col.accent}`}
             >
@@ -196,7 +178,8 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
               </span>
             </div>
 
-            <div className="divide-y divide-white/6">
+            <div className="flex-1 overflow-y-auto divide-y divide-white/6">
+              {col.list.length === 0 && <p className="px-3 py-5 text-center text-xs text-muted-foreground">{query ? '没有匹配的海克斯' : '暂无该阶数据'}</p>}
               {col.list.map((st) => {
                 const m = augments[st.augmentId]
                 if (!m) return null
@@ -207,13 +190,13 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
                     onMouseEnter={() => setHoveredAug(st)}
                     onMouseLeave={() => setHoveredAug(null)}
                     onClick={() => onOpenInAugmentDex(st.augmentId)}
-                    className={`w-full min-h-11 px-3.5 py-2 flex items-center justify-between gap-2 text-left cursor-pointer transition ${
+                    className={`w-full min-h-14 px-3 py-2 text-left cursor-pointer transition focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary ${
                       isTrap
                         ? 'bg-rose-950/12 hover:bg-rose-950/28'
                         : 'hover:bg-[#142238]'
                     }`}
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex items-center gap-2 min-w-0">
                       {m.iconUrl ? (
                         <img
                           src={m.iconUrl}
@@ -225,7 +208,7 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
                         <div className="w-7 h-7 rounded bg-black/40 shrink-0" />
                       )}
                       <span
-                        className={`text-xs font-medium truncate ${
+                        className={`min-w-0 flex-1 text-xs font-medium truncate ${
                           isTrap ? 'text-rose-200' : 'text-foreground'
                         }`}
                       >
@@ -240,7 +223,7 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0 tabular-nums text-xs"
+                    <div className="mt-1 flex items-center justify-end gap-2 tabular-nums text-xs"
                       title={`单卡平滑胜率／相对英雄基准差（pp为百分点），非组合胜率或选择收益；样本${st.games}局${st.lowSample ? '，低样本' : ''}`}>
                       <span className="text-foreground font-semibold">
                         {(st.smoothedWinRate * 100).toFixed(1)}%

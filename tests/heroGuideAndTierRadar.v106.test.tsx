@@ -15,6 +15,8 @@ import { HeroGuide } from '../src/renderer/src/components/HeroGuide'
 import { HeroGuideIdentity } from '../src/renderer/src/components/HeroGuideIdentity'
 import { HeroGuideHover } from '../src/renderer/src/components/HeroGuideHover'
 import { HeroArchetypeStrip } from '../src/renderer/src/components/HeroArchetypeStrip'
+import { HeroPivotBuilds } from '../src/renderer/src/components/HeroPivotBuilds'
+import { HeroBuildReference } from '../src/renderer/src/components/HeroBuildReference'
 import { TierRadar } from '../src/renderer/src/components/TierRadar'
 
 const seed = readSeedBundle()
@@ -31,9 +33,20 @@ function guideFixture(): HeroDetailGuide {
   }))
   return { hero: { ...seed.heroes['99'], topShoes: [] }, bestSpells: [{ spellIds: ['4','32'], label: '闪现 + 雪球', winRate: 0.55, games: 1000 }],
     augments, trapAugments: [augments[2]], coreBuilds: [{ items: ['4645','3089'], ordered: true, games: 1000, winRate: 0.55, pickRate: 0.2 }],
-    augmentPivotBuilds: [{ augmentId: '1048', items: [{ itemId: '4645', name: seed.items['4645'].name, winRate: 0.6, games: 500, style: 'AP' }] }],
+    augmentPivotBuilds: [
+      { augmentId: '1048', items: [
+        { itemId: '4645', name: seed.items['4645'].name, winRate: 0.6, games: 500, style: 'AP', lowSample: false },
+        { itemId: '3089', name: seed.items['3089'].name, winRate: 0.58, games: 400, style: 'AP', lowSample: false }
+      ] },
+      { augmentId: '1097', items: [
+        { itemId: '3089', name: seed.items['3089'].name, winRate: 0.61, games: 45, style: 'AP', lowSample: true }
+      ] }
+    ],
     situationalItems: [], referenceBootIds: ['1001','3020'], archetypes: [{ id: 'spellcrit', title: '法术暴击', badge: '联动', summary: '机制联动',
-      coreAugmentIds: ['1048'], recommendedItems: ['4645'], itemPivotTip: '保留常规核心', meanSingleAugmentDelta: 0.05, flexTagPool: ['法强'], pivotFallbackTip: '抽歪沿用核心' }] }
+      starterAugmentIds: ['1048'], coreAugmentIds: ['1048'], recommendedItems: ['4645', '3089'],
+      itemPivotTip: '保留常规核心', meanSingleAugmentDelta: 0.05, flexTagPool: ['法强'], pivotFallbackTip: '抽歪沿用核心' },
+    { id: 'tank', title: '承伤流', badge: '高容错', summary: '围绕耐久强化', starterAugmentIds: ['1097'], coreAugmentIds: ['1097'],
+      recommendedItems: ['3089', '4645'], itemPivotTip: '耐久参考', meanSingleAugmentDelta: 0.04, flexTagPool: ['耐久'], pivotFallbackTip: '抽歪沿用常规装备' }] }
 }
 function heroGuide() {
   const props = { guide: guideFixture(), augments: seed.augments, items: seed.items, isFavorite: false,
@@ -57,9 +70,13 @@ describe('v1.0.6 HeroGuide interactions', () => {
     expect(view.props.onToggleFavorite).toHaveBeenCalledOnce()
     view.props.isFavorite = true
     expect(findTreeElement(identity(), node => node.type === 'button').props.className).toContain('text-amber-300')
-    expect(treeText(tree)).toContain('特定海克斯变阵首件')
+    expect(treeText(tree)).not.toContain('特定海克斯变阵首件')
     expect(treeText(tree)).toContain(seed.items['4645'].name)
-    const archetypes = HeroArchetypeStrip(childProps<React.ComponentProps<typeof HeroArchetypeStrip>>(tree, HeroArchetypeStrip)) as ReactNode
+    const reference = childProps<React.ComponentProps<typeof HeroBuildReference>>(tree, HeroBuildReference)
+    expect(treeText(mount(HeroBuildReference, reference).render())).toContain('流派参考')
+    const archetypes = HeroArchetypeStrip({ archetypes: reference.guide.archetypes,
+      augments: reference.augments, items: reference.items }) as ReactNode
+    expect(treeText(archetypes)).toContain('法术暴击')
     expect(treeText(archetypes)).toContain('抽歪沿用核心')
     expect(treeText(archetypes)).toContain(seed.augments['1048'].name)
   })
@@ -76,18 +93,48 @@ describe('v1.0.6 HeroGuide interactions', () => {
     expect(treeElements(view.render()).filter(node => node.type === 'img').map(node => node.props.alt)).not.toContain(seed.items['1001'].name)
   })
 
-  it('uses one scrollable reading column for rarity groups and pivot references', () => {
+  it('keeps three parallel rarity columns and gives build references their own compact view', () => {
     const tree = heroGuide().render()
     const recommendations = findTreeElement(tree, node => node.props['aria-label'] === '英雄海克斯推荐')
-    expect(recommendations.props.className).toContain('overflow-y-auto')
-    expect(recommendations.props.className).not.toContain('grid-cols-3')
+    expect(recommendations.props.className).toContain('grid-cols-3')
+    expect(recommendations.props.className).not.toContain('overflow-y-auto')
     for (const title of ['棱彩阶强化', '黄金阶强化', '白银阶强化']) {
       const group = findTreeElement(recommendations, node => node.type === 'section' && node.props['aria-label'] === title)
-      expect(treeElements(group).some(node => node.props.className?.includes('overflow-y-auto'))).toBe(false)
+      expect(treeElements(group).some(node => node.props.className?.includes('overflow-y-auto'))).toBe(true)
     }
-    const pivots = findTreeElement(recommendations, node => node.type === 'section' && node.props['aria-label'] === '特定海克斯变阵首件')
-    expect(treeText(pivots)).toContain('各路线首件（择一）')
-    expect(treeText(pivots)).toContain(seed.items['4645'].name)
+    const reference = childProps<React.ComponentProps<typeof HeroBuildReference>>(tree, HeroBuildReference)
+    expect(reference.guide.archetypes).toHaveLength(2)
+    expect(reference.guide.augmentPivotBuilds).toHaveLength(2)
+  })
+
+  it('switches the compact archetype reference instead of appending long build lists', () => {
+    const props = { archetypes: guideFixture().archetypes, augments: seed.augments, items: seed.items }
+    const view = mount(HeroArchetypeStrip, props)
+    const first = findTreeElement(view.render(), node => node.type === 'button' && treeText(node.props.children).includes('法术暴击'))
+    expect(treeText(first)).toContain('联动')
+    expect(first.props['aria-pressed']).toBe(true)
+    expect(treeText(view.render())).toContain(seed.items['4645'].name)
+    const second = findTreeElement(view.render(), node => node.type === 'button' && treeText(node.props.children).includes('承伤流'))
+    second.props.onClick?.({} as React.MouseEvent<HTMLButtonElement>)
+    expect(treeText(second)).toContain('高容错')
+    expect(treeText(view.render())).toContain('耐久')
+    expect(findTreeElement(view.render(), node => node.type === 'button' && treeText(node.props.children).includes('承伤流'))
+      .props['aria-pressed']).toBe(true)
+  })
+
+  it('switches the specific-augment pivot and marks low-sample first items', () => {
+    const guide = guideFixture()
+    const view = mount(HeroPivotBuilds, { pivots: guide.augmentPivotBuilds, augments: seed.augments, items: seed.items })
+    const initial = view.render()
+    expect(treeText(initial)).toContain('各路线首件（择一）')
+    expect(treeText(initial)).not.toContain('低样本')
+    const second = findTreeElement(initial, node => node.type === 'button' && treeText(node.props.children).includes(seed.augments['1097'].name))
+    second.props.onClick?.({} as React.MouseEvent<HTMLButtonElement>)
+    const selected = view.render()
+    expect(treeText(selected)).toContain('低样本')
+    expect(findTreeElement(selected, node => node.type === 'button' && treeText(node.props.children).includes(seed.augments['1097'].name))
+      .props['aria-pressed']).toBe(true)
+    expect(treeText(findTreeElement(selected, node => node.type === 'table'))).toContain(seed.items['3089'].name)
   })
 
   it('keeps three rarity groups, filters by pinyin, and exposes TRAP warnings', () => {

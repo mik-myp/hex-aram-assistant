@@ -62,7 +62,7 @@ function setupPolling(level: number, pickedAugmentIds: string[], now: number): v
     latestLive: { ...state, inGame: true, currentLevel: level, isDead: false },
     lastOcrScanAt: 0,
     lastRespawnedAt: 0,
-    currentPrefs: { autoOcrOnMilestone: true, ocrEngineMode: 'auto', excludeHudFromCapture: false },
+      currentPrefs: { autoOcrOnMilestone: true, ocrEngineMode: 'auto' },
     hudCaptureMaskRects: []
   })
 }
@@ -215,7 +215,7 @@ describe('Batch 6 augment pick stability', () => {
       hudWindow: null, closedOfferMilestones: new Set([7]), closedOfferAt: new Map([[7, 20_000]]),
       simulatorActive: false, ocrBusy: false,
       latestLive: { ...makeGameState(), ...state, inGame: true, currentLevel: 7, isDead: false }, lastOcrScanAt: 20_000,
-      lastRespawnedAt: 0, currentPrefs: { autoOcrOnMilestone: true, ocrEngineMode: 'auto', excludeHudFromCapture: false },
+      lastRespawnedAt: 0, currentPrefs: { autoOcrOnMilestone: true, ocrEngineMode: 'auto' },
       hudCaptureMaskRects: []
     })
     mocks.capture.mockResolvedValueOnce(observation(firstIds))

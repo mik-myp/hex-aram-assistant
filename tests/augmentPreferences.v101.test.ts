@@ -36,7 +36,7 @@ describe('v1.0.1 augment preference and honest ranking', () => {
         expect(parsed.prefs.enableCnStatsContribution).toBe(false)
       }
     }
-    expect(CURRENT_CONFIG_SCHEMA_VERSION).toBe(7)
+    expect(CURRENT_CONFIG_SCHEMA_VERSION).toBe(8)
   })
   it('does not let route or shared tags hijack ranking', () => {
     const bundle = readSeedBundle()

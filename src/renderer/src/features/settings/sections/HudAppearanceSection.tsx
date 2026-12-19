@@ -209,21 +209,6 @@ export const HudAppearanceSection: React.FC<HudAppearanceSectionProps> = ({
                 onCheckedChange={(checked) => onPatchPref({ autoHideWhenUnfocused: checked })}
               />
             </div>
-
-            <div className="p-3 rounded-lg bg-[#10192b] border border-border flex items-center justify-between gap-3 md:col-span-2">
-              <div>
-                <div className="text-xs font-semibold text-foreground">
-                  录屏/直播隐私隐藏（默认关闭）
-                </div>
-                <p className="text-2xs text-muted-foreground">
-                  开启后阻止捕获 HUD，但可能增加 Windows DWM 合成开销、导致掉帧；OCR 防自读已由纯内存像素掩码保障，无需开启
-                </p>
-              </div>
-              <Switch
-                checked={prefs.excludeHudFromCapture === true}
-                onCheckedChange={(checked) => onPatchPref({ excludeHudFromCapture: checked })}
-              />
-            </div>
           </div>
 
           <Separator />

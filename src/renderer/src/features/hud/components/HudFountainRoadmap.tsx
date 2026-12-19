@@ -87,7 +87,7 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
       )}
       <span className="ml-auto shrink-0"><HudPickedAugmentsStrip gameState={gameState} augments={augments} /></span>
     </div>
-    {(routes.length >= 2 || advice.route.pivotSuggestion) && (
+    {(routes.length > 0 || advice.activeArchetypeId || advice.route.pivotSuggestion) && (
       <div className="flex h-6 items-center gap-1 overflow-hidden text-[9px]" aria-label="快速切换流派">
         <button
           type="button"

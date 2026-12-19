@@ -52,12 +52,13 @@ function render(fetcher: (url: string, options?: RequestInit) => Promise<Respons
 }
 
 describe('standalone site security and contract rendering', () => {
-  it('discloses default anonymous contribution consistently with opt-out, preview and local clearing', () => {
+  it('discloses default anonymous contribution consistently with opt-out and preview', () => {
     expect(html).not.toContain('默认关闭')
     expect(html.match(/默认开启纯匿名(?:海斗)?统计/g)).toHaveLength(2)
     expect(html).toContain('预览脱敏 JSON')
-    expect(html).toContain('一键关闭')
-    expect(html).toContain('清理重置')
+    expect(html).toContain('随时关闭贡献')
+    expect(html).not.toContain('清理重置')
+    expect(html).toContain('关闭贡献不会重置')
     for (const field of ['账号', '昵称', 'QQ', 'Riot ID', 'PUUID', 'Account ID', '原始对局 ID', '精确时间', '聊天记录']) expect(html).toContain(field)
     expect(html).toContain('新安装与旧版配置升级均会一次性开启')
     expect(html).toContain('手动关闭会持续保留')

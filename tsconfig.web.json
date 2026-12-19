@@ -25,6 +25,7 @@
     "tests/helpers/regressionFixtures.ts",
     "tests/helpers/reactHookHarness.ts",
     "tests/helpers/reactTreeUtils.ts",
+    "tests/diagnosticReportsUi.test.tsx",
     "tests/settingsSave.batch3.test.tsx",
     "tests/commandPalette.v106.test.tsx",
     "tests/augmentConfirmation.v106.test.tsx",

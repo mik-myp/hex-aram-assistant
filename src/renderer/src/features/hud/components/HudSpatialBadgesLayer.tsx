@@ -102,6 +102,7 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
             return (
               <div
                 key={`bench-badge-${sug.heroId}-${sug.benchIndex}`}
+                data-hud-bench-badge="1"
                 style={{
                   left: `${slot.centerX}px`,
                   top: `${slot.badgeTopY}px`,

@@ -3,7 +3,7 @@ import { makeGameState } from './helpers/regressionFixtures'
 
 const mocks = vi.hoisted(() => ({
   runtime: {} as typeof import('../src/main/state/runtimeStore').runtime, broadcast: vi.fn(),
-  tracked: vi.fn(), raise: vi.fn(), hitSync: vi.fn(), start: vi.fn(), stop: vi.fn(), clickObserver: vi.fn()
+  tracked: vi.fn(), raise: vi.fn(), hitSync: vi.fn(), start: vi.fn(), stop: vi.fn(), clickObserver: vi.fn(), log: vi.fn()
 }))
 vi.mock('electron', () => ({ screen: {
   screenToDipRect: (_win: unknown, rect: unknown) => rect,
@@ -12,7 +12,7 @@ vi.mock('electron', () => ({ screen: {
 } }))
 vi.mock('../src/main/state/runtimeStore', () => ({ runtime: mocks.runtime, broadcastGameState: mocks.broadcast }))
 vi.mock('../src/main/game/windowTracker', () => ({ getActiveLeagueWindow: mocks.tracked, raiseWindowTopmostNoActivate: mocks.raise }))
-vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: vi.fn() }))
+vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: mocks.log }))
 vi.mock('../src/main/game/augmentClickObserver', () => ({ syncAugmentClickObserver: mocks.clickObserver }))
 vi.mock('../src/main/window/hudInteraction', () => ({
   syncHudInteractiveFromCursor: mocks.hitSync, startHudCursorHitTestLoop: mocks.start, stopHudCursorHitTestLoop: mocks.stop
@@ -102,6 +102,30 @@ describe('WIN-P0-1 HUD topmost maintenance', () => {
 
 
 describe('HUD recreation and bounds retention on Windows', () => {
+  it('records why a selection window remains hidden even when mode support is known', () => {
+    mocks.runtime.latestLive = null
+    mocks.runtime.latestLcu = { inChampSelect: true, modeSupport: { status: 'supported', queueId: 2400,
+      gameId: null, ruleset: 'unverified', reason: '' }, myHeroId: '22', allyHeroIds: ['22'], benchHeroIds: ['14'] }
+    mocks.runtime.gameState = makeGameState({ connectionMode: 'lcu-champ-select' })
+    win.isVisible.mockReturnValue(false)
+    mocks.tracked.mockReturnValue({ physicalBounds: bounds, isForeground: false, kind: 'client' })
+    mocks.log.mockClear()
+    syncHudBoundsToLeagueWindow()
+    const selectionLogs = () => mocks.log.mock.calls.filter(call => call[0] === 'HUD-CHAMP')
+    expect(selectionLogs()).toHaveLength(1)
+    expect(selectionLogs()[0][1]).toContain('visibility mode=supported')
+    expect(selectionLogs()[0][1]).toContain('window=client foreground=false')
+    expect(selectionLogs()[0][1]).toContain('target=1280x720')
+    for (let tick = 0; tick < 10; tick++) {
+      vi.advanceTimersByTime(300)
+      syncHudBoundsToLeagueWindow()
+    }
+    expect(selectionLogs().length).toBeLessThanOrEqual(2)
+    vi.advanceTimersByTime(15_000)
+    syncHudBoundsToLeagueWindow()
+    expect(selectionLogs().length).toBeGreaterThan(1)
+  })
+
   it('shows the champ-select HUD when a stale live snapshot belongs to another game', () => {
     mocks.runtime.latestLive = { inGame: true, modeSupport: { status: 'unsupported', queueId: 420,
       gameId: 'old-game', ruleset: 'unverified', reason: '' }, myHeroId: null, allyHeroIds: [],

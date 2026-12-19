@@ -10,8 +10,30 @@ import { HudChampSelectBriefCard } from '../src/renderer/src/features/hud/compon
 import { shopItemSearchLabel } from '../src/shared/shopSearch'
 import type { AugmentMeta, GameLiveState } from '../src/shared/types'
 import type { BenchSuggestion, ChampSelectBrief, FountainShoppingPlan, HeroMeta, ItemMeta, TacticalAdvice } from '../src/shared/types'
+import { readSeedBundle, makeGameState } from './helpers/regressionFixtures'
 
 describe('HUD spatial badge positioning', () => {
+  it('renders only enabled and mapped champion-select bench tags at measured viewport geometry', () => {
+    const heroes = readSeedBundle().heroes
+    const hero = Object.values(heroes)[0]
+    const benchList = [{ heroId: hero.id, benchIndex: 0, tier: hero.tier, winRate: 0.53, deltaVsCurrent: 0.02,
+      isFavorite: false, isMayhemBonusHero: false, score: 0.53, shortTag: 'T1', reason: '统计参考' }]
+    const props = { isChampSelect: true, enableBenchBadges: true, hasThreePick: false, enableThreePickBadges: true,
+      benchList, heroes, augments: {}, gameState: makeGameState({ connectionMode: 'lcu-champ-select', benchHeroIds: [hero.id] }),
+      advice: null, viewportW: 1280, viewportH: 720, offsetX: 0, offsetY: 0, userHudScale: 1, hudUiScale: 1,
+      badgeAtBottom: false, opacityMode: 'glass' as const, densityMode: 'compact' as const,
+      clientEffective: { x: 0, y: 0, width: 1280, height: 720 },
+      cardBoxes: computeGameAugmentCardBoxesForCount(1280, 720, 3),
+      onRescan: () => {}, enterInteractive: () => {}, leaveInteractive: () => {} }
+    const rendered = renderToStaticMarkup(<HudSpatialBadgesLayer {...props} />)
+    expect((rendered.match(/data-hud-bench-badge="1"/g) ?? [])).toHaveLength(1)
+    expect(rendered).toContain('left:376px;top:62px')
+    expect(renderToStaticMarkup(<HudSpatialBadgesLayer {...props} enableBenchBadges={false} />))
+      .not.toContain('data-hud-bench-badge')
+    expect(renderToStaticMarkup(<HudSpatialBadgesLayer {...props} heroes={{}} />))
+      .not.toContain('data-hud-bench-badge')
+  })
+
   it('renders unrecognized-card rescan buttons with pixel units at the card anchor', () => {
     const cardBoxes = computeGameAugmentCardBoxesForCount(1920, 1080, 3)
     const gameState: GameLiveState = {

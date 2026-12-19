@@ -186,11 +186,18 @@ export function sanitizeDiagnosticReportDiagnostics(value: unknown): DiagnosticR
     if (limited !== clean) truncated = true
     if (limited) recentLogs.push(limited)
   }
-  const result: DiagnosticReportDiagnostics = { environment, runtime, summary, ocrTelemetry, perfTelemetry, recentLogs }
+  const isChampSelectLog = (line: string): boolean => /\[HUD-CHAMP\]|\[LCU\] ChampSelect\b/.test(line)
+  const champSelectLogs = recentLogs.filter(isChampSelectLog)
+  const ordinaryLogs = recentLogs.filter(line => !isChampSelectLog(line))
+  const result: DiagnosticReportDiagnostics = { environment, runtime, summary, ocrTelemetry, perfTelemetry,
+    recentLogs: [...champSelectLogs, ...ordinaryLogs] }
   if (truncated) result.logsTruncated = true
-  while (diagnosticReportUtf8Bytes(JSON.stringify(result)) >= DIAGNOSTIC_REPORT_MAX_JSON_BYTES - 16 * 1024 && recentLogs.length) {
-    recentLogs.shift()
+  while (diagnosticReportUtf8Bytes(JSON.stringify(result)) >= DIAGNOSTIC_REPORT_MAX_JSON_BYTES - 16 * 1024 &&
+      (ordinaryLogs.length > 0 || champSelectLogs.length > 0)) {
+    if (ordinaryLogs.length) ordinaryLogs.shift()
+    else champSelectLogs.shift()
     result.logsTruncated = true
+    result.recentLogs = [...champSelectLogs, ...ordinaryLogs]
   }
   return result
 }

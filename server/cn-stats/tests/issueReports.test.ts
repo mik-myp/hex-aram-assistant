@@ -43,6 +43,18 @@ describe('public diagnostic Issue content', () => {
     }
   })
 
+  it('retains champion-select evidence ahead of newer oversized live logs', () => {
+    const content = buildIssueContent(report({ diagnostics: { recentLogs: [
+      '2026-12-19T10:00:00.000Z [LCU] ChampSelect roster benchEnabled=true benchCount=2',
+      '2026-12-19T10:01:00.000Z [HUD-CHAMP] render mode=supported elements=0 onscreen=0',
+      ...Array.from({ length: 75 }, (_, index) => `2026-12-19T10:02:00.000Z [PERF] ${index} ${'较长的无关局内性能日志'.repeat(130)}`)
+    ] } }))
+    assert(Buffer.byteLength(content.body) <= 20 * 1024)
+    assert(content.body.includes('benchCount=2'))
+    assert(content.body.includes('elements=0'))
+    assert.equal(content.logsTruncated, true)
+  })
+
   it('marks per-line and client-side truncation and safely renders hostile descriptions and logs', () => {
     const input = report({ description: '</code></pre>@maintainer <img src=x>\nsecret=private-value ghp_sensitiveToken',
       diagnostics: { screenshot: 'PRIVATE-IMAGE', rawOcr: 'PRIVATE-OCR', preferences: { name: 'PRIVATE-PREF' },

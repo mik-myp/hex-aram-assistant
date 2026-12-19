@@ -104,7 +104,7 @@ const mocks = vi.hoisted(() => {
     broadcast: vi.fn(), getBundle: vi.fn(),
     getWin32: vi.fn(() => trackedApi), queryExePathByPid: vi.fn((_api: unknown, pid: number) => exePaths.get(pid) ?? ''),
     raiseWindowTopmostNoActivate: vi.fn(() => true),
-    ocrWorkerStop: vi.fn(() => Promise.resolve()), applyCaptureExclusion: vi.fn(() => true),
+    ocrWorkerStop: vi.fn(() => Promise.resolve()),
     startCursorLoop: vi.fn(), stopCursorLoop: vi.fn(), resetInteractiveState: vi.fn(),
     appendMatch: vi.fn(), recordOrder: vi.fn(), toggleOrder: [] as string[],
     modeResolver: vi.fn((_snapshot: unknown, fallback: unknown) => fallback),
@@ -128,7 +128,6 @@ vi.mock('../src/main/state/runtimeStore', () => ({ runtime: mocks.runtime,
   updateService: { checkForUpdates: mocks.checkUpdates } }))
 vi.mock('../src/main/ocr/augmentOcr', () => ({ terminateOcrWorker: mocks.ocrWorkerStop,
   resetAutoOcrVisualCache: vi.fn(), prewarmWindowsNativeOcr: vi.fn() }))
-vi.mock('../src/main/game/hudOcrCapturePolicy', () => ({ applyHudCaptureExclusion: mocks.applyCaptureExclusion }))
 vi.mock('../src/main/window/hudInteraction', () => ({
   resetHudInteractiveState: mocks.resetInteractiveState,
   startHudCursorHitTestLoop: mocks.startCursorLoop,
@@ -221,10 +220,10 @@ function setupRuntime(overrides: Partial<GameLiveState> = {}): void {
     manuallyHiddenHud: false, manualCombatPeekActive: false, manualChampSelectHudReveal: false,
     pendingUpdateRecheck: false, userPinnedHudWhileDisconnected: false, wasLiveInGame: false,
     wasInChampSelect: false, wasDeadInLive: false, liveGameId: null, lastTrackedDipBounds: undefined,
-    lastTrackedPhysicalBounds: undefined, hudLocalCaptureMaskRects: [], hudShoppingDrawerOpen: false, hudCaptureMaskRects: [], hudCaptureExclusionActive: false,
+    lastTrackedPhysicalBounds: undefined, hudLocalCaptureMaskRects: [], hudShoppingDrawerOpen: false, hudCaptureMaskRects: [],
     elevationMismatchActive: false, manualModeSignature: '', manualChampModeSignature: '',
     lastRespawnedAt: 0, currentPrefs: { autoHideWhenUnfocused: false, releaseMainOnMatch: false,
-      excludeHudFromCapture: false }, currentSettings: {},
+    }, currentSettings: {},
     gameState: { connectionMode: 'disconnected', myHeroId: null, allyHeroIds: [], benchHeroIds: [],
       enemyHeroIds: [], enemyPlayers: [], currentLevel: 3, currentGold: 1400, isDead: false,
       isAugmentMilestone: false, currentItemIds: [], pickedAugmentIds: [], candidateAugmentIds: [],
@@ -385,7 +384,7 @@ describe('Batch 6 cross-game champ-select stability', () => {
       enemyHeroIds: [], enemyPlayers: [], currentLevel: 3, currentGold: 1000, isDead: false,
       isAugmentMilestone: false, currentItemIds: [], gameTimeSec: 100 }
     mocks.runtime.currentPrefs = { ...DEFAULT_USER_PREFERENCES, autoHideWhenUnfocused: false,
-      autoHideDuringCombat: true, releaseMainOnMatch: false, excludeHudFromCapture: false }
+      autoHideDuringCombat: true, releaseMainOnMatch: false }
     mocks.runtime.manuallyHiddenHud = true
     mocks.runtime.gameState = { ...mocks.runtime.gameState, connectionMode: 'live-in-game',
       modeSupport: liveMode, isDead: false, candidateAugmentIds: [], cardSlots: [] }
@@ -413,7 +412,7 @@ describe('Batch 6 cross-game champ-select stability', () => {
       enemyHeroIds: [], enemyPlayers: [], currentLevel: 3, currentGold: 1000, isDead: false,
       isAugmentMilestone: false, currentItemIds: [], gameTimeSec: 100 }
     mocks.runtime.currentPrefs = { ...DEFAULT_USER_PREFERENCES, autoHideWhenUnfocused: false,
-      autoHideDuringCombat: true, releaseMainOnMatch: false, excludeHudFromCapture: false }
+      autoHideDuringCombat: true, releaseMainOnMatch: false }
     mocks.runtime.manuallyHiddenHud = true
     mocks.runtime.gameState = { ...mocks.runtime.gameState, connectionMode: 'live-in-game',
       modeSupport: liveMode, isDead: false, candidateAugmentIds: [], cardSlots: [] }
@@ -439,7 +438,7 @@ describe('Batch 6 cross-game champ-select stability', () => {
       enemyHeroIds: [], enemyPlayers: [], currentLevel: 3, currentGold: 1000, isDead: false,
       isAugmentMilestone: false, currentItemIds: [], gameTimeSec: 100 }
     mocks.runtime.currentPrefs = { ...DEFAULT_USER_PREFERENCES, autoHideWhenUnfocused: false,
-      autoHideDuringCombat: true, releaseMainOnMatch: false, excludeHudFromCapture: false }
+      autoHideDuringCombat: true, releaseMainOnMatch: false }
     mocks.runtime.manuallyHiddenHud = true
     mocks.runtime.gameState = { ...mocks.runtime.gameState, connectionMode: 'live-in-game',
       modeSupport: mayhemMode, isDead: false, candidateAugmentIds: [], cardSlots: [] }
@@ -461,7 +460,7 @@ describe('Batch 6 cross-game champ-select stability', () => {
       allyHeroIds: [], enemyHeroIds: [], enemyPlayers: [], currentLevel: 3, currentGold: 1000,
       isDead: false, isAugmentMilestone: false, currentItemIds: [], gameTimeSec: 100 }
     mocks.runtime.currentPrefs = { ...DEFAULT_USER_PREFERENCES, autoHideWhenUnfocused: false,
-      autoHideDuringCombat: true, releaseMainOnMatch: false, excludeHudFromCapture: false }
+      autoHideDuringCombat: true, releaseMainOnMatch: false }
     mocks.runtime.gameState = { ...mocks.runtime.gameState, connectionMode: 'live-in-game',
       modeSupport: mayhemMode, isDead: false, cardSlots: [], candidateAugmentIds: [] }
 
@@ -491,7 +490,7 @@ describe('Batch 6 cross-game champ-select stability', () => {
       currentLevel: 3, currentGold: 1400, isDead: false, isAugmentMilestone: true,
       currentItemIds: [], gameTimeSec: 30 }
     mocks.runtime.currentPrefs = { ...DEFAULT_USER_PREFERENCES, autoHideDuringCombat: true,
-      releaseMainOnMatch: false, excludeHudFromCapture: false }
+      releaseMainOnMatch: false }
     recomputeRealGameState()
     expect(hud.isVisible()).toBe(false)
     expect(mocks.runtime.wasInChampSelect).toBe(false)
@@ -514,7 +513,7 @@ describe('Batch 6 cross-game champ-select stability', () => {
       currentLevel: 15, currentGold: 1400, isDead: false, isAugmentMilestone: true,
       currentItemIds: [], gameTimeSec: 1200 }
     mocks.runtime.currentPrefs = { ...DEFAULT_USER_PREFERENCES, autoHideDuringCombat: true,
-      releaseMainOnMatch: false, excludeHudFromCapture: false }
+      releaseMainOnMatch: false }
     mocks.runtime.wasLiveInGame = true
     mocks.runtime.liveGameId = null
     mocks.runtime.gameState = { ...mocks.runtime.gameState, connectionMode: 'live-in-game',

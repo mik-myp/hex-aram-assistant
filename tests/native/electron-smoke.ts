@@ -149,7 +149,7 @@ async function run(): Promise<void> {
       main.webContents.send('updater:state-updated', originalUpdateState)
     }
   })
-  await check('CN stats privacy UI defaults, opt-out, preview and local-record clearing through real IPC', async () => {
+  await check('CN stats privacy UI defaults, opt-out and preview through real IPC', async () => {
     await evaluate(main, "Array.from(document.querySelectorAll('[role=tab]')).find(el=>el.textContent.includes('助手设置')).click()")
     await waitFor(main, "document.body.innerText.includes('助手设置中心')")
     const selector = "[role=switch][aria-label='匿名贡献我的海斗对局统计']"
@@ -173,7 +173,6 @@ async function run(): Promise<void> {
       return Boolean(el) && el.getAttribute('aria-disabled') !== 'true' && !el.hasAttribute('data-disabled')
     })()`
     const previewButton = "Array.from(document.querySelectorAll('button')).find(btn=>btn.textContent.includes('预览最近一条脱敏 JSON'))"
-    const clearButton = "Array.from(document.querySelectorAll('button')).find(btn=>btn.textContent.includes('关闭贡献并清理本地记录'))"
     await waitFor(main, `document.querySelector(${JSON.stringify(selector)})`)
     assert.equal(await evaluate(main, `document.querySelector(${JSON.stringify(selector)}).getAttribute('aria-checked')`), 'true')
     assert.equal(await evaluate(main, "document.querySelector('[role=switch][aria-label=使用国服海斗众包统计增强]').getAttribute('aria-checked')"), 'true')
@@ -189,13 +188,8 @@ async function run(): Promise<void> {
     await waitFor(main, `${switchIdle} && (() => { const btn = ${previewButton}; return Boolean(btn) && !btn.disabled })()`)
     await evaluate(main, `(${previewButton}).click()`)
     await waitFor(main, "document.querySelector('[aria-label=\"脱敏上传 JSON\"]')")
-    await waitFor(main, `${switchIdle} && (() => { const btn = ${clearButton}; return Boolean(btn) && !btn.disabled })()`)
-    await evaluate(main, `(${clearButton}).click()`)
-    await waitFor(main, `document.querySelector(${JSON.stringify(selector)}).getAttribute('aria-checked') === 'false'`)
-    assert.equal(runtime.currentPrefs.enableCnStatsContribution, false)
-    const status = await evaluate<{ totalContributedMatches: number; lastPreviewMatch: unknown }>(main, 'window.hexbuddy.getCnStatsStatus()')
-    assert.equal(status.totalContributedMatches, 0)
-    assert.equal(status.lastPreviewMatch, null)
+    assert.equal(await evaluate<boolean>(main, "document.body.innerText.includes('关闭贡献并清理本地记录')"), false)
+    assert.equal(await evaluate<boolean>(main, "document.body.innerText.includes('录屏/直播隐私隐藏')"), false)
     main.showInactive()
     await evaluate(main, `document.querySelector(${JSON.stringify(selector)}).scrollIntoView({block:'center'})`)
     await evaluate(main, 'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
@@ -223,7 +217,6 @@ async function run(): Promise<void> {
     hud.setAlwaysOnTop(true, 'screen-saver')
     hud.setIgnoreMouseEvents(true)
     hud.setIgnoreMouseEvents(false)
-    if (process.platform === 'win32') hud.setContentProtection(true)
     await hud.loadFile(resolve('out/renderer/index.html'), { hash: 'mini' })
     // Showing a window can resize it to the desktop work area on hosted macOS.
     // Measure and capture the same displayed layout used by the production HUD.

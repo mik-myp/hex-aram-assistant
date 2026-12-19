@@ -3,6 +3,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import type {
   AugmentMeta,
   BenchSuggestion,
+  ChampSelectHudDiagnostics,
   GameLiveState,
   HeroMeta,
   ItemMeta,
@@ -16,6 +17,7 @@ import { buildHudAdviceRenderKey } from '@shared/hudAdviceProjection'
 import { ipcErrorMessage } from '@/lib/ipcError'
 import { useHudDrawerIdleTimer } from './useHudDrawerIdleTimer'
 import { loadHudRequest } from './hudRequestLifecycle'
+import { useChampSelectHudDiagnostics } from './useChampSelectHudDiagnostics'
 
 export interface CustomScreenshotState {
   url: string
@@ -32,6 +34,7 @@ export function useHudSession() {
   const [{ gameState, drawerPreference }, dispatchHud] = useReducer(hudSessionReducer, INITIAL_HUD_SESSION)
   const [prefs, setPrefs] = useState<UserPreferences | null>(null)
   const [benchList, setBenchList] = useState<BenchSuggestion[]>([])
+  const [benchRequestState, setBenchRequestState] = useState<ChampSelectHudDiagnostics['benchRequestState']>('idle')
   const [advice, setAdvice] = useState<TacticalAdvice | null>(null)
 
   const [ocrBusy, setOcrBusy] = useState(false)
@@ -76,6 +79,7 @@ export function useHudSession() {
   const [simPresetId, setSimPresetId] = useState<string>('native')
 
   useHudHitRegions(updateHostSize)
+  useChampSelectHudDiagnostics(gameState, heroes, benchList, prefs?.enableBenchBadges !== false, benchRequestState, hostSize)
 
   useEffect(() => {
     let mounted = true
@@ -177,6 +181,7 @@ export function useHudSession() {
     ? [
         gameState.myHeroId || '',
         gameState.modeSupport?.status || '',
+        gameState.champSelectRefreshRevision || 0,
         gameState.allyHeroIds.join(','),
         gameState.benchHeroIds.join(','),
         (prefs?.favoriteHeroIds || []).join(','),
@@ -211,17 +216,28 @@ export function useHudSession() {
   }, [tacticalFingerprint, contextKey, heroId, heroes, augments, items, showActionError])
 
   useEffect(() => {
-    if (!gameState) return
+    if (!gameState) {
+      setBenchRequestState('idle')
+      return
+    }
     setBenchList(previous => reconcileBenchSuggestions(previous, gameState.benchHeroIds))
     if (gameState.benchHeroIds.length > 0) {
+      setBenchRequestState('loading')
       return loadHudRequest(
         () => window.hexbuddy.getBenchSuggestions(gameState.myHeroId, gameState.allyHeroIds, gameState.benchHeroIds),
-        setBenchList,
-        (_error, willRetry) => showActionError(willRetry
-          ? '替补席胜率读取失败，正在自动重试' : '替补席胜率暂不可用，请重启助手重试')
+        next => {
+          setBenchList(next)
+          setBenchRequestState('ready')
+        },
+        (_error, willRetry) => {
+          setBenchRequestState(willRetry ? 'retrying' : 'failed')
+          showActionError(willRetry ? '替补席胜率读取失败，正在自动重试' : gameState.connectionMode === 'lcu-champ-select'
+            ? '替补席胜率暂不可用，请点击「刷新选人 HUD」重试' : '替补席胜率暂不可用，请重启助手重试')
+        }
       )
     } else {
       setBenchList([])
+      setBenchRequestState('idle')
     }
   }, [benchFingerprint, heroes, augments, items, showActionError])
 

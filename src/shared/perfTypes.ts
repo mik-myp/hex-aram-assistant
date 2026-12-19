@@ -6,7 +6,6 @@ export interface PerfTelemetrySnapshot {
   hudWindowMode: HudWindowMode
   modeSeconds: Record<HudWindowMode, number>
   hudBounds: { width: number; height: number; coversFullMonitor: boolean }
-  captureExclusionActive: boolean
   autoHideDuringCombat?: boolean
   exclusiveFullscreenSuspected: boolean
   displays: Array<{ width: number; height: number; scalePercent: number; displayFrequency: number }>

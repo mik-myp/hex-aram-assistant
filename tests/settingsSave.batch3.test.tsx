@@ -125,27 +125,22 @@ it('passes the partial-reset message from IPC through App and GeneralSection to 
   expect(mocks.notice).not.toHaveBeenCalledWith('已恢复全部默认设置')
 })
 
-it.each(['false', 'rejection', 'success'])('stops privacy cleanup unless saving the opt-out succeeds (%s)', async outcome => {
-  const patch = vi.fn().mockResolvedValue(outcome === 'success')
-  if (outcome === 'rejection') patch.mockRejectedValueOnce(new Error('disk full'))
+it('retains the contribution switch and has no bulk-disable-and-clean control', async () => {
+  const patch = vi.fn().mockResolvedValue(true)
   const harness = newHarness()
   const render = (): ReactNode => CnStatsPrivacySection({ prefs: DEFAULT_USER_PREFERENCES,
     onPatchPref: patch, onNotify: mocks.notice }) as ReactNode
   const initial = await harness.flush(render)
   expect(mocks.status).toHaveBeenCalledOnce()
-  button(initial, '关闭贡献并清理本地记录').props.onClick?.(clickEvent)
-  const result = await harness.flush(render)
+  expect(text(initial)).not.toContain('关闭贡献并清理本地记录')
+  expect(mocks.clear).not.toHaveBeenCalled()
+  const contribution = nodes(initial).find(node => node.type === Switch &&
+    (node.props as React.ComponentProps<typeof Switch>)['aria-label'] === '匿名贡献我的海斗对局统计')
+  expect(contribution).toBeDefined()
+  ;(contribution as React.ReactElement<React.ComponentProps<typeof Switch>>).props.onCheckedChange?.(false, {} as never)
+  await harness.flush(render)
   expect(patch).toHaveBeenCalledWith({ enableCnStatsContribution: false })
-  if (outcome === 'success') {
-    expect(mocks.clear).toHaveBeenCalledOnce()
-    expect(patch.mock.invocationCallOrder[0]).toBeLessThan(mocks.clear.mock.invocationCallOrder[0])
-    expect(mocks.status).toHaveBeenCalledTimes(2)
-  } else {
-    expect(mocks.clear).not.toHaveBeenCalled()
-    expect(mocks.status).toHaveBeenCalledOnce()
-    expect(mocks.notice).toHaveBeenCalledWith('国服统计设置保存失败，请重试')
-  }
-  expect(button(result, '关闭贡献并清理本地记录').props.disabled).toBe(false)
+  expect(mocks.clear).not.toHaveBeenCalled()
 })
 
 it('does not refresh privacy status after a switch save fails', async () => {
@@ -190,6 +185,7 @@ it('switches among exactly three sections with general/data/privacy and HUD/hotk
   const appearance = byType<React.ComponentProps<typeof HudAppearanceSection>>(hud, HudAppearanceSection)
   const appearanceTree = renderHudAppearance(appearance.props)
   expect(text(appearanceTree)).toContain('对线团战自动隐藏 HUD（高刷满帧模式，推荐开启）')
+  expect(text(appearanceTree)).not.toContain('录屏/直播隐私隐藏')
   const combatSwitch = nodes(appearanceTree).find(node => node.type === Switch &&
     node.props.checked === DEFAULT_USER_PREFERENCES.autoHideDuringCombat)
   expect(combatSwitch).toBeDefined()

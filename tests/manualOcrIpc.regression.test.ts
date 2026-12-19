@@ -4,11 +4,15 @@ import { makeGameState, readSeedBundle, verifiedMayhemMode } from './helpers/reg
 
 const mocks = vi.hoisted(() => ({
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
+  listeners: new Map<string, (...args: unknown[]) => unknown>(),
   runtime: {} as typeof import('../src/main/state/runtimeStore').runtime,
   capture: vi.fn(), image: vi.fn(), reset: vi.fn(), broadcast: vi.fn(), bundle: vi.fn(),
-  heal: vi.fn(), catalogUpdated: vi.fn(), sync: vi.fn(), syncSignal: vi.fn()
+  heal: vi.fn(), catalogUpdated: vi.fn(), sync: vi.fn(), syncSignal: vi.fn(), log: vi.fn()
 }))
-vi.mock('electron', () => ({ ipcMain: { handle: (name: string, handler: (...args: unknown[]) => unknown) => mocks.handlers.set(name, handler) }, screen: {} }))
+vi.mock('electron', () => ({ ipcMain: {
+  handle: (name: string, handler: (...args: unknown[]) => unknown) => mocks.handlers.set(name, handler),
+  on: (name: string, listener: (...args: unknown[]) => unknown) => mocks.listeners.set(name, listener)
+}, screen: {} }))
 vi.mock('../src/main/state/runtimeStore', () => ({ runtime: mocks.runtime, broadcastGameState: mocks.broadcast,
   broadcastCatalogUpdated: mocks.catalogUpdated,
   syncService: { getBundle: mocks.bundle, getSeedBundle: mocks.bundle, checkAndSync: mocks.sync,
@@ -16,7 +20,7 @@ vi.mock('../src/main/state/runtimeStore', () => ({ runtime: mocks.runtime, broad
 vi.mock('../src/main/ocr/augmentOcr', () => ({ captureScreenAndRecognizeAugments: mocks.capture,
   recognizeAugmentsFromDataUrl: mocks.image, resetAutoOcrVisualCache: mocks.reset }))
 vi.mock('../src/main/ocr/iconFingerprintStore', () => ({ healMissingIconFingerprints: mocks.heal }))
-vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: vi.fn() }))
+vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: mocks.log }))
 vi.mock('../src/main/window/windowManager', () => ({ clearHudIdleDestroyTimer: vi.fn(), ensureHudTopmost: vi.fn(),
   isLeagueCurrentlyForeground: () => true, scheduleIdleHudHibernation: vi.fn(), syncHudBoundsToLeagueWindow: vi.fn(), toggleSpatialHud: vi.fn() }))
 
@@ -46,14 +50,12 @@ describe('manual OCR IPC boundaries', () => {
     expect(mocks.heal).toHaveBeenCalledWith(mocks.bundle().augments, signal)
   })
 
-  it('passes no software masks to OCR when Windows capture exclusion is enabled', async () => {
-    const spy = vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
-    try {
-      mocks.runtime.currentPrefs.excludeHudFromCapture = true
-      mocks.runtime.hudCaptureMaskRects = [{ xRatio: 0.2, yRatio: 0.1, widthRatio: 0.2, heightRatio: 0.2 }]
-      await mocks.handlers.get('ocr:capture-screen')!(undefined)
-      expect(mocks.capture.mock.calls[0][3]).toMatchObject({ hudCaptureMaskRects: [] })
-    } finally { spy.mockRestore() }
+  it('retains pixel-based OCR self-read masks after removing capture exclusion', async () => {
+    const state = makeGameState({ connectionMode: 'live-in-game', modeSupport: verifiedMayhemMode(), candidateAugmentIds: ['1048'] })
+    mocks.runtime.gameState = { ...mocks.runtime.gameState, ...state }
+    mocks.runtime.hudCaptureMaskRects = [{ xRatio: 0.2, yRatio: 0.1, widthRatio: 0.2, heightRatio: 0.2 }]
+    await mocks.handlers.get('ocr:capture-screen')!(undefined)
+    expect(mocks.capture.mock.calls[0][3]).toMatchObject({ hudCaptureMaskRects: mocks.runtime.hudCaptureMaskRects })
   })
   it('routes the screen button through the same cache reset and closure path as the hotkey', async () => {
     const returned = await mocks.handlers.get('ocr:capture-screen')!(undefined)
@@ -84,6 +86,74 @@ describe('manual OCR IPC boundaries', () => {
 })
 
 afterEach(() => vi.useRealTimers())
+
+describe('champion-select HUD diagnostic IPC', () => {
+  const payload = { modeStatus: 'supported', modeBlocked: false, benchEnabled: true, benchFieldState: 'array',
+    benchBadgesEnabled: true, benchRequestState: 'ready', benchIdsCount: 2,
+    suggestionsCount: 2, mappedSuggestionsCount: 2, badgeElements: 2, badgesInViewport: 2,
+    firstBadgeRect: { x: 200, y: 80, width: 60, height: 36 }, viewport: { width: 1280, height: 720 },
+    targetWindowKind: 'client', windowMode: 'full-canvas', clientHeight: 720 }
+  function prepare() {
+    const sender = { mainFrame: {} }
+    mocks.runtime.hudWindow = { webContents: sender, isDestroyed: () => false } as unknown as NonNullable<typeof mocks.runtime.hudWindow>
+    mocks.runtime.gameState.connectionMode = 'lcu-champ-select'
+    return { sender, senderFrame: sender.mainFrame }
+  }
+  const report = (event: unknown, value: unknown = payload) =>
+    mocks.listeners.get('game:champ-select-hud-diagnostics')!(event, value)
+
+  it('only accepts the active HUD main frame during real champion selection', () => {
+    const event = prepare()
+    report({ sender: {}, senderFrame: {} })
+    report({ ...event, senderFrame: {} })
+    mocks.runtime.gameState.connectionMode = 'live-in-game'
+    report(event)
+    expect(mocks.log).not.toHaveBeenCalled()
+    mocks.runtime.gameState.connectionMode = 'lcu-champ-select'
+    report(event)
+    expect(mocks.log).toHaveBeenCalledExactlyOnceWith('HUD-CHAMP', expect.stringContaining('elements=2 onscreen=2'))
+  })
+
+  it('validates bounded numeric fields and excludes arbitrary text and identity fields', () => {
+    const event = prepare()
+    for (const invalid of [null, [], { ...payload, badgeElements: -1 }, { ...payload, benchIdsCount: 1.5 },
+      { ...payload, suggestionsCount: 1001 }, { ...payload, modeStatus: 'SECRET' },
+      { ...payload, benchRequestState: 'SECRET' },
+      { ...payload, firstBadgeRect: { x: Infinity, y: 1, width: 1, height: 1 } },
+      { ...payload, viewport: { width: NaN, height: 720 } }, { ...payload, badgesInViewport: 3 }]) {
+      report(event, invalid)
+    }
+    expect(mocks.log).not.toHaveBeenCalled()
+    report(event, { ...payload, summonerName: 'PRIVATE', blockedReason: 'PRIVATE', rawOcr: 'PRIVATE' })
+    expect(mocks.log).toHaveBeenCalledOnce()
+    expect(mocks.log.mock.calls[0][1]).not.toContain('PRIVATE')
+  })
+
+  it('rate limits repeated reports while accepting a delayed changed or periodic sample', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(0)
+    const event = prepare()
+    report(event)
+    report(event)
+    report(event, { ...payload, badgeElements: 0, badgesInViewport: 0, firstBadgeRect: null })
+    expect(mocks.log).toHaveBeenCalledOnce()
+    vi.advanceTimersByTime(1000)
+    report(event, { ...payload, badgeElements: 0, badgesInViewport: 0, firstBadgeRect: null })
+    expect(mocks.log).toHaveBeenCalledTimes(2)
+    vi.advanceTimersByTime(15_000)
+    report(event, { ...payload, badgeElements: 0, badgesInViewport: 0, firstBadgeRect: null })
+    expect(mocks.log).toHaveBeenCalledTimes(3)
+  })
+
+  it('accepts an identical 800ms first sample from a new selection or recreated HUD', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(0)
+    report(prepare())
+    vi.advanceTimersByTime(800)
+    report(prepare())
+    expect(mocks.log).toHaveBeenCalledTimes(2)
+  })
+})
 
 describe('scene-specific simulator admission', () => {
   it.each(['champ-select', 'level-7-pick', 'fountain-buy'])('explains real champ-select HUD access when rejecting %s', scene => {

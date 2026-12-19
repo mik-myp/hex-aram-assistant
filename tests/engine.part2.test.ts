@@ -295,8 +295,7 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
     expect(scope?.hasConflict).toBe(true)
     expect(scope?.verdict).toBe('TRAP')
 
-    // 3. excludeHudFromCapture defaults false and honors explicit false
-    expect(sanitizeUserPreferences({}).excludeHudFromCapture).toBe(false)
-    expect(sanitizeUserPreferences({ excludeHudFromCapture: false }).excludeHudFromCapture).toBe(false)
+    // 3. Retired user preferences are stripped before reaching the runtime.
+    expect(sanitizeUserPreferences({ excludeHudFromCapture: true })).not.toHaveProperty('excludeHudFromCapture')
   })
 })

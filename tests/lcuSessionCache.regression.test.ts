@@ -1,9 +1,10 @@
 import { EventEmitter } from 'node:events'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LcuChampSelectSnapshot } from '../src/main/game/lcuWatcher'
-const mocks = vi.hoisted(() => ({ request: vi.fn(), credentials: vi.fn(), invalidate: vi.fn(), sockets: [] as EventEmitter[] }))
+const mocks = vi.hoisted(() => ({ request: vi.fn(), credentials: vi.fn(), invalidate: vi.fn(), sockets: [] as EventEmitter[], log: vi.fn() }))
 vi.mock('node:https', () => ({ default: { Agent: class { destroy = vi.fn() }, request: mocks.request } }))
 vi.mock('../src/main/game/lcuCredentials', () => ({ detectLcuCredentials: mocks.credentials, invalidateLcuCredentials: mocks.invalidate }))
+vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: mocks.log }))
 vi.mock('ws', () => ({ default: class extends EventEmitter {
   static OPEN = 1
   static CONNECTING = 0
@@ -180,7 +181,8 @@ describe('bounded unknown champ-select retries', () => {
   })
   it('exposes only validated selection IDs and hero fields', () => {
     expect(parseSession({ ...session(), summonerName: 'PRIVATE' } as ReturnType<typeof session>))
-      .toEqual({ inChampSelect: true, gameId: '123', myHeroId: '22', allyHeroIds: ['22'], benchHeroIds: ['99'] })
+      .toEqual({ inChampSelect: true, gameId: '123', myHeroId: '22', allyHeroIds: ['22'], benchHeroIds: ['99'],
+        benchEnabled: undefined, benchPayloadState: 'array' })
     for (const id of [0, -1, 1.2, Number.MAX_SAFE_INTEGER + 1, '0', 'PII', '1'.repeat(21)]) {
       expect(parseSession({ ...session(), gameId: id }).gameId).toBeNull()
     }
@@ -188,6 +190,51 @@ describe('bounded unknown champ-select retries', () => {
   })
 })
 afterEach(() => { watcher.stop(); vi.useRealTimers() })
+
+describe('LCU bench schema diagnostics', () => {
+  it('records unavailable credentials without credentials, paths or per-poll log spam', async () => {
+    mocks.credentials.mockResolvedValue(null)
+    watcher.start(); await vi.advanceTimersByTimeAsync(0)
+    expect(mocks.log).toHaveBeenCalledExactlyOnceWith('LCU', expect.stringContaining('credentials=unavailable'))
+    await vi.advanceTimersByTimeAsync(59_000)
+    expect(mocks.log).toHaveBeenCalledOnce()
+    mocks.credentials.mockResolvedValue(creds)
+    await vi.advanceTimersByTimeAsync(4000)
+    expect(mocks.log).toHaveBeenCalledWith('LCU', 'ChampSelect connection credentials=available')
+    expect(mocks.log.mock.calls.map(call => call[1]).join(' ')).not.toMatch(/private|12345/)
+  })
+
+  it.each([true, false, undefined])('preserves actual bench entries when benchEnabled=%s', benchEnabled => {
+    expect(parseSession({ ...session(), benchEnabled, benchChampions: [{ championId: 99 }, { championId: 14 }] }))
+      .toMatchObject({ inChampSelect: true, benchEnabled, benchPayloadState: 'array', benchHeroIds: ['99', '14'] })
+  })
+
+  it.each([undefined, null, {}, 'invalid'])('distinguishes a missing or invalid bench field (%j) without dropping the roster', benchChampions => {
+    expect(parseSession({ ...session(), benchChampions })).toMatchObject({
+      inChampSelect: true, myHeroId: '22', benchHeroIds: [], benchPayloadState: benchChampions === undefined ? 'missing' : 'invalid'
+    })
+  })
+
+  it('ignores malformed champion entries and never exposes raw session identity', () => {
+    const snapshot = parseSession({ ...session(), benchEnabled: 'true', summonerName: 'PRIVATE',
+      myTeam: [null, { cellId: 1, championId: 22 }, { cellId: 2, championId: 0 }],
+      benchChampions: [null, {}, { championId: '99' }, { championId: -1 }, { championId: 1.5 }, { championId: 99 }] })
+    expect(snapshot).toMatchObject({ myHeroId: '22', benchEnabled: undefined, benchHeroIds: ['99'] })
+    expect(JSON.stringify(snapshot)).not.toContain('PRIVATE')
+  })
+
+  it('emits bench flag changes even with an unchanged roster and logs counts only', async () => {
+    current = { ...session(), benchEnabled: true } as ReturnType<typeof session>
+    watcher.start(); await vi.advanceTimersByTimeAsync(0)
+    const count = updates.length
+    current = { ...session(), benchEnabled: false } as ReturnType<typeof session>
+    send(current); await vi.advanceTimersByTimeAsync(0)
+    expect(updates.length).toBeGreaterThan(count)
+    expect(updates.at(-1)).toMatchObject({ benchEnabled: false, benchHeroIds: ['99'] })
+    expect(mocks.log).toHaveBeenCalledWith('LCU', expect.stringContaining('benchEnabled=false benchField=array benchCount=1'))
+    expect(mocks.log.mock.calls.map(call => call[1]).join(' ')).not.toMatch(/private|championId|summonerName|12345/)
+  })
+})
 
 describe('LCU WS admission cache and ordered updates', () => {
   it.each([{ queueId: 450, customGame: false }, { queueId: 2400, customGame: true }])(

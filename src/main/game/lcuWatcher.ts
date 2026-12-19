@@ -15,6 +15,8 @@ const QUICK_RETRY_DELAYS = [600, 1200, 2000, 3200, 4800] as const
 export interface LcuChampSelectSnapshot {
   inChampSelect: boolean
   gameId?: string | null
+  benchEnabled?: boolean
+  benchPayloadState?: 'array' | 'missing' | 'invalid'
   modeSupport?: GameModeSupport
   myHeroId: string | null
   allyHeroIds: string[]
@@ -45,6 +47,8 @@ export class ReadOnlyLcuWatcher {
   private quickRetryCount = 0
   private quickRetryGameId: string | null = null
   private lastUnknownModeLogAt = 0
+  private lastInvalidSessionLogAt = 0
+  private lastCredentialDiagnosticAt: number | null = null
   private cachedChampSelectMode: { gameId: string | null; modeSupport: GameModeSupport; verifiedAt: number } | null = null
 
   private clearSession(clearLobbyEvidence = false): void {
@@ -158,6 +162,8 @@ export class ReadOnlyLcuWatcher {
       ? [
           snap.inChampSelect ? '1' : '0',
           snap.gameId ?? '',
+          snap.benchEnabled === undefined ? '' : snap.benchEnabled ? 'bench-on' : 'bench-off',
+          snap.benchPayloadState ?? '',
           snap.myHeroId || '',
           snap.allyHeroIds.join(','),
           snap.benchHeroIds.join(','),
@@ -166,6 +172,9 @@ export class ReadOnlyLcuWatcher {
       : 'null'
     if (key === this.lastSnapKey) return
     this.lastSnapKey = key
+    if (snap?.inChampSelect) {
+      logDiag('LCU', `ChampSelect roster phase=${this.currentPhase ?? 'unknown'} myHero=${Boolean(snap.myHeroId)} allyCount=${snap.allyHeroIds.length} benchEnabled=${snap.benchEnabled ?? 'unknown'} benchField=${snap.benchPayloadState ?? 'unknown'} benchCount=${snap.benchHeroIds.length} mode=${snap.modeSupport?.status ?? 'unknown'} queue=${snap.modeSupport?.queueId ?? 'unknown'}`)
+    }
     this.onUpdate(snap)
   }
 
@@ -212,6 +221,11 @@ export class ReadOnlyLcuWatcher {
       const creds = await detectLcuCredentials()
       if (!this.running) return null
       if (!creds) {
+        const now = Date.now()
+        if (this.lastCredentialDiagnosticAt === null || now - this.lastCredentialDiagnosticAt >= 60_000) {
+          this.lastCredentialDiagnosticAt = now
+          logDiag('LCU', 'ChampSelect connection credentials=unavailable; waiting for a readable League client lockfile')
+        }
         this.phaseFailures = 0
         this.clearSession(true)
         this.onPhase?.(null, null)
@@ -221,6 +235,10 @@ export class ReadOnlyLcuWatcher {
           this.emitIfChanged(null)
         }
         return null
+      }
+      if (this.lastCredentialDiagnosticAt !== null) {
+        this.lastCredentialDiagnosticAt = null
+        logDiag('LCU', 'ChampSelect connection credentials=available')
       }
 
       const wsAlive =
@@ -263,6 +281,12 @@ export class ReadOnlyLcuWatcher {
         ? readSession : this.latestSession ?? readSession
       const snap = parseSession(session)
       if (!snap.inChampSelect) {
+        const now = Date.now()
+        if (this.currentPhase === 'ChampSelect' && now - this.lastInvalidSessionLogAt >= 15_000) {
+          this.lastInvalidSessionLogAt = now
+          const teamType = Array.isArray(session?.myTeam) ? 'array' : session?.myTeam === null ? 'null' : typeof session?.myTeam
+          logDiag('LCU', `ChampSelect session unavailable sessionPresent=${session !== null} myTeamType=${teamType}`)
+        }
         this.resetQuickRetries()
         if (this.hadActiveSession && DELAYED_CHAMP_SELECT_PHASES.has(this.currentPhase ?? '')) {
           this.clearSession()

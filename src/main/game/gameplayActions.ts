@@ -1,6 +1,7 @@
 import { getAugmentSelection } from '@shared/augmentSelection'
 import type { GameLiveState } from '@shared/types'
 import { availableBuildStyles, routeId } from '../ai/buildProfiles'
+import { buildRouteOptions } from '../ai/buildRouteOptions'
 import { buildHeroDetailGuide } from '../data/synergyEngine'
 import { broadcastGameState, runtime, syncService } from '../state/runtimeStore'
 import { confirmAugmentChoice, dismissAugmentOffer, observeAugmentOffer, unobservedSelection } from './augmentSelection'
@@ -25,7 +26,8 @@ export function selectBuildArchetype(id: string | null): GameLiveState {
   const guide = heroId ? buildHeroDetailGuide(bundle, heroId) : null
   const validIds = new Set([
     ...(hero ? availableBuildStyles(hero, bundle).map((s) => routeId(hero.id, s)) : []),
-    ...(guide?.archetypes.map((a) => a.id) || [])
+    ...(guide?.archetypes.map((a) => a.id) || []),
+    ...buildRouteOptions(bundle, hero ?? undefined, guide).map(option => option.id)
   ])
   if (id !== null && !validIds.has(id)) throw new Error('该路线不适用于当前英雄')
   runtime.gameState = { ...runtime.gameState, selectedArchetypeId: id }

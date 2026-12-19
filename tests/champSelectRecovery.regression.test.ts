@@ -5,11 +5,12 @@ import { unknownGameMode } from '../src/shared/gameMode'
 
 const mocks = vi.hoisted(() => ({
   runtime: {} as typeof import('../src/main/state/runtimeStore').runtime,
-  refresh: vi.fn(), recompute: vi.fn(), toggle: vi.fn(), sync: vi.fn(), broadcast: vi.fn()
+  refresh: vi.fn(), recompute: vi.fn(), toggle: vi.fn(), sync: vi.fn(), broadcast: vi.fn(), log: vi.fn()
 }))
 vi.mock('../src/main/state/runtimeStore', () => ({ runtime: mocks.runtime, broadcastGameState: mocks.broadcast }))
 vi.mock('../src/main/game/visionLoop', () => ({ recomputeRealGameState: mocks.recompute }))
 vi.mock('../src/main/window/windowManager', () => ({ toggleSpatialHud: mocks.toggle, syncHudBoundsToLeagueWindow: mocks.sync }))
+vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: mocks.log }))
 import { refreshChampSelectHud } from '../src/main/game/champSelectRecovery'
 
 beforeEach(() => {
@@ -30,6 +31,14 @@ describe('manual champion-select HUD recovery', () => {
     expect(mocks.toggle).toHaveBeenCalledWith(true, true)
     expect(mocks.sync).toHaveBeenCalledWith(true, true)
     expect(mocks.broadcast).toHaveBeenCalledWith({ forceHud: true })
+    expect(mocks.log).toHaveBeenCalledExactlyOnceWith('HUD-CHAMP', 'refresh result=success mode=supported bench=0 revision=1')
+  })
+
+  it('invalidates recommendation requests even when the refreshed roster is unchanged', async () => {
+    await refreshChampSelectHud()
+    expect(mocks.runtime.gameState).toHaveProperty('champSelectRefreshRevision', 1)
+    await refreshChampSelectHud()
+    expect(mocks.runtime.gameState).toHaveProperty('champSelectRefreshRevision', 2)
   })
 
   it('recovers from a disconnected state only after the watcher supplies fresh selection evidence', async () => {
@@ -43,7 +52,7 @@ describe('manual champion-select HUD recovery', () => {
       return freshSelection
     })
 
-    await expect(refreshChampSelectHud()).resolves.toBe(mocks.runtime.gameState)
+    await expect(refreshChampSelectHud()).resolves.toMatchObject({ champSelectRefreshRevision: 1 })
     expect(mocks.refresh).toHaveBeenCalledOnce()
     expect(mocks.toggle).toHaveBeenCalledWith(true, true)
   })
@@ -80,6 +89,7 @@ describe('manual champion-select HUD recovery', () => {
   it('refuses unsupported queues instead of revealing their recommendations', async () => {
     mocks.runtime.gameState.modeSupport = { ...unknownGameMode('不支持的队列'), status: 'unsupported', queueId: 450 }
     await expect(refreshChampSelectHud()).rejects.toThrow('不支持的队列')
+    expect(mocks.log).toHaveBeenCalledWith('HUD-CHAMP', 'refresh result=failed stage=mode-check')
     expect(mocks.toggle).not.toHaveBeenCalled()
   })
 
@@ -96,7 +106,8 @@ describe('manual champion-select HUD recovery', () => {
   it('reports failures and releases the request lock for a retry', async () => {
     mocks.refresh.mockRejectedValueOnce(new Error('读取选人状态失败'))
     await expect(refreshChampSelectHud()).rejects.toThrow('读取选人状态失败')
-    await expect(refreshChampSelectHud()).resolves.toBe(mocks.runtime.gameState)
+    expect(mocks.log).toHaveBeenCalledExactlyOnceWith('HUD-CHAMP', 'refresh result=failed stage=lcu-read')
+    await expect(refreshChampSelectHud()).resolves.toMatchObject({ champSelectRefreshRevision: 1 })
     expect(mocks.refresh).toHaveBeenCalledTimes(2)
   })
 
@@ -106,5 +117,6 @@ describe('manual champion-select HUD recovery', () => {
     mocks.runtime.simulatorActive = true
     await expect(refreshChampSelectHud()).rejects.toThrow('选人')
     expect(mocks.refresh).not.toHaveBeenCalled()
+    expect(mocks.log).toHaveBeenCalledWith('HUD-CHAMP', 'refresh result=failed stage=validation')
   })
 })

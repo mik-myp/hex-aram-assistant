@@ -11,7 +11,6 @@ export function buildPerformancePresentation(snapshot: PerfTelemetrySnapshot | u
     ? `平均 ${average} ms${p95 === undefined ? '' : ` / P95 ${p95} ms`}` : '暂无耗时样本'
   const notices: string[] = []
   if (snapshot.exclusiveFullscreenSuspected) notices.push('疑似独占全屏或黑屏，请先检查游戏无边框设置。')
-  if (snapshot.captureExclusionActive) notices.push('已启用 HUD 防捕获；排查掉帧时可关闭后对比同场景数据。')
   if (snapshot.desktopFallbackCount > 0) notices.push(`曾使用桌面回退抓屏 ${snapshot.desktopFallbackCount} 次，可结合黑帧记录排查。`)
   if (snapshot.autoHideDuringCombat === false && snapshot.modeSeconds['compact-bar'] > 60) {
     notices.push('当前未开启「对线团战自动隐藏 HUD」，如遇高刷掉帧可在 HUD 外观设置中开启。')

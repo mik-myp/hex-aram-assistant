@@ -135,7 +135,15 @@ export function buildIssueContent(report: IssueReport, maxBytes = ISSUE_BODY_LIM
     (truncated ? '**日志或描述已截断／省略：优先保留较新日志；这不是完整诊断包。**\n\n' : '') +
     (logs.length ? '<details><summary>展开最近日志</summary>\n\n<pre><code>' + logs.map(htmlText).join('\n') +
       '</code></pre>\n\n</details>\n' : '未附日志，故障摘要仍已保留。\n')
-  while (Buffer.byteLength(render()) > maxBytes && logs.length) { logs.shift(); truncated = true }
+  const isChampSelectLog = (line: string): boolean => /\[HUD-CHAMP\]|\[LCU\] ChampSelect\b/.test(line)
+  const champSelectLogs = logs.filter(isChampSelectLog)
+  const ordinaryLogs = logs.filter(line => !isChampSelectLog(line))
+  while (Buffer.byteLength(render()) > maxBytes && (ordinaryLogs.length > 0 || champSelectLogs.length > 0)) {
+    if (ordinaryLogs.length) ordinaryLogs.shift()
+    else champSelectLogs.shift()
+    logs.splice(0, logs.length, ...champSelectLogs, ...ordinaryLogs)
+    truncated = true
+  }
   if (Buffer.byteLength(render()) <= maxBytes) return { title, body: render(), logsTruncated: truncated }
   const minimal = '<!-- hexbuddy-report:' + report.reportId + ' -->\n## HexBuddy 诊断反馈\n\n- 版本：' + report.version +
     '\n- 类别：' + report.category + '\n- 提交编号：' + report.reportId + '\n\n**日志或描述超过长度预算，已省略；故障信息仍已保留。**\n'

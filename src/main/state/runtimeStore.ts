@@ -33,7 +33,6 @@ import { createMidGameRecoveryState, type MidGameRecoveryState } from '../game/m
 import { getLogDirPath, logDiag } from '../logger/diagLogger'
 import { AppUpdateService } from '../updater/updateService'
 import { updateWindowsStartupTask } from '../system/windowsStartupTask'
-import { applyHudCaptureExclusion } from '../game/hudOcrCapturePolicy'
 import { buildHudStateProjectionKey } from '@shared/hudProjection'
 import { perfTelemetry } from '../logger/perfTelemetry'
 
@@ -84,7 +83,6 @@ export const runtime = {
   hudCaptureMaskRects: [] as HudCaptureMaskRect[],
   hudLocalCaptureMaskRects: [] as HudCaptureMaskRect[],
   hudShoppingDrawerOpen: false,
-  hudCaptureExclusionActive: false,
   elevationMismatchActive: false,
 
   shortcutRecordingPaused: false,
@@ -177,7 +175,7 @@ export async function loadSettingsAndPrefs(): Promise<void> {
     try {
       const saved: unknown = JSON.parse(await readFile(pp, 'utf-8'))
       runtime.currentPrefs = sanitizeUserPreferences(saved)
-      if (hasOlderConfigSchema(saved)) {
+      if (hasOlderConfigSchema(saved) || JSON.stringify(saved) !== JSON.stringify(runtime.currentPrefs)) {
         await writeConfigAtomically(pp, runtime.currentPrefs).catch(() => {
           logDiag('PREFS', `Could not persist migrated preferences; sanitized v${CURRENT_CONFIG_SCHEMA_VERSION} preferences remain active`)
         })
@@ -275,19 +273,6 @@ async function persistPrefs(next: Partial<UserPreferences>): Promise<UserPrefere
   cnStatsCollector.preferencesChanged(previousPrefs)
   if (prefs.enableCnStatsOverlay !== previousPrefs.enableCnStatsOverlay || prefs.cnStatsEndpoint !== previousPrefs.cnStatsEndpoint) {
     await syncService.cnPreferencesChanged()
-  }
-
-  if (
-    process.platform === 'win32' &&
-    next.excludeHudFromCapture !== undefined &&
-    runtime.hudWindow &&
-    !runtime.hudWindow.isDestroyed()
-  ) {
-    runtime.hudCaptureExclusionActive = applyHudCaptureExclusion(
-      runtime.hudWindow,
-      Boolean(runtime.currentPrefs.excludeHudFromCapture)
-    )
-    perfTelemetry.updateEnvironment({ captureExclusionActive: runtime.hudCaptureExclusionActive })
   }
 
   for (const win of [runtime.mainWindow, runtime.hudWindow]) {

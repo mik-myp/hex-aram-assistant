@@ -1,9 +1,10 @@
-import React from 'react'
+import React, { useState } from 'react'
 import type { UserPreferences } from '@shared/types'
 import { ExternalLink, RefreshCw, Send, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Switch } from '@/components/ui/switch'
+import { AlertDialog, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from '@/components/ui/alert-dialog'
 import { useDiagnosticReports } from '../hooks/useDiagnosticReports'
 
 interface DiagnosticReportsSectionProps {
@@ -16,12 +17,13 @@ export const DiagnosticReportsSection: React.FC<DiagnosticReportsSectionProps> =
   prefs, onPatchPref, onNotify
 }) => {
   const reports = useDiagnosticReports({ onPatchPref, onNotify })
+  const [confirmCancel, setConfirmCancel] = useState(false)
 
   return (
     <Card id="diagnostic-reports">
       <CardHeader>
         <CardTitle>公开故障报告与问题反馈</CardTitle>
-        <CardDescription>自动上报默认关闭；手动反馈需先预览，并为每份报告单独同意公开。</CardDescription>
+        <CardDescription>可以先提交手动反馈，不必开启自动报告。两种方式都会发送脱敏诊断，并创建公开可见的 GitHub Issue。</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4 text-xs">
         <div className="flex items-start justify-between gap-4">
@@ -29,8 +31,8 @@ export const DiagnosticReportsSection: React.FC<DiagnosticReportsSectionProps> =
             <label htmlFor="automatic-diagnostics" className="font-semibold text-foreground">自动公开报告严重故障</label>
             <div id="automatic-diagnostics-disclosure" className="mt-2 space-y-1.5 text-muted-foreground leading-relaxed">
               <p>开启即同意将严重故障的脱敏诊断发送到项目服务器，并自动创建公开 GitHub Issue，无需 GitHub 账号。任何人都可查看和复制报告内容，脱敏不能保证消除所有隐私风险。</p>
-              <p>闪退后将在下次启动补报；日志或描述可能截断。不包含截图、原始 OCR 或游戏凭据。</p>
-              <p>关闭会删除待发自动报告，但已公开的内容不可撤回；不会删除你单独授权的手动待发报告。</p>
+              <p>崩溃后会在下次启动补报。日志超长时会优先保留摘要和较新的日志，并标明截断。不附截图、原始 OCR 或游戏凭据。</p>
+              <p>关闭后不再新增自动报告，并会删除等待发送的自动报告；已公开的内容无法撤回，也不影响手动反馈。</p>
             </div>
           </div>
           <Switch id="automatic-diagnostics" aria-label="自动公开报告严重故障"
@@ -56,12 +58,25 @@ export const DiagnosticReportsSection: React.FC<DiagnosticReportsSectionProps> =
             <RefreshCw data-icon="inline-start" />重试待发报告
           </Button>
           <Button size="xs" variant="outline" disabled={reports.operation !== null || !reports.status?.pendingCount}
-            onClick={() => void reports.clear()}>
-            <Trash2 data-icon="inline-start" />清空待发队列
+            onClick={() => setConfirmCancel(true)}>
+            <Trash2 data-icon="inline-start" />取消待发报告
           </Button>
         </div>
-        <p className="text-muted-foreground">清空仅删除本地待发报告（含手动报告），不关闭自动开关，也不能撤回已公开的内容。</p>
-        <p className="text-muted-foreground">本地最多保留 10 份待发报告，有效期 7 天；超额优先删除较早的自动报告，过期自动清除。</p>
+        <p className="text-muted-foreground">取消仅删除本地还没发送的报告（含手动报告）；已公开的 Issue 不能撤回，也不会更改自动报告设置。</p>
+        <p className="text-muted-foreground">当前最多保留 10 份待发报告，7 天后过期；名额不足时优先保留手动报告和较新的报告。报告可能因内容重复而合并。</p>
+        <AlertDialog open={confirmCancel} onOpenChange={setConfirmCancel}>
+          <AlertDialogContent>
+            <AlertDialogTitle>取消尚未发送的报告？</AlertDialogTitle>
+            <AlertDialogDescription>将从这台电脑删除所有待发自动报告和手动报告。已创建并公开的 GitHub Issue 不受影响，也不能撤回。</AlertDialogDescription>
+            <div className="flex justify-end gap-2">
+              <AlertDialogClose render={<Button variant="secondary" />} disabled={reports.operation !== null}>保留报告</AlertDialogClose>
+              <Button variant="destructive" disabled={reports.operation !== null} onClick={() => {
+                setConfirmCancel(false)
+                void reports.clear()
+              }}>取消待发报告</Button>
+            </div>
+          </AlertDialogContent>
+        </AlertDialog>
         {reports.status?.logsTruncated && <p className="text-amber-300">最近报告日志已截断，摘要与较新的相关日志优先保留。</p>}
         {reports.status?.lastError && <p role="status" className="text-amber-300">最近发送提示：{reports.status.lastError}</p>}
         {reports.status?.lastSubmittedAt !== undefined && <p className="text-muted-foreground">
@@ -76,37 +91,37 @@ export const DiagnosticReportsSection: React.FC<DiagnosticReportsSectionProps> =
           <div>
             <label htmlFor="diagnostic-report-description" className="font-semibold text-foreground">补充问题描述（选填）</label>
             <p id="diagnostic-description-privacy" className="mt-1 text-muted-foreground leading-relaxed">
-              本次描述与脱敏诊断经项目服务器公开到 GitHub。不要填写个人信息、账号或游戏凭据；预览不发送，提交后公开不可撤回。
+            发送后，描述与脱敏诊断会经项目服务器发布为公开 GitHub Issue；所有人都能查看，提交后不可撤回。请不要填写个人资料、账号或游戏凭据。生成预览不会发送。
             </p>
           </div>
           <textarea id="diagnostic-report-description" aria-label="问题描述" aria-describedby="diagnostic-description-privacy"
             maxLength={2000} rows={4} value={reports.description}
             onChange={event => reports.changeDescription(event.currentTarget.value)}
-            placeholder="例如：切换分辨率后，HUD 无法恢复。" disabled={reports.busy}
+            placeholder="发生了什么？你当时在做什么？例如：切换分辨率后，HUD 无法恢复。" disabled={reports.busy}
             className="w-full resize-y rounded border border-border bg-background px-3 py-2 text-xs leading-relaxed text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50" />
           <div className="flex items-center justify-between gap-3">
-            <span className="text-muted-foreground">{reports.description.length}/2000 · 修改描述需重新预览和同意</span>
+            <span className="text-muted-foreground">{reports.description.length}/2000 · 可留空；改动后需要重新预览</span>
             <Button size="sm" variant="secondary" disabled={reports.busy} onClick={() => void reports.previewReport()}>
-              {reports.operation === 'preview' ? '正在生成预览…' : '预览脱敏报告'}
+              {reports.operation === 'preview' ? '正在整理报告…' : reports.preview ? '更新预览' : '检查报告内容'}
             </Button>
           </div>
 
           {reports.preview && <div className="flex flex-col gap-2">
-            <p className="text-muted-foreground break-all">冻结快照编号：{reports.preview.snapshot.reportId}</p>
+            <p className="font-medium text-foreground">发送前请检查下方预览，确认没有不想公开的内容。</p>
             <pre aria-label="脱敏报告预览" className="max-h-80 overflow-auto whitespace-pre-wrap break-all rounded border border-border bg-[#090f1a] p-3 text-[11px] leading-relaxed">
               {reports.preview.json}
             </pre>
-            <p className="text-muted-foreground">发送仅使用此预览编号，不会临时换入新日志；有效至 {new Date(reports.preview.snapshot.expiresAt).toLocaleTimeString()}。</p>
+            <p className="text-muted-foreground">不会在发送时临时换入新日志。此预览于 {new Date(reports.preview.snapshot.expiresAt).toLocaleTimeString()} 过期；编辑描述或预览过期后须重新检查并同意。</p>
           </div>}
 
           <label htmlFor="diagnostic-report-consent" className="flex items-start gap-2 leading-relaxed text-foreground">
             <input id="diagnostic-report-consent" type="checkbox" aria-label="我同意将本次描述与脱敏诊断公开到 GitHub"
               className="mt-0.5 accent-accent" checked={reports.consent} disabled={reports.busy || !reports.preview}
               onChange={event => reports.changeConsent(event.currentTarget.checked)} />
-            <span>我同意将本次描述与脱敏诊断公开到 GitHub</span>
+            <span>我已检查预览，并同意将本次描述与脱敏诊断公开发布到 GitHub</span>
           </label>
           <Button size="sm" className="w-fit" disabled={!reports.canSubmit} onClick={() => void reports.submitReport()}>
-            <Send data-icon="inline-start" />{reports.operation === 'submit' ? '正在发送…' : '发送并创建 Issue'}
+            <Send data-icon="inline-start" />{reports.operation === 'submit' ? '正在提交…' : '公开提交反馈'}
           </Button>
           {reports.result && <p role="status" className="text-muted-foreground">
             {reports.result.queued

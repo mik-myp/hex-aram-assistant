@@ -30,6 +30,7 @@ vi.mock('react', async original => ({ ...await original<typeof import('react')>(
 }))
 vi.mock('../src/renderer/src/features/hud/useHudHitRegions', () => ({ useHudHitRegions: vi.fn() }))
 import { useHudSession } from '../src/renderer/src/features/hud/useHudSession'
+import { useChampSelectHudDiagnostics } from '../src/renderer/src/features/hud/useChampSelectHudDiagnostics'
 
 const cleanup: Array<() => void> = []
 const setStateCalls = () => mocks.useState.mock.results.flatMap(result =>
@@ -45,6 +46,7 @@ function mountSession() {
 beforeEach(() => {
   vi.useFakeTimers()
   vi.clearAllMocks()
+  vi.stubGlobal('document', { querySelectorAll: vi.fn().mockReturnValue([]) })
   mocks.hooks = null
   mocks.effects.length = 0
   mocks.state = makeGameState({ connectionMode: 'lcu-champ-select', myHeroId: '22' })
@@ -54,7 +56,7 @@ beforeEach(() => {
     getHudBootstrap: vi.fn().mockResolvedValue({ gameState: mocks.state, heroes: {}, augments: {}, items: {}, prefs: DEFAULT_USER_PREFERENCES }),
     onGameStateUpdated: () => mocks.unsubscribe, onPrefsUpdated: () => mocks.unsubscribe,
     onCatalogUpdated: () => mocks.unsubscribe, getTacticalAdvice: mocks.advice, confirmCurrentMayhemMode: mocks.confirm,
-    setHudDrawerOpen: vi.fn()
+    setHudDrawerOpen: vi.fn(), reportChampSelectHudDiagnostics: vi.fn()
   } })
 })
 afterEach(() => {
@@ -93,7 +95,8 @@ describe('player-facing HUD loading and refresh lifecycle', () => {
       onGameStateUpdated: (callback: typeof onState) => { onState = callback; return mocks.unsubscribe },
       onPrefsUpdated: (callback: typeof onPrefs) => { onPrefs = callback; return mocks.unsubscribe },
       onCatalogUpdated: (callback: typeof onCatalog) => { onCatalog = callback; return mocks.unsubscribe },
-      setHudDrawerOpen: vi.fn(), releaseRendererCache: vi.fn(), showMainWindow: vi.fn(), toggleMiniOverlay: vi.fn()
+      setHudDrawerOpen: vi.fn(), releaseRendererCache: vi.fn(), showMainWindow: vi.fn(), toggleMiniOverlay: vi.fn(),
+      reportChampSelectHudDiagnostics: vi.fn()
     } })
   })
 
@@ -181,6 +184,50 @@ describe('player-facing HUD loading and refresh lifecycle', () => {
     const session = await flush()
     expect(loadBench).toHaveBeenCalledTimes(3)
     expect(session.benchList).toEqual([])
+  })
+
+  it('reloads missing bench badges after a manual refresh with an unchanged roster', async () => {
+    loadBench.mockRejectedValue(new Error('unavailable'))
+    await flush()
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect((await flush()).benchList).toEqual([])
+    expect(loadBench).toHaveBeenCalledTimes(3)
+    loadBench.mockResolvedValue([bench()])
+    const refreshed = { ...bootstrap.gameState, champSelectRefreshRevision: 1, lastUpdatedAt: 101 }
+    onState(refreshed)
+    expect((await flush()).benchList).toEqual([bench()])
+    expect(loadBench).toHaveBeenCalledTimes(4)
+  })
+
+  it('discards an older bench response when a manual refresh starts a new request', async () => {
+    const pending = deferred<BenchSuggestion[]>()
+    loadBench.mockReturnValueOnce(pending.promise)
+    await flush()
+    loadBench.mockResolvedValueOnce([bench(0.58)])
+    const refreshed = { ...bootstrap.gameState, champSelectRefreshRevision: 1, lastUpdatedAt: 101 }
+    onState(refreshed)
+    expect((await flush()).benchList).toEqual([bench(0.58)])
+    pending.resolve([bench(0.51)])
+    expect((await flush()).benchList).toEqual([bench(0.58)])
+  })
+
+  it('reports exhausted bench retries separately from a recovered successful request', async () => {
+    loadBench.mockRejectedValue(new Error('PRIVATE IPC details'))
+    await flush()
+    await vi.advanceTimersByTimeAsync(30_000)
+    await flush()
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(window.hexbuddy.reportChampSelectHudDiagnostics).toHaveBeenLastCalledWith(expect.objectContaining({
+      benchRequestState: 'failed', suggestionsCount: 0, badgeElements: 0
+    }))
+    loadBench.mockResolvedValue([bench()])
+    onState({ ...bootstrap.gameState, champSelectRefreshRevision: 1, lastUpdatedAt: 101 })
+    await flush()
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(window.hexbuddy.reportChampSelectHudDiagnostics).toHaveBeenLastCalledWith(expect.objectContaining({
+      benchRequestState: 'ready', suggestionsCount: 1, mappedSuggestionsCount: 1
+    }))
+    expect(JSON.stringify(vi.mocked(window.hexbuddy.reportChampSelectHudDiagnostics).mock.calls)).not.toContain('PRIVATE')
   })
 
   it('cancels retries and old bench responses after the current bench changes', async () => {
@@ -287,6 +334,59 @@ describe('HUD recommendation and confirmation failures', () => {
   })
 })
 
+
+describe('champion-select HUD render diagnostics', () => {
+  function reporter() {
+    mocks.hooks = new ReactHookHarness()
+    let state: GameLiveState | null = makeGameState({ connectionMode: 'lcu-champ-select', modeSupport: {
+      status: 'supported', queueId: 2400, gameId: null, ruleset: 'unverified', reason: '' }, benchHeroIds: ['14'] })
+    const render = () => mocks.hooks!.render(() => useChampSelectHudDiagnostics(state, {}, [], true, 'idle', { w: 1280, h: 720 }))
+    return { render, update: (next: GameLiveState | null) => { state = next; render() } }
+  }
+
+  it('keeps the first sample scheduled under frequent state pushes and cleans up on phase exit', async () => {
+    const view = reporter()
+    view.render()
+    for (let tick = 0; tick < 8; tick++) {
+      await vi.advanceTimersByTimeAsync(100)
+      view.update(makeGameState({ connectionMode: 'lcu-champ-select', modeSupport: undefined, benchHeroIds: ['14', '99'], lastUpdatedAt: tick }))
+    }
+    expect(window.hexbuddy.reportChampSelectHudDiagnostics).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(14_200)
+    expect(window.hexbuddy.reportChampSelectHudDiagnostics).toHaveBeenCalledTimes(2)
+    expect(window.hexbuddy.reportChampSelectHudDiagnostics).toHaveBeenLastCalledWith(expect.objectContaining({
+      benchIdsCount: 2, modeStatus: 'unknown', modeBlocked: true, badgeElements: 0
+    }))
+    view.update(makeGameState({ connectionMode: 'live-in-game' }))
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(window.hexbuddy.reportChampSelectHudDiagnostics).toHaveBeenCalledTimes(2)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('records only badge geometry and separates offscreen from missing elements', async () => {
+    const rects = [{ x: 200, y: 80, width: 60, height: 36, right: 260, bottom: 116 },
+      { x: 2000, y: 80, width: 60, height: 36, right: 2060, bottom: 116 }]
+    vi.mocked(document.querySelectorAll).mockReturnValue(rects.map(rect => ({ getBoundingClientRect: () => rect })) as unknown as NodeListOf<Element>)
+    const view = reporter()
+    view.render()
+    await vi.advanceTimersByTimeAsync(800)
+    expect(window.hexbuddy.reportChampSelectHudDiagnostics).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      modeStatus: 'supported', modeBlocked: false, benchEnabled: null, benchFieldState: 'unknown',
+      benchIdsCount: 1, badgeElements: 2, badgesInViewport: 1,
+      firstBadgeRect: { x: 200, y: 80, width: 60, height: 36 }, viewport: { width: 1280, height: 720 }
+    }))
+    mocks.hooks!.unmount()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it.each(['disconnected', 'live-in-game', 'simulator'] as const)('does not sample %s or keep timers before selection', async connectionMode => {
+    const view = reporter()
+    view.update(makeGameState({ connectionMode }))
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(window.hexbuddy.reportChampSelectHudDiagnostics).not.toHaveBeenCalled()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})
 
 describe('native HUD calibration defaults and development-only hooks', () => {
   it('starts at the real ultra-wide screen size and native resolution', () => {

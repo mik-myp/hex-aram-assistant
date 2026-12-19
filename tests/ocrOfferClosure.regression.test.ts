@@ -191,7 +191,6 @@ describe('BUG-024/025 closure through the real OCR signature cache', () => {
   it('passes HUD masks and retains a complete offer through a partial frame of its original cards', async () => {
     const masks = [{ xRatio: 0.2, yRatio: 0.1, widthRatio: 0.1, heightRatio: 0.08 }]
     mocks.runtime.hudCaptureMaskRects = masks
-    mocks.runtime.currentPrefs.excludeHudFromCapture = false
     mocks.capture.mockResolvedValue({
       success: true,
       matchedAugmentIds: ['1205', '1030'],

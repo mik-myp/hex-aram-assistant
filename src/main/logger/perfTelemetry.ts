@@ -6,7 +6,7 @@ const COUNTERS = ['gdiCaptureCount', 'gdiBlackFrameCount', 'desktopFallbackCount
   'hudBroadcastSentCount', 'hudBroadcastSuppressedCount', 'topmostRaiseCount', 'hudBoundsResizeCount',
   'livePollCount', 'lcuModePollCount', 'lcuModeSkippedByLatchCount'] as const
 type Counter = typeof COUNTERS[number]
-type Environment = Pick<PerfTelemetrySnapshot, 'hudBounds' | 'captureExclusionActive' |
+type Environment = Pick<PerfTelemetrySnapshot, 'hudBounds' |
   'exclusiveFullscreenSuspected' | 'displays' | 'autoHideDuringCombat'>
 const roundMs = (value: number): number => Number((Number.isFinite(value) ? value : 0).toFixed(1))
 
@@ -48,7 +48,7 @@ export class PerfTelemetry {
   private lag = { eventLoopLagP50Ms: 0, eventLoopLagP95Ms: 0, eventLoopLagMaxMs: 0 }
   private timer: ReturnType<typeof setInterval> | null = null
   private environment: Environment = { hudBounds: { width: 0, height: 0, coversFullMonitor: false },
-    captureExclusionActive: false, exclusiveFullscreenSuspected: false, displays: [] }
+    exclusiveFullscreenSuspected: false, displays: [] }
 
   constructor(private now = Date.now, private write: (snapshot: PerfTelemetrySnapshot) => void = () => {}) {}
 

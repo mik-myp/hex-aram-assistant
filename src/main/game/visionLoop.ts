@@ -293,6 +293,8 @@ export function recomputeRealGameState(): void {
       myHeroId: runtime.latestLcu.myHeroId,
       allyHeroIds: runtime.latestLcu.allyHeroIds,
       benchHeroIds: runtime.latestLcu.benchHeroIds,
+      champSelectBenchEnabled: runtime.latestLcu.benchEnabled,
+      champSelectBenchPayloadState: runtime.latestLcu.benchPayloadState,
       enemyHeroIds: [],
       enemyPlayers: [], allyPlayers: [], lastKillerHeroId: null, liveStats: undefined, resistanceFocus: undefined, buildPathId: undefined,
       currentLevel: 3,

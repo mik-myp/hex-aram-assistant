@@ -214,7 +214,6 @@ export interface UserPreferences {
   badgePosition: 'top' | 'bottom'
   autoHideWhenUnfocused: boolean
   autoHideDuringCombat: boolean
-  excludeHudFromCapture?: boolean
   hudOffsetX: number
   hudOffsetY: number
 }
@@ -261,6 +260,9 @@ export interface WindowBoundsRect {
 
 export interface GameLiveState {
   isMelee?: boolean
+  champSelectRefreshRevision?: number
+  champSelectBenchEnabled?: boolean
+  champSelectBenchPayloadState?: 'array' | 'missing' | 'invalid'
   hudWindowContext?: { mode: 'compact-bar' | 'full-canvas'; clientDipHeight: number }
   connectionMode: 'disconnected' | 'lcu-champ-select' | 'live-in-game' | 'simulator'
   modeSupport?: GameModeSupport
@@ -295,6 +297,25 @@ export interface GameLiveState {
   targetBounds?: WindowBoundsRect
   targetWindowKind?: 'client' | 'game'
   lastUpdatedAt: number
+}
+
+export interface ChampSelectHudDiagnostics {
+  modeStatus: 'supported' | 'unsupported' | 'unknown'
+  modeBlocked: boolean
+  benchEnabled: boolean | null
+  benchFieldState: 'array' | 'missing' | 'invalid' | 'unknown'
+  benchBadgesEnabled: boolean
+  benchRequestState: 'idle' | 'loading' | 'retrying' | 'ready' | 'failed'
+  benchIdsCount: number
+  suggestionsCount: number
+  mappedSuggestionsCount: number
+  badgeElements: number
+  badgesInViewport: number
+  firstBadgeRect: { x: number; y: number; width: number; height: number } | null
+  viewport: { width: number; height: number }
+  targetWindowKind: 'client' | 'game' | null
+  windowMode: 'compact-bar' | 'full-canvas' | null
+  clientHeight: number | null
 }
 
 export interface OcrRecognizeResult {

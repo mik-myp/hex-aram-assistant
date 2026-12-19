@@ -178,7 +178,7 @@ describe('slow OCR completion timestamps', () => {
       simulatorActive: false, ocrBusy: false, lastOcrScanAt: 0, lastRespawnedAt: 0,
       manuallyHiddenHud: false,
       latestLive: { ...mocks.runtime.gameState, inGame: true, currentLevel: 3, isDead: false },
-      currentPrefs: { autoOcrOnMilestone: true, ocrEngineMode: 'auto', excludeHudFromCapture: true },
+      currentPrefs: { autoOcrOnMilestone: true, ocrEngineMode: 'auto' },
       hudCaptureMaskRects: []
     })
   })
@@ -211,7 +211,6 @@ describe('slow OCR completion timestamps', () => {
     mocks.runtime.closedOfferAt = new Map([[7, 1]])
     mocks.runtime.currentPrefs.autoOcrOnMilestone = true
     mocks.runtime.currentPrefs.ocrEngineMode = 'auto'
-    mocks.runtime.currentPrefs.excludeHudFromCapture = true
     mocks.runtime.manuallyHiddenHud = false
     mocks.runtime.simulatorActive = false
     mocks.runtime.ocrBusy = false

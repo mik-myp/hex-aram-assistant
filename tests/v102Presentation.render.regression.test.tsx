@@ -51,7 +51,8 @@ describe('first-run contribution transparency', () => {
       expect(html).not.toContain('默认开启')
     }
     expect(html).toContain('id="cn-stats-privacy"')
-    expect(html).toContain('关闭贡献并清理本地记录')
+    expect(html).not.toContain('关闭贡献并清理本地记录')
+    expect(html).toContain('关闭贡献不会重置该标识')
     expect(html).toContain('预览最近一条脱敏 JSON')
   })
 })

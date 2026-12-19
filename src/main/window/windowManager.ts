@@ -2,7 +2,6 @@ import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { app, BrowserWindow, nativeImage, screen, shell } from 'electron'
 import { terminateOcrWorker } from '../ocr/augmentOcr'
-import { applyHudCaptureExclusion } from '../game/hudOcrCapturePolicy'
 import { perfTelemetry } from '../logger/perfTelemetry'
 import { broadcastGameState, runtime } from '../state/runtimeStore'
 import {
@@ -347,11 +346,6 @@ export function toggleSpatialHud(forceShow?: boolean, userInitiated = false): bo
   runtime.hudWindow = hud
   hud.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   hud.setIgnoreMouseEvents(true)
-  runtime.hudCaptureExclusionActive = applyHudCaptureExclusion(
-    hud,
-    runtime.currentPrefs.excludeHudFromCapture === true
-  )
-  perfTelemetry.updateEnvironment({ captureExclusionActive: runtime.hudCaptureExclusionActive })
 
   const canRevealNow = (): boolean => {
     const latestMode = runtime.gameState.connectionMode === 'live-in-game' && runtime.latestLive?.inGame
@@ -414,12 +408,10 @@ export function toggleSpatialHud(forceShow?: boolean, userInitiated = false): bo
       runtime.hudWindow = null
       runtime.hudWindowReady = false
       runtime.manualCombatPeekActive = false
-      runtime.hudCaptureExclusionActive = false
       runtime.hudShoppingDrawerOpen = false
       runtime.hudLocalCaptureMaskRects = []
       runtime.hudCaptureMaskRects = []
       perfTelemetry.setWindowMode('hidden')
-      perfTelemetry.updateEnvironment({ captureExclusionActive: false })
       resetHudInteractiveState()
       resetHudVisibility()
     }

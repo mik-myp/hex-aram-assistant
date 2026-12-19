@@ -41,13 +41,9 @@ export const CnStatsPrivacySection: React.FC<Props> = ({ prefs, onPatchPref, onN
     <CardHeader>
       <CardTitle>国服众包统计与隐私</CardTitle>
       <CardDescription>本机游戏交互始终纯只读；{prefs.enableCnStatsContribution === false
-        ? '已关闭匿名对局贡献。' : '默认开启纯匿名对局统计（不含个人身份），可随时一键关闭并清理。'}</CardDescription>
+      ? '已关闭匿名对局贡献。' : '默认开启纯匿名对局统计（不含个人身份），可随时关闭。'}</CardDescription>
     </CardHeader>
     <CardContent className="flex flex-col gap-4 text-xs">
-      <Button size="sm" variant="outline" disabled={busy} onClick={() => void perform(async () => {
-        if (!await onPatchPref({ enableCnStatsContribution: false })) return false
-        setStatus(await window.hexbuddy.clearCnStatsContribution())
-      })}>关闭贡献并清理本地记录</Button>
       <label className="flex items-center justify-between gap-3">
         <span>使用国服海斗众包统计增强（推荐开启）<span className="block text-muted-foreground mt-1">只读拉取静态 JSON，不上传任何数据；离线自动使用本地种子。</span></span>
         <Switch aria-label="使用国服海斗众包统计增强" disabled={busy} checked={prefs.enableCnStatsOverlay !== false}
@@ -63,7 +59,7 @@ export const CnStatsPrivacySection: React.FC<Props> = ({ prefs, onPatchPref, onN
         <li>彻底剥离昵称、QQ、Riot ID、PUUID、Account ID 与原始对局 ID。</li>
         <li>仅上传 10 人英雄、海克斯、装备、技能与胜负，以及版本、时长、五分钟时间桶和匿名去重哈希。</li>
       </ul>
-      <p className="text-muted-foreground">匿名随机安装标识仅作配额限制，可关闭并清理重置；不关联账号或硬件。服务器处理请求所需 IP 仅在内存中限流一小时，不写入数据库。</p>
+      <p className="text-muted-foreground">匿名随机安装标识仅作配额限制；关闭贡献不会重置该标识。不关联账号或硬件。服务器只在内存中暂存请求 IP 以限流一小时，不写入数据库。</p>
       <p>已累计贡献 {status?.totalContributedMatches ?? 0} 局 · 当前国服聚合池：{cnStatsPoolText(status)}</p>
       {status?.remoteSummary && <div className="rounded border border-border p-3 flex flex-col gap-2 text-muted-foreground">
         <p>已发布国服快照：Patch {status.remoteSummary.patch} · {formatDataTimestamp(status.remoteSummary.generatedAt)}</p>

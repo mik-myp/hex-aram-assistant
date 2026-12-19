@@ -254,6 +254,64 @@ describe('OCR confirmation and live session regressions', () => {
     expect(mocks.runtime.closedOfferMilestones.size).toBe(0)
   })
 
+  it('switches to a displayed real core variant and keeps it across live updates', () => {
+    const bundle = mocks.getBundle()
+    mocks.runtime.latestLive = { ...liveSnapshot('51'), isDead: true }
+    recomputeRealGameState()
+    const before = computeLocalTacticalAdvice(bundle, mocks.runtime.gameState, '51')
+    const variantId = '51-ad_crit-1'
+    expect(before.availableArchetypes).toContainEqual(expect.objectContaining({
+      id: variantId, isRealPath: true, badge: '实测核心变体'
+    }))
+
+    const selected = selectBuildArchetype(variantId)
+
+    expect(selected.selectedArchetypeId).toBe(variantId)
+    const switched = computeLocalTacticalAdvice(bundle, selected, '51')
+    expect(switched.activeArchetypeId).toBe(variantId)
+    expect(switched.route).toMatchObject({ style: 'AD_CRIT', source: 'manual' })
+    expect(switched.route.itemIds.slice(0, 3)).toEqual(['3032', '3031', '3036'])
+    expect(switched.immediateNextItem?.itemId).toBe('3032')
+    expect(switched.recommendedShoe?.itemId).toBe('3006')
+
+    mocks.runtime.latestLive.currentGold = 1500
+    recomputeRealGameState()
+    expect(mocks.runtime.gameState.selectedArchetypeId).toBe(variantId)
+    expect(computeLocalTacticalAdvice(bundle, mocks.runtime.gameState, '51').activeArchetypeId).toBe(variantId)
+
+    selectBuildArchetype('51-route-ad-crit')
+    expect(computeLocalTacticalAdvice(bundle, mocks.runtime.gameState, '51').activeArchetypeId).toBe('51-route-ad-crit')
+    selectBuildArchetype(null)
+    const automatic = computeLocalTacticalAdvice(bundle, mocks.runtime.gameState, '51')
+    expect(automatic.activeArchetypeId).toBeNull()
+    expect(automatic.route.source).not.toBe('manual')
+  })
+
+  it.each(Object.keys(readSeedBundle().heroes))('accepts displayed measured routes for hero %s through the real selection action', heroId => {
+    const bundle = mocks.getBundle() as ReturnType<typeof readSeedBundle>
+    mocks.runtime.gameState = makeGameState({ connectionMode: 'live-in-game', myHeroId: heroId, isDead: true })
+    const advice = computeLocalTacticalAdvice(bundle, mocks.runtime.gameState, heroId)
+    for (const route of advice.availableArchetypes ?? []) {
+      if (!route.isRealPath) continue
+      expect(() => selectBuildArchetype(route.id), route.id).not.toThrow()
+      expect(mocks.runtime.gameState.selectedArchetypeId).toBe(route.id)
+      const switched = computeLocalTacticalAdvice(bundle, mocks.runtime.gameState, heroId)
+      expect(switched.route.source, route.id).toBe('manual')
+      expect(switched.activeArchetypeId, route.id).toBe(route.id)
+    }
+  }, 30_000)
+
+  it('rejects foreign, derived and unlisted core IDs without changing the selected route', () => {
+    mocks.runtime.gameState = makeGameState({ myHeroId: '51', selectedArchetypeId: '51-route-ad-crit' })
+    const previous = mocks.runtime.gameState
+    for (const routeId of ['22-ad_crit-1', '51-ad_caster-derived', '51-ad_crit-3', '51-not-a-route']) {
+      expect(() => selectBuildArchetype(routeId), routeId).toThrow('该路线不适用于当前英雄')
+      expect(mocks.runtime.gameState).toBe(previous)
+    }
+    mocks.runtime.gameState = makeGameState()
+    expect(() => selectBuildArchetype('51-ad_crit-1')).toThrow('该路线不适用于当前英雄')
+  })
+
   it('never records a hovered or first card when the offer disappears', async () => {
     mocks.runtime.latestLive = liveSnapshot()
     recomputeRealGameState()

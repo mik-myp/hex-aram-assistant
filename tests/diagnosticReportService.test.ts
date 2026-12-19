@@ -40,6 +40,17 @@ function requestBody(fetcher: ReturnType<typeof makeService>['fetcher'], index =
 }
 
 describe('诊断报告脱敏白名单', () => {
+  it('preserves selection evidence when log byte budgets trim an oversized live tail', () => {
+    const diagnostics = sanitizeDiagnosticReportDiagnostics({ recentLogs: [
+      '2026-12-19T10:00:00.000Z [LCU] ChampSelect roster benchEnabled=true benchCount=2',
+      '2026-12-19T10:01:00.000Z [HUD-CHAMP] render mode=supported elements=0 onscreen=0',
+      ...Array.from({ length: 70 }, (_, index) => `2026-12-19T10:02:00.000Z [PERF] ${index} ${'large live diagnostic'.repeat(100)}`)
+    ] })
+    expect(diagnostics.recentLogs[0]).toContain('benchCount=2')
+    expect(diagnostics.recentLogs[1]).toContain('elements=0')
+    expect(diagnostics.recentLogs.length).toBeLessThan(72)
+  })
+
   it('仅保留已知摘要和有限数值，去除截图、OCR 原文与任意账号字段', () => {
     const diagnostics = sanitizeDiagnosticReportDiagnostics({
       environment: { platform: 'win32', arch: 'x64', memoryRssMb: 125, username: 'alice' },

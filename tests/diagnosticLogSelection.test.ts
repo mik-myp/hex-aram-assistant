@@ -1,0 +1,49 @@
+import { describe, expect, it, vi } from 'vitest'
+import { isChampSelectDiagnosticLine, selectDiagnosticLogLines } from '../src/main/logger/diagnosticLogSelection'
+
+vi.mock('electron', () => ({ app: { getVersion: () => '1.1.0-beta.1' }, screen: { getAllDisplays: () => [] } }))
+vi.mock('node:fs', () => ({ existsSync: () => false }))
+import { buildSanitizedDiagnosticBundle, logDiag } from '../src/main/logger/diagLogger'
+
+const line = (index: number, tag: string) => `${new Date(100_000 + index * 1000).toISOString()} ${tag}`
+
+describe('selected champion-select diagnostic retention', () => {
+  it('preserves selected champion-select evidence after in-game logs exceed the normal tail', () => {
+    const selection = [line(0, '[LCU] ChampSelect roster benchCount=2'), line(1, '[HUD-CHAMP] render elements=0')]
+    const recent = Array.from({ length: 100 }, (_, index) => line(index + 2, '[PERF] live'))
+    const selected = selectDiagnosticLogLines(recent, selection, 80)
+    expect(selected).toHaveLength(80)
+    expect(selected.slice(0, 2)).toEqual(selection)
+    expect(selected.at(-1)).toBe(recent.at(-1))
+    expect(isChampSelectDiagnosticLine(selection[0])).toBe(true)
+    expect(isChampSelectDiagnosticLine(selection[1])).toBe(true)
+    expect(isChampSelectDiagnosticLine(recent[0])).toBe(false)
+  })
+
+  it('caps reserved records, removes duplicates and keeps chronological order within the export budget', () => {
+    const selection = Array.from({ length: 60 }, (_, index) => line(index, '[HUD-CHAMP] sample'))
+    const recent = Array.from({ length: 100 }, (_, index) => line(index + 30, '[HUD-CHAMP] sample'))
+    for (const limit of [30, 80]) {
+      const selected = selectDiagnosticLogLines(recent, selection, limit)
+      expect(selected).toHaveLength(limit)
+      expect(new Set(selected).size).toBe(limit)
+      expect(selected.filter(item => selection.includes(item))).toHaveLength(Math.floor(limit * 0.4))
+      expect(selected).toEqual([...selected].sort())
+    }
+  })
+
+  it('exports retained selection evidence through the real logger after 100 unrelated live records', async () => {
+    logDiag('LCU', 'ChampSelect roster benchEnabled=true benchField=array benchCount=2')
+    logDiag('HUD-CHAMP', 'render elements=0 summonerName=PRIVATE accountId=PRIVATE')
+    for (let index = 0; index < 100; index++) logDiag('PERF', `in-game sample=${index}`)
+    const bundle = await buildSanitizedDiagnosticBundle({ isSelfElevated: false, leagueElevatedMismatch: false,
+      connectionMode: 'disconnected', trackedWindowSummary: 'none', ocrEngineSummary: 'idle', datasetSummary: 'local' })
+    const logs = bundle.recentLogs as string[]
+    expect(logs).toHaveLength(80)
+    expect(logs.some(item => item.includes('benchCount=2'))).toBe(true)
+    expect(logs.some(item => item.includes('render elements=0'))).toBe(true)
+    expect(logs.some(item => item.includes('sample=99'))).toBe(true)
+    expect(JSON.stringify(bundle)).not.toContain('PRIVATE')
+    expect(bundle.logsTruncated).toBe(true)
+  })
+})

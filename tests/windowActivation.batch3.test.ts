@@ -8,7 +8,6 @@ const mocks = vi.hoisted(() => ({ tray: vi.fn(), show: vi.fn(), focus: vi.fn(), 
 vi.mock('electron', () => ({ app: { getAppPath: () => process.cwd() }, BrowserWindow: vi.fn(), nativeImage: {}, screen: {}, shell: {} }))
 vi.mock('../src/main/state/runtimeStore', () => ({ runtime: mocks.runtime, broadcastGameState: vi.fn() }))
 vi.mock('../src/main/ocr/augmentOcr', () => ({ terminateOcrWorker: vi.fn() }))
-vi.mock('../src/main/game/hudOcrCapturePolicy', () => ({ applyHudCaptureExclusion: vi.fn() }))
 vi.mock('../src/main/window/hudBoundsSync', () => ({ ensureHudTopmost: vi.fn(), isLeagueCurrentlyForeground: () => false,
   normalizeIntegerBounds: vi.fn(), registerHudRecreation: vi.fn(), syncHudBoundsToLeagueWindow: vi.fn() }))
 vi.mock('../src/main/window/hudInteraction', () => ({ resetHudInteractiveState: vi.fn(), startHudCursorHitTestLoop: vi.fn(), stopHudCursorHitTestLoop: vi.fn() }))

@@ -49,7 +49,7 @@ describe('v1.0.6 AboutDiagnosticsSection update and diagnostics flows', () => {
   it('suggests combat auto-hide when disabled during a long compact-bar session', () => {
     const snapshot: PerfTelemetrySnapshot = { active: false, elapsedSeconds: 120, hudWindowMode: 'compact-bar',
       modeSeconds: { hidden: 0, 'compact-bar': 90, 'full-canvas': 30 }, hudBounds: { width: 800, height: 80, coversFullMonitor: false },
-      captureExclusionActive: false, autoHideDuringCombat: false, exclusiveFullscreenSuspected: false, displays: [],
+      autoHideDuringCombat: false, exclusiveFullscreenSuspected: false, displays: [],
       desktopFallbackCount: 0, gdiCaptureCount: 0, gdiAvgMs: 0, gdiP95Ms: 0, gdiMaxMs: 0,
       gdiBlackFrameCount: 0, desktopFallbackAvgMs: 0, iconPassCount: 0, iconShortCircuitCount: 0,
       winrtOcrCount: 0, winrtAvgMs: 0, winrtP95Ms: 0, tesseractOcrCount: 0,
@@ -64,7 +64,7 @@ describe('v1.0.6 AboutDiagnosticsSection update and diagnostics flows', () => {
     const tree = mount({ updateState: null, meta, diag: diagnostic({ perfTelemetry: {
       active: false, elapsedSeconds: 600, hudWindowMode: 'compact-bar',
       modeSeconds: { 'compact-bar': 500, 'full-canvas': 50, hidden: 50 },
-      hudBounds: { width: 1200, height: 100, coversFullMonitor: false }, captureExclusionActive: false,
+      hudBounds: { width: 1200, height: 100, coversFullMonitor: false },
       exclusiveFullscreenSuspected: false, displays: [{ width: 2560, height: 1440, scalePercent: 150, displayFrequency: 165 }],
       gdiCaptureCount: 600, gdiAvgMs: 2, gdiP95Ms: 4, gdiMaxMs: 7, gdiBlackFrameCount: 0, desktopFallbackCount: 0,
       desktopFallbackAvgMs: 0, iconPassCount: 100, iconShortCircuitCount: 80, winrtOcrCount: 20, winrtAvgMs: 15,

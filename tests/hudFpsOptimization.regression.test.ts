@@ -16,7 +16,6 @@ vi.mock('../src/main/game/lcuWatcher', () => ({ lcuReadOnlyGet: vi.fn() }))
 vi.mock('../src/main/game/windowTracker', () => ({ hasActiveGameWindow: vi.fn(() => false) }))
 vi.mock('../src/main/logger/diagLogger', () => ({ getLogDirPath: vi.fn(), logDiag: vi.fn() }))
 vi.mock('../src/main/system/windowsStartupTask', () => ({ updateWindowsStartupTask: vi.fn() }))
-vi.mock('../src/main/game/hudOcrCapturePolicy', () => ({ applyHudCaptureExclusion: vi.fn() }))
 vi.mock('../src/main/game/augmentPickTracker', () => ({ createPickTracker: vi.fn(() => ({})) }))
 vi.mock('../src/main/data/cnOverlayCoordinator', () => ({ CnOverlayCoordinator: class {} }))
 vi.mock('../src/main/updater/updateRelease', () => ({ fetchLatestRelease: vi.fn(), RELEASES_PAGE_URL: '' }))
@@ -35,6 +34,13 @@ import { broadcastGameState, runtime } from '../src/main/state/runtimeStore'
 afterEach(() => vi.useRealTimers())
 
 describe('HUD performance geometry and projection regressions', () => {
+  it('broadcasts manual champ-select refresh and bench flag changes without a roster change', () => {
+    const state = makeGameState({ connectionMode: 'lcu-champ-select', benchHeroIds: ['14'] })
+    const key = buildHudStateProjectionKey(state, false)
+    expect(buildHudStateProjectionKey({ ...state, champSelectRefreshRevision: 1 }, false)).not.toBe(key)
+    expect(buildHudStateProjectionKey({ ...state, champSelectBenchEnabled: false }, false)).not.toBe(key)
+  })
+
   it('switches compact/full modes and keeps full-client UI scale and OCR masks stable at integer DPI bounds', () => {
     const client = { x: 0, y: 0, width: 1920, height: 1080 }
     const compact = computeHudWindowGeometry(client, makeGameState({ connectionMode: 'live-in-game' }), false, false, 1, true)

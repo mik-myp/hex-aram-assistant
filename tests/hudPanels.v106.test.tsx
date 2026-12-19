@@ -126,6 +126,32 @@ describe('v1.0.6 HUD fountain panels', () => {
     expect(findTreeElement(fail.render(), node => node.props.role === 'alert')).toBeTruthy()
     expect(treeText(fail.render())).toContain('切换路线失败，请重试')
   })
+
+  it('keeps the automatic reset action available for a manually locked single route', () => {
+    const setArchetype = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('window', { hexbuddy: { setArchetype } })
+    const advice = baseAdvice()
+    advice.availableArchetypes = [{ id: 'measured-path', title: '实测路线', badge: '实测',
+      itemPivotTip: '路线参考', isRealPath: true }]
+    advice.activeArchetypeId = 'measured-path'
+
+    const view = mountRoadmap(advice)
+    clickLabel(view.render(), '自动')
+
+    expect(setArchetype).toHaveBeenCalledOnce()
+    expect(setArchetype).toHaveBeenCalledWith(null)
+  })
+
+  it('keeps the automatic reset action available when no measured route is listed', () => {
+    const setArchetype = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('window', { hexbuddy: { setArchetype } })
+    const advice = baseAdvice()
+    advice.activeArchetypeId = 'mechanism-route'
+
+    clickLabel(mountRoadmap(advice).render(), '自动')
+
+    expect(setArchetype).toHaveBeenCalledExactlyOnceWith(null)
+  })
 })
 
 describe('v1.0.6 HUD champion-select brief card', () => {

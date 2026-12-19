@@ -22,6 +22,9 @@ export function buildHudStateProjectionKey(state: GameLiveState, hudDrawerOpen: 
   const detailed = state.isDead || hudDrawerOpen
   return JSON.stringify({
     connectionMode: state.connectionMode, modeSupport: state.modeSupport, simulatorScene: state.simulatorScene,
+    champSelectRefreshRevision: state.champSelectRefreshRevision,
+    champSelectBenchEnabled: state.champSelectBenchEnabled,
+    champSelectBenchPayloadState: state.champSelectBenchPayloadState,
     hero: state.myHeroId, allies: state.allyHeroIds, bench: state.benchHeroIds, enemies: state.enemyHeroIds,
     enemyPlayers: livePlayerProjection(state.enemyPlayers, detailed),
     allyPlayers: detailed || hasHudOffer(state) ? livePlayerProjection(state.allyPlayers ?? []) : '',

@@ -19,6 +19,8 @@ import { isNewChampSelectMatch } from '@shared/matchSession'
 let visibility = initialHudVisibility()
 let lastLoggedVisible: boolean | null = null
 let lastBlockedLogAt = 0
+let lastChampSelectVisibilityLogAt = 0
+let lastChampSelectVisibilityLog = ''
 let lastAppliedTargetBounds: WindowBoundsRect | null = null
 let createHud: (() => void) | null = null
 export function registerHudRecreation(create: () => void): void { createHud = create }
@@ -26,6 +28,8 @@ export function resetHudVisibility(): void {
   visibility = initialHudVisibility()
   lastLoggedVisible = null
   lastBlockedLogAt = 0
+  lastChampSelectVisibilityLogAt = 0
+  lastChampSelectVisibilityLog = ''
   lastAppliedTargetBounds = null
 }
 export function resetHudBoundsSyncState(): void { resetHudVisibility() }
@@ -105,6 +109,21 @@ export function syncHudBoundsToLeagueWindow(forceRaiseTopmost = false, allowManu
   const blockedReason = !inActiveSession || nowVisible || combatAutoHide ? null :
     runtime.manuallyHiddenHud || runtime.userPinnedHudWhileDisconnected ? 'manuallyHidden' :
       !tracked ? 'noTrackedWindow' : modeStatus === 'unknown' ? 'mode-unknown' : null
+  if (inChampSelect) {
+    const targetBounds = tracked?.physicalBounds
+    const diagnostic = `visibility mode=${modeStatus} action=${decision.action} visible=${wasVisible} exists=${Boolean(existingHud)} ready=${hudReady} ` +
+      `window=${tracked?.kind ?? 'none'} foreground=${tracked?.isForeground ?? false} manualHidden=${runtime.manuallyHiddenHud} ` +
+      `pinned=${runtime.userPinnedHudWhileDisconnected} hideUnfocused=${runtime.currentPrefs.autoHideWhenUnfocused} ` +
+      `target=${targetBounds ? `${targetBounds.width}x${targetBounds.height}` : 'none'}`
+    const elapsed = Date.now() - lastChampSelectVisibilityLogAt
+    if (!lastChampSelectVisibilityLog || elapsed >= 15_000 || diagnostic !== lastChampSelectVisibilityLog && elapsed >= 1000) {
+      lastChampSelectVisibilityLogAt = Date.now()
+      lastChampSelectVisibilityLog = diagnostic
+      logDiag('HUD-CHAMP', diagnostic)
+    }
+  } else {
+    lastChampSelectVisibilityLog = ''
+  }
   if (blockedReason && Date.now() - lastBlockedLogAt >= 15_000) {
     lastBlockedLogAt = Date.now()
     logDiag('HUD', `blocked reason=${blockedReason} session=${runtime.latestLcu?.inChampSelect ? 'champ' : 'live'} mode=${modeStatus === 'unsupported' ? 'unknown' : modeStatus}`)

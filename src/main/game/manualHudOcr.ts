@@ -7,7 +7,6 @@ import { logOcrDiagnostic, resetVisionOfferPollingState } from './visionOfferLoo
 import { captureScreenAndRecognizeAugments, resetAutoOcrVisualCache, type ExtendedOcrResult } from '../ocr/augmentOcr'
 import { broadcastGameState, runtime, syncService } from '../state/runtimeStore'
 import { toggleSpatialHud, syncHudBoundsToLeagueWindow } from '../window/windowManager'
-import { hudOcrCaptureMasks } from './hudOcrCapturePolicy'
 
 function showHudForCardsImmediately(): void {
   if (runtime.manuallyHiddenHud) return
@@ -35,9 +34,6 @@ export async function triggerManualHudOcr(): Promise<ExtendedOcrResult> {
     syncHudBoundsToLeagueWindow(true)
     const bundle = syncService.getBundle()
     const token = selectionToken(runtime.gameState)
-    const exclusionActive = runtime.hudWindow && !runtime.hudWindow.isDestroyed()
-      ? runtime.hudCaptureExclusionActive
-      : undefined
     const result = await captureScreenAndRecognizeAugments(
       bundle.augments,
       runtime.lastTrackedDipBounds,
@@ -45,12 +41,7 @@ export async function triggerManualHudOcr(): Promise<ExtendedOcrResult> {
         {
           mode: 'manual',
           trackedPhysicalBounds: runtime.lastTrackedPhysicalBounds,
-          hudCaptureMaskRects: hudOcrCaptureMasks(
-            hasHudOffer(runtime.gameState) ? runtime.hudCaptureMaskRects : [],
-            runtime.currentPrefs.excludeHudFromCapture,
-            process.platform,
-            exclusionActive
-          )
+          hudCaptureMaskRects: hasHudOffer(runtime.gameState) ? runtime.hudCaptureMaskRects : []
         }
     )
     if (result.diagnosticReason || result.matchedAugmentIds.length === 0) {

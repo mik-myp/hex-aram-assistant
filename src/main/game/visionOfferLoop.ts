@@ -1,5 +1,4 @@
 import { syncAugmentClickObserver } from './augmentClickObserver'
-import { hudOcrCaptureMasks } from './hudOcrCapturePolicy'
 import {
   REROLL_STALE_SLOT_WINDOW_MS,
   trackOffer,
@@ -294,9 +293,6 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
     runtime.ocrBusy = true
     runtime.lastOcrScanAt = now
     try {
-      const exclusionActive = runtime.hudWindow && !runtime.hudWindow.isDestroyed()
-        ? runtime.hudCaptureExclusionActive
-        : undefined
       const result = await captureScreenAndRecognizeAugments(
         syncService.getBundle().augments,
         runtime.lastTrackedDipBounds,
@@ -309,12 +305,7 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
             runtime.midGameRecovery.consecutiveOfferMisses === 0 &&
             (runtime.gameState.unrecognizedCardSlots?.length ?? 0) === 0,
           trackedPhysicalBounds: runtime.lastTrackedPhysicalBounds,
-          hudCaptureMaskRects: hudOcrCaptureMasks(
-            runtime.hudCaptureMaskRects,
-            runtime.currentPrefs.excludeHudFromCapture,
-            process.platform,
-            exclusionActive
-          )
+          hudCaptureMaskRects: runtime.hudCaptureMaskRects
         }
       )
       const completedAt = Date.now()
@@ -349,9 +340,6 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
   runtime.ocrBusy = true
   runtime.lastOcrScanAt = now
   try {
-    const exclusionActive = runtime.hudWindow && !runtime.hudWindow.isDestroyed()
-      ? runtime.hudCaptureExclusionActive
-      : undefined
     const result = await captureScreenAndRecognizeAugments(
       syncService.getBundle().augments,
       runtime.lastTrackedDipBounds,
@@ -362,12 +350,7 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
         hotWindowKey: isHotWindow ? (pendingHotKey || `recovery:${milestone}`) : '',
         skipIfUnchanged: pendingOpenOfferKey === '',
         trackedPhysicalBounds: runtime.lastTrackedPhysicalBounds,
-        hudCaptureMaskRects: hudOcrCaptureMasks(
-          hasHudOffer(runtime.gameState) ? runtime.hudCaptureMaskRects : [],
-          runtime.currentPrefs.excludeHudFromCapture,
-          process.platform,
-          exclusionActive
-        )
+        hudCaptureMaskRects: hasHudOffer(runtime.gameState) ? runtime.hudCaptureMaskRects : []
       }
     )
     const completedAt = Date.now()

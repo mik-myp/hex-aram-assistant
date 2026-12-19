@@ -6,6 +6,7 @@ import type {
   AppSettings,
   AppUpdateState,
   AugmentMeta,
+  ChampSelectHudDiagnostics,
   AugmentOfferSlotIndex,
   AugmentReverseDetail,
   BenchSuggestion,
@@ -77,6 +78,7 @@ export interface HexBuddyApi {
   skipLiveAugmentConfirmation: (offerId: string) => Promise<GameLiveState>
   confirmCurrentMayhemMode: () => Promise<GameLiveState>
   refreshChampSelectHud: () => Promise<GameLiveState>
+  reportChampSelectHudDiagnostics: (diagnostics: ChampSelectHudDiagnostics) => void
   setArchetype: (archetypeId: string | null) => Promise<GameLiveState>
   pickSimulatorAugment: (augmentId: string, offerId: string) => Promise<GameLiveState>
   rerollSimSlot: (slotIndex: AugmentOfferSlotIndex) => Promise<GameLiveState>
@@ -181,6 +183,7 @@ const api: HexBuddyApi = {
   skipLiveAugmentConfirmation: offerId => ipcRenderer.invoke('game:skip-live-confirmation', offerId),
   confirmCurrentMayhemMode: () => ipcRenderer.invoke('game:confirm-mayhem-mode'),
   refreshChampSelectHud: () => ipcRenderer.invoke('game:refresh-champ-select'),
+  reportChampSelectHudDiagnostics: diagnostics => ipcRenderer.send('game:champ-select-hud-diagnostics', diagnostics),
   setArchetype: (archetypeId) => ipcRenderer.invoke('game:set-archetype', archetypeId),
   pickSimulatorAugment: (augmentId, offerId) => ipcRenderer.invoke('game:pick-simulator-augment', augmentId, offerId),
   rerollSimSlot: (slotIndex) => ipcRenderer.invoke('game:reroll-sim-slot', slotIndex),

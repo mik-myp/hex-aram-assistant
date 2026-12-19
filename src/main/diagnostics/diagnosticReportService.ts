@@ -326,8 +326,15 @@ export class DiagnosticReportService {
     const payload: DiagnosticReportPayload = { reportId: randomUUID(), installationId: this.store.installationId,
       kind, category, version: this.currentVersion, diagnostics: sanitizeDiagnosticReportDiagnostics(diagnostics),
       ...(description !== undefined ? { description } : {}) }
-    while (diagnosticReportUtf8Bytes(JSON.stringify(payload)) >= DIAGNOSTIC_REPORT_MAX_JSON_BYTES && payload.diagnostics.recentLogs.length) {
-      payload.diagnostics.recentLogs.shift()
+    const isChampSelectLog = (line: string): boolean => /\[HUD-CHAMP\]|\[LCU\] ChampSelect\b/.test(line)
+    const champSelectLogs = payload.diagnostics.recentLogs.filter(isChampSelectLog)
+    const ordinaryLogs = payload.diagnostics.recentLogs.filter(line => !isChampSelectLog(line))
+    payload.diagnostics.recentLogs = [...champSelectLogs, ...ordinaryLogs]
+    while (diagnosticReportUtf8Bytes(JSON.stringify(payload)) >= DIAGNOSTIC_REPORT_MAX_JSON_BYTES &&
+        (ordinaryLogs.length > 0 || champSelectLogs.length > 0)) {
+      if (ordinaryLogs.length) ordinaryLogs.shift()
+      else champSelectLogs.shift()
+      payload.diagnostics.recentLogs = [...champSelectLogs, ...ordinaryLogs]
       payload.diagnostics.logsTruncated = true
     }
     return { payload, createdAt: this.now(), attempts: 0, nextAttemptAt: 0 }

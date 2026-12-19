@@ -8,7 +8,7 @@ import type {
 } from './types'
 import { DEFAULT_CN_STATS_ENDPOINT, parseCnStatsEndpoint } from './cnStatsEndpoint'
 
-export const CURRENT_CONFIG_SCHEMA_VERSION = 7
+export const CURRENT_CONFIG_SCHEMA_VERSION = 8
 
 const VALID_OPACITY = new Set<OverlayOpacityMode>(['solid', 'glass', 'clear'])
 const VALID_DENSITY = new Set<HudDensityMode>(['detailed', 'compact'])
@@ -40,7 +40,6 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   badgePosition: 'top',
   autoHideWhenUnfocused: true,
   autoHideDuringCombat: true,
-  excludeHudFromCapture: false,
   hudOffsetX: 0,
   hudOffsetY: 0
 }
@@ -167,7 +166,6 @@ export function sanitizeUserPreferences(raw: unknown): UserPreferences {
       DEFAULT_USER_PREFERENCES.autoHideWhenUnfocused
     ),
     autoHideDuringCombat: rawSchemaVersion < 6 ? true : asBool(src.autoHideDuringCombat, true),
-    excludeHudFromCapture: rawSchemaVersion < 5 ? false : asBool(src.excludeHudFromCapture, false),
     hudOffsetX,
     hudOffsetY
   }

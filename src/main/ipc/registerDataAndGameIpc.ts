@@ -29,15 +29,30 @@ import { toggleSpatialHud } from '../window/windowManager'
 
 import { confirmCurrentMayhemMode } from '../game/manualModeConfirmation'
 import { refreshChampSelectHud } from '../game/champSelectRecovery'
+import { logDiag } from '../logger/diagLogger'
+import { formatChampSelectHudDiagnostics } from '../game/champSelectHudDiagnostics'
 
 const VALID_SIM_SCENES = new Set(['off', 'champ-select', 'level-7-pick', 'fountain-buy'])
 
 export function registerDataAndGameplayIpc(): void {
+  let lastBenchDiagnosticAt: number | null = null
+  let lastRenderDiagnosticAt: number | null = null
   ipcMain.handle('game:confirm-live-augment', (_, id: string, offerId: string) => confirmLiveAugmentPick(id, offerId))
   ipcMain.handle('game:remove-live-augment', (_, id: string) => removeLiveAugmentPick(id))
   ipcMain.handle('game:skip-live-confirmation', (_, offerId: string) => skipLiveAugmentConfirmation(offerId))
   ipcMain.handle('game:confirm-mayhem-mode', () => confirmCurrentMayhemMode())
   ipcMain.handle('game:refresh-champ-select', () => refreshChampSelectHud())
+  ipcMain.on('game:champ-select-hud-diagnostics', (event, payload: unknown) => {
+    if (!runtime.hudWindow || runtime.hudWindow.isDestroyed() || event.sender !== runtime.hudWindow.webContents ||
+        runtime.gameState.connectionMode !== 'lcu-champ-select' || event.senderFrame !== event.sender.mainFrame ||
+        event.senderFrame?.detached) return
+    const now = Date.now()
+    if (lastRenderDiagnosticAt !== null && now - lastRenderDiagnosticAt < 500) return
+    const diagnostic = formatChampSelectHudDiagnostics(payload)
+    if (!diagnostic) return
+    lastRenderDiagnosticAt = now
+    logDiag('HUD-CHAMP', diagnostic)
+  })
   ipcMain.handle('data:get-bootstrap', () => {
     const bundle = syncService.getBundle()
     return {
@@ -80,15 +95,18 @@ export function registerDataAndGameplayIpc(): void {
       const safeBench = Array.isArray(benchIds)
         ? benchIds.filter((id): id is string => typeof id === 'string')
         : []
-      return modeRestriction(runtime.gameState)
-        ? []
-        : computeBenchSuggestions(
-            syncService.getBundle(),
-            safeMyHeroId,
-            safeAllies,
-            safeBench,
-            runtime.currentPrefs
-          )
+      const restriction = modeRestriction(runtime.gameState)
+      const bundle = syncService.getBundle()
+      const suggestions = restriction ? [] : computeBenchSuggestions(
+        bundle, safeMyHeroId, safeAllies, safeBench, runtime.currentPrefs
+      )
+      const now = Date.now()
+      if (runtime.gameState.connectionMode === 'lcu-champ-select' &&
+          (lastBenchDiagnosticAt === null || now - lastBenchDiagnosticAt >= 5000)) {
+        lastBenchDiagnosticAt = now
+        logDiag('HUD-CHAMP', `bench request mode=${runtime.gameState.modeSupport?.status ?? 'unknown'} gate=${restriction ? 'mode' : 'open'} enabled=${runtime.currentPrefs.enableBenchBadges !== false} inputBench=${safeBench.length} knownBench=${safeBench.filter(id => bundle.heroes[id]).length} allies=${safeAllies.length} suggestions=${suggestions.length}`)
+      }
+      return suggestions
     }
   )
 

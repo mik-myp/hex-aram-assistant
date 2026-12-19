@@ -5,6 +5,7 @@ import type { DiagnosticReportActionResult, DiagnosticReportPreview, DiagnosticR
 import type { UserPreferences } from '../src/shared/types'
 import { ReactHookHarness } from './helpers/reactHookHarness'
 import { findTreeElement, treeText } from './helpers/reactTreeUtils'
+import { Button } from '../src/renderer/src/components/ui/button'
 
 const mocks = vi.hoisted(() => ({ hooks: null as unknown as ReactHookHarness }))
 vi.mock('react', async original => ({
@@ -63,6 +64,9 @@ function mount(prefs: UserPreferences = { ...DEFAULT_USER_PREFERENCES }) {
 function button(tree: ReactNode, label: string) {
   return findTreeElement(tree, node => typeof node.props.onClick === 'function' && treeText(node.props.children) === label)
 }
+function reportAction(tree: ReactNode, label: string) {
+  return findTreeElement(tree, node => node.type === Button && treeText(node.props.children).includes(label))
+}
 
 beforeEach(() => { vi.clearAllMocks(); vi.useFakeTimers() })
 afterEach(() => {
@@ -82,7 +86,7 @@ describe('diagnostic report settings UI', () => {
       '截图', '原始 OCR', '游戏凭据', '待发自动报告', '不可撤回', '选人或对局']) {
       expect(treeText(tree)).toContain(disclosure)
     }
-    expect(button(tree, '发送并创建 Issue').props.disabled).toBe(true)
+    expect(reportAction(tree, '公开提交反馈').props.disabled).toBe(true)
     const toggle = automatic.props.onCheckedChange as (checked: boolean) => void
     toggle(true)
     await view.flush()
@@ -92,5 +96,32 @@ describe('diagnostic report settings UI', () => {
     expect(view.api.flushDiagnosticReports).not.toHaveBeenCalled()
     expect(view.api.clearDiagnosticReports).not.toHaveBeenCalled()
     expect(view.api.openExternal).not.toHaveBeenCalled()
+  })
+
+  it('explains public visibility and requires preview and explicit consent before publishing', async () => {
+    const view = mount()
+    let tree: ReactNode = await view.flush()
+    for (const text of ['不必开启自动报告', '公开可见', '所有人都能查看', '不能撤回', '不会发送', '仅删除本地还没发送']) {
+      expect(treeText(tree)).toContain(text)
+    }
+    const description = findTreeElement(tree, node => node.type === 'textarea') as unknown as
+      React.ReactElement<React.ComponentProps<'textarea'>>
+    description.props.onChange?.({
+      currentTarget: { value: '窗口无法显示' }
+    } as unknown as React.ChangeEvent<HTMLTextAreaElement>)
+    tree = view.render()
+    await button(tree, '检查报告内容').props.onClick?.({} as React.MouseEvent<HTMLButtonElement>)
+    tree = await view.flush()
+    expect(view.api.previewDiagnosticReport).toHaveBeenCalledWith('窗口无法显示')
+    expect(treeText(tree)).toContain('检查下方预览')
+    const send = () => reportAction(view.render(), '公开提交反馈')
+    expect(send().props.disabled).toBe(true)
+    const consent = findTreeElement(tree, node => node.type === 'input' && node.props['aria-label'] === '我同意将本次描述与脱敏诊断公开到 GitHub')
+    consent.props.onChange?.({ currentTarget: { checked: true } } as unknown as React.ChangeEvent<HTMLInputElement>)
+    expect(send().props.disabled).toBe(false)
+    await send().props.onClick?.({} as React.MouseEvent<HTMLButtonElement>)
+    await view.flush()
+    expect(view.api.submitDiagnosticReport).toHaveBeenCalledWith({ reportId: reportPreview.reportId, consent: true })
+    expect(treeText(view.render())).toContain('尚未确认创建 GitHub Issue')
   })
 })
