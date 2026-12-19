@@ -71,6 +71,7 @@ export interface RawChampSelectSession {
   myTeam?: Array<{ cellId: number; championId: number }>
   benchEnabled?: boolean
   benchChampions?: Array<{ championId: number }>
+  benchChampionIds?: number[]
 }
 
 export function parseSession(value: unknown): LcuChampSelectSnapshot {
@@ -90,17 +91,20 @@ export function parseSession(value: unknown): LcuChampSelectSnapshot {
     allyHeroIds.push(idStr)
   }
 
-  const benchChampions = Array.isArray(session.benchChampions) ? session.benchChampions : []
-  const benchHeroIds = benchChampions
-    .filter(member => member && typeof member === 'object' && Number.isSafeInteger(member.championId) && member.championId > 0)
-    .map(member => String(member.championId))
+  const benchIds = Array.isArray(session.benchChampions)
+    ? session.benchChampions.map(member => member && typeof member === 'object' ? member.championId : undefined)
+    : session.benchChampionIds
+  const benchHeroIds = Array.isArray(benchIds)
+    ? benchIds.filter(championId => Number.isSafeInteger(championId) && championId > 0).map(String)
+    : []
 
   return {
     inChampSelect: true,
     gameId: (typeof session.gameId === 'number' && Number.isSafeInteger(session.gameId) && session.gameId > 0 ||
       typeof session.gameId === 'string' && /^[1-9]\d{0,19}$/.test(session.gameId)) ? String(session.gameId) : null,
     benchEnabled: typeof session.benchEnabled === 'boolean' ? session.benchEnabled : undefined,
-    benchPayloadState: Array.isArray(session.benchChampions) ? 'array' : session.benchChampions === undefined ? 'missing' : 'invalid',
+    benchPayloadState: Array.isArray(benchIds) ? 'array'
+      : session.benchChampions === undefined && session.benchChampionIds === undefined ? 'missing' : 'invalid',
     myHeroId,
     allyHeroIds,
     benchHeroIds

@@ -209,6 +209,38 @@ describe('LCU bench schema diagnostics', () => {
       .toMatchObject({ inChampSelect: true, benchEnabled, benchPayloadState: 'array', benchHeroIds: ['99', '14'] })
   })
 
+  it.each([undefined, null, {}])('reads numeric benchChampionIds when benchChampions=%j is unavailable', benchChampions => {
+    expect(parseSession({ ...session(), benchChampions, benchChampionIds: [99, 14], benchEnabled: false }))
+      .toMatchObject({ inChampSelect: true, benchEnabled: false, benchPayloadState: 'array', benchHeroIds: ['99', '14'] })
+  })
+
+  it('preserves authoritative benchChampions slot order, including an empty bench', () => {
+    expect(parseSession({ ...session(), benchChampionIds: [14, 99] }).benchHeroIds).toEqual(['99'])
+    expect(parseSession({ ...session(), benchChampions: [], benchChampionIds: [14, 99] }).benchHeroIds).toEqual([])
+  })
+
+  it('filters malformed numeric bench IDs without accepting string IDs or exposing identity', () => {
+    const snapshot = parseSession({ ...session(), benchChampions: undefined, summonerName: 'PRIVATE',
+      benchChampionIds: [null, {}, '99', 0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, 99, 14] })
+    expect(snapshot).toMatchObject({ benchHeroIds: ['99', '14'], benchPayloadState: 'array' })
+    expect(JSON.stringify(snapshot)).not.toContain('PRIVATE')
+  })
+
+  it.each([null, {}, 'invalid'])('diagnoses invalid numeric bench payloads (%j)', benchChampionIds => {
+    expect(parseSession({ ...session(), benchChampions: undefined, benchChampionIds }))
+      .toMatchObject({ inChampSelect: true, benchHeroIds: [], benchPayloadState: 'invalid' })
+  })
+
+  it('propagates numeric bench updates through both GET and WebSocket reads', async () => {
+    current = { ...session(), benchChampions: undefined, benchChampionIds: [99, 14] } as unknown as ReturnType<typeof session>
+    watcher.start(); await vi.advanceTimersByTimeAsync(0)
+    expect(updates.at(-1)).toMatchObject({ benchHeroIds: ['99', '14'], benchPayloadState: 'array',
+      modeSupport: { status: 'supported' } })
+    send({ ...session(), benchChampions: undefined, benchChampionIds: [12, 99] })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(updates.at(-1)?.benchHeroIds).toEqual(['12', '99'])
+  })
+
   it.each([undefined, null, {}, 'invalid'])('distinguishes a missing or invalid bench field (%j) without dropping the roster', benchChampions => {
     expect(parseSession({ ...session(), benchChampions })).toMatchObject({
       inChampSelect: true, myHeroId: '22', benchHeroIds: [], benchPayloadState: benchChampions === undefined ? 'missing' : 'invalid'

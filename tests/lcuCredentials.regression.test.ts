@@ -1,20 +1,22 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { win32 } from 'node:path'
 
-const mocks = vi.hoisted(() => ({ info: vi.fn(), exists: vi.fn(), read: vi.fn(), stat: vi.fn(), exec: vi.fn() }))
+const mocks = vi.hoisted(() => ({ info: vi.fn(), exists: vi.fn(), read: vi.fn(), stat: vi.fn(), exec: vi.fn(), log: vi.fn() }))
 vi.mock('../src/main/game/windowTracker', () => ({ findLeagueClientUxProcessInfo: mocks.info }))
 vi.mock('node:fs', () => ({ existsSync: mocks.exists }))
 vi.mock('node:fs/promises', () => ({ readFile: mocks.read, stat: mocks.stat }))
 vi.mock('node:child_process', () => ({ execFile: mocks.exec }))
-import { detectLcuCredentials, getLockfileCandidates, invalidateLcuCredentials } from '../src/main/game/lcuCredentials'
+vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: mocks.log }))
+let { detectLcuCredentials, getLockfileCandidates, invalidateLcuCredentials } = await import('../src/main/game/lcuCredentials')
 
 beforeEach(async () => {
+  vi.resetAllMocks()
   vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
-  vi.clearAllMocks()
-  mocks.info.mockReturnValue(null)
-  mocks.stat.mockResolvedValue({ mtimeMs: 100 })
-  await detectLcuCredentials()
-  vi.clearAllMocks()
+  vi.resetModules()
+  const reloaded = await import('../src/main/game/lcuCredentials')
+  detectLcuCredentials = reloaded.detectLcuCredentials
+  getLockfileCandidates = reloaded.getLockfileCandidates
+  invalidateLcuCredentials = reloaded.invalidateLcuCredentials
   mocks.info.mockReturnValue(null)
   mocks.stat.mockResolvedValue({ mtimeMs: 100 })
 })
@@ -26,7 +28,6 @@ const candidates = ['C', 'D', 'E', 'F', 'G', 'H'].flatMap(drive => folders.map(f
   win32.join(`${drive}:\\`, folder, '英雄联盟', 'LeagueClient', 'lockfile')))
 
 it.each(candidates)('reads the Windows fallback %s without spawning a process', async path => {
-  await detectLcuCredentials() // Clear the PID cache between fixtures.
   mocks.info.mockReturnValue({ pid: 123, exePath: '' })
   mocks.exists.mockImplementation(candidate => candidate === path)
   mocks.read.mockResolvedValue('LeagueClient:123:2999:test-fixture-token:https')
@@ -43,12 +44,60 @@ it('enumerates C..H and keeps executable ancestors and LOCALAPPDATA before dedup
   expect(actual[0]).toBe(win32.join(install, 'lockfile'))
   expect(actual).toContain(win32.join(win32.dirname(install), 'lockfile'))
   expect(actual).toContain(win32.join(local, 'Riot Games', 'League of Legends', 'lockfile'))
-  expect(actual).toContain(win32.join(local, 'Riot Games', 'Riot Client', 'lockfile'))
+  expect(actual).not.toContain(win32.join(local, 'Riot Games', 'Riot Client', 'lockfile'))
+  expect(actual).toContain(win32.join('C:\\Program Files', 'Riot Games', 'League of Legends', 'lockfile'))
   expect(actual).toEqual(expect.arrayContaining(candidates))
   expect(actual.every(path => win32.isAbsolute(path) && win32.normalize(path) === path)).toBe(true)
   expect(new Set(actual).size).toBe(actual.length)
   vi.stubEnv('LOCALAPPDATA', '')
-  expect(getLockfileCandidates('')).toEqual(candidates)
+  expect(getLockfileCandidates('')).toEqual(expect.arrayContaining(candidates))
+})
+
+it('uses Windows environment roots without relying on the fixed drive list', () => {
+  vi.stubEnv('ProgramFiles', win32.join('I:\\Apps', 'Program Files'))
+  vi.stubEnv('ProgramFiles(x86)', win32.join('J:\\Apps', 'Program Files (x86)'))
+  vi.stubEnv('ProgramW6432', win32.join('K:\\Apps', 'Program Files'))
+  vi.stubEnv('SystemDrive', 'Z:')
+  const actual = getLockfileCandidates('')
+  for (const root of [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.ProgramW6432, 'Z:\\']) {
+    expect(actual).toContain(win32.join(root!, 'Riot Games', 'League of Legends', 'lockfile'))
+  }
+  expect(actual.every(path => win32.isAbsolute(path) && win32.normalize(path) === path)).toBe(true)
+})
+
+it('reads a lockfile when the League client window cannot be enumerated', async () => {
+  const lockfile = win32.join('C:\\Program Files', 'Riot Games', 'League of Legends', 'lockfile')
+  mocks.info.mockReturnValue(null)
+  mocks.exists.mockImplementation(path => path === lockfile)
+  mocks.read.mockResolvedValue('LeagueClient:456:2999:windowless-token:https')
+  expect(await detectLcuCredentials()).toEqual({ port: '2999', token: 'windowless-token' })
+  expect(mocks.read).toHaveBeenCalledWith(lockfile, 'utf-8')
+})
+
+it('continues scanning WeGame lockfiles without a client window or executable path', async () => {
+  mocks.exists.mockImplementation(path => path === candidates[0])
+  mocks.read.mockResolvedValue('LeagueClient:456:2999:windowless-token:https')
+  expect(await detectLcuCredentials()).toEqual({ port: '2999', token: 'windowless-token' })
+  expect(mocks.exec).not.toHaveBeenCalled()
+})
+
+it('retries windowless credentials after the rejection TTL and accepts lockfile rotation immediately', async () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(100_000)
+  mocks.exists.mockImplementation(path => path === candidates[0])
+  mocks.read.mockResolvedValue('LeagueClient:456:2999:windowless-token:https')
+  expect(await detectLcuCredentials()).toEqual({ port: '2999', token: 'windowless-token' })
+  invalidateLcuCredentials()
+  expect(await detectLcuCredentials()).toBeNull()
+  await vi.advanceTimersByTimeAsync(11_999)
+  expect(await detectLcuCredentials()).toBeNull()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(await detectLcuCredentials()).toEqual({ port: '2999', token: 'windowless-token' })
+  invalidateLcuCredentials()
+  mocks.read.mockResolvedValue('LeagueClient:789:3000:rotated-token:https')
+  expect(await detectLcuCredentials()).toEqual({ port: '3000', token: 'rotated-token' })
+  mocks.exists.mockReturnValue(false)
+  expect(await detectLcuCredentials()).toBeNull()
 })
 
 it.each([true, false])('prefers the target PID, otherwise the newest valid Windows lockfile (match=%s)', async match => {
@@ -128,8 +177,11 @@ it('tries remaining candidate lockfiles and immediately accepts refreshed creden
   expect(mocks.exec).not.toHaveBeenCalled()
 })
 
-it.each(['', 'LeagueClient:no-pid:2999:token:https', 'LeagueClient:123:0:token:https',
-  'LeagueClient:123:65536:token:https', 'LeagueClient:123:2999::https'])(
+it.each(['', 'RiotClient:123:2999:token:https', 'LeagueClient:no-pid:2999:token:https', 'LeagueClient:123:0:token:https',
+  'LeagueClient:0:2999:token:https', 'LeagueClient:1e2:2999:token:https',
+  'LeagueClient:9007199254740992:2999:token:https', 'LeagueClient:123:65536:token:https',
+  'LeagueClient:123:2e3:token:https', 'LeagueClient:123:2999::https', 'LeagueClient:123:2999:token',
+  'LeagueClient:123:2999:token:http', 'LeagueClient:123:2999:token:https:extra'])(
   'ignores malformed lockfile contents %j without subprocess fallback', async content => {
     mocks.info.mockReturnValue({ pid: 123, exePath: '' })
     mocks.exists.mockReturnValue(true)
@@ -139,14 +191,50 @@ it.each(['', 'LeagueClient:no-pid:2999:token:https', 'LeagueClient:123:0:token:h
   }
 )
 
-it('rescans when the client exits and tolerates unreadable lockfiles', async () => {
+it('logs only bounded discovery states and counts, never lockfile paths, tokens or errors', async () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(100_000)
+  const privateInstall = win32.join('I:\\PRIVATE-USER', 'Custom League')
+  const lockfile = win32.join(privateInstall, 'lockfile')
+  const unreadable = candidates[0]
+  mocks.info.mockReturnValue({ pid: 456, exePath: win32.join(privateInstall, 'LeagueClientUx.exe') })
+  mocks.exists.mockImplementation(path => path === lockfile || path === unreadable)
+  mocks.read.mockImplementation(async path => {
+    if (path === unreadable) throw new Error('PRIVATE-ERROR')
+    return 'LeagueClient:456:2999:PRIVATE-TOKEN:https'
+  })
+  await detectLcuCredentials()
+  expect(mocks.log).toHaveBeenCalledExactlyOnceWith('LCU', expect.stringMatching(
+    /^ChampSelect discovery window=found exePath=available candidates=\d+ found=2 unreadable=1 valid=1 rejected=0 result=found$/))
+  invalidateLcuCredentials()
+  await detectLcuCredentials()
+  expect(mocks.log).toHaveBeenLastCalledWith('LCU', expect.stringContaining('valid=1 rejected=1 result=none'))
+  const count = mocks.log.mock.calls.length
+  await detectLcuCredentials()
+  expect(mocks.log).toHaveBeenCalledTimes(count)
+  await vi.advanceTimersByTimeAsync(1_000)
+  mocks.info.mockReturnValue(null)
+  mocks.exists.mockReturnValue(false)
+  await detectLcuCredentials()
+  expect(mocks.log).toHaveBeenLastCalledWith('LCU', expect.stringContaining('window=missing exePath=unavailable'))
+  const missingCount = mocks.log.mock.calls.length
+  await vi.advanceTimersByTimeAsync(59_999)
+  await detectLcuCredentials()
+  expect(mocks.log).toHaveBeenCalledTimes(missingCount)
+  await vi.advanceTimersByTimeAsync(1)
+  await detectLcuCredentials()
+  expect(mocks.log).toHaveBeenCalledTimes(missingCount + 1)
+  expect(JSON.stringify(mocks.log.mock.calls)).not.toMatch(/PRIVATE|2999|456|LeagueClientUx\.exe/)
+})
+
+it('uses the lockfile fallback when client window enumeration temporarily fails', async () => {
   const lockfile = candidates[0]
   mocks.info.mockReturnValue({ pid: 123, exePath: '' })
   mocks.exists.mockImplementation(path => path === lockfile)
   mocks.read.mockResolvedValue('LeagueClient:123:2999:first-token:https')
   expect(await detectLcuCredentials()).toEqual({ port: '2999', token: 'first-token' })
   mocks.info.mockReturnValue(null)
-  expect(await detectLcuCredentials()).toBeNull()
+  expect(await detectLcuCredentials()).toEqual({ port: '2999', token: 'first-token' })
   mocks.info.mockReturnValue({ pid: 123, exePath: '' })
   mocks.read.mockRejectedValue(new Error('access denied'))
   expect(await detectLcuCredentials()).toBeNull()
