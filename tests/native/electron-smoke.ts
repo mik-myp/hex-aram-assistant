@@ -96,7 +96,7 @@ async function run(): Promise<void> {
   runtime.mainWindow = main
   await check('production renderer + preload + real bootstrap IPC', async () => {
     await main.loadFile(resolve('out/renderer/index.html'))
-    await waitFor(main, "document.body.innerText.includes('英雄攻略图鉴')")
+    await waitFor(main, "document.querySelector(\"[role=tab][aria-label='英雄攻略图鉴']\")")
     const info = await evaluate<{ heroes: number; requireType: string }>(main, `(async()=>({heroes:Object.keys((await window.hexbuddy.getBootstrap()).heroes).length,requireType:typeof window.require}))()`)
     assert.ok(info.heroes > 0)
     assert.equal(info.requireType, 'undefined')
