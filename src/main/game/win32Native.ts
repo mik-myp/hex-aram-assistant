@@ -6,9 +6,29 @@ export interface KoffiLib {
 }
 
 export interface KoffiModule {
-  struct: (name: string, def: Record<string, string>) => unknown
+  struct: (name: string, def: Record<string, unknown>) => unknown
+  array: (elementType: string, length: number) => unknown
+  sizeof: (type: unknown) => number
   load: (dllName: string) => KoffiLib
   address: (ptr: unknown) => bigint
+}
+
+export interface Win32ProcessEntry {
+  dwSize: number
+  cntUsage: number
+  th32ProcessID: number
+  th32DefaultHeapID: bigint
+  th32ModuleID: number
+  cntThreads: number
+  th32ParentProcessID: number
+  pcPriClassBase: number
+  dwFlags: number
+  szExeFile: Uint16Array
+}
+
+export interface Win32ProcessInfo {
+  pid: number
+  exeName: string
 }
 
 export interface Win32Bindings {
@@ -25,6 +45,9 @@ export interface Win32Bindings {
   IsWindowVisible: (hWnd: unknown) => number
   GetForegroundWindow: () => unknown
   GetWindowThreadProcessId: (hWnd: unknown, lpdwProcessId: [number]) => number
+  CreateToolhelp32Snapshot: (dwFlags: number, th32ProcessID: number) => unknown
+  Process32FirstW: (hSnapshot: unknown, lppe: Win32ProcessEntry) => number
+  Process32NextW: (hSnapshot: unknown, lppe: Win32ProcessEntry) => number
   SetWindowPos: (
     hWnd: unknown,
     hWndInsertAfter: number,
@@ -68,6 +91,7 @@ let koffiMod: KoffiModule | null = null
 let win32: Win32Bindings | null = null
 let win32InitFailed = false
 let structsDefined = false
+let processEntryType: unknown = null
 
 export function loadKoffiSafe(): KoffiModule | null {
   if (koffiMod) return koffiMod
@@ -92,6 +116,11 @@ export function getWin32(): Win32Bindings | null {
     if (!structsDefined) {
       koffi.struct('WIN32_RECT', { left: 'int32', top: 'int32', right: 'int32', bottom: 'int32' })
       koffi.struct('WIN32_POINT', { x: 'int32', y: 'int32' })
+      processEntryType = koffi.struct('HEXBUDDY_PROCESSENTRY32W', {
+        dwSize: 'uint32', cntUsage: 'uint32', th32ProcessID: 'uint32', th32DefaultHeapID: 'uintptr_t',
+        th32ModuleID: 'uint32', cntThreads: 'uint32', th32ParentProcessID: 'uint32', pcPriClassBase: 'int32',
+        dwFlags: 'uint32', szExeFile: koffi.array('uint16_t', 260)
+      })
       structsDefined = true
     }
 
@@ -134,6 +163,15 @@ export function getWin32(): Win32Bindings | null {
       GetWindowThreadProcessId: user32.func(
         'uint32 __stdcall GetWindowThreadProcessId(void *hWnd, _Out_ uint32 *lpdwProcessId)'
       ) as Win32Bindings['GetWindowThreadProcessId'],
+      CreateToolhelp32Snapshot: kernel32.func(
+        'void * __stdcall CreateToolhelp32Snapshot(uint32 dwFlags, uint32 th32ProcessID)'
+      ) as Win32Bindings['CreateToolhelp32Snapshot'],
+      Process32FirstW: kernel32.func(
+        'int32 __stdcall Process32FirstW(void *hSnapshot, _Inout_ HEXBUDDY_PROCESSENTRY32W *lppe)'
+      ) as Win32Bindings['Process32FirstW'],
+      Process32NextW: kernel32.func(
+        'int32 __stdcall Process32NextW(void *hSnapshot, _Inout_ HEXBUDDY_PROCESSENTRY32W *lppe)'
+      ) as Win32Bindings['Process32NextW'],
       SetWindowPos: user32.func(
         'int32 __stdcall SetWindowPos(void *hWnd, intptr hWndInsertAfter, int32 X, int32 Y, int32 cx, int32 cy, uint32 uFlags)'
       ) as Win32Bindings['SetWindowPos'],
@@ -161,6 +199,55 @@ export function getWin32(): Win32Bindings | null {
     win32InitFailed = true
     logDiag('WIN32', `koffi Win32 init failed: ${String(err).slice(0, 180)}`)
     return null
+  }
+}
+
+export function enumerateProcessEntries(): Win32ProcessInfo[] {
+  const api = getWin32()
+  if (!api || !koffiMod || !processEntryType) return []
+  return enumerateProcessEntriesWithApi(api, koffiMod.sizeof(processEntryType), hwndAddr)
+}
+
+export function enumerateProcessEntriesWithApi(
+  api: Pick<Win32Bindings, 'CreateToolhelp32Snapshot' | 'Process32FirstW' | 'Process32NextW' | 'CloseHandle'>,
+  processEntrySize: number,
+  addressOf: (handle: unknown) => bigint
+): Win32ProcessInfo[] {
+  if (!Number.isSafeInteger(processEntrySize) || processEntrySize <= 0) return []
+
+  let snapshot: unknown = null
+  let validSnapshot = false
+  try {
+    snapshot = api.CreateToolhelp32Snapshot(0x00000002, 0)
+    const snapshotAddress = addressOf(snapshot)
+    if (snapshotAddress <= 0n || snapshotAddress === 0xffff_ffffn || snapshotAddress === 0xffff_ffff_ffff_ffffn) return []
+    validSnapshot = true
+
+    const entry: Win32ProcessEntry = {
+      dwSize: processEntrySize, cntUsage: 0, th32ProcessID: 0, th32DefaultHeapID: 0n,
+      th32ModuleID: 0, cntThreads: 0, th32ParentProcessID: 0, pcPriClassBase: 0, dwFlags: 0,
+      szExeFile: new Uint16Array(260)
+    }
+    const processes: Win32ProcessInfo[] = []
+    if (api.Process32FirstW(snapshot, entry) === 0) return processes
+
+    for (let index = 0; index < 32_768; index++) {
+      if (Number.isSafeInteger(entry.th32ProcessID) && entry.th32ProcessID > 0) {
+        const end = entry.szExeFile.indexOf(0)
+        const length = end === -1 ? entry.szExeFile.length : end
+        if (length > 0) {
+          processes.push({ pid: entry.th32ProcessID, exeName: String.fromCharCode(...entry.szExeFile.subarray(0, length)) })
+        }
+      }
+      if (api.Process32NextW(snapshot, entry) === 0) break
+    }
+    return processes
+  } catch {
+    return []
+  } finally {
+    if (validSnapshot) {
+      try { api.CloseHandle(snapshot) } catch {}
+    }
   }
 }
 

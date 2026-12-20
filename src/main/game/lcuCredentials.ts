@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import { win32 } from 'node:path'
-import { findLeagueClientUxProcessInfo } from './windowTracker'
+import { findLeagueClientProcessInfos, findLeagueClientUxProcessInfo } from './windowTracker'
 import { logDiag } from '../logger/diagLogger'
 
 export interface LcuCredentials {
@@ -15,8 +15,16 @@ const LOCKFILE_REJECT_TTL_MS = 12_000
 const rejectedLockfileKeys = new Map<string, number>()
 let lastDiscoveryDiagnostic = ''
 let lastDiscoveryDiagnosticAt = 0
+const LEAGUE_CLIENT_EXECUTABLE_NAMES = new Set(['leagueclientux.exe', 'leagueclient.exe'])
 
 type LockfileRejectionReason = 'shape' | 'process' | 'pid' | 'port' | 'empty-auth' | 'protocol'
+type LockfileCandidateSource = 'process-dir' | 'local-app-data' | 'program-files' | 'system-drive' | 'drive-fallback'
+type LockfileProcessKind = 'league-client' | 'other' | 'unknown'
+
+interface LockfileCandidate {
+  path: string
+  source: LockfileCandidateSource
+}
 
 interface ParsedLockfile {
   port: string
@@ -25,7 +33,8 @@ interface ParsedLockfile {
   mtime: number
 }
 
-type LockfileParseResult = { value: ParsedLockfile } | { value: null; reason: LockfileRejectionReason }
+type LockfileParseResult = { value: ParsedLockfile } |
+  { value: null; reason: LockfileRejectionReason; fieldCount?: number; processKind?: LockfileProcessKind }
 
 function logDiscoveryDiagnostic(summary: string): void {
   const now = Date.now()
@@ -39,6 +48,16 @@ function credentialKey(creds: LcuCredentials): string {
   return `${creds.port}:${creds.token}`
 }
 
+function clientProcessKind(exePath: string | undefined): 'league-client' | 'other' | 'unknown' {
+  if (!exePath) return 'unknown'
+  return LEAGUE_CLIENT_EXECUTABLE_NAMES.has(win32.basename(exePath).toLowerCase()) ? 'league-client' : 'other'
+}
+
+function lockfileProcessKind(processName: string | undefined): LockfileProcessKind {
+  if (!processName) return 'unknown'
+  return /^leagueclient(?:uxrender|ux)?$/i.test(processName) ? 'league-client' : 'other'
+}
+
 function resetDiscoveryState(): void {
   cachedPid = 0
   cachedCreds = null
@@ -47,7 +66,9 @@ function resetDiscoveryState(): void {
 
 function parseLockfile(content: string, mtime: number): LockfileParseResult {
   const parts = content.trim().split(':').map(part => part.trim())
-  if (parts.length < 4) return { value: null, reason: 'shape' }
+  if (parts.length < 4) return {
+    value: null, reason: 'shape', fieldCount: parts.length, processKind: lockfileProcessKind(parts[0])
+  }
 
   const processName = parts[0]?.toLowerCase()
   if (!/^leagueclient(?:ux|uxrender)?$/.test(processName ?? '')) {
@@ -74,33 +95,54 @@ export async function detectLcuCredentials(): Promise<LcuCredentials | null> {
   try {
     if (process.platform === 'win32') {
       const info = findLeagueClientUxProcessInfo()
-      if (!info && cachedPid !== 0) {
-        resetDiscoveryState()
-      }
-
-      if (info && info.pid === cachedPid && cachedCreds) {
+      const windowProcessInfo = info && clientProcessKind(info.exePath) !== 'other' ? info : null
+      if (windowProcessInfo && clientProcessKind(windowProcessInfo.exePath) === 'league-client' &&
+          windowProcessInfo.pid === cachedPid && cachedCreds) {
         return cachedCreds
       }
-      if (info && info.pid !== cachedPid) {
-        resetDiscoveryState()
-      }
 
-      const candidates = getLockfileCandidates(info?.exePath ?? '')
+      const enumeratedProcessInfos = findLeagueClientProcessInfos()
+      const verifiedWindowInfo = windowProcessInfo && clientProcessKind(windowProcessInfo.exePath) === 'league-client'
+        ? windowProcessInfo : null
+      const processInfos = [...new Map([...(verifiedWindowInfo ? [verifiedWindowInfo] : []), ...enumeratedProcessInfos,
+        ...(!verifiedWindowInfo && windowProcessInfo ? [windowProcessInfo] : [])]
+        .map(process => [process.pid, process])).values()]
+      const targetPid = processInfos[0]?.pid ?? 0
+      if (targetPid !== cachedPid) resetDiscoveryState()
+      if (targetPid !== 0 && cachedCreds) return cachedCreds
+      const clientPids = new Set(processInfos.map(process => process.pid))
+
+      const candidateEntries = getLockfileCandidateEntries(processInfos.map(candidate => candidate.exePath))
+      const candidates = candidateEntries.map(candidate => candidate.path)
       let foundCount = 0
       let unreadableCount = 0
+      const foundSources: Record<LockfileCandidateSource, number> = {
+        'process-dir': 0, 'local-app-data': 0, 'program-files': 0, 'system-drive': 0, 'drive-fallback': 0
+      }
       const invalidCounts: Record<LockfileRejectionReason, number> = {
         shape: 0, process: 0, pid: 0, port: 0, 'empty-auth': 0, protocol: 0
       }
-      const lockfiles = await Promise.all(candidates.map(async candidate => {
-        if (!existsSync(candidate)) return null
+      const shapeFieldCounts = new Map<number, number>()
+      const shapeProcessCounts: Record<LockfileProcessKind, number> = {
+        'league-client': 0, other: 0, unknown: 0
+      }
+      const lockfiles = await Promise.all(candidateEntries.map(async candidate => {
+        if (!existsSync(candidate.path)) return null
         foundCount++
+        foundSources[candidate.source]++
         const [content, metadata] = await Promise.all([
-          readFile(candidate, 'utf-8').catch(() => { unreadableCount++; return null }),
-          stat(candidate).catch(() => null)
+          readFile(candidate.path, 'utf-8').catch(() => { unreadableCount++; return null }),
+          stat(candidate.path).catch(() => null)
         ])
         if (content === null) return null
         const parsed = parseLockfile(content, metadata?.mtimeMs ?? 0)
-        if (parsed.value === null) invalidCounts[parsed.reason]++
+        if (parsed.value === null) {
+          invalidCounts[parsed.reason]++
+          if (parsed.reason === 'shape' && parsed.fieldCount !== undefined) {
+            shapeFieldCounts.set(parsed.fieldCount, (shapeFieldCounts.get(parsed.fieldCount) ?? 0) + 1)
+            shapeProcessCounts[parsed.processKind ?? 'unknown']++
+          }
+        }
         return parsed.value
       }))
       const now = Date.now()
@@ -110,15 +152,24 @@ export async function detectLcuCredentials(): Promise<LcuCredentials | null> {
       const validLockfiles = lockfiles.filter((file): file is NonNullable<typeof file> => file !== null)
       const availableLockfiles = validLockfiles.filter(file => !rejectedLockfileKeys.has(credentialKey(file)))
       const lockfile = availableLockfiles
-        .sort((first, second) => Number(second.pid === info?.pid) - Number(first.pid === info?.pid) ||
+        .sort((first, second) => Number(second.pid === targetPid) - Number(first.pid === targetPid) ||
+          Number(clientPids.has(second.pid)) - Number(clientPids.has(first.pid)) ||
           second.mtime - first.mtime)[0]
       const invalidSummary = Object.entries(invalidCounts).filter(([, count]) => count > 0)
         .map(([reason, count]) => `${reason}:${count}`).join(',') || 'none'
+      const shapeFieldsSummary = [...shapeFieldCounts].sort(([first], [second]) => first - second)
+        .map(([fieldCount, count]) => `${fieldCount}:${count}`).join(',') || 'none'
+      const shapeProcessSummary = Object.entries(shapeProcessCounts).filter(([, count]) => count > 0)
+        .map(([processKind, count]) => `${processKind}:${count}`).join(',') || 'none'
+      const sourceSummary = Object.entries(foundSources).filter(([, count]) => count > 0)
+        .map(([source, count]) => `${source}:${count}`).join(',') || 'none'
       logDiscoveryDiagnostic(`window=${info ? 'found' : 'missing'} exePath=${info?.exePath ? 'available' : 'unavailable'} ` +
         `candidates=${candidates.length} found=${foundCount} unreadable=${unreadableCount} valid=${validLockfiles.length} ` +
-        `invalid=${invalidSummary} rejected=${validLockfiles.length - availableLockfiles.length} result=${lockfile ? 'found' : 'none'}`)
+        `invalid=${invalidSummary} rejected=${validLockfiles.length - availableLockfiles.length} result=${lockfile ? 'found' : 'none'} ` +
+        `clientProcess=${clientProcessKind(processInfos[0]?.exePath)} shapeFields=${shapeFieldsSummary} ` +
+        `shapeProcess=${shapeProcessSummary} source=${sourceSummary}`)
       if (lockfile) {
-        cachedPid = info?.pid ?? 0
+        cachedPid = targetPid
         cachedCreds = { port: lockfile.port, token: lockfile.token }
         return cachedCreds
       }
@@ -134,11 +185,19 @@ export async function detectLcuCredentials(): Promise<LcuCredentials | null> {
 }
 
 export function getLockfileCandidates(exePath: string): string[] {
-  const candidates: string[] = []
-  if (exePath) {
+  return getLockfileCandidateEntries([exePath]).map(candidate => candidate.path)
+}
+
+function getLockfileCandidateEntries(exePaths: string[]): LockfileCandidate[] {
+  const candidates = new Map<string, LockfileCandidateSource>()
+  const addCandidate = (path: string, source: LockfileCandidateSource): void => {
+    if (!candidates.has(path)) candidates.set(path, source)
+  }
+  for (const exePath of exePaths) {
+    if (!exePath) continue
     let folder = win32.dirname(exePath)
     for (let depth = 0; depth < 5; depth++) {
-      candidates.push(win32.join(folder, 'lockfile'))
+      addCandidate(win32.join(folder, 'lockfile'), 'process-dir')
       const parent = win32.dirname(folder)
       if (parent === folder) break
       folder = parent
@@ -146,27 +205,28 @@ export function getLockfileCandidates(exePath: string): string[] {
   }
   const localAppData = process.env.LOCALAPPDATA
   if (localAppData) {
-    candidates.push(win32.join(localAppData, 'Riot Games', 'League of Legends', 'lockfile'))
+    addCandidate(win32.join(localAppData, 'Riot Games', 'League of Legends', 'lockfile'), 'local-app-data')
   }
   const programFilesRoots = [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.ProgramW6432]
     .filter((root): root is string => Boolean(root))
   for (const root of programFilesRoots) {
-    candidates.push(win32.join(root, 'Riot Games', 'League of Legends', 'lockfile'))
+    addCandidate(win32.join(root, 'Riot Games', 'League of Legends', 'lockfile'), 'program-files')
   }
   if (process.env.SystemDrive) {
-    candidates.push(win32.join(process.env.SystemDrive, 'Riot Games', 'League of Legends', 'lockfile'))
+    addCandidate(win32.join(process.env.SystemDrive, 'Riot Games', 'League of Legends', 'lockfile'), 'system-drive')
   }
   for (const drive of ['C', 'D', 'E', 'F', 'G', 'H']) {
     for (const folder of ['WeGameApps', win32.join('Program Files', 'WeGameApps'),
       win32.join('Program Files (x86)', 'WeGameApps'), '']) {
-      candidates.push(win32.join(`${drive}:\\`, folder, '英雄联盟', 'LeagueClient', 'lockfile'))
+      addCandidate(win32.join(`${drive}:\\`, folder, '英雄联盟', 'LeagueClient', 'lockfile'), 'drive-fallback')
     }
     for (const folder of ['Program Files', 'Program Files (x86)', '']) {
-      candidates.push(win32.join(`${drive}:\\`, folder, 'Riot Games', 'League of Legends', 'lockfile'))
-      candidates.push(win32.join(`${drive}:\\`, folder, 'Riot Games', 'League of Legends', 'LeagueClient', 'lockfile'))
+      addCandidate(win32.join(`${drive}:\\`, folder, 'Riot Games', 'League of Legends', 'lockfile'), 'drive-fallback')
+      addCandidate(win32.join(`${drive}:\\`, folder, 'Riot Games', 'League of Legends', 'LeagueClient', 'lockfile'),
+        'drive-fallback')
     }
   }
-  return [...new Set(candidates)]
+  return [...candidates].map(([path, source]) => ({ path, source }))
 }
 
 export function invalidateLcuCredentials(creds?: LcuCredentials | null): void {

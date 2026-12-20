@@ -93,6 +93,7 @@ const mocks = vi.hoisted(() => {
     IsWindowVisible: vi.fn(), IsIconic: vi.fn(), GetClientRect: vi.fn(), ClientToScreen: vi.fn(),
     GetForegroundWindow: vi.fn(), SetWindowPos: vi.fn(() => 1),
     GetAsyncKeyState: vi.fn(() => 0), GetCursorPos: vi.fn(() => 1),
+    CreateToolhelp32Snapshot: vi.fn(() => 0n), Process32FirstW: vi.fn(() => 0), Process32NextW: vi.fn(() => 0),
     GetCurrentProcess: vi.fn(() => 1n), OpenProcess: vi.fn(() => 0n), CloseHandle: vi.fn(() => 1),
     QueryFullProcessImageNameW: vi.fn(() => 0), OpenProcessToken: vi.fn(() => 0),
     GetTokenInformation: vi.fn(() => 0), ShellExecuteW: vi.fn(() => 0n)

@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join, resolve, win32 } from 'node:path'
 import { app, BrowserWindow, clipboard, globalShortcut, nativeImage, screen, session } from 'electron'
 import { registerIpcHandlers } from '../../src/main/ipc/registerIpcHandlers'
 import { broadcastGameState, runtime, syncService, updateService } from '../../src/main/state/runtimeStore'
 import { CURRENT_CONFIG_SCHEMA_VERSION } from '../../src/shared/configSchema'
 import { unknownGameMode } from '../../src/shared/gameMode'
 import { createSimulatorScene } from '../../src/main/game/mockSimulator'
-import { getWin32, loadKoffiSafe } from '../../src/main/game/win32Native'
+import { enumerateProcessEntries, getWin32, loadKoffiSafe, queryExePathByPid } from '../../src/main/game/win32Native'
 import { registerGlobalShortcuts } from '../../src/main/shortcuts/shortcutManager'
 import { terminateOcrWorker } from '../../src/main/ocr/augmentOcr'
 import { tryWindowsNativeOcrOnBuffer } from '../../src/main/ocr/winrtOcrAdapter'
@@ -308,6 +308,13 @@ async function run(): Promise<void> {
     await writeFile(join(reportDir, 'ocr-fixture.png'), ocrFixture.toPNG())
   })
   if (process.platform === 'win32') {
+    await check('Win32 read-only process snapshot and executable path', () => {
+      const ownProcess = enumerateProcessEntries().find(entry => entry.pid === process.pid)
+      assert.ok(ownProcess, 'Toolhelp snapshot did not include this Electron process')
+      assert.equal(ownProcess.exeName.toLowerCase(), win32.basename(process.execPath).toLowerCase())
+      const imagePath = queryExePathByPid(getWin32()!, process.pid)
+      assert.equal(win32.normalize(imagePath).toLowerCase(), win32.normalize(process.execPath).toLowerCase())
+    })
     await check('Win32 own-window client geometry', () => {
       const api = getWin32()!
       // The production page replaces the constructor title. Address this exact window by HWND.

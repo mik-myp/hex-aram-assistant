@@ -9,7 +9,8 @@ import {
   PROCESS_QUERY_LIMITED_INFORMATION,
   queryExePathByPid,
   TOKEN_ELEVATION_CLASS,
-  TOKEN_QUERY
+  TOKEN_QUERY,
+  enumerateProcessEntries
 } from './win32Native'
 import type { Win32Bindings } from './win32Native'
 
@@ -212,6 +213,27 @@ export function findLeagueClientUxProcessInfo(): LeagueClientProcessInfo | null 
     return { pid, exePath: queryExePathByPid(api, pid) }
   } catch {
     return null
+  }
+}
+
+const LEAGUE_CLIENT_PROCESS_NAMES = new Set(['leagueclientux.exe', 'leagueclient.exe'])
+
+export function findLeagueClientProcessInfos(): LeagueClientProcessInfo[] {
+  const api = getWin32()
+  if (!api) return []
+
+  try {
+    const processes = enumerateProcessEntries()
+      .filter(process => LEAGUE_CLIENT_PROCESS_NAMES.has(process.exeName.toLowerCase()))
+      .sort((first, second) => Number(second.exeName.toLowerCase() === 'leagueclientux.exe') -
+        Number(first.exeName.toLowerCase() === 'leagueclientux.exe'))
+    return processes.flatMap(process => {
+      const exePath = queryExePathByPid(api, process.pid)
+      return win32.basename(exePath).toLowerCase() === process.exeName.toLowerCase()
+        ? [{ pid: process.pid, exePath }] : []
+    })
+  } catch {
+    return []
   }
 }
 

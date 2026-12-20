@@ -1,16 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-const native = vi.hoisted(() => ({ get: vi.fn(), exe: vi.fn() }))
+const native = vi.hoisted(() => ({ get: vi.fn(), exe: vi.fn(), processes: vi.fn() }))
 vi.mock('../src/main/game/win32Native', () => ({ getWin32: native.get,
   hwndAddr: (value: unknown) => typeof value === 'bigint' ? value : 0n, queryExePathByPid: native.exe,
+  enumerateProcessEntries: native.processes,
   PROCESS_QUERY_INFORMATION: 1, PROCESS_QUERY_LIMITED_INFORMATION: 2, TOKEN_ELEVATION_CLASS: 3, TOKEN_QUERY: 4 }))
 vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: vi.fn() }))
-import { getActiveLeagueWindow, findLeagueClientUxProcessInfo } from '../src/main/game/windowTracker'
+import { getActiveLeagueWindow, findLeagueClientProcessInfos, findLeagueClientUxProcessInfo } from '../src/main/game/windowTracker'
 const api = { FindWindowW: vi.fn(), FindWindowExW: vi.fn(), IsWindowVisible: vi.fn(), IsIconic: vi.fn(), GetClientRect: vi.fn(),
   ClientToScreen: vi.fn(), GetForegroundWindow: vi.fn(), GetWindowThreadProcessId: vi.fn() }
 beforeEach(() => {
   vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
   native.get.mockReturnValue(api)
   native.exe.mockReturnValue('C:\\Windows\\explorer.exe')
+  native.processes.mockReturnValue([])
   api.FindWindowW.mockImplementation((name: string) => name === 'RiotWindowClass' ? 11n : 0n)
   api.FindWindowExW.mockReturnValue(0n)
   api.IsWindowVisible.mockReturnValue(1); api.IsIconic.mockReturnValue(0)
@@ -20,6 +22,28 @@ beforeEach(() => {
   api.GetWindowThreadProcessId.mockImplementation((_h, pid) => { pid[0] = 23456; return 1 })
 })
 afterEach(() => vi.restoreAllMocks())
+
+it('discovers only real League client processes without an RCLIENT window', () => {
+  native.processes.mockReturnValue([
+    { pid: 501, exeName: 'LeagueClientUx.exe' },
+    { pid: 502, exeName: 'LeagueClientUxRender.exe' },
+    { pid: 503, exeName: 'RiotClientUx.exe' },
+    { pid: 504, exeName: 'LeagueClient.exe' }
+  ])
+  native.exe.mockImplementation((_api: unknown, pid: number) => new Map<number, string>([
+    [501, 'F:\\Games\\Private League\\LeagueClientUx.exe'],
+    [502, 'F:\\Games\\Private League\\LeagueClientUxRender.exe'],
+    [504, 'F:\\Games\\Private League\\LeagueClient.exe']
+  ]).get(pid) ?? '')
+
+  const discovered = findLeagueClientProcessInfos()
+  expect(native.processes).toHaveBeenCalledOnce()
+  expect(native.exe).toHaveBeenCalledTimes(2)
+  expect(discovered).toEqual([
+    { pid: 501, exePath: 'F:\\Games\\Private League\\LeagueClientUx.exe' },
+    { pid: 504, exePath: 'F:\\Games\\Private League\\LeagueClient.exe' }
+  ])
+})
 describe('Win32 transient foreground tolerance', () => {
   it('enumerates past the hidden zero-size RCLIENT to the visible main window', () => {
     api.FindWindowW.mockReturnValue(0n)
