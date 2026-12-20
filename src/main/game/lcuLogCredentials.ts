@@ -23,36 +23,37 @@ type LogParseResult = { credentials: LcuCredentials; backendPid: number | null }
 
 function parseClientLog(content: string): LogParseResult {
   const text = content.replace(/\0/g, '')
-  const marker = /(?:^|\r?\n)[^\r\n]{0,200}\bCommand line arguments:[ \t]*/i.exec(text)
-  if (!marker) return null
-  const start = marker.index + marker[0].length
-  const lines = text.slice(start, start + ARGUMENT_BLOCK_CHARACTERS).split(/\r?\n/)
-  const argumentLines: string[] = []
-  for (const [index, line] of lines.entries()) {
-    if (index === 0 && line.trim()) return null
-    if (index > 0 && line.trim() && !/^\s*["']?--/.test(line)) break
-    argumentLines.push(line)
-  }
-  const args = new Map<string, string>()
-  for (const line of argumentLines) {
-    for (const argument of line.trim().split(/\s+/)) {
-      const normalized = argument.replace(/^["']|["']$/g, '')
-      const separator = normalized.indexOf('=')
-      if (separator < 0) continue
-      const name = normalized.slice(2, separator)
-      if (!['app-port', 'remoting-auth-token', 'app-pid'].includes(name)) continue
-      if (!normalized.startsWith('--') || args.has(name)) return null
-      args.set(name, normalized.slice(separator + 1))
+  const markers = /(?:^|\r?\n)[^\r\n]{0,200}?\b(?:Command line arguments|Cef CommandLine):[ \t]*/gi
+  for (const marker of text.matchAll(markers)) {
+    const start = (marker.index ?? 0) + marker[0].length
+    const lines = text.slice(start, start + ARGUMENT_BLOCK_CHARACTERS).split(/\r?\n/)
+    const argumentLines: string[] = [lines[0] ?? '']
+    for (const line of lines.slice(1)) {
+      if (!/^\s*--/.test(line)) break
+      argumentLines.push(line)
     }
+    const args = new Map<string, string>()
+    const pattern = /(?:^|\s)--(app-port|remoting-auth-token|app-pid)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"']+))/g
+    let duplicate = false
+    for (const argument of argumentLines.join('\n').matchAll(pattern)) {
+      const name = argument[1]
+      if (args.has(name)) {
+        duplicate = true
+        break
+      }
+      args.set(name, argument[2] ?? argument[3] ?? argument[4] ?? '')
+    }
+    if (duplicate) continue
+    const port = args.get('app-port') ?? ''
+    const token = args.get('remoting-auth-token') ?? ''
+    const backendPid = args.get('app-pid')
+    if (!/^\d{1,5}$/.test(port) || Number(port) <= 0 || Number(port) > 65535 ||
+        !/^[a-z\d_+/=-]{1,256}$/i.test(token)) continue
+    if (backendPid !== undefined && (!/^\d+$/.test(backendPid) ||
+        !Number.isSafeInteger(Number(backendPid)) || Number(backendPid) <= 0)) continue
+    return { credentials: { port, token }, backendPid: backendPid === undefined ? null : Number(backendPid) }
   }
-  const port = args.get('app-port') ?? ''
-  const token = args.get('remoting-auth-token') ?? ''
-  const backendPid = args.get('app-pid')
-  if (!/^\d{1,5}$/.test(port) || Number(port) <= 0 || Number(port) > 65535 ||
-      !/^[a-z\d_+/=-]{1,256}$/i.test(token)) return null
-  if (backendPid !== undefined && (!/^\d+$/.test(backendPid) ||
-      !Number.isSafeInteger(Number(backendPid)) || Number(backendPid) <= 0)) return null
-  return { credentials: { port, token }, backendPid: backendPid === undefined ? null : Number(backendPid) }
+  return null
 }
 
 async function readLogHead(path: string): Promise<string> {

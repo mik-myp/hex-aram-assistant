@@ -109,7 +109,20 @@ it('restores bench recommendations from a custom installation without a discover
   expect(JSON.stringify(mocks.log.mock.calls)).not.toMatch(/PRIVATE|12345|54321/)
 })
 
-it.each(['', 'PRIVATE-NONSTANDARD-LOCK'])('restores bench recommendations and badge positions through active client log fallback (%j)', async content => {
+it.each([
+  { content: '', format: 'multiline command-line arguments', logHead: '000000.000| OKAY| Command line arguments: \r\n' +
+    ' --riotclient-app-port=99999 --riotclient-auth-token=PRIVATE-LAUNCHER \r\n' +
+    ' --app-port=12345 --remoting-auth-token=PRIVATE-TOKEN --app-pid=65432\r\n' },
+  { content: 'PRIVATE-NONSTANDARD-LOCK', format: 'inline command-line arguments', logHead:
+    '000000.000| OKAY| Command line arguments: --riotclient-auth-token=PRIVATE-LAUNCHER ' +
+    '--riotclient-app-port=99999 --no-rads --region=TENCENT --remoting-auth-token=PRIVATE-TOKEN ' +
+    '--app-port=12345 --app-pid=65432\r\n' },
+  { content: '', format: 'CEF command line with quoted parameters', logHead:
+    '000000.000| OKAY| Command line arguments: --riotclient-auth-token=PRIVATE-LAUNCHER ' +
+    '--riotclient-app-port=99999\r\n' +
+    '000000.011| ALWAYS| Cef CommandLine: "C:/LeagueClientUx.exe" --app-log-file-path="C:/LeagueClient.log" ' +
+    '--app-name=LeagueClient --app-pid=65432 --app-port=12345 --remoting-auth-token="PRIVATE-TOKEN"\r\n' }
+])('restores bench recommendations and badge positions through active client log fallback ($format)', async ({ content, logHead: rawLogHead }) => {
   const install = win32.join('I:\\Customers', 'PRIVATE-USER', 'LeagueClient')
   const logDir = win32.join(install, '..', 'Game', 'Logs', 'LeagueClient Logs')
   const logName = '2026-12-20T09-54-00_65432_54321_LeagueClientUx.log'
@@ -120,9 +133,7 @@ it.each(['', 'PRIVATE-NONSTANDARD-LOCK'])('restores bench recommendations and ba
   mocks.read.mockResolvedValue(content)
   mocks.readdir.mockImplementation(async path => path === logDir
     ? [{ name: logName, isFile: () => true }] : [])
-  const head = Buffer.from('000000.000| OKAY| Command line arguments: \r\n' +
-    ' --riotclient-app-port=99999 --riotclient-auth-token=PRIVATE-LAUNCHER \r\n' +
-    ' --app-port=12345 --remoting-auth-token=PRIVATE-TOKEN --app-pid=65432\r\n')
+  const head = Buffer.from(rawLogHead)
   const close = vi.fn().mockResolvedValue(undefined)
   mocks.open.mockResolvedValue({
     read: vi.fn(async (buffer: Buffer, offset: number, length: number, position: number) => ({
