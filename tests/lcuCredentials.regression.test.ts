@@ -2,11 +2,12 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { win32 } from 'node:path'
 import { sanitizeDiagnosticText } from '../src/shared/diagSanitizer'
 
-const mocks = vi.hoisted(() => ({ info: vi.fn(), processInfos: vi.fn(), exists: vi.fn(), read: vi.fn(), stat: vi.fn(), exec: vi.fn(), log: vi.fn() }))
+const mocks = vi.hoisted(() => ({ info: vi.fn(), processInfos: vi.fn(), exists: vi.fn(), read: vi.fn(), stat: vi.fn(), exec: vi.fn(), log: vi.fn(),
+  readdir: vi.fn(), open: vi.fn() }))
 vi.mock('../src/main/game/windowTracker', () => ({ findLeagueClientUxProcessInfo: mocks.info,
   findLeagueClientProcessInfos: mocks.processInfos }))
 vi.mock('node:fs', () => ({ existsSync: mocks.exists }))
-vi.mock('node:fs/promises', () => ({ readFile: mocks.read, stat: mocks.stat }))
+vi.mock('node:fs/promises', () => ({ readFile: mocks.read, stat: mocks.stat, readdir: mocks.readdir, open: mocks.open }))
 vi.mock('node:child_process', () => ({ execFile: mocks.exec }))
 vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: mocks.log }))
 let { detectLcuCredentials, getLockfileCandidates, invalidateLcuCredentials } = await import('../src/main/game/lcuCredentials')
@@ -21,6 +22,7 @@ beforeEach(async () => {
   invalidateLcuCredentials = reloaded.invalidateLcuCredentials
   mocks.info.mockReturnValue(null)
   mocks.processInfos.mockReturnValue([])
+  mocks.readdir.mockResolvedValue([])
   mocks.stat.mockResolvedValue({ mtimeMs: 100 })
 })
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllEnvs() })

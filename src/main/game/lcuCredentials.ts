@@ -3,6 +3,7 @@ import { readFile, stat } from 'node:fs/promises'
 import { win32 } from 'node:path'
 import { findLeagueClientProcessInfos, findLeagueClientUxProcessInfo } from './windowTracker'
 import { logDiag } from '../logger/diagLogger'
+import { discoverLcuLogCredentials } from './lcuLogCredentials'
 
 export interface LcuCredentials {
   port: string
@@ -163,14 +164,17 @@ export async function detectLcuCredentials(): Promise<LcuCredentials | null> {
         .map(([processKind, count]) => `${processKind}:${count}`).join(',') || 'none'
       const sourceSummary = Object.entries(foundSources).filter(([, count]) => count > 0)
         .map(([source, count]) => `${source}:${count}`).join(',') || 'none'
+      const logFallback = lockfile ? null : await discoverLcuLogCredentials(processInfos, new Set(rejectedLockfileKeys.keys()))
+      const credentials = lockfile ? { port: lockfile.port, token: lockfile.token } : logFallback?.credentials ?? null
       logDiscoveryDiagnostic(`window=${info ? 'found' : 'missing'} exePath=${info?.exePath ? 'available' : 'unavailable'} ` +
         `candidates=${candidates.length} found=${foundCount} unreadable=${unreadableCount} valid=${validLockfiles.length} ` +
-        `invalid=${invalidSummary} rejected=${validLockfiles.length - availableLockfiles.length} result=${lockfile ? 'found' : 'none'} ` +
+        `invalid=${invalidSummary} rejected=${validLockfiles.length - availableLockfiles.length} result=${credentials ? 'found' : 'none'} ` +
         `clientProcess=${clientProcessKind(processInfos[0]?.exePath)} shapeFields=${shapeFieldsSummary} ` +
-        `shapeProcess=${shapeProcessSummary} source=${sourceSummary}`)
-      if (lockfile) {
+        `shapeProcess=${shapeProcessSummary} source=${sourceSummary}` +
+        (logFallback?.diagnostic ? ` ${logFallback.diagnostic}` : ''))
+      if (credentials) {
         cachedPid = targetPid
-        cachedCreds = { port: lockfile.port, token: lockfile.token }
+        cachedCreds = credentials
         return cachedCreds
       }
 
