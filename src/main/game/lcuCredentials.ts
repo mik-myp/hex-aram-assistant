@@ -16,6 +16,17 @@ const rejectedLockfileKeys = new Map<string, number>()
 let lastDiscoveryDiagnostic = ''
 let lastDiscoveryDiagnosticAt = 0
 
+type LockfileRejectionReason = 'shape' | 'process' | 'pid' | 'port' | 'empty-auth' | 'protocol'
+
+interface ParsedLockfile {
+  port: string
+  token: string
+  pid: number
+  mtime: number
+}
+
+type LockfileParseResult = { value: ParsedLockfile } | { value: null; reason: LockfileRejectionReason }
+
 function logDiscoveryDiagnostic(summary: string): void {
   const now = Date.now()
   if (summary === lastDiscoveryDiagnostic && now - lastDiscoveryDiagnosticAt < 60_000) return
@@ -32,6 +43,31 @@ function resetDiscoveryState(): void {
   cachedPid = 0
   cachedCreds = null
   rejectedLockfileKeys.clear()
+}
+
+function parseLockfile(content: string, mtime: number): LockfileParseResult {
+  const parts = content.trim().split(':').map(part => part.trim())
+  if (parts.length < 4) return { value: null, reason: 'shape' }
+
+  const processName = parts[0]?.toLowerCase()
+  if (!/^leagueclient(?:ux|uxrender)?$/.test(processName ?? '')) {
+    return { value: null, reason: 'process' }
+  }
+
+  if (!/^\d+$/.test(parts[1] ?? '')) return { value: null, reason: 'pid' }
+  const pid = Number(parts[1])
+  if (!Number.isSafeInteger(pid) || pid <= 0) return { value: null, reason: 'pid' }
+
+  if (!/^\d+$/.test(parts[2] ?? '')) return { value: null, reason: 'port' }
+  const port = Number(parts[2])
+  if (!Number.isInteger(port) || port <= 0 || port > 65535) return { value: null, reason: 'port' }
+
+  if (!parts[3]) return { value: null, reason: 'empty-auth' }
+  if (parts[4] !== undefined && parts[4].toLowerCase() !== 'https') {
+    return { value: null, reason: 'protocol' }
+  }
+
+  return { value: { port: parts[2], token: parts[3], pid, mtime } }
 }
 
 export async function detectLcuCredentials(): Promise<LcuCredentials | null> {
@@ -52,22 +88,20 @@ export async function detectLcuCredentials(): Promise<LcuCredentials | null> {
       const candidates = getLockfileCandidates(info?.exePath ?? '')
       let foundCount = 0
       let unreadableCount = 0
+      const invalidCounts: Record<LockfileRejectionReason, number> = {
+        shape: 0, process: 0, pid: 0, port: 0, 'empty-auth': 0, protocol: 0
+      }
       const lockfiles = await Promise.all(candidates.map(async candidate => {
         if (!existsSync(candidate)) return null
         foundCount++
         const [content, metadata] = await Promise.all([
-          readFile(candidate, 'utf-8').catch(() => { unreadableCount++; return '' }),
+          readFile(candidate, 'utf-8').catch(() => { unreadableCount++; return null }),
           stat(candidate).catch(() => null)
         ])
-        const parts = content.trim().split(':')
-        const processName = parts[0]?.toLowerCase()
-        const processId = Number(parts[1])
-        const port = Number(parts[2])
-        if (parts.length !== 5 || !/^leagueclient(?:ux)?$/.test(processName ?? '') ||
-            !/^\d+$/.test(parts[1]) || !Number.isSafeInteger(processId) || processId <= 0 ||
-            !/^\d+$/.test(parts[2]) || !Number.isInteger(port) || port <= 0 || port > 65535 ||
-            !parts[3] || parts[4] !== 'https') return null
-        return { port: parts[2], token: parts[3], pid: processId, mtime: metadata?.mtimeMs ?? 0 }
+        if (content === null) return null
+        const parsed = parseLockfile(content, metadata?.mtimeMs ?? 0)
+        if (parsed.value === null) invalidCounts[parsed.reason]++
+        return parsed.value
       }))
       const now = Date.now()
       for (const [key, rejectedAt] of rejectedLockfileKeys) {
@@ -78,9 +112,11 @@ export async function detectLcuCredentials(): Promise<LcuCredentials | null> {
       const lockfile = availableLockfiles
         .sort((first, second) => Number(second.pid === info?.pid) - Number(first.pid === info?.pid) ||
           second.mtime - first.mtime)[0]
+      const invalidSummary = Object.entries(invalidCounts).filter(([, count]) => count > 0)
+        .map(([reason, count]) => `${reason}:${count}`).join(',') || 'none'
       logDiscoveryDiagnostic(`window=${info ? 'found' : 'missing'} exePath=${info?.exePath ? 'available' : 'unavailable'} ` +
         `candidates=${candidates.length} found=${foundCount} unreadable=${unreadableCount} valid=${validLockfiles.length} ` +
-        `rejected=${validLockfiles.length - availableLockfiles.length} result=${lockfile ? 'found' : 'none'}`)
+        `invalid=${invalidSummary} rejected=${validLockfiles.length - availableLockfiles.length} result=${lockfile ? 'found' : 'none'}`)
       if (lockfile) {
         cachedPid = info?.pid ?? 0
         cachedCreds = { port: lockfile.port, token: lockfile.token }

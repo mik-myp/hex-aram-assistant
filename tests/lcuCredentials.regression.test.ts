@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { win32 } from 'node:path'
+import { sanitizeDiagnosticText } from '../src/shared/diagSanitizer'
 
 const mocks = vi.hoisted(() => ({ info: vi.fn(), exists: vi.fn(), read: vi.fn(), stat: vi.fn(), exec: vi.fn(), log: vi.fn() }))
 vi.mock('../src/main/game/windowTracker', () => ({ findLeagueClientUxProcessInfo: mocks.info }))
@@ -177,19 +178,87 @@ it('tries remaining candidate lockfiles and immediately accepts refreshed creden
   expect(mocks.exec).not.toHaveBeenCalled()
 })
 
-it.each(['', 'RiotClient:123:2999:token:https', 'LeagueClient:no-pid:2999:token:https', 'LeagueClient:123:0:token:https',
-  'LeagueClient:0:2999:token:https', 'LeagueClient:1e2:2999:token:https',
-  'LeagueClient:9007199254740992:2999:token:https', 'LeagueClient:123:65536:token:https',
-  'LeagueClient:123:2e3:token:https', 'LeagueClient:123:2999::https', 'LeagueClient:123:2999:token',
-  'LeagueClient:123:2999:token:http', 'LeagueClient:123:2999:token:https:extra'])(
-  'ignores malformed lockfile contents %j without subprocess fallback', async content => {
+it.each([
+  'LeagueClient:123:2999:compatible-token',
+  'LeagueClient:123:2999:compatible-token:https:extra',
+  'LeagueClientUx:123:2999:compatible-token:https',
+  'LeagueClientUxRender:123:2999:compatible-token:https',
+  'leagueclient:123:2999:compatible-token:HTTPS',
+  '\uFEFF LeagueClient : 123 : 2999 : compatible-token : HTTPS \r\n'
+])('accepts compatible League lockfile fields %j without subprocess access', async content => {
+  mocks.info.mockReturnValue({ pid: 123, exePath: '' })
+  mocks.exists.mockImplementation(path => path === candidates[0])
+  mocks.read.mockResolvedValue(content)
+  expect(await detectLcuCredentials()).toEqual({ port: '2999', token: 'compatible-token' })
+  expect(mocks.exec).not.toHaveBeenCalled()
+})
+
+it.each([
+  ['shape', ''],
+  ['shape', 'LeagueClient:123:2999'],
+  ['process', 'RiotClient:123:2999:token:https'],
+  ['process', 'RiotClientServices:123:2999:token:https'],
+  ['process', 'LeagueClientUxRenderOther:123:2999:token:https'],
+  ['pid', 'LeagueClient:no-pid:2999:token:https'],
+  ['pid', 'LeagueClient:0:2999:token:https'],
+  ['pid', 'LeagueClient:1e2:2999:token:https'],
+  ['pid', 'LeagueClient:9007199254740992:2999:token:https'],
+  ['port', 'LeagueClient:123:0:token:https'],
+  ['port', 'LeagueClient:123:65536:token:https'],
+  ['port', 'LeagueClient:123:2e3:token:https'],
+  ['empty-auth', 'LeagueClient:123:2999::https'],
+  ['empty-auth', 'LeagueClient:123:2999:  :https'],
+  ['protocol', 'LeagueClient:123:2999:token:http'],
+  ['protocol', 'LeagueClient:123:2999:token:'],
+  ['protocol', 'LeagueClient:123:2999:token:http:extra']
+])(
+  'rejects malformed %s fields and diagnoses only the reason', async (reason, content) => {
     mocks.info.mockReturnValue({ pid: 123, exePath: '' })
-    mocks.exists.mockReturnValue(true)
+    mocks.exists.mockImplementation(path => path === candidates[0])
     mocks.read.mockResolvedValue(content)
     expect(await detectLcuCredentials()).toBeNull()
+    expect(mocks.log).toHaveBeenCalledExactlyOnceWith('LCU', expect.stringContaining(
+      `found=1 unreadable=0 valid=0 invalid=${reason}:1 rejected=0 result=none`))
     expect(mocks.exec).not.toHaveBeenCalled()
   }
 )
+
+it('recovers immediately when an incomplete lockfile becomes compatible', async () => {
+  mocks.info.mockReturnValue({ pid: 123, exePath: '' })
+  mocks.exists.mockImplementation(path => path === candidates[0])
+  mocks.read.mockResolvedValue('LeagueClient:123:2999')
+  expect(await detectLcuCredentials()).toBeNull()
+  mocks.read.mockResolvedValue('LeagueClient:123:2999:startup-token:HTTPS:extra')
+  expect(await detectLcuCredentials()).toEqual({ port: '2999', token: 'startup-token' })
+  expect(mocks.log).toHaveBeenLastCalledWith('LCU', expect.stringContaining('valid=1 invalid=none rejected=0 result=found'))
+})
+
+it('counts rejection reasons without leaking contents or blocking another valid lockfile', async () => {
+  const contents = new Map([
+    [candidates[0], 'PRIVATE-SHAPE'],
+    [candidates[1], 'RiotClient:456:2999:PRIVATE-TOKEN:https'],
+    [candidates[2], 'LeagueClient:PRIVATE-PID:2999:PRIVATE-TOKEN:https'],
+    [candidates[3], 'LeagueClient:456:PRIVATE-PORT:PRIVATE-TOKEN:https'],
+    [candidates[4], 'LeagueClient:456:2999::https'],
+    [candidates[5], 'LeagueClient:456:2999:PRIVATE-TOKEN:PRIVATE-PROTOCOL'],
+    [candidates[6], 'LeagueClient:456'],
+    [candidates[7], 'LeagueClientUxRender:456:2999:PRIVATE-TOKEN:HTTPS:extra']
+  ])
+  const unreadable = candidates[8]
+  mocks.info.mockReturnValue({ pid: 456, exePath: '' })
+  mocks.exists.mockImplementation(path => contents.has(path) || path === unreadable)
+  mocks.read.mockImplementation(async path => {
+    if (path === unreadable) throw new Error('PRIVATE-ERROR')
+    return contents.get(path)
+  })
+  expect(await detectLcuCredentials()).toEqual({ port: '2999', token: 'PRIVATE-TOKEN' })
+  expect(mocks.log).toHaveBeenCalledExactlyOnceWith('LCU', expect.stringContaining(
+    'found=9 unreadable=1 valid=1 invalid=shape:2,process:1,pid:1,port:1,empty-auth:1,protocol:1 rejected=0 result=found'))
+  const message = mocks.log.mock.calls[0][1] as string
+  expect(sanitizeDiagnosticText(message)).toBe(message)
+  expect(JSON.stringify(mocks.log.mock.calls)).not.toMatch(/PRIVATE|2999|456|RiotClient|LeagueClient|lockfile/i)
+  expect(mocks.exec).not.toHaveBeenCalled()
+})
 
 it('logs only bounded discovery states and counts, never lockfile paths, tokens or errors', async () => {
   vi.useFakeTimers()
@@ -205,10 +274,10 @@ it('logs only bounded discovery states and counts, never lockfile paths, tokens 
   })
   await detectLcuCredentials()
   expect(mocks.log).toHaveBeenCalledExactlyOnceWith('LCU', expect.stringMatching(
-    /^ChampSelect discovery window=found exePath=available candidates=\d+ found=2 unreadable=1 valid=1 rejected=0 result=found$/))
+    /^ChampSelect discovery window=found exePath=available candidates=\d+ found=2 unreadable=1 valid=1 invalid=none rejected=0 result=found$/))
   invalidateLcuCredentials()
   await detectLcuCredentials()
-  expect(mocks.log).toHaveBeenLastCalledWith('LCU', expect.stringContaining('valid=1 rejected=1 result=none'))
+  expect(mocks.log).toHaveBeenLastCalledWith('LCU', expect.stringContaining('valid=1 invalid=none rejected=1 result=none'))
   const count = mocks.log.mock.calls.length
   await detectLcuCredentials()
   expect(mocks.log).toHaveBeenCalledTimes(count)

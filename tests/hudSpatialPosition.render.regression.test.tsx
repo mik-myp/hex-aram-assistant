@@ -15,18 +15,27 @@ import { readSeedBundle, makeGameState } from './helpers/regressionFixtures'
 describe('HUD spatial badge positioning', () => {
   it('renders only enabled and mapped champion-select bench tags at measured viewport geometry', () => {
     const heroes = readSeedBundle().heroes
-    const hero = Object.values(heroes)[0]
-    const benchList = [{ heroId: hero.id, benchIndex: 0, tier: hero.tier, winRate: 0.53, deltaVsCurrent: 0.02,
-      isFavorite: false, isMayhemBonusHero: false, score: 0.53, shortTag: 'T1', reason: '统计参考' }]
+    const benchIds = ['99', '14']
+    const hero = heroes[benchIds[0]]
+    const currentHero = heroes['22']
+    const benchList: BenchSuggestion[] = benchIds.map((heroId, benchIndex) => {
+      const benchHero = heroes[heroId]
+      return { heroId, benchIndex, tier: benchHero.tier, winRate: benchHero.smoothedWinRate,
+        deltaVsCurrent: benchHero.smoothedWinRate - currentHero.smoothedWinRate,
+        isFavorite: false, isMayhemBonusHero: false, score: benchHero.smoothedWinRate,
+        shortTag: benchHero.tier, reason: '统计参考' }
+    })
+    expect(benchList.map(suggestion => [suggestion.heroId, suggestion.benchIndex]))
+      .toEqual([['99', 0], ['14', 1]])
     const props = { isChampSelect: true, enableBenchBadges: true, hasThreePick: false, enableThreePickBadges: true,
-      benchList, heroes, augments: {}, gameState: makeGameState({ connectionMode: 'lcu-champ-select', benchHeroIds: [hero.id] }),
+      benchList, heroes, augments: {}, gameState: makeGameState({ connectionMode: 'lcu-champ-select', benchHeroIds: benchIds }),
       advice: null, viewportW: 1280, viewportH: 720, offsetX: 0, offsetY: 0, userHudScale: 1, hudUiScale: 1,
       badgeAtBottom: false, opacityMode: 'glass' as const, densityMode: 'compact' as const,
       clientEffective: { x: 0, y: 0, width: 1280, height: 720 },
       cardBoxes: computeGameAugmentCardBoxesForCount(1280, 720, 3),
       onRescan: () => {}, enterInteractive: () => {}, leaveInteractive: () => {} }
     const rendered = renderToStaticMarkup(<HudSpatialBadgesLayer {...props} />)
-    expect((rendered.match(/data-hud-bench-badge="1"/g) ?? [])).toHaveLength(1)
+    expect((rendered.match(/data-hud-bench-badge="1"/g) ?? [])).toHaveLength(2)
     expect(rendered).toContain('left:376px;top:62px')
     expect(renderToStaticMarkup(<HudSpatialBadgesLayer {...props} enableBenchBadges={false} />))
       .not.toContain('data-hud-bench-badge')
