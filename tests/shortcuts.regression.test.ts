@@ -4,21 +4,42 @@ import { DEFAULT_APP_SETTINGS, sanitizeAppSettings } from '../src/shared/configS
 import { canonicalShortcut, keyboardEventToAccelerator, matchesShortcut } from '../src/shared/shortcutKeys'
 
 const mocks = vi.hoisted(() => ({
-  register: vi.fn(() => true), unregisterAll: vi.fn(),
+  register: vi.fn((_accelerator: string, _handler: () => void) => true), unregisterAll: vi.fn(),
+  logDiag: vi.fn(),
   runtime: {} as typeof import('../src/main/state/runtimeStore').runtime
 }))
 vi.mock('electron', () => ({ globalShortcut: { register: mocks.register, unregisterAll: mocks.unregisterAll } }))
 vi.mock('../src/main/state/runtimeStore', () => ({ runtime: mocks.runtime }))
+vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: mocks.logDiag }))
+vi.mock('../src/main/game/win32Native', () => ({ getWin32: () => ({ GetAsyncKeyState: () => 0 }) }))
+vi.mock('../src/main/game/windowTracker', () => ({ getActiveLeagueWindow: () => ({ isForeground: true }) }))
 import { registerGlobalShortcuts, setShortcutRecordingPaused } from '../src/main/shortcuts/shortcutManager'
 const handlers = { onToggleHud: vi.fn(), onManualOcr: vi.fn() }
 beforeEach(() => {
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date('2026-12-21T00:00:00.000Z'))
   vi.clearAllMocks()
   mocks.register.mockReturnValue(true)
   Object.assign(mocks.runtime, { currentSettings: { ...DEFAULT_APP_SETTINGS }, shortcutRecordingPaused: false })
 })
-afterEach(() => { setShortcutRecordingPaused(false, handlers) })
+afterEach(() => {
+  setShortcutRecordingPaused(true, handlers, undefined, undefined, true)
+  vi.clearAllTimers()
+  vi.useRealTimers()
+})
 
 describe('shortcut controls and lifecycle', () => {
+  it('coalesces duplicate global callbacks per slot and records the trigger result', () => {
+    registerGlobalShortcuts(handlers)
+    const callback = mocks.register.mock.calls[0][1] as () => void
+    callback()
+    callback()
+    expect(handlers.onToggleHud).toHaveBeenCalledOnce()
+    expect(mocks.logDiag).toHaveBeenCalledWith('SHORTCUT', expect.stringContaining('source=globalShortcut'))
+    vi.advanceTimersByTime(350)
+    callback()
+    expect(handlers.onToggleHud).toHaveBeenCalledTimes(2)
+  })
   it('persists an empty binding for every shortcut across sanitization and reload', () => {
     const disabled = { shortcutOverlay: '', shortcutOcr: '', shortcutCommand: '' }
     expect(sanitizeAppSettings(JSON.parse(JSON.stringify(disabled)))).toEqual(disabled)
@@ -29,7 +50,9 @@ describe('shortcut controls and lifecycle', () => {
   it('replaces and resets bindings without retaining the old global registration', () => {
     mocks.runtime.currentSettings.shortcutOverlay = 'Control+Shift+H'
     registerGlobalShortcuts(handlers)
-    expect(mocks.register).toHaveBeenCalledWith('Control+Shift+H', handlers.onToggleHud)
+    expect(mocks.register).toHaveBeenCalledWith('Control+Shift+H', expect.any(Function))
+    mocks.register.mock.calls[0][1]()
+    expect(handlers.onToggleHud).toHaveBeenCalledOnce()
     mocks.runtime.currentSettings = { ...DEFAULT_APP_SETTINGS }
     const status = registerGlobalShortcuts(handlers)
     expect(mocks.unregisterAll).toHaveBeenCalledTimes(2)
@@ -54,7 +77,9 @@ describe('shortcut controls and lifecycle', () => {
     expect(mocks.runtime.shortcutRecordingPaused).toBe(true)
     owner.emit('destroyed')
     expect(mocks.runtime.shortcutRecordingPaused).toBe(false)
-    expect(mocks.register).toHaveBeenCalledWith('Alt+H', handlers.onToggleHud)
+    expect(mocks.register).toHaveBeenCalledWith('Alt+H', expect.any(Function))
+    mocks.register.mock.calls[0][1]()
+    expect(handlers.onToggleHud).toHaveBeenCalledOnce()
     expect(owner.listenerCount('render-process-gone')).toBe(0)
   })
   it('releases renderer listeners after recording cancellation', () => {

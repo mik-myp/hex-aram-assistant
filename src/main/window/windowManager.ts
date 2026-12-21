@@ -17,6 +17,7 @@ import {
   startHudCursorHitTestLoop,
   stopHudCursorHitTestLoop
 } from './hudInteraction'
+import { MANUAL_PEEK_DURATION_MS, shouldRevealCombatHud } from './hudVisibilityMachine'
 import { createSystemTray as createSystemTrayImpl, updateSystemElevationWarning } from './systemTray'
 
 export {
@@ -190,126 +191,64 @@ function revealSpatialHud(userInitiated = false): void {
 
 export function toggleSpatialHud(forceShow?: boolean, userInitiated = false): boolean {
   clearHudIdleDestroyTimer()
-  if (userInitiated && forceShow === false) runtime.manualChampSelectHudReveal = false
+  const currentHud = runtime.hudWindow && !runtime.hudWindow.isDestroyed() ? runtime.hudWindow : null
+  const shouldShow = forceShow ?? !currentHud?.isVisible()
   const isDisconnectedIdle =
     runtime.gameState.connectionMode === 'disconnected' && !runtime.simulatorActive
-  const combatAutoHideEnabled = runtime.gameState.connectionMode === 'live-in-game' &&
-    runtime.latestLive?.inGame === true &&
-    runtime.currentPrefs.autoHideDuringCombat !== false
-  const forcedCombatReveal = combatAutoHideEnabled && (runtime.latestLive?.isDead === true ||
-    runtime.gameState.isDead === true ||
-    runtime.gameState.cardSlots.length > 0 || runtime.gameState.candidateAugmentIds.length > 0 ||
-    Boolean(runtime.gameState.pendingAugmentConfirmation))
+  const inLiveGame = runtime.gameState.connectionMode === 'live-in-game' &&
+    runtime.latestLive?.inGame === true
+  const combatAutoHideEnabled = inLiveGame && runtime.currentPrefs.autoHideDuringCombat !== false
+  const forcedCombatReveal = runtime.gameState.connectionMode === 'lcu-champ-select' ||
+    runtime.gameState.connectionMode === 'live-in-game' && (runtime.latestLive?.isDead === true ||
+      runtime.gameState.isDead === true || runtime.gameState.cardSlots.length > 0 ||
+      runtime.gameState.candidateAugmentIds.length > 0)
 
-  if (forceShow === true && !userInitiated && !runtime.simulatorActive) {
+  if (!shouldShow) {
+    hudDesiredVisible = false
+    runtime.manualCombatPeekActive = false
+    runtime.manualCombatPeekOpenedAt = 0
+    runtime.manualCombatPeekUntil = 0
+    runtime.manualCombatPeekInteractionActive = false
+    runtime.hudInteractiveHovered = false
+    runtime.hudShoppingDrawerOpen = false
+    if (userInitiated) {
+      runtime.manualChampSelectHudReveal = false
+      runtime.manuallyHiddenHud = !combatAutoHideEnabled || forcedCombatReveal
+      if (combatAutoHideEnabled && !forcedCombatReveal) runtime.lastRespawnedAt = 0
+      runtime.userPinnedHudWhileDisconnected = false
+    }
+    if (currentHud && isDisconnectedIdle) {
+      resetHudInteractiveState()
+      currentHud.destroy()
+      runtime.hudWindow = null
+    } else {
+      currentHud?.hide()
+    }
+    return false
+  }
+
+  if (!userInitiated && !runtime.simulatorActive) {
     if (runtime.manuallyHiddenHud) return false
     if (runtime.currentPrefs.autoHideWhenUnfocused && !isLeagueCurrentlyForeground()) {
       return false
     }
   }
-  if (userInitiated && combatAutoHideEnabled && !forcedCombatReveal && forceShow !== true) {
-    const currentHud = runtime.hudWindow
-    if (runtime.manualCombatPeekActive && (!currentHud || currentHud.isDestroyed() || !currentHud.isVisible())) {
-      hudDesiredVisible = false
-      runtime.manualCombatPeekActive = false
-      runtime.hudShoppingDrawerOpen = false
-      return false
-    }
-    if (forceShow === undefined && (!currentHud || currentHud.isDestroyed() || !currentHud.isVisible())) {
-      runtime.manuallyHiddenHud = false
-      runtime.manualCombatPeekActive = true
-      forceShow = true
-    }
-  }
-  if (userInitiated && combatAutoHideEnabled && forcedCombatReveal &&
-      runtime.manualCombatPeekActive && forceShow !== true) {
-    runtime.manualCombatPeekActive = false
+  hudDesiredVisible = true
+  if (userInitiated) {
     runtime.manuallyHiddenHud = false
-    return true
+    runtime.manualCombatPeekActive = inLiveGame
+    runtime.manualCombatPeekOpenedAt = Date.now()
+    runtime.manualCombatPeekUntil = runtime.manualCombatPeekOpenedAt + MANUAL_PEEK_DURATION_MS
+    runtime.manualCombatPeekInteractionActive = false
+    if (isDisconnectedIdle) runtime.userPinnedHudWhileDisconnected = true
   }
-  if (combatAutoHideEnabled && runtime.manualCombatPeekActive && !forcedCombatReveal &&
-      runtime.hudWindow && !runtime.hudWindow.isDestroyed() &&
-      userInitiated && forceShow !== true) {
-    hudDesiredVisible = false
-    runtime.manualCombatPeekActive = false
-    runtime.hudShoppingDrawerOpen = false
-    if (runtime.hudWindowReady !== false && runtime.hudWindow.isVisible()) {
-      runtime.hudWindow.hide()
-      syncHudBoundsToLeagueWindow()
-    }
-    return false
-  }
-
-  if (runtime.hudWindow && !runtime.hudWindow.isDestroyed()) {
-    if (forceShow === true) {
-      hudDesiredVisible = true
-      if (userInitiated) {
-        runtime.manuallyHiddenHud = false
-        runtime.manualCombatPeekActive = combatAutoHideEnabled
-        if (isDisconnectedIdle) runtime.userPinnedHudWhileDisconnected = true
-      }
-      if (!runtime.hudWindow.isVisible() && runtime.hudWindowReady !== false) {
-        revealSpatialHud(userInitiated)
-      }
-      return true
-    }
-    if (forceShow === false) {
-      hudDesiredVisible = false
-      if (userInitiated) {
-        const closingCombatPeek = combatAutoHideEnabled && runtime.manualCombatPeekActive &&
-          !forcedCombatReveal
-        runtime.manuallyHiddenHud = !closingCombatPeek
-        runtime.manualCombatPeekActive = false
-        runtime.userPinnedHudWhileDisconnected = false
-      }
-      if (isDisconnectedIdle) {
-        resetHudInteractiveState()
-        runtime.hudWindow.destroy()
-        runtime.hudWindow = null
-      } else {
-        runtime.hudWindow.hide()
-      }
-      return false
-    }
-    if (runtime.hudWindow.isVisible()) {
-      hudDesiredVisible = false
-      runtime.manualChampSelectHudReveal = false
-      const closingCombatPeek = combatAutoHideEnabled && runtime.manualCombatPeekActive &&
-        !forcedCombatReveal
-      runtime.manuallyHiddenHud = !closingCombatPeek
-      runtime.manualCombatPeekActive = false
-      runtime.userPinnedHudWhileDisconnected = false
-      if (isDisconnectedIdle) {
-        resetHudInteractiveState()
-        runtime.hudWindow.destroy()
-        runtime.hudWindow = null
-      } else {
-        runtime.hudWindow.hide()
-      }
-      return false
-    }
-    hudDesiredVisible = true
-    runtime.manuallyHiddenHud = false
-    runtime.manualCombatPeekActive = userInitiated && combatAutoHideEnabled
-    if (userInitiated && isDisconnectedIdle) {
-      runtime.userPinnedHudWhileDisconnected = true
-    }
-    if (runtime.hudWindowReady !== false) {
+  if (currentHud) {
+    if (!currentHud.isVisible() && runtime.hudWindowReady !== false) {
       revealSpatialHud(userInitiated)
     }
     return true
   }
-
-  if (forceShow === false) {
-    hudDesiredVisible = false
-    return false
-  }
-  hudDesiredVisible = true
   runtime.manuallyHiddenHud = false
-  runtime.manualCombatPeekActive = userInitiated && combatAutoHideEnabled
-  if (userInitiated && isDisconnectedIdle) {
-    runtime.userPinnedHudWhileDisconnected = true
-  }
 
   const rawBounds = screen.getPrimaryDisplay().bounds
   const initBounds = normalizeIntegerBounds({
@@ -364,15 +303,21 @@ export function toggleSpatialHud(forceShow?: boolean, userInitiated = false): bo
       runtime.gameState.modeSupport?.status !== 'unsupported'
     const sessionEligible = runtime.simulatorActive || runtime.userPinnedHudWhileDisconnected ||
       Boolean(liveEligible || champEligible || stateEligible || manualReveal)
+    const revealedCombat = shouldRevealCombatHud({
+      inLiveGame: runtime.gameState.connectionMode === 'live-in-game' && runtime.latestLive?.inGame === true,
+      autoHideDuringCombat: runtime.currentPrefs.autoHideDuringCombat !== false,
+      hasAugmentOffer: runtime.gameState.cardSlots.length > 0 || runtime.gameState.candidateAugmentIds.length > 0,
+      isDead: runtime.gameState.isDead || runtime.latestLive?.isDead === true,
+      lastRespawnedAt: runtime.lastRespawnedAt, manualPeekUntil: runtime.manualCombatPeekUntil,
+      now: Date.now(), drawerOpen: runtime.hudShoppingDrawerOpen, hovered: runtime.hudInteractiveHovered
+    })
     const hiddenCombat = runtime.gameState.connectionMode === 'live-in-game' &&
       runtime.latestLive?.inGame === true &&
-      runtime.currentPrefs.autoHideDuringCombat !== false &&
-      !runtime.gameState.isDead && !runtime.gameState.cardSlots.length &&
-      !runtime.gameState.candidateAugmentIds.length && !runtime.gameState.pendingAugmentConfirmation &&
-      !runtime.hudShoppingDrawerOpen && !runtime.manualCombatPeekActive && latestMode?.status !== 'unknown'
+      runtime.currentPrefs.autoHideDuringCombat !== false && !revealedCombat && latestMode?.status !== 'unknown'
     if (hiddenCombat) return false
     return hudDesiredVisible && !runtime.manuallyHiddenHud && sessionEligible &&
-      (runtime.simulatorActive || runtime.userPinnedHudWhileDisconnected || runtime.manualChampSelectHudReveal ||
+      (runtime.simulatorActive || runtime.userPinnedHudWhileDisconnected ||
+        runtime.manualChampSelectHudReveal ||
         !runtime.currentPrefs.autoHideWhenUnfocused || isLeagueCurrentlyForeground())
   }
 
@@ -408,6 +353,9 @@ export function toggleSpatialHud(forceShow?: boolean, userInitiated = false): bo
       runtime.hudWindow = null
       runtime.hudWindowReady = false
       runtime.manualCombatPeekActive = false
+      runtime.manualCombatPeekOpenedAt = 0
+      runtime.manualCombatPeekUntil = 0
+      runtime.manualCombatPeekInteractionActive = false
       runtime.hudShoppingDrawerOpen = false
       runtime.hudLocalCaptureMaskRects = []
       runtime.hudCaptureMaskRects = []

@@ -31,6 +31,7 @@ import { internalLiveState } from './internalLiveState'
 import type { LiveMatchSnapshot } from './liveWatcher'
 import { perfTelemetry } from '../logger/perfTelemetry'
 import { resetHudBoundsSyncState } from '../window/hudBoundsSync'
+import { RESPAWN_MANUAL_PEEK_PROTECTION_MS } from '../window/hudVisibilityMachine'
 
 let lastSeenMilestone = 0
 let lastProcessedLive: LiveMatchSnapshot | null = null
@@ -59,8 +60,7 @@ export function onInternalLiveTick(snapshot: LiveMatchSnapshot): void {
     level: snapshot.currentLevel, currentItemIds: snapshot.currentItemIds })
   const previous = runtime.gameState
   observeInternalPickSignals(Date.now())
-  if (previousDead !== snapshot.isDead ||
-      Boolean(previous.pendingAugmentConfirmation) !== Boolean(runtime.gameState.pendingAugmentConfirmation)) {
+  if (previousDead !== snapshot.isDead) {
     syncHudBoundsToLeagueWindow()
   }
   if (previous !== runtime.gameState) {
@@ -133,6 +133,11 @@ export function recomputeRealGameState(): void {
       resetPickPerceptionStats()
       runtime.manuallyHiddenHud = false
       runtime.manualCombatPeekActive = false
+      runtime.manualCombatPeekOpenedAt = 0
+      runtime.manualCombatPeekUntil = 0
+      runtime.manualCombatPeekInteractionActive = false
+      runtime.hudInteractiveHovered = false
+      runtime.hudShoppingDrawerOpen = false
       runtime.manualModeSignature = ''
       runtime.pickTracker = createPickTracker()
       runtime.liveGameId = previous.connectionMode === 'lcu-champ-select'
@@ -184,8 +189,12 @@ export function recomputeRealGameState(): void {
     } else if (!runtime.wasDeadInLive && runtime.latestLive.isDead) {
       resetAutoOcrVisualCache()
     }
-    if (runtime.wasDeadInLive && !runtime.latestLive.isDead && !runtime.hudShoppingDrawerOpen) {
+    if (runtime.wasDeadInLive && !runtime.latestLive.isDead &&
+        !runtime.hudShoppingDrawerOpen &&
+        Date.now() - runtime.manualCombatPeekOpenedAt > RESPAWN_MANUAL_PEEK_PROTECTION_MS) {
       runtime.manualCombatPeekActive = false
+      runtime.manualCombatPeekUntil = 0
+      runtime.manualCombatPeekInteractionActive = false
     }
     if (Boolean(runtime.latestLive.isDead) !== Boolean(previous.isDead)) synchronizeHudBounds = true
     runtime.wasDeadInLive = runtime.latestLive.isDead
@@ -232,9 +241,6 @@ export function recomputeRealGameState(): void {
       currentItemIds: runtime.latestLive.currentItemIds
     }
     observeInternalPickSignals(now)
-    if (Boolean(previous.pendingAugmentConfirmation) !== Boolean(runtime.gameState.pendingAugmentConfirmation)) {
-      synchronizeHudBounds = true
-    }
     runtime.gameState.resistanceFocus = analyzeTeamComposition(syncService.getBundle(), runtime.gameState).resistanceFocus
     runtime.gameState.buildPathId = runtime.gameState.myHeroId
       ? trackBuildPath(syncService.getBundle(), runtime.gameState, runtime.gameState.myHeroId, runtime.gameState.buildPathId)?.id : undefined
@@ -260,6 +266,12 @@ export function recomputeRealGameState(): void {
     if (enteredChampSelect) {
       resetHudSessionState = true
       runtime.manualCombatPeekActive = false
+      runtime.manualCombatPeekOpenedAt = 0
+      runtime.manualCombatPeekUntil = 0
+      runtime.manualCombatPeekInteractionActive = false
+      runtime.hudInteractiveHovered = false
+      runtime.hudShoppingDrawerOpen = false
+      runtime.lastRespawnedAt = 0
       resetPickPerceptionStats()
       runtime.manuallyHiddenHud = false
       runtime.closedOfferMilestones.clear()
@@ -317,7 +329,13 @@ export function recomputeRealGameState(): void {
     runtime.liveGameId = null
     runtime.wasInChampSelect = false
     runtime.manualCombatPeekActive = false
+    runtime.manualCombatPeekOpenedAt = 0
+    runtime.manualCombatPeekUntil = 0
+    runtime.manualCombatPeekInteractionActive = false
+    runtime.hudInteractiveHovered = false
+    runtime.hudShoppingDrawerOpen = false
     runtime.manualChampSelectHudReveal = false
+    runtime.lastRespawnedAt = 0
     runPendingUpdateRecheck = runtime.pendingUpdateRecheck === true
     runtime.pendingUpdateRecheck = false
     runtime.wasDeadInLive = false

@@ -5,7 +5,6 @@ import { broadcastGameState, runtime, syncService } from '../state/runtimeStore'
 import { applyTrackedPick, createPickTracker } from './augmentPickTracker'
 import { dismissAugmentOffer } from './augmentSelection'
 import { recordPickPerceptionStat, recordPickPerceptionTransition } from './pickPerceptionStats'
-import { syncHudBoundsToLeagueWindow } from '../window/windowManager'
 
 function assertLive(): GameLiveState {
   const state = runtime.gameState
@@ -16,15 +15,9 @@ function validateId(id: string): void {
   if (typeof id !== 'string' || !Object.hasOwn(syncService.getBundle().augments, id)) throw new Error('海克斯不存在')
 }
 function publish(state: GameLiveState): GameLiveState {
-  const pendingConfirmationChanged = Boolean(runtime.gameState.pendingAugmentConfirmation) !==
-    Boolean(state.pendingAugmentConfirmation)
   recordPickPerceptionTransition(runtime.gameState, state)
   runtime.gameState = state
-  if (pendingConfirmationChanged && runtime.latestLive?.inGame && runtime.currentPrefs.autoHideDuringCombat !== false) {
-    runtime.manualCombatPeekActive = false
-  }
   broadcastGameState()
-  if (pendingConfirmationChanged) syncHudBoundsToLeagueWindow()
   return state
 }
 export function confirmLiveAugmentPick(id: string, offerId?: string): GameLiveState {

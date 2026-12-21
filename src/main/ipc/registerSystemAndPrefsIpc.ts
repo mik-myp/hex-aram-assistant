@@ -46,12 +46,8 @@ async function saveRestoredPrefs(next: Partial<UserPreferences>): Promise<{ pref
 
 export function registerSystemAndPrefsIpc(): void {
   const shortcutCallbacks = {
-    onToggleHud: () => {
-      toggleSpatialHud(undefined, true)
-    },
-    onManualOcr: () => {
-      triggerManualHudOcr().catch(() => logDiag('OCR', 'Manual recognition unavailable; see current mode status'))
-    }
+    onToggleHud: () => toggleSpatialHud(undefined, true),
+    onManualOcr: () => triggerManualHudOcr()
   }
 
   ipcMain.handle('settings:save', async (_, next: Partial<AppSettings>) =>

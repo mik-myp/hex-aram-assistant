@@ -59,7 +59,14 @@ export const SpatialCardBadge: React.FC<SpatialCardBadgeProps> = ({
             ? 'bg-[#240B15]/96 border border-rose-500/75'
             : 'bg-[#0A111E]/96 border border-[#C8AA6E]/50'
 
-  const sampleBadge = formatSampleTag(ev.statistics)
+  const statistics = ev.statistics && ev.statistics.games > 0 && Number.isFinite(ev.statistics.deltaFromHero)
+    ? ev.statistics : null
+  const sampleBadge = formatSampleTag(statistics)
+  const delta = statistics ? Number((statistics.deltaFromHero * 100).toFixed(1)) : 0
+  const deltaLabel = ev.excluded ? '—' : statistics
+    ? `${delta >= 0 ? '+' : ''}${delta.toFixed(1)}%` : '暂无样本'
+  const deltaTone = ev.excluded || !statistics || delta === 0
+    ? 'text-[#94A3B8]' : delta > 0 ? 'text-[#5CF2E5]' : 'text-rose-300'
 
   return (
     <div className={`w-full rounded-xl px-3.5 py-1.5 shadow-2xl space-y-0.5 ${surfaceClass}`}>
@@ -88,12 +95,10 @@ export const SpatialCardBadge: React.FC<SpatialCardBadgeProps> = ({
           <span className="text-[13.5px] font-bold text-[#F8FAFC] truncate">{meta.name}</span>
         </div>
 
-        <div className="text-right tabular-nums shrink-0"
-          title={`推荐分由统计基准与规则共同排序，本轮规则修正${ev.ruleAdjustment >= 0 ? '+' : ''}${ev.ruleAdjustment.toFixed(1)}分；不是获胜概率，也不是百分制`}>
-          <span className="text-[9px] text-[#94A3B8] mr-1">推荐分</span>
-          <span className="font-extrabold text-[15px] text-[#F8FAFC]">
-            {ev.excluded ? '—' : `${ev.rankingScore.toFixed(1)}分`}
-          </span>
+        <div data-hud-role="win-rate-delta"
+          aria-label={statistics && !ev.excluded ? `较英雄基础胜率 ${deltaLabel}` : deltaLabel}
+          className={`text-right tabular-nums shrink-0 font-extrabold text-[15px] ${deltaTone}`}>
+          {deltaLabel}
         </div>
       </div>
 
@@ -114,33 +119,30 @@ export const SpatialCardBadge: React.FC<SpatialCardBadgeProps> = ({
         </span>
 
         <div className="flex items-center gap-1 shrink-0">
-          {ev.rarityRank && <span className="text-[10px] text-[#94A3B8]">{ev.rarityRank.label} #{ev.rarityRank.rank}/{ev.rarityRank.total}</span>}
-          {sampleBadge && (
-            <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium tabular-nums ${sampleBadge.tone}`}>
-              {!ev.statistics ? sampleBadge.text : ev.lowSampleRelative ? '样本过少·谨防虚高' : sampleBadge.text}
-            </span>
-          )}
-
+          <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium tabular-nums ${sampleBadge.tone}`}>
+            {statistics && ev.lowSampleRelative ? '低样本' : sampleBadge.text}
+          </span>
         </div>
       </div>
 
-      {ev.funSignal && <div title={ev.funSignal.reason}
-        className="truncate rounded bg-amber-500/15 px-1 text-[11px] font-semibold text-amber-300">{ev.funSignal.label}</div>}
-      {ev.routeFitTag && <div className="truncate text-[10px] text-[#AEBCD0]">{ev.routeFitTag} · 机制提示</div>}
-      {!ev.excluded && ev.baselineScore !== undefined && Math.abs(ev.rankingScore - ev.baselineScore) >= 0.8 &&
-        <div className="text-[10px] text-[#AEBCD0] tabular-nums">基准{ev.baselineScore.toFixed(1)} · 局势{ev.ruleAdjustment >= 0 ? '+' : ''}{ev.ruleAdjustment.toFixed(1)}</div>}
-      {ev.actionDirective && <div className={`truncate text-[11px] font-semibold ${isTrap ? 'text-rose-200' : 'text-[#5CF2E5]'}`}>
-        {ev.actionDirective}
-      </div>}
-      {densityMode === 'detailed' && ev.situationReasons.length > 0 && (
-        <div className="truncate text-[11.5px] text-[#E2E8F0]">
-          {`规则${ev.ruleAdjustment >= 0 ? '+' : ''}${ev.ruleAdjustment.toFixed(1)}分 · ${ev.situationReasons[0]}`}
+      {(ev.funSignal || ev.actionDirective) && (
+        <div data-hud-role="card-feature" className="flex items-center gap-1.5 min-w-0 text-[11px] font-semibold">
+          {ev.funSignal && <span className="shrink-0 rounded bg-amber-500/15 px-1 text-amber-300">
+            {ev.funSignal.label}
+          </span>}
+          {ev.actionDirective && <span className={`truncate ${isTrap ? 'text-rose-200' : 'text-[#5CF2E5]'}`}>
+            {ev.actionDirective}
+          </span>}
         </div>
       )}
-      {densityMode === 'detailed' && ev.routePreview && <div title={[ev.routePreview.reason, ev.routePreview.warning].filter(Boolean).join('；')}
-        className="text-[10.5px] text-[#5CF2E5] whitespace-normal leading-snug">
-        {ev.routePreview.title}<span className="text-[#94A3B8]"> · 机制预览</span>
-      </div>}
+      {densityMode === 'detailed' && (ev.situationReasons[0] || ev.routePreview) && (
+        <div data-hud-role="card-detail" className="truncate text-[11px] text-[#E2E8F0]">
+          {ev.situationReasons[0]}
+          {ev.routePreview && <span className="text-[#5CF2E5]">
+            {ev.situationReasons[0] && ' · '}{ev.routePreview.title}
+          </span>}
+        </div>
+      )}
     </div>
   )
 }

@@ -36,7 +36,7 @@ describe('HUD spatial badge positioning', () => {
       onRescan: () => {}, enterInteractive: () => {}, leaveInteractive: () => {} }
     const rendered = renderToStaticMarkup(<HudSpatialBadgesLayer {...props} />)
     expect((rendered.match(/data-hud-bench-badge="1"/g) ?? [])).toHaveLength(2)
-    expect(rendered).toContain('left:376px;top:62px')
+    expect(rendered).toContain('left:376px;top:64px')
     expect(renderToStaticMarkup(<HudSpatialBadgesLayer {...props} enableBenchBadges={false} />))
       .not.toContain('data-hud-bench-badge')
     expect(renderToStaticMarkup(<HudSpatialBadgesLayer {...props} heroes={{}} />))
@@ -164,12 +164,25 @@ describe('HUD spatial badge positioning', () => {
     const item = (id: string, name: string): ItemMeta => ({ id, name,
       iconUrl: `https://example.test/${id}.png`, category: 'other', types: [],
       totalGold: id === '3089' ? 3500 : 1200, brief: '', fullDesc: '' })
-    const advice = { shopping: { status: 'planning', reason: '存活时预览' }, fountainShopping } as TacticalAdvice
+    const advice = {
+      shopping: { status: 'planning', reason: '存活时预览' },
+      route: { id: 'crit', style: 'AD_CRIT', tempo: 'attacks', title: '暴击路线',
+        source: 'hero-default', evidence: [], warning: null, itemIds: [], bootId: '', playstyleTip: '持续输出' },
+      headline: '暴击路线',
+      threatRadar: { enemyApRatio: 0.5, enemyAdRatio: 0.5, enemyTankCount: 0, enemyHealThreat: 0,
+        enemyDiveThreat: 0, fedBossHeroId: null, fedBossKills: 0, allyDamageWarning: null },
+      recommendedShoe: null, immediateNextItem: { itemId: '3089', owned: false, affordableNow: false,
+        goldRemaining: 1000, sourceTag: '常规核心', reason: '存活时预览' },
+      dynamicBuildPlan: [{ itemId: '3089', owned: false, affordableNow: false, goldRemaining: 1000,
+        sourceTag: '常规核心', reason: '存活时预览' }], situationalCandidates: [], counterItemIds: [],
+      nextAugmentFocus: '', playstyleTips: [], fountainShopping
+    } as TacticalAdvice
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     try {
       const markup = renderToStaticMarkup(React.createElement(HudFountainItemStrip, {
         advice, items: { '3089': item('3089', '灭世者的死亡之帽'), '1058': item('1058', '无用大棒') }
       }))
+      expect(markup).toContain('下件：灭世者的死亡之帽')
       expect(markup).not.toMatch(/差\d+金|金币够|无用大棒/)
       expect((markup.match(/<button/g) ?? [])).toHaveLength(0)
       expect(markup).not.toContain('无用大棒 · wydb')
@@ -198,7 +211,7 @@ describe('HUD spatial badge positioning', () => {
         targetGoldRemaining: 2000, canCompleteNow: false, freeSlots: 6,
         recommendedComponents: [{ itemId: '1038', name: '暴风之剑', cost: 1300, combinesOwned: false, reason: '路线合成件' }] } }
     const item = (id: string, name: string): ItemMeta => ({ id, name, iconUrl: '', category: 'other', types: [], totalGold: 0, brief: '', fullDesc: '' })
-    return renderToStaticMarkup(<HudTopControlBar gameState={state()} augments={{}}
+    return renderToStaticMarkup(<HudTopControlBar gameState={state()}
       items={{ '3031': item('3031', '无尽之刃'), '1038': item('1038', '暴风之剑') }} advice={advice} isChampSelect={false} isSimulator={false}
       canShowShoppingDrawer={true} showShoppingDrawer={false} onToggleShoppingDrawer={() => {}}
       hoveredBar={false} topBarCenterX={640} topBarTopPx={8} hudUiScale={1.3} maxPanelHeight={500}
@@ -255,8 +268,8 @@ describe('HUD spatial badge positioning', () => {
         situationalCandidates: [], counterItemIds: [], nextAugmentFocus: '', playstyleTips: [],
         anvilFocus: { primary: '攻击力 / 攻击速度', secondary: '护甲穿透 / 移动速度', reason: '机制规则参考',
           avoid: '暴击率已近满', highlightInFountain, highlightReason: '已拿属性铁砧海克斯' } }
-      const markup = renderToStaticMarkup(<HudFountainRoadmap advice={advice} gameState={state()} items={{}}
-        augments={{}} opacityMode="glass" maxHeight={400} enterInteractive={() => {}} leaveInteractive={() => {}} />)
+      const markup = renderToStaticMarkup(<HudFountainRoadmap advice={advice} items={{}}
+        opacityMode="glass" maxHeight={400} enterInteractive={() => {}} leaveInteractive={() => {}} />)
       expect(markup).not.toContain('<details')
       expect(markup).toContain('max-height:180px')
       expect((markup.match(/data-hud-role="stat-anvil-focus"/g) ?? [])).toHaveLength(highlightInFountain ? 1 : 0)
@@ -282,10 +295,12 @@ describe('HUD spatial badge positioning', () => {
         clientEffective={{ x: 0, y: 0, width: 1280, height: 720 }} hudUiScale={0.88} />)
       expect(markup).toContain('pointer-events-none')
       expect(markup).toContain('overflow-hidden')
-      expect(markup).toContain(`data-hud-role="team-swap-callout" title="${headline}" class="min-w-0 truncate`)
+      expect(markup).toContain(`data-hud-role="team-swap-callout" class="min-w-0 truncate`)
       expect((markup.match(/data-hud-role="team-swap-callout"/g) ?? [])).toHaveLength(1)
       expect(markup.includes('最值得换【阿木木】')).toBe(!duplicate)
-      expect(markup).not.toMatch(/<button|<input/)
+      expect((markup.match(/<button/g) ?? [])).toHaveLength(1)
+      expect(markup).toContain('aria-label="收起选人速览"')
+      expect(markup).not.toContain('<input')
     }
   })
 })

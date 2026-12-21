@@ -1,7 +1,27 @@
 import { describe, expect, it } from 'vitest'
-import { initialHudVisibility, stepHudVisibility } from '../src/main/window/hudVisibilityMachine'
+import { initialHudVisibility, MANUAL_PEEK_DURATION_MS, RESPAWN_HUD_GRACE_MS,
+  shouldRevealCombatHud, stepHudVisibility } from '../src/main/window/hudVisibilityMachine'
 
 describe('HUD visibility admission and hysteresis', () => {
+  it('keeps combat reveal signals pure and checks grace and deadline at exact boundaries', () => {
+    const base = { inLiveGame: true, autoHideDuringCombat: true, hasAugmentOffer: false,
+      isDead: false, lastRespawnedAt: 50_000, manualPeekUntil: 0, now: 56_999,
+      drawerOpen: false, hovered: false }
+    expect(RESPAWN_HUD_GRACE_MS).toBe(7000)
+    expect(MANUAL_PEEK_DURATION_MS).toBe(12_000)
+    expect(shouldRevealCombatHud(base)).toBe(true)
+    expect(shouldRevealCombatHud({ ...base, now: 57_000 })).toBe(false)
+    expect(shouldRevealCombatHud({ ...base, now: 10_000, lastRespawnedAt: 0,
+      manualPeekUntil: 10_001 })).toBe(true)
+    expect(shouldRevealCombatHud({ ...base, now: 10_000, lastRespawnedAt: 0,
+      manualPeekUntil: 10_000 })).toBe(false)
+    expect(shouldRevealCombatHud({ ...base, isDead: true, lastRespawnedAt: 0, now: 10_000 })).toBe(true)
+    expect(shouldRevealCombatHud({ ...base, hasAugmentOffer: true, lastRespawnedAt: 0, now: 10_000 })).toBe(true)
+    expect(shouldRevealCombatHud({ ...base, drawerOpen: true, lastRespawnedAt: 0, now: 10_000 })).toBe(true)
+    expect(shouldRevealCombatHud({ ...base, hovered: true, lastRespawnedAt: 0, now: 10_000 })).toBe(true)
+    expect(shouldRevealCombatHud({ ...base, inLiveGame: false })).toBe(false)
+    expect(shouldRevealCombatHud({ ...base, autoHideDuringCombat: false })).toBe(false)
+  })
   const input = { inActiveSession: true, modeStatus: 'supported' as const, manuallyHidden: false,
     autoHideWhenUnfocused: true, combatAutoHide: false, tracked: { isForeground: true }, windowExists: false, windowVisible: false, now: 10000 }
   it('creates immediately on a foreground session, including after missed startup or hibernation', () => {

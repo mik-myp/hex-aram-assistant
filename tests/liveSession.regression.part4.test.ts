@@ -122,7 +122,9 @@ beforeEach(() => {
   Object.assign(mocks.runtime, {
     pickTracker: createPickTracker(), simulatorActive: false, latestLive: null, latestLcu: null,
     gameState: makeGameState(), wasLiveInGame: false, wasInChampSelect: false,
-    wasDeadInLive: false, lastRespawnedAt: 0,
+    wasDeadInLive: false, lastRespawnedAt: 0, manualCombatPeekActive: false,
+    manualCombatPeekOpenedAt: 0, manualCombatPeekUntil: 0, manualCombatPeekInteractionActive: false,
+    hudShoppingDrawerOpen: false, hudInteractiveHovered: false,
     closedOfferAt: new Map(), hudCaptureMaskRects: [],
     closedOfferMilestones: new Set(), milestoneAttempts: new Map(),
     currentPrefs: { autoOcrOnMilestone: true, releaseMainOnMatch: false },
@@ -138,6 +140,46 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 describe('OCR confirmation and live session regressions', () => {
+  it('preserves a HUD manually opened just before the delayed resurrection snapshot', () => {
+    mocks.runtime.latestLive = { ...liveSnapshot(), isDead: true }
+    recomputeRealGameState()
+    Object.assign(mocks.runtime, { manualCombatPeekActive: true, manualCombatPeekOpenedAt: Date.now(),
+      manualCombatPeekUntil: Date.now() + 12_000, hudShoppingDrawerOpen: false })
+    vi.advanceTimersByTime(1500)
+    mocks.runtime.latestLive = liveSnapshot()
+
+    recomputeRealGameState()
+
+    expect(mocks.runtime.manualCombatPeekActive).toBe(true)
+    expect(mocks.runtime.lastRespawnedAt).toBe(Date.now())
+  })
+  it.each(['new-live', 'champ-select', 'disconnect'] as const)(
+    'clears hover, shopping drawer and respawn grace when entering %s', target => {
+      mocks.runtime.wasLiveInGame = true
+      mocks.runtime.wasInChampSelect = false
+      mocks.runtime.lastRespawnedAt = Date.now() - 1000
+      mocks.runtime.hudInteractiveHovered = true
+      mocks.runtime.hudShoppingDrawerOpen = true
+      if (target === 'new-live') {
+        mocks.runtime.liveGameId = 'old-game'
+        mocks.runtime.latestLive = { ...liveSnapshot(), modeSupport: { ...liveSnapshot().modeSupport!, gameId: 'new-game' } }
+      } else if (target === 'champ-select') {
+        mocks.runtime.latestLcu = { inChampSelect: true, gameId: 'new-game', myHeroId: '22',
+          allyHeroIds: ['22'], benchHeroIds: [] }
+      } else {
+        mocks.runtime.latestLive = null
+        mocks.runtime.latestLcu = null
+      }
+
+      recomputeRealGameState()
+
+      expect(mocks.runtime.hudInteractiveHovered).toBe(false)
+      expect(mocks.runtime.hudShoppingDrawerOpen).toBe(false)
+      expect(mocks.runtime.manualCombatPeekActive).toBe(false)
+      expect(mocks.runtime.manualCombatPeekUntil).toBe(0)
+      if (target !== 'new-live') expect(mocks.runtime.lastRespawnedAt).toBe(0)
+    }
+  )
   it('resets manual hiding on a fresh match and fresh champion selection', () => {
     mocks.runtime.manuallyHiddenHud = true
     mocks.runtime.latestLive = liveSnapshot()

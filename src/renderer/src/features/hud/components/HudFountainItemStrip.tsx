@@ -8,32 +8,47 @@ interface HudFountainItemStripProps {
 }
 
 export const HudFountainItemStrip: React.FC<HudFountainItemStripProps> = ({ advice, items }) => {
-  const steps = [
+  const plannedNext = advice.dynamicBuildPlan.find(step => !step.owned)
+  const requestedNext = advice.immediateNextItem ?? plannedNext
+  const nextStep = requestedNext && items[requestedNext.itemId] ? requestedNext
+    : advice.dynamicBuildPlan.find(step => !step.owned && Boolean(items[step.itemId]))
+  const nextItem = nextStep ? items[nextStep.itemId] : undefined
+  const routeSteps = [
     ...(advice.recommendedShoe ? [advice.recommendedShoe] : []),
-    ...(advice.dynamicBuildPlan ?? []).slice(0, 5)
-  ]
+    ...advice.dynamicBuildPlan
+  ].filter(step => step.itemId !== nextStep?.itemId)
+
+  const visibleRouteSteps = nextStep ? routeSteps.slice(0, 5) : routeSteps.slice(0, 6)
 
   return (
-    <div data-hud-role="fountain-item-strip" className="flex items-center gap-2">
-      <div className="flex shrink-0 gap-1">
-        {steps.map(step => {
+    <div data-hud-role="fountain-item-strip" className="flex min-w-0 items-center gap-2 overflow-hidden">
+      {nextStep && nextItem && (
+        <div
+          data-hud-role="fountain-next-item"
+          title={nextStep.reason}
+          className="flex min-w-0 shrink items-center gap-1.5 rounded border-2 border-[#5CF2E5] px-1 text-[#5CF2E5]"
+        >
+          <img src={nextItem.iconUrl} alt={nextItem.name} className="h-7 w-7 shrink-0 rounded" />
+          <span className="truncate text-[11px] font-semibold">下件：{nextItem.name}</span>
+        </div>
+      )}
+      <div data-hud-role="fountain-route-icons" className="flex min-w-0 shrink-0 items-center gap-1 overflow-hidden">
+        {visibleRouteSteps.map(step => {
           const item = items[step.itemId]
           if (!item) return null
 
-          const next = !step.owned && step.itemId === advice.immediateNextItem?.itemId
           let emphasis = 'border-white/20'
           if (step.owned) {
             emphasis = 'opacity-45 border-white/15'
-          } else if (next) {
-            emphasis = 'border-[#5CF2E5]'
           }
 
           return (
             <span
               key={step.itemId}
+              data-item-id={step.itemId}
               title={`${shopItemSearchLabel(item.name)}；${step.reason}`}
-              className={`relative rounded border-2 ${emphasis}`}>
-              <img src={item.iconUrl} alt={item.name} className="h-8 w-8 rounded" />
+              className={`relative shrink-0 rounded border-2 ${emphasis}`}>
+              <img src={item.iconUrl} alt={item.name} className="h-7 w-7 rounded" />
               {step.owned && <span className="absolute bottom-0 right-0 text-xs text-emerald-200">✓</span>}
             </span>
           )

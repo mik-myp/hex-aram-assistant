@@ -67,8 +67,9 @@ describe('recommendation scores and statistical evidence', () => {
       meta: bundle.augments.a, ev: candidate, isBest: true, isTrap: false,
       opacityMode: 'glass', densityMode: 'detailed'
     }))
-    expect(html).toContain('推荐分')
+    expect(html).not.toContain('推荐分')
     expect(html).toContain('5.0k场')
+    expect(html).toContain('+1.9%')
     expect(html).not.toContain('52.0%')
     expect(html).not.toContain('全局+')
   })

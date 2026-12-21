@@ -1,4 +1,4 @@
-import { app, globalShortcut, Menu, powerMonitor, session } from 'electron'
+import { app, Menu, powerMonitor, session } from 'electron'
 import { ReadOnlyLcuWatcher } from './game/lcuWatcher'
 import { ReadOnlyLiveWatcher } from './game/liveWatcher'
 import { readGameflowMode } from './game/modeProbe'
@@ -20,7 +20,7 @@ import {
   healMissingIconFingerprints,
   initIconFingerprintStore
 } from './ocr/iconFingerprintStore'
-import { registerGlobalShortcuts } from './shortcuts/shortcutManager'
+import { registerGlobalShortcuts, stopGlobalShortcuts } from './shortcuts/shortcutManager'
 import {
   cnStatsCollector,
   diagnosticReports,
@@ -121,12 +121,8 @@ if (!gotSingleInstanceLock) {
     }
 
     registerGlobalShortcuts({
-      onToggleHud: () => {
-        toggleSpatialHud(undefined, true)
-      },
-      onManualOcr: () => {
-        triggerManualHudOcr().catch(() => logDiag('OCR', 'Manual recognition unavailable; see current mode status'))
-      }
+      onToggleHud: () => toggleSpatialHud(undefined, true),
+      onManualOcr: () => triggerManualHudOcr()
     })
 
     runtime.lcuWatcher = new ReadOnlyLcuWatcher((snap) => {
@@ -232,7 +228,7 @@ app.on('will-quit', (event) => {
   event.preventDefault()
   finalizedQuit = true
   markCleanProcessExit()
-  globalShortcut.unregisterAll()
+  stopGlobalShortcuts()
   clearHudIdleDestroyTimer()
   if (runtime.hudLoopTimer) clearInterval(runtime.hudLoopTimer)
   stopLeagueWindowTracker()

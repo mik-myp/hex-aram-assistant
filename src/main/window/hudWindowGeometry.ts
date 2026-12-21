@@ -21,7 +21,7 @@ export function computeHudWindowGeometry(
   }
   const scale = hudUiScaleForClientHeight(client.height, userScale)
   const width = Math.min(client.width, Math.max(drawerOpen ? 520 : 480, Math.round(760 * scale)))
-  const requestedHeight = Math.round((drawerOpen ? 300 : state.pendingAugmentConfirmation ? 140 : 72) * scale)
+  const requestedHeight = Math.round((drawerOpen ? 300 : 72) * scale)
   const height = Math.min(client.height - (drawerOpen ? 16 : 0), Math.max(48, requestedHeight))
   const bounds = normalizeIntegerBounds({ x: client.x + Math.round((client.width - width) / 2),
     y: client.y, width, height }, 48)

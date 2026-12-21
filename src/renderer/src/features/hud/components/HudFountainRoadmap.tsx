@@ -1,13 +1,10 @@
 import React, { useRef, useState } from 'react'
-import type { AugmentMeta, GameLiveState, ItemMeta, OverlayOpacityMode, TacticalAdvice } from '@shared/types'
+import type { ItemMeta, OverlayOpacityMode, TacticalAdvice } from '@shared/types'
 import { resolveFountainSurface } from '../hudConstants'
 import { HudFountainItemStrip } from './HudFountainItemStrip'
-import { HudPickedAugmentsStrip } from './HudPickedAugmentsStrip'
 
 interface HudFountainRoadmapProps {
   advice: TacticalAdvice
-  gameState: GameLiveState
-  augments: Record<string, AugmentMeta>
   items: Record<string, ItemMeta>
   opacityMode: OverlayOpacityMode
   maxHeight: number
@@ -16,7 +13,7 @@ interface HudFountainRoadmapProps {
 }
 
 export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
-  advice, gameState, augments, items, opacityMode, maxHeight, enterInteractive, leaveInteractive
+  advice, items, opacityMode, maxHeight, enterInteractive, leaveInteractive
 }) => {
   const [routeError, setRouteError] = useState('')
   const [changingRoute, setChangingRoute] = useState(false)
@@ -85,7 +82,6 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
           {advice.fountainRationale.text}
         </span>
       )}
-      <span className="ml-auto shrink-0"><HudPickedAugmentsStrip gameState={gameState} augments={augments} /></span>
     </div>
     {(routes.length > 0 || advice.activeArchetypeId || advice.route.pivotSuggestion) && (
       <div className="flex h-6 items-center gap-1 overflow-hidden text-[9px]" aria-label="快速切换流派">

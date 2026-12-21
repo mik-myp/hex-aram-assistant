@@ -12,7 +12,7 @@ import {
   stopHudCursorHitTestLoop
 } from './hudInteraction'
 
-import { initialHudVisibility, stepHudVisibility } from './hudVisibilityMachine'
+import { initialHudVisibility, MANUAL_PEEK_IDLE_GRACE_MS, stepHudVisibility, shouldRevealCombatHud } from './hudVisibilityMachine'
 import { hasHudOffer } from '@shared/hudProjection'
 import { isNewChampSelectMatch } from '@shared/matchSession'
 
@@ -71,13 +71,33 @@ export function syncHudBoundsToLeagueWindow(forceRaiseTopmost = false, allowManu
   const wasVisible = existingHud?.isVisible() === true
   const inActiveSession = Boolean(runtime.latestLive?.inGame || runtime.latestLcu?.inChampSelect)
   const effectiveWindowVisible = wasVisible ||
-    ((allowManualReveal || manualChampSelectReveal) && Boolean(existingHud) && modeStatus === 'unknown')
-  const combatRevealActive = hasHudOffer(runtime.gameState) ||
-    Boolean(runtime.gameState.pendingAugmentConfirmation) || runtime.gameState.isDead === true ||
-    runtime.latestLive?.isDead === true || runtime.hudShoppingDrawerOpen === true ||
-    runtime.manualCombatPeekActive === true ||
-    modeStatus === 'unknown' && effectiveWindowVisible
-  const combatWasVisible = wasVisible
+    ((allowManualReveal || manualChampSelectReveal) &&
+      Boolean(existingHud) && modeStatus === 'unknown')
+  const now = Date.now()
+  const interactivePeek = runtime.manualCombatPeekActive &&
+    (runtime.hudShoppingDrawerOpen || runtime.hudInteractiveHovered)
+  if (interactivePeek) {
+    runtime.manualCombatPeekInteractionActive = true
+    runtime.manualCombatPeekUntil = Math.max(runtime.manualCombatPeekUntil, now + MANUAL_PEEK_IDLE_GRACE_MS)
+  } else if (runtime.manualCombatPeekInteractionActive) {
+    runtime.manualCombatPeekInteractionActive = false
+    runtime.manualCombatPeekUntil = Math.max(runtime.manualCombatPeekUntil, now + MANUAL_PEEK_IDLE_GRACE_MS)
+  }
+  if (!runtime.manualCombatPeekInteractionActive && runtime.manualCombatPeekUntil > 0 &&
+      runtime.manualCombatPeekUntil <= now) {
+    runtime.manualCombatPeekUntil = 0
+    runtime.manualCombatPeekOpenedAt = 0
+    runtime.manualCombatPeekActive = false
+  }
+  const combatRevealActive = shouldRevealCombatHud({
+    inLiveGame: inLiveGame && runtime.latestLive?.inGame === true,
+    autoHideDuringCombat: runtime.currentPrefs.autoHideDuringCombat !== false,
+    hasAugmentOffer: hasHudOffer(runtime.gameState),
+    isDead: runtime.gameState.isDead === true || runtime.latestLive?.isDead === true,
+    lastRespawnedAt: runtime.lastRespawnedAt,
+    manualPeekUntil: runtime.manualCombatPeekUntil,
+    now, drawerOpen: runtime.hudShoppingDrawerOpen, hovered: runtime.hudInteractiveHovered
+  }) || modeStatus === 'unknown' && effectiveWindowVisible
   const combatAutoHide = inLiveGame && runtime.currentPrefs.autoHideDuringCombat !== false && !combatRevealActive
   const decision = stepHudVisibility(visibility, {
     inActiveSession,
@@ -85,9 +105,16 @@ export function syncHudBoundsToLeagueWindow(forceRaiseTopmost = false, allowManu
     manuallyHidden: runtime.manuallyHiddenHud || runtime.userPinnedHudWhileDisconnected,
     autoHideWhenUnfocused: runtime.currentPrefs.autoHideWhenUnfocused,
     combatAutoHide,
-    tracked, windowExists: Boolean(existingHud), windowVisible: effectiveWindowVisible, now: Date.now()
+    tracked, windowExists: Boolean(existingHud), windowVisible: effectiveWindowVisible, now
   })
   visibility = decision.state
+  if (runtime.currentPrefs.autoHideWhenUnfocused && decision.state.unfocusedStreak >= 3) {
+    runtime.manualCombatPeekActive = false
+    runtime.manualCombatPeekOpenedAt = 0
+    runtime.manualCombatPeekUntil = 0
+    runtime.manualCombatPeekInteractionActive = false
+    runtime.hudInteractiveHovered = false
+  }
   if (decision.needsCreate) createHud?.()
   const hudReady = runtime.hudWindowReady !== false
   const nowVisible = decision.action === 'show' && hudReady ? true : decision.action === 'hide' ? false : wasVisible
@@ -99,7 +126,7 @@ export function syncHudBoundsToLeagueWindow(forceRaiseTopmost = false, allowManu
   } else if (lastLoggedVisible && !nowVisible) {
     const reason = !inActiveSession ? 'session-ended' : runtime.manuallyHiddenHud || runtime.userPinnedHudWhileDisconnected
       ? 'manually-hidden' : modeStatus === 'unsupported' ? 'mode-unsupported'
-      : combatWasVisible && combatAutoHide ? 'combat-auto-hide' : modeStatus === 'unknown' ? 'mode-unknown'
+      : combatAutoHide ? 'combat-auto-hide' : modeStatus === 'unknown' ? 'mode-unknown'
         : !tracked ? 'noTrackedWindow' : 'unfocused-x3'
     const exe = tracked?.foregroundExeName && /^[a-z0-9_.-]{1,80}\.exe$/i.test(tracked.foregroundExeName)
       ? ` foreground=${tracked.foregroundExeName.toLowerCase()}` : ''

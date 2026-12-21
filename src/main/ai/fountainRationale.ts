@@ -1,14 +1,37 @@
-import type { FountainRationale, GameLiveState, SeedBundle, DynamicBuildStep } from '@shared/types'
+import type { FountainRationale, GameLiveState, HeroMeta, SeedBundle, DynamicBuildStep } from '@shared/types'
 import type { GlobalMatchContext } from './matchContext'
 import type { ScoredItem } from './dynamicItemScorer'
 import { augmentEffect } from './augmentItemRules'
+import { playerCombatProfile, type PlayerCombatProfile } from './teamCompAnalyzer'
+import { itemConstraint } from './itemConstraints'
 
 function shortName(value: string, maxLength: number): string {
   return Array.from(value).slice(0, maxLength).join('')
 }
 
 function makeRationale(kind: FountainRationale['kind'], text: string, detail: string): FountainRationale | null {
-  return text.length >= 12 && text.length <= 22 ? { kind, text, detail } : null
+  return text.length >= 10 && text.length <= 28 ? { kind, text, detail } : null
+}
+
+function conciseHeroNames(values: readonly string[]): string[] {
+  return [...new Set(values)].slice(0, 2)
+}
+
+function enemyNamesFor(
+  bundle: SeedBundle,
+  state: GameLiveState,
+  matches: (hero: HeroMeta, combat: PlayerCombatProfile) => boolean,
+  threatStrength: (hero: HeroMeta, player: GameLiveState['enemyPlayers'][number]) => number = () => 0
+): string[] {
+  const threats = state.enemyPlayers.flatMap(player => {
+    const hero = bundle.heroes[player.heroId]
+    if (!hero) return []
+    const combat = playerCombatProfile(bundle, hero, player)
+    if (!matches(hero, combat)) return []
+    const activity = player.kills * 3 + player.assists + (combat.isFed ? 12 : 0) + player.itemIds.length
+    return [{ name: shortName(hero.name, 4), activity, strength: threatStrength(hero, player) }]
+  }).sort((left, right) => right.strength - left.strength || right.activity - left.activity)
+  return conciseHeroNames(threats.map(threat => threat.name))
 }
 
 function firstTwoUnowned(plan: readonly DynamicBuildStep[]): DynamicBuildStep[] {
@@ -50,14 +73,22 @@ export function computeFountainRationale(
   if (context.threatRadar.enemyHealThreat >= 2 && context.team.allyAntiHealNames.length === 0 && !hasAntiHeal &&
       (healStep || antiHealTransition)) {
     const count = context.threatRadar.enemyHealThreat
-    const result = makeRationale('counter', '敌方' + count + '强回复无重伤，优先补重伤',
+    const healers = enemyNamesFor(bundle, state, (_hero, combat) => combat.isHealer)
+    const text = healers.length
+      ? '针对' + healers.join('/') + '回血，优先补重伤'
+      : '敌方' + count + '强回复无重伤，优先补重伤'
+    const result = makeRationale('counter', text,
       '敌方有' + count + '名强回复英雄，我方尚无重伤装备；' + (healStep?.reason ?? '建议转买' + antiHealTransition))
     if (result) return result
   }
 
   const shieldStep = first.find(step => step.itemId === '6695')
   if ((context.threatRadar.enemyShieldThreat ?? 0) >= 2 && context.team.allyAntiShieldNames.length === 0 && shieldStep) {
-    const result = makeRationale('counter', '敌方' + context.threatRadar.enemyShieldThreat + '护盾无破盾，优先补巨蛇破盾',
+    const shielders = enemyNamesFor(bundle, state, (_hero, combat) => combat.isShielder)
+    const text = shielders.length
+      ? '针对' + shielders.join('/') + '护盾，优先补巨蛇'
+      : '敌方' + context.threatRadar.enemyShieldThreat + '护盾无破盾，优先补巨蛇破盾'
+    const result = makeRationale('counter', text,
       '敌方护盾威胁较高，我方暂无破盾覆盖；' + shieldStep.reason)
     if (result) return result
   }
@@ -67,7 +98,19 @@ export function computeFountainRationale(
     context.threatRadar.enemyHealthStackers ?? 0,
     (context.threatRadar.enemyArmorStackers ?? 0) + (context.threatRadar.enemyMrStackers ?? 0))
   if (tankCount >= 2 && tankStep) {
-    const result = makeRationale('counter', '敌方' + tankCount + '前排较肉，优先补百分比穿透',
+    const tanks = enemyNamesFor(
+      bundle,
+      state,
+      (_hero, combat) => combat.style === 'TANK' || combat.healthStacker || combat.armorStacker || combat.mrStacker,
+      (hero, player) => player.itemIds.reduce((strength, id) => {
+        const defense = itemConstraint(bundle, id)
+        return strength + (defense.hp ?? 0) + ((defense.armor ?? 0) + (defense.mr ?? 0)) * 10
+      }, hero.roles.includes('tank') ? 1000 : 0)
+    )
+    const text = tanks.length
+      ? '针对' + tanks.join('/') + '前排，优先补穿透'
+      : '敌方' + tankCount + '前排较肉，优先补百分比穿透'
+    const result = makeRationale('counter', text,
       '敌方至少' + tankCount + '名英雄堆叠生命或抗性；' + tankStep.reason)
     if (result) return result
   }

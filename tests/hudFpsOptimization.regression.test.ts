@@ -49,7 +49,7 @@ describe('HUD performance geometry and projection regressions', () => {
     expect(offer?.mode).toBe('full-canvas')
     expect(computeHudWindowGeometry(client, makeGameState({ connectionMode: 'live-in-game', pendingAugmentConfirmation: {
       offerId: 'offer', milestone: 7, candidateIds: ['1048'], createdAt: 1
-    } }), false, false, 1, true)).toMatchObject({ mode: 'compact-bar', bounds: { height: 140 } })
+    } }), false, false, 1, true)).toMatchObject({ mode: 'compact-bar', bounds: { height: 72 } })
     expect(computeHudWindowGeometry(client, makeGameState({ connectionMode: 'live-in-game' }), false, true, 1, true))
       .toMatchObject({ mode: 'compact-bar', bounds: { height: 300 } })
     expect(computeHudWindowGeometry(client, makeGameState({ connectionMode: 'lcu-champ-select' }), false, false, 1, true)?.mode).toBe('full-canvas')

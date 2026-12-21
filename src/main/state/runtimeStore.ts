@@ -67,6 +67,9 @@ export const runtime = {
   emptyOfferScans: 0,
   manuallyHiddenHud: false,
   manualCombatPeekActive: false,
+  manualCombatPeekOpenedAt: 0,
+  manualCombatPeekUntil: 0,
+  manualCombatPeekInteractionActive: false,
   manualChampSelectHudReveal: false,
   userPinnedHudWhileDisconnected: false,
   pendingUpdateRecheck: false,
@@ -84,6 +87,7 @@ export const runtime = {
   hudCaptureMaskRects: [] as HudCaptureMaskRect[],
   hudLocalCaptureMaskRects: [] as HudCaptureMaskRect[],
   hudShoppingDrawerOpen: false,
+  hudInteractiveHovered: false,
   elevationMismatchActive: false,
 
   shortcutRecordingPaused: false,

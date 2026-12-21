@@ -170,6 +170,7 @@ import { syncHudBoundsToLeagueWindow, resetHudVisibility } from '../src/main/win
 import * as hudBoundsSync from '../src/main/window/hudBoundsSync'
 import * as windowManager from '../src/main/window/windowManager'
 import { recomputeRealGameState } from '../src/main/game/visionLoop'
+import { refreshChampSelectHud } from '../src/main/game/champSelectRecovery'
 import { readSeedBundle } from './helpers/regressionFixtures'
 
 const mayhemMode = { status: 'supported' as const, queueId: 2400, gameId: '200',
@@ -221,7 +222,9 @@ function setupRuntime(overrides: Partial<GameLiveState> = {}): void {
     closedOfferMilestones: new Set<number>(), closedOfferAt: new Map<number, number>(),
     milestoneAttempts: new Map<number, number>(), midGameRecovery: undefined,
     pickTracker: undefined, ocrBusy: false, lastOcrScanAt: 0, emptyOfferScans: 0,
-    manuallyHiddenHud: false, manualCombatPeekActive: false, manualChampSelectHudReveal: false,
+    manuallyHiddenHud: false, manualCombatPeekActive: false, manualCombatPeekOpenedAt: 0,
+    manualCombatPeekUntil: 0, manualCombatPeekInteractionActive: false, hudInteractiveHovered: false,
+    manualChampSelectHudReveal: false,
     pendingUpdateRecheck: false, userPinnedHudWhileDisconnected: false, wasLiveInGame: false,
     wasInChampSelect: false, wasDeadInLive: false, liveGameId: null, lastTrackedDipBounds: undefined,
     lastTrackedPhysicalBounds: undefined, hudLocalCaptureMaskRects: [], hudShoppingDrawerOpen: false, hudCaptureMaskRects: [],
@@ -388,6 +391,7 @@ describe('Batch 6 cross-game champ-select stability', () => {
 
     expect(windowManager.toggleSpatialHud(forceShow, true)).toBe(false)
     expect(mocks.runtime.manualChampSelectHudReveal).toBe(false)
+    expect(hud.isVisible()).toBe(false)
     syncHudBoundsToLeagueWindow()
     expect(hud.isVisible()).toBe(false)
     mocks.runtime.manuallyHiddenHud = false
@@ -460,7 +464,85 @@ describe('Batch 6 cross-game champ-select stability', () => {
     expect(hud.isVisible()).toBe(true)
   })
 
-  it.each([undefined, false] as const)('cancels an unready combat peek with %s without hiding the next offer', forceShow => {
+  it.each([undefined, false] as const)('keeps a respawn-grace HUD hidden after user hide %s until the next death', forceShow => {
+    mocks.runtime.latestLive = { inGame: true, modeSupport: mayhemMode, myHeroId: '22', allyHeroIds: [],
+      enemyHeroIds: [], enemyPlayers: [], currentLevel: 7, currentGold: 1000, isDead: false,
+      isAugmentMilestone: false, currentItemIds: [], gameTimeSec: 100 }
+    mocks.runtime.currentPrefs = { ...DEFAULT_USER_PREFERENCES, autoHideWhenUnfocused: false,
+      autoHideDuringCombat: true, releaseMainOnMatch: false }
+    mocks.runtime.gameState = { ...mocks.runtime.gameState, connectionMode: 'live-in-game',
+      modeSupport: mayhemMode, isDead: false, candidateAugmentIds: [], cardSlots: [] }
+    mocks.runtime.lastRespawnedAt = Date.now() - 1000
+    windowManager.toggleSpatialHud(true, false)
+    const hud = mocks.browserWindows.at(-1)!
+    hud.emit('ready-to-show')
+    expect(hud.isVisible()).toBe(true)
+
+    expect(windowManager.toggleSpatialHud(forceShow, true)).toBe(false)
+    expect(hud.isVisible()).toBe(false)
+    for (let tick = 0; tick < 3; tick++) {
+      vi.advanceTimersByTime(300)
+      syncHudBoundsToLeagueWindow()
+      expect(hud.isVisible()).toBe(false)
+    }
+    expect(mocks.runtime.lastRespawnedAt).toBe(0)
+    expect(mocks.runtime.manuallyHiddenHud).toBe(false)
+
+    mocks.runtime.latestLive = { ...mocks.runtime.latestLive, isDead: true }
+    mocks.runtime.gameState = { ...mocks.runtime.gameState, isDead: true }
+    syncHudBoundsToLeagueWindow()
+    expect(hud.isVisible()).toBe(true)
+    expect(mocks.runtime.manuallyHiddenHud).toBe(false)
+  })
+
+  it.each([undefined, false] as const)('keeps an alive HUD hidden after user hide %s when combat auto-hide is disabled', forceShow => {
+    mocks.runtime.latestLive = { inGame: true, modeSupport: mayhemMode, myHeroId: '22', allyHeroIds: [],
+      enemyHeroIds: [], enemyPlayers: [], currentLevel: 7, currentGold: 1000, isDead: false,
+      isAugmentMilestone: false, currentItemIds: [], gameTimeSec: 100 }
+    mocks.runtime.currentPrefs = { ...DEFAULT_USER_PREFERENCES, autoHideWhenUnfocused: false,
+      autoHideDuringCombat: false, releaseMainOnMatch: false }
+    mocks.runtime.gameState = { ...mocks.runtime.gameState, connectionMode: 'live-in-game',
+      modeSupport: mayhemMode, isDead: false, candidateAugmentIds: [], cardSlots: [] }
+    windowManager.toggleSpatialHud(true, false)
+    const hud = mocks.browserWindows.at(-1)!
+    hud.emit('ready-to-show')
+    expect(hud.isVisible()).toBe(true)
+
+    expect(windowManager.toggleSpatialHud(forceShow, true)).toBe(false)
+    expect(hud.isVisible()).toBe(false)
+    for (let tick = 0; tick < 3; tick++) {
+      vi.advanceTimersByTime(300)
+      syncHudBoundsToLeagueWindow()
+      expect(hud.isVisible()).toBe(false)
+    }
+    expect(mocks.runtime.manuallyHiddenHud).toBe(true)
+    expect(windowManager.toggleSpatialHud(true, false)).toBe(false)
+
+    expect(windowManager.toggleSpatialHud(undefined, true)).toBe(true)
+    expect(hud.isVisible()).toBe(true)
+    expect(mocks.runtime.manuallyHiddenHud).toBe(false)
+  })
+
+  it('reopens an invisible combat peek on the next shortcut even with stale active state', () => {
+    mocks.runtime.latestLive = { inGame: true, modeSupport: mayhemMode, myHeroId: '22', allyHeroIds: [],
+      enemyHeroIds: [], enemyPlayers: [], currentLevel: 3, currentGold: 1000, isDead: false,
+      isAugmentMilestone: false, currentItemIds: [], gameTimeSec: 100 }
+    mocks.runtime.currentPrefs = { ...DEFAULT_USER_PREFERENCES, autoHideWhenUnfocused: false,
+      autoHideDuringCombat: true, releaseMainOnMatch: false }
+    mocks.runtime.gameState = { ...mocks.runtime.gameState, connectionMode: 'live-in-game',
+      modeSupport: mayhemMode, isDead: false, candidateAugmentIds: [], cardSlots: [] }
+    windowManager.toggleSpatialHud(undefined, true)
+    const hud = mocks.browserWindows.at(-1)!
+    hud.emit('ready-to-show')
+    hud.hide()
+    expect(mocks.runtime.manualCombatPeekActive).toBe(true)
+
+    expect(windowManager.toggleSpatialHud(undefined, true)).toBe(true)
+    expect(hud.isVisible()).toBe(true)
+    expect(mocks.runtime.manuallyHiddenHud).toBe(false)
+  })
+
+  it.each([undefined, false] as const)('handles %s on an unready combat peek without suppressing the next offer', forceShow => {
     const liveMode = { ...mayhemMode }
     mocks.runtime.latestLive = { inGame: true, modeSupport: liveMode, myHeroId: '22', allyHeroIds: [],
       enemyHeroIds: [], enemyPlayers: [], currentLevel: 3, currentGold: 1000, isDead: false,
@@ -476,18 +558,20 @@ describe('Batch 6 cross-game champ-select stability', () => {
     expect(mocks.runtime.manualCombatPeekActive).toBe(true)
     expect(hud.showInactive).not.toHaveBeenCalled()
 
-    expect(windowManager.toggleSpatialHud(forceShow, true)).toBe(false)
-    expect(mocks.runtime.manualCombatPeekActive).toBe(false)
+    const shouldShow = forceShow !== false
+    expect(windowManager.toggleSpatialHud(forceShow, true)).toBe(shouldShow)
+    expect(mocks.runtime.manualCombatPeekActive).toBe(shouldShow)
     expect(mocks.runtime.manuallyHiddenHud).toBe(false)
     hud.emit('ready-to-show')
-    expect(hud.showInactive).not.toHaveBeenCalled()
+    expect(hud.showInactive).toHaveBeenCalledTimes(shouldShow ? 1 : 0)
+    expect(hud.isVisible()).toBe(shouldShow)
 
     mocks.runtime.gameState = { ...mocks.runtime.gameState, candidateAugmentIds: ['1048'] }
     expect(windowManager.toggleSpatialHud(true, false)).toBe(true)
     expect(hud.isVisible()).toBe(true)
   })
 
-  it.each([undefined, false] as const)('reveals an active augment offer when closing a combat peek with %s', forceShow => {
+  it.each([undefined, false] as const)('honors user hiding an active augment offer with %s', forceShow => {
     mocks.runtime.latestLive = { inGame: true, modeSupport: { ...mayhemMode }, myHeroId: '22', allyHeroIds: [],
       enemyHeroIds: [], enemyPlayers: [], currentLevel: 3, currentGold: 1000, isDead: false,
       isAugmentMilestone: false, currentItemIds: [], gameTimeSec: 100 }
@@ -502,11 +586,37 @@ describe('Batch 6 cross-game champ-select stability', () => {
     expect(hud.isVisible()).toBe(true)
 
     mocks.runtime.gameState = { ...mocks.runtime.gameState, candidateAugmentIds: ['1048'] }
-    expect(windowManager.toggleSpatialHud(forceShow, true)).toBe(true)
+    expect(windowManager.toggleSpatialHud(forceShow, true)).toBe(false)
 
     expect(mocks.runtime.manualCombatPeekActive).toBe(false)
-    expect(mocks.runtime.manuallyHiddenHud).toBe(false)
+    expect(mocks.runtime.manuallyHiddenHud).toBe(true)
+    expect(hud.isVisible()).toBe(false)
+  })
+
+  it.each(['death', 'offer'] as const)('starts a complete manual peek when opening during %s', revealReason => {
+    const isDead = revealReason === 'death'
+    mocks.runtime.latestLive = { inGame: true, modeSupport: mayhemMode, myHeroId: '22', allyHeroIds: [],
+      enemyHeroIds: [], enemyPlayers: [], currentLevel: 7, currentGold: 1000, isDead,
+      isAugmentMilestone: false, currentItemIds: [], gameTimeSec: 100 }
+    mocks.runtime.currentPrefs = { ...DEFAULT_USER_PREFERENCES, autoHideWhenUnfocused: false,
+      autoHideDuringCombat: true, releaseMainOnMatch: false }
+    mocks.runtime.gameState = { ...mocks.runtime.gameState, connectionMode: 'live-in-game',
+      modeSupport: mayhemMode, isDead, candidateAugmentIds: isDead ? [] : ['1048'], cardSlots: [] }
+    mocks.runtime.manuallyHiddenHud = true
+
+    expect(windowManager.toggleSpatialHud(undefined, true)).toBe(true)
+    const hud = mocks.browserWindows.at(-1)!
+    hud.emit('ready-to-show')
+
     expect(hud.isVisible()).toBe(true)
+    expect(mocks.runtime.manualCombatPeekActive).toBe(true)
+    expect(mocks.runtime.manualCombatPeekOpenedAt).toBe(Date.now())
+    expect(mocks.runtime.manualCombatPeekUntil).toBe(Date.now() + 12_000)
+    expect(mocks.runtime.manuallyHiddenHud).toBe(false)
+
+    expect(windowManager.toggleSpatialHud(undefined, true)).toBe(false)
+    expect(mocks.runtime.manuallyHiddenHud).toBe(true)
+    expect(mocks.runtime.manualCombatPeekUntil).toBe(0)
   })
 
   it('keeps a combat HUD hidden when its precreated renderer becomes ready', () => {

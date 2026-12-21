@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
-  runtime: { hudWindow: null as unknown },
+  runtime: { hudWindow: null as unknown, hudInteractiveHovered: false },
   cursor: vi.fn(() => ({ x: 0, y: 0 }))
 }))
 vi.mock('electron', () => ({ screen: { getCursorScreenPoint: mocks.cursor } }))
@@ -84,6 +84,27 @@ describe('WIN-P0-1 native HUD mouse passthrough', () => {
     mocks.runtime.hudWindow = replacement
     syncHudInteractiveFromCursor()
     expect(replacement.setIgnoreMouseEvents.mock.calls).toEqual([[true]])
+  })
+  it.each([true, false])('clears hover on repeated stop calls with an active timer=%s', hasTimer => {
+    if (hasTimer) {
+      mocks.cursor.mockReturnValue({ x: 130, y: 70 })
+      setHudInteractiveRects([{ x: 10, y: 10, width: 100, height: 32 }])
+    } else {
+      mocks.runtime.hudInteractiveHovered = true
+    }
+    expect(mocks.runtime.hudInteractiveHovered).toBe(true)
+    expect(vi.getTimerCount()).toBe(hasTimer ? 1 : 0)
+
+    stopHudCursorHitTestLoop()
+
+    expect(mocks.runtime.hudInteractiveHovered).toBe(false)
+    expect(vi.getTimerCount()).toBe(0)
+    mocks.runtime.hudInteractiveHovered = true
+
+    stopHudCursorHitTestLoop()
+
+    expect(mocks.runtime.hudInteractiveHovered).toBe(false)
+    expect(vi.getTimerCount()).toBe(0)
   })
   it('retries a failed native call rather than caching an unapplied state', () => {
     win.setIgnoreMouseEvents.mockImplementationOnce(() => { throw new Error('window teardown') })

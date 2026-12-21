@@ -48,9 +48,11 @@ function applyHudMouseInteractive(
 export function syncHudInteractiveFromCursor(): void {
   const win = runtime.hudWindow
   if (!win || win.isDestroyed() || !win.isVisible()) {
+    runtime.hudInteractiveHovered = false
     return
   }
   if (interactiveRects.length === 0) {
+    runtime.hudInteractiveHovered = false
     applyHudMouseInteractive(win, false)
     return
   }
@@ -61,6 +63,7 @@ export function syncHudInteractiveFromCursor(): void {
     const localX = pt.x - b.x
     const localY = pt.y - b.y
     const hitRect = isPointInsideInteractiveRects(localX, localY, interactiveRects, HIT_PADDING_PX)
+    runtime.hudInteractiveHovered = hitRect
     applyHudMouseInteractive(win, hitRect)
   } catch {
     // ignore transient screen cursor query errors
@@ -89,10 +92,15 @@ export function setHudInteractiveRects(rects: WindowBoundsRect[]): void {
 
 export function setHudRendererHover(interactive: boolean): void {
   const win = runtime.hudWindow
-  if (!win || win.isDestroyed() || !win.isVisible()) return
+  if (!win || win.isDestroyed() || !win.isVisible()) {
+    runtime.hudInteractiveHovered = false
+    return
+  }
   if (interactive && interactiveRects.length > 0) {
+    runtime.hudInteractiveHovered = true
     applyHudMouseInteractive(win, true)
   } else {
+    runtime.hudInteractiveHovered = false
     syncHudInteractiveFromCursor()
   }
 }
@@ -117,6 +125,7 @@ export function stopHudCursorHitTestLoop(): void {
     clearInterval(hitTestTimer)
     hitTestTimer = null
   }
+  runtime.hudInteractiveHovered = false
 }
 
 export function resetHudInteractiveState(): void {
@@ -124,4 +133,5 @@ export function resetHudInteractiveState(): void {
   interactiveRects = []
   lastAppliedInteractive = null
   lastAppliedWindow = null
+  runtime.hudInteractiveHovered = false
 }

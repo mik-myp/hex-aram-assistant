@@ -201,18 +201,23 @@ describe('live correction and dynamic build integration', () => {
     mocks.runtime.gameState = makeGameState()
     expect(() => confirmLiveAugmentPick('1318', tracker.offerId)).toThrow('实战')
   })
-  it('clears a manual combat peek and resyncs when a pending confirmation is skipped', () => {
+  it('preserves a manual combat peek when a pending confirmation is skipped', () => {
     const { bundle, state, tracker } = setup(['1318'])
     mocks.getBundle.mockReturnValue(bundle)
     const pending = closeTrackedOffer(bundle, state, tracker, now)
     Object.assign(mocks.runtime, { gameState: pending, pickTracker: tracker,
       latestLive: { inGame: true, isDead: false },
-      currentPrefs: { autoHideDuringCombat: true }, manualCombatPeekActive: true })
+      currentPrefs: { autoHideDuringCombat: true }, manualCombatPeekActive: true,
+      manualCombatPeekOpenedAt: now, manualCombatPeekUntil: now + 12_000 })
 
     skipLiveAugmentConfirmation(tracker.offerId)
 
-    expect(mocks.runtime.manualCombatPeekActive).toBe(false)
-    expect(mocks.syncBounds).toHaveBeenCalledOnce()
+    expect(mocks.runtime.manualCombatPeekActive).toBe(true)
+    expect(mocks.runtime.manualCombatPeekOpenedAt).toBe(now)
+    expect(mocks.runtime.manualCombatPeekUntil).toBe(now + 12_000)
+    expect(mocks.runtime.gameState.pendingAugmentConfirmation).toBeUndefined()
+    expect(mocks.syncBounds).not.toHaveBeenCalled()
+    expect(mocks.broadcast).toHaveBeenCalledOnce()
   })
 })
 

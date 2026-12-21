@@ -125,6 +125,36 @@ it('passes the partial-reset message from IPC through App and GeneralSection to 
   expect(mocks.notice).not.toHaveBeenCalledWith('已恢复全部默认设置')
 })
 
+it('scrolls to the keyboard and OCR section only for an explicit readiness action', () => {
+  const props = appSettings()
+  const scrollIntoView = vi.fn()
+  const focus = vi.fn()
+  const getElementById = vi.fn(() => ({ scrollIntoView, focus }))
+  vi.stubGlobal('document', { documentElement: { dataset: {} }, querySelector: () => null, getElementById })
+  const harness = newHarness()
+  const render = (): ReactNode => SettingsCenter({ ...props, activeSection: 'hud' }) as ReactNode
+  harness.render(render)
+  expect(getElementById).not.toHaveBeenCalled()
+  harness.render(() => SettingsCenter({ ...props, activeSection: 'hud', focusHotkeysOcrRequest: 1 }) as ReactNode)
+  expect(getElementById).toHaveBeenCalledOnce()
+  expect(getElementById).toHaveBeenCalledWith('settings-hotkeys-ocr')
+  expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: 'start', behavior: 'smooth' })
+  expect(focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true })
+
+  harness.render(() => SettingsCenter({ ...props, activeSection: 'about', focusHotkeysOcrRequest: 1 }) as ReactNode)
+  harness.render(() => SettingsCenter({ ...props, activeSection: 'hud', focusHotkeysOcrRequest: 1 }) as ReactNode)
+  expect(scrollIntoView).toHaveBeenCalledOnce()
+
+  harness.unmount()
+  const remountedHarness = newHarness()
+  remountedHarness.render(() => SettingsCenter({ ...props, activeSection: 'hud', focusHotkeysOcrRequest: 1 }) as ReactNode)
+  expect(scrollIntoView).toHaveBeenCalledOnce()
+
+  remountedHarness.render(() => SettingsCenter({ ...props, activeSection: 'hud', focusHotkeysOcrRequest: 2 }) as ReactNode)
+  expect(scrollIntoView).toHaveBeenCalledTimes(2)
+  expect(focus).toHaveBeenCalledTimes(2)
+})
+
 it('retains the contribution switch and has no bulk-disable-and-clean control', async () => {
   const patch = vi.fn().mockResolvedValue(true)
   const harness = newHarness()
@@ -216,6 +246,8 @@ it.each(['compact', 'detailed'] as const)('reuses the real SpatialCardBadge for 
     expect(badge.props.ev).toBe(PREVIEW_CANDIDATE)
     const markup = renderToStaticMarkup(preview)
     expect(markup).toContain('珠光护手')
+    expect(markup).toContain('+2.4%')
+    expect(markup).not.toContain('推荐分')
     expect(markup).toContain('translate(9px, -4px) scale(1.15)')
     expect(markup).toContain({ solid: 'bg-[#072230]/96', glass: 'bg-[#072230]/86', clear: 'bg-[#05151E]/72' }[overlayOpacity])
     if (hudDensity === 'detailed') {

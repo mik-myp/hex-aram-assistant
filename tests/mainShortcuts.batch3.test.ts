@@ -15,7 +15,8 @@ const mocks = vi.hoisted(() => {
     }
   }
   return {
-    register: vi.fn(), toggle: vi.fn(), appEvents: createBus(), powerEvents: createBus(), createBus,
+    register: vi.fn(), stopShortcuts: vi.fn(), toggle: vi.fn(() => true), manualOcr: vi.fn().mockResolvedValue({ matchedAugmentIds: [] }),
+    appEvents: createBus(), powerEvents: createBus(), createBus,
     stopDiagnostics: vi.fn(), suspendMarker: vi.fn(), resumeMarker: vi.fn(),
     runtime: { currentPrefs: { autoSyncDataOnBoot: false }, mainWindow: null, hudWindow: null, tray: null,
       isQuitting: false, hudLoopTimer: null, lcuWatcher: null, liveWatcher: null }
@@ -32,13 +33,13 @@ vi.mock('../src/main/game/lcuWatcher', () => ({ ReadOnlyLcuWatcher: class { star
 vi.mock('../src/main/game/liveWatcher', () => ({ ReadOnlyLiveWatcher: class { start = vi.fn(); stop = vi.fn() } }))
 vi.mock('../src/main/game/modeProbe', () => ({ readGameflowMode: vi.fn() }))
 vi.mock('../src/main/game/visionLoop', () => ({ recomputeRealGameState: vi.fn(), onInternalLiveTick: vi.fn(),
-  tickSpatialVisionAndCursor: vi.fn(), triggerManualHudOcr: vi.fn() }))
+  tickSpatialVisionAndCursor: vi.fn(), triggerManualHudOcr: mocks.manualOcr }))
 vi.mock('../src/main/game/windowTracker', () => ({ startLeagueWindowTracker: vi.fn(), stopLeagueWindowTracker: vi.fn() }))
 vi.mock('../src/main/ipc/registerIpcHandlers', () => ({ registerIpcHandlers: vi.fn() }))
 vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: vi.fn(), startPerfDisplayTracking: () => vi.fn() }))
-vi.mock('../src/main/ocr/augmentOcr', () => ({ terminateOcrWorker: vi.fn() }))
+vi.mock('../src/main/ocr/augmentOcr', () => ({ terminateOcrWorker: vi.fn().mockResolvedValue(undefined) }))
 vi.mock('../src/main/ocr/iconFingerprintStore', () => ({ healMissingIconFingerprints: vi.fn(), initIconFingerprintStore: vi.fn() }))
-vi.mock('../src/main/shortcuts/shortcutManager', () => ({ registerGlobalShortcuts: mocks.register }))
+vi.mock('../src/main/shortcuts/shortcutManager', () => ({ registerGlobalShortcuts: mocks.register, stopGlobalShortcuts: mocks.stopShortcuts }))
 vi.mock('../src/main/state/runtimeStore', () => ({ runtime: mocks.runtime, loadSettingsAndPrefs: vi.fn(), initCnStats: vi.fn(),
   diagnosticReports: { init: diagnosticInit, stop: mocks.stopDiagnostics, capture: vi.fn(), suspendIfBlocked: vi.fn(),
     suspendMarker: mocks.suspendMarker, resumeMarker: mocks.resumeMarker },
@@ -73,8 +74,9 @@ it('registers the initial global HUD shortcut as a manual invocation and stops d
   await import('../src/main/index')
   for (let i = 0; i < 8; i++) await Promise.resolve()
   expect(mocks.register).toHaveBeenCalledOnce()
-  mocks.register.mock.calls[0][0].onToggleHud()
+  expect(mocks.register.mock.calls[0][0].onToggleHud()).toBe(true)
   expect(mocks.toggle).toHaveBeenCalledWith(undefined, true)
+  await expect(mocks.register.mock.calls[0][0].onManualOcr()).resolves.toEqual({ matchedAugmentIds: [] })
 
   mocks.powerEvents.emit('suspend')
   expect(mocks.suspendMarker).toHaveBeenCalledOnce()
@@ -89,5 +91,12 @@ it('registers the initial global HUD shortcut as a manual invocation and stops d
 
   mocks.powerEvents.emit('shutdown')
   expect(mocks.stopDiagnostics).toHaveBeenCalledTimes(2)
+
+  const event = { preventDefault: vi.fn() }
+  mocks.appEvents.emit('will-quit', event)
+  expect(event.preventDefault).toHaveBeenCalledOnce()
+  expect(mocks.stopShortcuts).toHaveBeenCalledOnce()
+  mocks.appEvents.emit('will-quit', event)
+  expect(mocks.stopShortcuts).toHaveBeenCalledOnce()
 })
 const diagnosticInit = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))

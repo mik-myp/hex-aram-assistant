@@ -1,16 +1,14 @@
 import React from 'react'
 import { BookOpen, Camera, ChevronDown, ChevronUp, Loader2, RefreshCw, X } from 'lucide-react'
-import type { AugmentMeta, GameLiveState, HeroMeta, ItemMeta, OverlayOpacityMode, TacticalAdvice } from '@shared/types'
+import type { GameLiveState, HeroMeta, ItemMeta, OverlayOpacityMode, TacticalAdvice } from '@shared/types'
 import { shopItemSearchLabel } from '@shared/shopSearch'
 import { resolveTopPillSurface } from '../hudConstants'
 import { HudFountainRoadmap } from './HudFountainRoadmap'
 import { hasActiveAugmentOffer } from '../hudPresentation'
-import { HudAugmentConfirmationBar, HudPickedAugmentsStrip } from './HudPickedAugmentsStrip'
 
 interface HudTopControlBarProps {
   currentHero?: HeroMeta
   gameState: GameLiveState
-  augments: Record<string, AugmentMeta>
   items: Record<string, ItemMeta>
   advice: TacticalAdvice | null
   isChampSelect: boolean
@@ -34,7 +32,7 @@ interface HudTopControlBarProps {
 }
 
 export const HudTopControlBar: React.FC<HudTopControlBarProps> = ({
-  currentHero, gameState, augments, items, advice, isChampSelect, isSimulator,
+  currentHero, gameState, items, advice, isChampSelect, isSimulator,
   canShowShoppingDrawer, showShoppingDrawer, onToggleShoppingDrawer, hoveredBar, topBarCenterX, topBarTopPx,
   hudUiScale, maxPanelHeight, opacityMode, ocrBusy, onManualOcr, actionError,
   champSelectRefreshBusy = false, onChampSelectRefresh = () => {}, enterInteractive, leaveInteractive
@@ -55,7 +53,6 @@ export const HudTopControlBar: React.FC<HudTopControlBarProps> = ({
         className={`pointer-events-auto px-2.5 py-1 rounded-full border flex items-center gap-2 shadow-xl ${
           resolveTopPillSurface(opacityMode, hoveredBar || gameState.isDead || isSimulator || showShoppingDrawer)}`}>
         {currentHero && !blocked && <span className="font-semibold text-[#F0E6D2]">{currentHero.name}</span>}
-        {!blocked && gameState.pickedAugmentIds.length > 0 && <HudPickedAugmentsStrip gameState={gameState} augments={augments} />}
         {nextItem && nextStep && showShoppingControls && (
           <div title={`${nextStep.reason}；商店可输入拼音首字母搜索`}
             className="flex items-center gap-1.5 border-l border-white/15 pl-2">
@@ -87,12 +84,9 @@ export const HudTopControlBar: React.FC<HudTopControlBarProps> = ({
             className="p-1 rounded-full hover:bg-white/10 text-[#94A3B8] cursor-pointer"><X className="w-3.5 h-3.5" /></button>
         </div>
       </div>
-      {!blocked && gameState.pendingAugmentConfirmation && <HudAugmentConfirmationBar gameState={gameState} augments={augments}
-        enterInteractive={enterInteractive} leaveInteractive={leaveInteractive} />}
       {actionError && <div role="alert" className="mt-1 rounded bg-[#240B15]/95 px-2 py-1 text-[10px] text-rose-200">{actionError}</div>}
       {showShoppingDrawer && !isChampSelect && advice && !blocked && (
         <HudFountainRoadmap advice={advice} items={items} opacityMode={opacityMode}
-          gameState={gameState} augments={augments}
           maxHeight={maxPanelHeight}
           enterInteractive={enterInteractive} leaveInteractive={leaveInteractive} />
       )}

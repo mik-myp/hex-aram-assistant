@@ -1,6 +1,31 @@
 /** Pure admission/hysteresis policy; no native window or Electron dependencies. */
 import type { GameModeSupport } from '@shared/types'
 
+export const RESPAWN_HUD_GRACE_MS = 7_000
+export const MANUAL_PEEK_DURATION_MS = 12_000
+export const MANUAL_PEEK_IDLE_GRACE_MS = 3_000
+export const RESPAWN_MANUAL_PEEK_PROTECTION_MS = 2_500
+
+export interface CombatHudRevealInput {
+  inLiveGame: boolean
+  autoHideDuringCombat: boolean
+  hasAugmentOffer: boolean
+  isDead: boolean
+  lastRespawnedAt: number
+  manualPeekUntil: number
+  now: number
+  drawerOpen: boolean
+  hovered: boolean
+}
+
+export function shouldRevealCombatHud(input: CombatHudRevealInput): boolean {
+  if (!input.inLiveGame || !input.autoHideDuringCombat) return false
+  const respawnGraceActive = input.lastRespawnedAt > 0 &&
+    input.now - input.lastRespawnedAt < RESPAWN_HUD_GRACE_MS
+  return input.hasAugmentOffer || input.isDead || respawnGraceActive ||
+    input.manualPeekUntil > input.now || input.drawerOpen || input.hovered
+}
+
 export interface HudVisibilityState {
   unfocusedStreak: number
   missingWindowStreak: number

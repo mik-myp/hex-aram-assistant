@@ -45,6 +45,8 @@ beforeEach(() => {
     hudWindow: win, simulatorActive: false, manuallyHiddenHud: false, userPinnedHudWhileDisconnected: false,
     manualChampSelectHudReveal: false,
     latestLcu: null, lastTrackedDipBounds: undefined, lastTrackedPhysicalBounds: undefined, manualCombatPeekActive: false,
+    manualCombatPeekOpenedAt: 0, manualCombatPeekUntil: 0, manualCombatPeekInteractionActive: false,
+    lastRespawnedAt: 0, hudInteractiveHovered: false,
     currentPrefs: { autoHideWhenUnfocused: true, autoHideDuringCombat: false, hudScale: 1 }, latestLive: { inGame: true, modeSupport: { status: 'supported' } },
     hudLocalCaptureMaskRects: [], hudShoppingDrawerOpen: false,
     gameState: makeGameState({ connectionMode: 'live-in-game', candidateAugmentIds: ['urgent'] })
@@ -160,20 +162,19 @@ describe('HUD recreation and bounds retention on Windows', () => {
     expect(mocks.start).not.toHaveBeenCalled()
     expect(win.isVisible()).toBe(false)
   })
-  it.each(['offer', 'death', 'drawer', 'confirmation', 'peek'] as const)(
+  it.each(['offer', 'death', 'drawer', 'peek'] as const)(
     'reveals and forces a current state broadcast when %s becomes active', signal => {
       mocks.runtime.currentPrefs.autoHideDuringCombat = true
       mocks.broadcast.mockClear()
       mocks.runtime.gameState = signal === 'death' ? makeGameState({ connectionMode: 'live-in-game' })
-        : signal === 'confirmation' ? makeGameState({ connectionMode: 'live-in-game', pendingAugmentConfirmation: {
-          offerId: 'offer', milestone: 7, candidateIds: ['1048'], createdAt: 1 } })
-          : signal === 'offer' ? makeGameState({ connectionMode: 'live-in-game', candidateAugmentIds: ['1048'] })
-            : makeGameState({ connectionMode: 'live-in-game' })
-      mocks.runtime.gameState.pendingAugmentConfirmation = signal === 'confirmation'
-        ? { offerId: 'offer', milestone: 7, candidateIds: ['1048'], createdAt: 1 } : undefined
+        : signal === 'offer' ? makeGameState({ connectionMode: 'live-in-game', candidateAugmentIds: ['1048'] })
+          : makeGameState({ connectionMode: 'live-in-game' })
+      mocks.runtime.gameState.pendingAugmentConfirmation = undefined
       mocks.runtime.latestLive!.isDead = signal === 'death'
       mocks.runtime.hudShoppingDrawerOpen = signal === 'drawer'
       mocks.runtime.manualCombatPeekActive = signal === 'peek'
+      mocks.runtime.manualCombatPeekOpenedAt = signal === 'peek' ? Date.now() : 0
+      mocks.runtime.manualCombatPeekUntil = signal === 'peek' ? Date.now() + 12_000 : 0
       win.isVisible.mockReturnValue(false)
       syncHudBoundsToLeagueWindow()
       expect(win.showInactive).toHaveBeenCalledOnce()
@@ -195,6 +196,94 @@ describe('HUD recreation and bounds retention on Windows', () => {
     expect(win.isVisible()).toBe(false)
     expect(mocks.runtime.lastTrackedPhysicalBounds).toEqual(moved)
     expect(mocks.runtime.lastTrackedDipBounds).toEqual(moved)
+  })
+  it('reveals during the seven-second respawn grace and hides once the boundary is reached', () => {
+    mocks.runtime.currentPrefs.autoHideDuringCombat = true
+    mocks.runtime.gameState = makeGameState({ connectionMode: 'live-in-game' })
+    mocks.runtime.lastRespawnedAt = Date.now() - 6999
+    win.isVisible.mockReturnValue(false)
+
+    syncHudBoundsToLeagueWindow()
+
+    expect(win.showInactive).toHaveBeenCalledOnce()
+    mocks.runtime.lastRespawnedAt = Date.now() - 7000
+    win.isVisible.mockReturnValue(true)
+    syncHudBoundsToLeagueWindow()
+
+    expect(win.hide).toHaveBeenCalledOnce()
+  })
+  it.each(['hover', 'drawer'] as const)('preserves the original twelve-second deadline after an early %s interaction', interaction => {
+    mocks.runtime.currentPrefs.autoHideDuringCombat = true
+    mocks.runtime.gameState = makeGameState({ connectionMode: 'live-in-game' })
+    mocks.runtime.manualCombatPeekActive = true
+    mocks.runtime.manualCombatPeekOpenedAt = Date.now()
+    const initialDeadline = Date.now() + 12_000
+    mocks.runtime.manualCombatPeekUntil = initialDeadline
+    win.isVisible.mockReturnValue(true)
+    vi.advanceTimersByTime(1000)
+    mocks.runtime.hudInteractiveHovered = interaction === 'hover'
+    mocks.runtime.hudShoppingDrawerOpen = interaction === 'drawer'
+
+    syncHudBoundsToLeagueWindow()
+
+    expect(mocks.runtime.manualCombatPeekUntil).toBe(initialDeadline)
+    mocks.runtime.hudInteractiveHovered = false
+    mocks.runtime.hudShoppingDrawerOpen = false
+    vi.advanceTimersByTime(1000)
+    syncHudBoundsToLeagueWindow()
+    expect(mocks.runtime.manualCombatPeekUntil).toBe(initialDeadline)
+    expect(win.hide).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(10_000)
+    syncHudBoundsToLeagueWindow()
+    expect(win.hide).toHaveBeenCalledOnce()
+  })
+  it.each(['hover', 'drawer'] as const)('extends an expired manual peek through %s interaction and for three seconds after exit', interaction => {
+    mocks.runtime.currentPrefs.autoHideDuringCombat = true
+    mocks.runtime.gameState = makeGameState({ connectionMode: 'live-in-game' })
+    mocks.runtime.manualCombatPeekActive = true
+    mocks.runtime.manualCombatPeekOpenedAt = Date.now() - 10_000
+    mocks.runtime.manualCombatPeekUntil = Date.now() - 1
+    mocks.runtime.hudInteractiveHovered = interaction === 'hover'
+    mocks.runtime.hudShoppingDrawerOpen = interaction === 'drawer'
+    win.isVisible.mockReturnValue(true)
+
+    syncHudBoundsToLeagueWindow()
+
+    expect(mocks.runtime.manualCombatPeekUntil).toBe(Date.now() + 3000)
+    expect(win.hide).not.toHaveBeenCalled()
+    mocks.runtime.hudInteractiveHovered = false
+    mocks.runtime.hudShoppingDrawerOpen = false
+    vi.advanceTimersByTime(1000)
+    syncHudBoundsToLeagueWindow()
+    expect(mocks.runtime.manualCombatPeekUntil).toBe(Date.now() + 3000)
+    expect(win.hide).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(3000)
+    syncHudBoundsToLeagueWindow()
+    expect(mocks.runtime.manualCombatPeekActive).toBe(false)
+    expect(mocks.runtime.manualCombatPeekUntil).toBe(0)
+    expect(win.hide).toHaveBeenCalledOnce()
+  })
+  it('clears a combat peek deadline when the three-tick unfocused rule hides the HUD', () => {
+    mocks.runtime.currentPrefs.autoHideDuringCombat = true
+    mocks.runtime.gameState = makeGameState({ connectionMode: 'live-in-game' })
+    mocks.runtime.manualCombatPeekActive = true
+    mocks.runtime.manualCombatPeekOpenedAt = Date.now()
+    mocks.runtime.manualCombatPeekUntil = Date.now() + 12_000
+    mocks.runtime.manualCombatPeekInteractionActive = true
+    mocks.runtime.hudInteractiveHovered = true
+    mocks.tracked.mockReturnValue({ physicalBounds: bounds, isForeground: false, kind: 'game' })
+    win.isVisible.mockReturnValue(true)
+
+    syncHudBoundsToLeagueWindow()
+    syncHudBoundsToLeagueWindow()
+    syncHudBoundsToLeagueWindow()
+
+    expect(mocks.runtime.manualCombatPeekActive).toBe(false)
+    expect(mocks.runtime.manualCombatPeekOpenedAt).toBe(0)
+    expect(mocks.runtime.manualCombatPeekUntil).toBe(0)
+    expect(mocks.runtime.manualCombatPeekInteractionActive).toBe(false)
+    expect(mocks.runtime.hudInteractiveHovered).toBe(false)
+    expect(win.hide).toHaveBeenCalledOnce()
   })
   it('recreates a missing HUD on returning to the supported game', () => {
     const create = vi.fn(() => { mocks.runtime.hudWindow = win as unknown as typeof mocks.runtime.hudWindow })
