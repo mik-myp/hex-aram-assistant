@@ -6,6 +6,7 @@ import { selectBoundFirstItem } from '../data/boundItemSelection'
 import { scoringBaseline } from './scoringBaseline'
 import { scoreFactors } from './augmentScoreFactors'
 import { buildAugmentActionDirective } from './augmentActionDirective'
+import { canRecommendItem } from './itemConstraints'
 
 export interface AugmentScoringOptions {
   activeArchetype?: ArchetypeCard | null
@@ -34,10 +35,14 @@ export function evaluateSituationalAugments(bundle: SeedBundle, state: GameLiveS
       : result.factors.map(f => f.reason)
     if (!stat && !excluded) reasons.unshift('暂无有效单卡统计，仅供机制参考')
     if (lowSampleRelative) reasons.unshift('样本偏少，谨防虚高（低于200场或相对同屏样本偏少）')
-    const preview = options?.includeRoutePreview === false || excluded ? null : inferBuildRoute(bundle, {
-      ...cleanState, pickedAugmentIds: [...new Set([...state.pickedAugmentIds, id])]
-    }, guide.hero)
-    const topBound = preview && selectBoundFirstItem(stat?.boundItems, preview.style, bundle)
+    const previewState = {
+      ...cleanState,
+      pickedAugmentIds: [...new Set([...state.pickedAugmentIds, id])]
+    }
+    const preview = options?.includeRoutePreview === false || excluded ? null : inferBuildRoute(bundle, previewState, guide.hero)
+    const topBound = preview && !result.hasConflict
+      ? selectBoundFirstItem(stat?.boundItems?.filter(row => canRecommendItem(bundle, previewState, row.itemId)), preview.style, bundle)
+      : null
     return [{ augmentId: id, slotIndex: slotMap.get(id), excluded, lowSampleRelative, rarityRank,
       isRecommendedPick: false, referenceOnly: (stat?.games ?? 0) < 200,
       funSignal: result.funSignal, routeFitTag: result.routeFitTag,

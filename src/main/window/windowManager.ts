@@ -197,11 +197,14 @@ export function toggleSpatialHud(forceShow?: boolean, userInitiated = false): bo
     runtime.gameState.connectionMode === 'disconnected' && !runtime.simulatorActive
   const inLiveGame = runtime.gameState.connectionMode === 'live-in-game' &&
     runtime.latestLive?.inGame === true
-  const combatAutoHideEnabled = inLiveGame && runtime.currentPrefs.autoHideDuringCombat !== false
+  const liveProgressionComplete = inLiveGame && runtime.liveProgressionComplete === true
+  const combatAutoHideEnabled = inLiveGame && (runtime.currentPrefs.autoHideDuringCombat !== false || liveProgressionComplete)
   const forcedCombatReveal = runtime.gameState.connectionMode === 'lcu-champ-select' ||
-    runtime.gameState.connectionMode === 'live-in-game' && (runtime.latestLive?.isDead === true ||
-      runtime.gameState.isDead === true || runtime.gameState.cardSlots.length > 0 ||
-      runtime.gameState.candidateAugmentIds.length > 0)
+    runtime.gameState.connectionMode === 'live-in-game' && (
+      (!liveProgressionComplete && (runtime.latestLive?.isDead === true || runtime.gameState.isDead === true)) ||
+      runtime.gameState.cardSlots.length > 0 ||
+      runtime.gameState.candidateAugmentIds.length > 0
+    )
 
   if (!shouldShow) {
     hudDesiredVisible = false
@@ -303,17 +306,20 @@ export function toggleSpatialHud(forceShow?: boolean, userInitiated = false): bo
       runtime.gameState.modeSupport?.status !== 'unsupported'
     const sessionEligible = runtime.simulatorActive || runtime.userPinnedHudWhileDisconnected ||
       Boolean(liveEligible || champEligible || stateEligible || manualReveal)
+    const isLiveNow = runtime.gameState.connectionMode === 'live-in-game' && runtime.latestLive?.inGame === true
+    const progressionDone = isLiveNow && runtime.liveProgressionComplete === true
     const revealedCombat = shouldRevealCombatHud({
-      inLiveGame: runtime.gameState.connectionMode === 'live-in-game' && runtime.latestLive?.inGame === true,
+      inLiveGame: isLiveNow,
       autoHideDuringCombat: runtime.currentPrefs.autoHideDuringCombat !== false,
+      liveProgressionComplete: progressionDone,
       hasAugmentOffer: runtime.gameState.cardSlots.length > 0 || runtime.gameState.candidateAugmentIds.length > 0,
       isDead: runtime.gameState.isDead || runtime.latestLive?.isDead === true,
       lastRespawnedAt: runtime.lastRespawnedAt, manualPeekUntil: runtime.manualCombatPeekUntil,
       now: Date.now(), drawerOpen: runtime.hudShoppingDrawerOpen, hovered: runtime.hudInteractiveHovered
     })
-    const hiddenCombat = runtime.gameState.connectionMode === 'live-in-game' &&
-      runtime.latestLive?.inGame === true &&
-      runtime.currentPrefs.autoHideDuringCombat !== false && !revealedCombat && latestMode?.status !== 'unknown'
+    const hiddenCombat = isLiveNow &&
+      (runtime.currentPrefs.autoHideDuringCombat !== false || progressionDone) &&
+      !revealedCombat && latestMode?.status !== 'unknown'
     if (hiddenCombat) return false
     return hudDesiredVisible && !runtime.manuallyHiddenHud && sessionEligible &&
       (runtime.simulatorActive || runtime.userPinnedHudWhileDisconnected ||

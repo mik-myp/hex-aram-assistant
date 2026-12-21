@@ -151,11 +151,13 @@ export function findGoldenAugmentCombo(
   if (pickedMetas.length === 0) return null
   const cName = candidateMeta.name
 
+  const hasBackToBasics = pickedMetas.some(m => m.id === '1004' || m.name.includes('回归基本功'))
   let best: GoldenComboHit | null = null
   for (const pm of pickedMetas) {
     if (pm.id === candidateMeta.id) continue
     const pName = pm.name
     for (const rule of GOLDEN_COMBO_RULES) {
+      if (hasBackToBasics && rule.comboName === '大招毁天灭地') continue
       const hugDeathRing = rule.comboName === '永动机奶盾折磨' &&
         ((/死亡之环/.test(pName) && /一起抱抱/.test(cName)) || (/一起抱抱/.test(pName) && /死亡之环/.test(cName)))
       const hitAB = rule.groupA.test(pName) && rule.groupB.test(cName) || hugDeathRing
@@ -177,11 +179,16 @@ export function findGoldenAugmentCombo(
 }
 
 const NON_ULT_EXCLUSION_RE = /回归基本功|终极九头蛇|舞会女王/
+const ULT_DEPENDENT_AUGMENT_IDS = new Set([
+  '1011', '1088', '1112', '1194', '1211', '1344', '1349', '1413', '2134', '3055', '3118'
+])
+const ULT_DEPENDENT_AUGMENT_RE = /(?<!非)终极技能|施放终极|大招|终极刷新|终极唤醒|终极循环|终极不可阻挡|奥术公理|你摸不到|精怪魔法|杀戮时间到了|最终形态|和我一起困在这里|电涌力场/
 
-function isUltDependentAugment(meta: AugmentMeta): boolean {
+export function isUltDependentAugment(meta: AugmentMeta): boolean {
   if (NON_ULT_EXCLUSION_RE.test(meta.name)) return false
+  if (ULT_DEPENDENT_AUGMENT_IDS.has(meta.id)) return true
   const text = `${meta.name} ${meta.desc}`
-  return /(?<!非)终极技能|施放终极|大招|终极刷新|终极唤醒|终极循环|终极不可阻挡/.test(text)
+  return ULT_DEPENDENT_AUGMENT_RE.test(text)
 }
 
 export function evaluateSpecialConflicts(
@@ -189,15 +196,17 @@ export function evaluateSpecialConflicts(
   candidateMeta: AugmentMeta,
   hero: HeroMeta,
   isManalessHero: boolean,
-  hasHardCc?: boolean
+  hasHardCc?: boolean,
+  ownedUltimateItemNames: readonly string[] = []
 ): SpecialConflictHit | null {
   const text = `${candidateMeta.name} ${candidateMeta.desc}`
-  const hasBackToBasics = pickedMetas.some((m) => m.name.includes('回归基本功'))
+  const isCandidateBackToBasics = candidateMeta.id === '1004' || candidateMeta.name.includes('回归基本功')
+  const hasBackToBasics = pickedMetas.some((m) => m.id === '1004' || m.name.includes('回归基本功'))
   const hasUltAugment = pickedMetas.some(isUltDependentAugment)
 
   if (
     (hasBackToBasics && isUltDependentAugment(candidateMeta)) ||
-    (hasUltAugment && candidateMeta.name.includes('回归基本功'))
+    (hasUltAugment && isCandidateBackToBasics)
   ) {
     return {
       hardConflict: true,
@@ -207,9 +216,18 @@ export function evaluateSpecialConflicts(
     }
   }
 
-  if (/回归基本功/.test(candidateMeta.name) && ['22', '54', '32', '85', '89', '9', '3', '98', '26', '50', '31'].includes(hero.id)) {
+  if (isCandidateBackToBasics && ['22', '54', '32', '85', '89', '9', '3', '98', '26', '50', '31'].includes(hero.id)) {
     return { hardConflict: true, penaltyPoints: -20, tag: '⚠️ 英雄依赖大招',
       reason: `${hero.name}依赖终极技能完成核心职责，封禁大招会失去关键能力` }
+  }
+
+  if (isCandidateBackToBasics && ownedUltimateItemNames.length > 0) {
+    return {
+      hardConflict: false,
+      penaltyPoints: -6,
+      tag: '⚠️ 与已出大招装冲突',
+      reason: `已出【${ownedUltimateItemNames.slice(0, 2).join('+')}】，选回归基本功后其大招被动将失效`
+    }
   }
 
   const hasDrawSword = pickedMetas.some((m) => m.name.includes('亮出你的剑'))

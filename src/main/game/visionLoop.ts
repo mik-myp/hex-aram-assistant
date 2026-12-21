@@ -31,10 +31,28 @@ import { internalLiveState } from './internalLiveState'
 import type { LiveMatchSnapshot } from './liveWatcher'
 import { perfTelemetry } from '../logger/perfTelemetry'
 import { resetHudBoundsSyncState } from '../window/hudBoundsSync'
-import { RESPAWN_MANUAL_PEEK_PROTECTION_MS } from '../window/hudVisibilityMachine'
+import { isLiveProgressionComplete, RESPAWN_MANUAL_PEEK_PROTECTION_MS } from '../window/hudVisibilityMachine'
 
 let lastSeenMilestone = 0
 let lastProcessedLive: LiveMatchSnapshot | null = null
+
+function updateLiveProgressionComplete(): boolean {
+  const prev = runtime.liveProgressionComplete === true
+  const live = runtime.latestLive
+  if (!live?.inGame) {
+    runtime.liveProgressionComplete = false
+    return prev !== false
+  }
+  const next = isLiveProgressionComplete({
+    currentLevel: live.currentLevel,
+    pickedAugmentCount: runtime.gameState.pickedAugmentIds.length,
+    closedMilestones: runtime.closedOfferMilestones,
+    currentItemIds: live.currentItemIds,
+    items: syncService.getBundle()?.items ?? {}
+  })
+  runtime.liveProgressionComplete = next
+  return next !== prev
+}
 
 function observeInternalPickSignals(now: number): void {
   if (lastProcessedLive === runtime.latestLive || !runtime.latestLive?.inGame) return
@@ -60,7 +78,8 @@ export function onInternalLiveTick(snapshot: LiveMatchSnapshot): void {
     level: snapshot.currentLevel, currentItemIds: snapshot.currentItemIds })
   const previous = runtime.gameState
   observeInternalPickSignals(Date.now())
-  if (previousDead !== snapshot.isDead) {
+  const completionChanged = updateLiveProgressionComplete()
+  if (previousDead !== snapshot.isDead || completionChanged) {
     syncHudBoundsToLeagueWindow()
   }
   if (previous !== runtime.gameState) {
@@ -145,6 +164,7 @@ export function recomputeRealGameState(): void {
       runtime.lastOcrScanAt = 0
       runtime.emptyOfferScans = 0
       runtime.lastRespawnedAt = 0
+      runtime.liveProgressionComplete = false
       runtime.wasDeadInLive = false
       runtime.wasInChampSelect = false
       resetVisionOfferPollingState()
@@ -241,6 +261,7 @@ export function recomputeRealGameState(): void {
       currentItemIds: runtime.latestLive.currentItemIds
     }
     observeInternalPickSignals(now)
+    if (updateLiveProgressionComplete()) synchronizeHudBounds = true
     runtime.gameState.resistanceFocus = analyzeTeamComposition(syncService.getBundle(), runtime.gameState).resistanceFocus
     runtime.gameState.buildPathId = runtime.gameState.myHeroId
       ? trackBuildPath(syncService.getBundle(), runtime.gameState, runtime.gameState.myHeroId, runtime.gameState.buildPathId)?.id : undefined
@@ -261,6 +282,7 @@ export function recomputeRealGameState(): void {
     runtime.pickTracker = createPickTracker()
     runtime.manualModeSignature = ''
     runtime.wasLiveInGame = false
+    runtime.liveProgressionComplete = false
     runtime.liveGameId = null
     const enteredChampSelect = !runtime.wasInChampSelect
     if (enteredChampSelect) {
@@ -326,6 +348,7 @@ export function recomputeRealGameState(): void {
     runtime.pickTracker = createPickTracker()
     runtime.manualModeSignature = ''
     runtime.wasLiveInGame = false
+    runtime.liveProgressionComplete = false
     runtime.liveGameId = null
     runtime.wasInChampSelect = false
     runtime.manualCombatPeekActive = false

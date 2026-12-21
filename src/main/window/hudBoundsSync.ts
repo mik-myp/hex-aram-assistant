@@ -149,16 +149,19 @@ export function syncHudBoundsToLeagueWindow(forceRaiseTopmost = false, allowManu
     runtime.manualCombatPeekOpenedAt = 0
     runtime.manualCombatPeekActive = false
   }
+  const liveProgressionComplete = inLiveGame && runtime.liveProgressionComplete === true
+  const combatHidePolicyActive = inLiveGame && (runtime.currentPrefs.autoHideDuringCombat !== false || liveProgressionComplete)
   const combatRevealActive = shouldRevealCombatHud({
     inLiveGame: inLiveGame && runtime.latestLive?.inGame === true,
     autoHideDuringCombat: runtime.currentPrefs.autoHideDuringCombat !== false,
+    liveProgressionComplete,
     hasAugmentOffer: hasHudOffer(runtime.gameState),
     isDead: runtime.gameState.isDead === true || runtime.latestLive?.isDead === true,
     lastRespawnedAt: runtime.lastRespawnedAt,
     manualPeekUntil: runtime.manualCombatPeekUntil,
     now, drawerOpen: runtime.hudShoppingDrawerOpen, hovered: runtime.hudInteractiveHovered
   }) || modeStatus === 'unknown' && effectiveWindowVisible
-  const combatAutoHide = inLiveGame && runtime.currentPrefs.autoHideDuringCombat !== false && !combatRevealActive
+  const combatAutoHide = combatHidePolicyActive && !combatRevealActive
   const decision = stepHudVisibility(visibility, {
     inActiveSession,
     modeStatus,
@@ -186,7 +189,7 @@ export function syncHudBoundsToLeagueWindow(forceRaiseTopmost = false, allowManu
   } else if (lastLoggedVisible && !nowVisible) {
     const reason = !inActiveSession ? 'session-ended' : runtime.manuallyHiddenHud || runtime.userPinnedHudWhileDisconnected
       ? 'manually-hidden' : modeStatus === 'unsupported' ? 'mode-unsupported'
-      : combatAutoHide ? 'combat-auto-hide' : modeStatus === 'unknown' ? 'mode-unknown'
+      : combatAutoHide ? (liveProgressionComplete ? 'build-complete-auto-hide' : 'combat-auto-hide') : modeStatus === 'unknown' ? 'mode-unknown'
         : !tracked ? 'noTrackedWindow' : 'unfocused-x3'
     const exe = tracked?.foregroundExeName && /^[a-z0-9_.-]{1,80}\.exe$/i.test(tracked.foregroundExeName)
       ? ` foreground=${tracked.foregroundExeName.toLowerCase()}` : ''

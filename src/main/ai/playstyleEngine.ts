@@ -65,9 +65,9 @@ export function inferBuildRoute(bundle: SeedBundle, state: GameLiveState, hero: 
   const picked = state.pickedAugmentIds.map((id) => bundle.augments[id]).filter(Boolean)
   const ids = new Set(picked.map((a) => a.id))
   const text = picked.map((a) => a.name).join(' ')
-  const ultimateSealed = /回归基本功/.test(text)
+  const ultimateSealed = ids.has('1004') || /回归基本功/.test(text)
   const ultimate = !ultimateSealed && (ids.has('3055') || /终极刷新|终极唤醒|奥术公理/.test(text))
-  const skill = ids.has('2087') || ids.has('3055') || ultimate
+  const skill = ids.has('2087') || (!ultimateSealed && ids.has('3055')) || ultimate
   const apSignal = ids.has('1205') || ids.has('1030') || /巫师式思考|超凡邪恶|沃格勒特的巫师帽/.test(text)
   const adConversion = /魔法转物理/.test(text)
   const defaultStyle = defaultBuildStyle(hero, bundle)

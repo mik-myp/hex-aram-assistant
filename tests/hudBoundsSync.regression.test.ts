@@ -387,4 +387,26 @@ describe('Windows unknown-mode manual HUD confirmation', () => {
     expect(mocks.stop).toHaveBeenCalledOnce()
     expect(win.showInactive).not.toHaveBeenCalled()
   })
+  it('auto-hides dead/fountain HUD once augments and full build are complete, while still allowing manual shortcut peek', () => {
+    mocks.runtime.currentPrefs.autoHideDuringCombat = false
+    mocks.runtime.liveProgressionComplete = true
+    mocks.runtime.gameState = makeGameState({ connectionMode: 'live-in-game', isDead: true })
+    mocks.runtime.latestLive!.isDead = true
+    win.isVisible.mockReturnValue(true)
+
+    syncHudBoundsToLeagueWindow()
+
+    expect(win.hide).toHaveBeenCalledOnce()
+    expect(mocks.log).toHaveBeenCalledWith('HUD', expect.stringContaining('reason=build-complete-auto-hide'))
+
+    win.isVisible.mockReturnValue(false)
+    mocks.runtime.manualCombatPeekActive = true
+    mocks.runtime.manualCombatPeekOpenedAt = Date.now()
+    mocks.runtime.manualCombatPeekUntil = Date.now() + 12_000
+
+    syncHudBoundsToLeagueWindow(true, true)
+
+    expect(win.showInactive).toHaveBeenCalledOnce()
+    mocks.runtime.liveProgressionComplete = false
+  })
 })

@@ -6,6 +6,21 @@ import { augmentEffect } from './augmentItemRules'
 
 export type ItemRecommendationState = Pick<GameLiveState, 'myHeroId' | 'currentItemIds' | 'pickedAugmentIds' | 'liveStats'>
 
+export const ULTIMATE_DEPENDENT_ITEM_IDS = new Set(['6696', '3118', '3073', '2512', '3050'])
+const ULTIMATE_DEPENDENT_ITEM_RE = /(?<!非)终极技能急速|施放你的终极技能|终极技能对一个英雄造成伤害|终极技能总冷却时间|返还.*终极技能/
+
+export function isBackToBasicsPicked(bundle: SeedBundle, pickedAugmentIds: readonly string[]): boolean {
+  return pickedAugmentIds.some(aid => aid === '1004' || Boolean(bundle.augments[aid]?.name.includes('回归基本功')))
+}
+
+export function isUltimateDependentItem(bundle: SeedBundle, id: string): boolean {
+  if (id === '226668') return false
+  if (ULTIMATE_DEPENDENT_ITEM_IDS.has(id)) return true
+  const item = bundle.items[id]
+  if (!item) return false
+  return ULTIMATE_DEPENDENT_ITEM_RE.test(`${item.brief ?? ''} ${item.fullDesc ?? ''}`)
+}
+
 export function itemConstraint(bundle: SeedBundle, id: string): ItemConstraint {
   const item = bundle.items[id]
   const stored = bundle.itemConstraints?.[id]
@@ -51,6 +66,7 @@ export function isRecipeComponentOf(bundle: SeedBundle, componentId: string, tar
 
 export function canRecommendItem(bundle: SeedBundle, state: ItemRecommendationState, id: string, planned: readonly string[] = []): boolean {
   if (!bundle.items[id]) return false
+  if (isBackToBasicsPicked(bundle, state.pickedAugmentIds) && isUltimateDependentItem(bundle, id)) return false
   const rule = itemConstraint(bundle, id)
   if (state.myHeroId && MANALESS_HERO_IDS.has(state.myHeroId) &&
       (bundle.items[id].types.includes('Mana') || ['3003', '3040', '3004', '3042', '6657', '3110', '3119', '3121', '2526', '2530', '2503', '6655'].includes(id))) return false

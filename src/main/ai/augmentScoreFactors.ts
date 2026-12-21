@@ -3,7 +3,7 @@ import { evaluateSpecialConflicts, findGoldenAugmentCombo } from './augmentCombo
 import type { GlobalMatchContext } from './matchContext'
 import { evaluateAugmentFunSignal } from './augmentFunSignals'
 import { itemToAugmentSynergy } from './itemToAugmentSynergy'
-import { completedItemIds } from './itemConstraints'
+import { completedItemIds, isUltimateDependentItem } from './itemConstraints'
 import { smoothWinRate } from '../data/synergyEngine'
 import { cnRate } from '../data/cnPriorCalibration'
 import { currentAugmentStage } from './scoringBaseline'
@@ -23,32 +23,42 @@ export function scoreFactors(bundle: SeedBundle, state: GameLiveState, ctx: Glob
     add('timing', 0, `第 ${stage} 轮国服实测胜率`, '国服分轮观测', 70)
   }
   const hasHardCc = ctx.myHero ? bundle.heroCombatProfiles?.[ctx.myHero.id]?.hasHardCc : undefined
-  const conflict = ctx.myHero && evaluateSpecialConflicts(ctx.pickedMetas, meta, ctx.myHero, ctx.isManalessHero, hasHardCc)
-  if (conflict) add(conflict.hardConflict ? 'conflict' : 'conflict', conflict.penaltyPoints, conflict.reason, conflict.tag, 100)
+  const ownedUltimateItemNames = [...new Set(
+    state.currentItemIds
+      .filter(id => isUltimateDependentItem(bundle, id))
+      .map(id => bundle.items[id]?.name)
+      .filter((name): name is string => Boolean(name))
+  )]
+  const conflict = ctx.myHero && evaluateSpecialConflicts(
+    ctx.pickedMetas, meta, ctx.myHero, ctx.isManalessHero, hasHardCc, ownedUltimateItemNames
+  )
+  if (conflict) add('conflict', conflict.penaltyPoints, conflict.reason, conflict.tag, 100)
   let comboName: string | undefined
   let comboPartnerName: string | undefined
-  const observed = (bundle.heroAugmentCombos?.[ctx.myHero?.id ?? ''] ?? []).filter(row => row.games >= 100 && row.augmentIds.length === 2 &&
-    row.augmentIds.includes(meta.id) && row.augmentIds.every(id => id === meta.id || state.pickedAugmentIds.includes(id)))
-    .sort((a, b) => b.games - a.games)[0]
-  if (observed) {
-    const prior = ctx.myHero?.smoothedWinRate ?? baseline / 100
-    const wr = cnRate(bundle, `pair:${ctx.myHero?.id}:${[...observed.augmentIds].sort().join('_')}`,
-      smoothWinRate(observed.wins, observed.games, prior, 200))
-    const fused = Boolean(bundle.componentSources?.[`cn-pair:${ctx.myHero?.id}:${[...observed.augmentIds].sort().join('_')}`])
-    const label = fused ? '国服融合组合' : '同英雄观测组合'
-    add('combo', clamp((wr - prior) * 45, -2, 2.8),
-      `${label}（${observed.games}${fused ? '加权样本' : '场'} · ${(wr * 100).toFixed(1)}%胜率）；相关关系不代表选择收益`, '组合观测参考', 88)
-    comboName = '已观测组合'
-    comboPartnerName = bundle.augments[observed.augmentIds.find(id => id !== meta.id && state.pickedAugmentIds.includes(id)) ?? '']?.name
-  } else {
-    const golden = findGoldenAugmentCombo(ctx.pickedMetas, meta)
-    if (golden) {
-      add('combo', golden.bonusPoints, golden.reason, '⚡ 黄金连招', 92)
-      comboName = golden.comboName
-      comboPartnerName = golden.partnerName
+  if (!conflict?.hardConflict) {
+    const observed = (bundle.heroAugmentCombos?.[ctx.myHero?.id ?? ''] ?? []).filter(row => row.games >= 100 && row.augmentIds.length === 2 &&
+      row.augmentIds.includes(meta.id) && row.augmentIds.every(id => id === meta.id || state.pickedAugmentIds.includes(id)))
+      .sort((a, b) => b.games - a.games)[0]
+    if (observed) {
+      const prior = ctx.myHero?.smoothedWinRate ?? baseline / 100
+      const wr = cnRate(bundle, `pair:${ctx.myHero?.id}:${[...observed.augmentIds].sort().join('_')}`,
+        smoothWinRate(observed.wins, observed.games, prior, 200))
+      const fused = Boolean(bundle.componentSources?.[`cn-pair:${ctx.myHero?.id}:${[...observed.augmentIds].sort().join('_')}`])
+      const label = fused ? '国服融合组合' : '同英雄观测组合'
+      add('combo', clamp((wr - prior) * 45, -2, 2.8),
+        `${label}（${observed.games}${fused ? '加权样本' : '场'} · ${(wr * 100).toFixed(1)}%胜率）；相关关系不代表选择收益`, '组合观测参考', 88)
+      comboName = '已观测组合'
+      comboPartnerName = bundle.augments[observed.augmentIds.find(id => id !== meta.id && state.pickedAugmentIds.includes(id)) ?? '']?.name
+    } else {
+      const golden = findGoldenAugmentCombo(ctx.pickedMetas, meta)
+      if (golden) {
+        add('combo', golden.bonusPoints, golden.reason, '⚡ 黄金连招', 92)
+        comboName = golden.comboName
+        comboPartnerName = golden.partnerName
+      }
     }
   }
-  const ownedSynergy = itemToAugmentSynergy(bundle, state, meta)
+  const ownedSynergy = conflict?.hardConflict ? undefined : itemToAugmentSynergy(bundle, state, meta)
   if (ownedSynergy) add('route', ownedSynergy.score, ownedSynergy.reason, ownedSynergy.label, 89)
   const fun = evaluateAugmentFunSignal(bundle, state, ctx, meta)
   if (ctx.builtTankCount >= 2 && traits.isFragilePenalty) {
@@ -113,7 +123,7 @@ export function scoreFactors(bundle: SeedBundle, state: GameLiveState, ctx: Glob
     : { ...buckets, fun: funBonus,
       cap: nonConflict - buckets.combo - buckets.route - buckets.team - buckets.timing - funBonus }
   return { hasConflict: Boolean(conflict?.hardConflict), comboName, comboPartnerName,
-    funSignal: ownedSynergy ? { level: 'high' as const, label: ownedSynergy.label, reason: ownedSynergy.reason, bonusPoints: ownedSynergy.score } : fun.signal, routeFitTag: fun.routeFitTag,
+    funSignal: conflict?.hardConflict ? undefined : (ownedSynergy ? { level: 'high' as const, label: ownedSynergy.label, reason: ownedSynergy.reason, bonusPoints: ownedSynergy.score } : fun.signal), routeFitTag: fun.routeFitTag,
     factors: factors.sort((a, b) => b.priority - a.priority), buckets: contributions,
     adjustment: conflict?.hardConflict ? -20 : buckets.conflict + nonConflict }
 }

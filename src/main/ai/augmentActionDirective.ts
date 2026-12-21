@@ -119,8 +119,11 @@ export function buildAugmentActionDirective(
   const previewStyle = routeStyle && routeStyle !== ctx.effectiveStyle ? routeStyle : undefined
   const targetStyle = effect.shiftsStyleTo ?? previewStyle
   if (targetStyle && targetStyle !== ctx.effectiveStyle) return compact(`拿后转【${ROUTE_LABELS[targetStyle]}】路线`)
+  const afterBoundState = state
+    ? { ...state, pickedAugmentIds: [...new Set([...state.pickedAugmentIds, ev.augmentId])] }
+    : null
   const boundRows = [...(guide?.augments.find(row => row.augmentId === ev.augmentId)?.boundItems ?? [])]
-    .filter(row => row.games >= 500)
+    .filter(row => row.games >= 500 && (!afterBoundState || canRecommendItem(bundle, afterBoundState, row.itemId)))
     .sort((a, b) => b.games - a.games)
   const bound = selectBoundFirstItem(boundRows, ctx.effectiveStyle, bundle)
   if (bound) return compact(`拿后首件优先【${bound.name}】`)

@@ -48,6 +48,7 @@ import {
   syncHudBoundsToLeagueWindow,
   toggleSpatialHud
 } from '../window/windowManager'
+import { isLiveProgressionComplete } from '../window/hudVisibilityMachine'
 
 let pendingOpenOfferKey = ''
 let pendingOpenOfferUpdatedAt = 0
@@ -287,6 +288,13 @@ export function handleCurrentOffer(
     unrecognizedCardSlots: [],
     offerTotalSlots: undefined
   }
+  runtime.liveProgressionComplete = isLiveProgressionComplete({
+    currentLevel: runtime.latestLive?.currentLevel ?? runtime.gameState.currentLevel,
+    pickedAugmentCount: runtime.gameState.pickedAugmentIds.length,
+    closedMilestones: runtime.closedOfferMilestones,
+    currentItemIds: runtime.latestLive?.currentItemIds ?? runtime.gameState.currentItemIds,
+    items: syncService.getBundle()?.items ?? {}
+  })
   const pendingMilestone = hasPendingAugmentForLevel(runtime.latestLive?.currentLevel ?? runtime.gameState.currentLevel,
     runtime.gameState.pickedAugmentIds.length)
   const activeManualPeek = runtime.manualCombatPeekActive &&

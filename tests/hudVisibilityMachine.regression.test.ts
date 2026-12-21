@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { initialHudVisibility, MANUAL_PEEK_DURATION_MS, RESPAWN_HUD_GRACE_MS,
-  shouldRevealCombatHud, stepHudVisibility } from '../src/main/window/hudVisibilityMachine'
+import { initialHudVisibility, isFullBuildItems, isLiveProgressionComplete, MANUAL_PEEK_DURATION_MS,
+  RESPAWN_HUD_GRACE_MS, shouldRevealCombatHud, stepHudVisibility } from '../src/main/window/hudVisibilityMachine'
 
 describe('HUD visibility admission and hysteresis', () => {
   it('keeps combat reveal signals pure and checks grace and deadline at exact boundaries', () => {
@@ -21,6 +21,57 @@ describe('HUD visibility admission and hysteresis', () => {
     expect(shouldRevealCombatHud({ ...base, hovered: true, lastRespawnedAt: 0, now: 10_000 })).toBe(true)
     expect(shouldRevealCombatHud({ ...base, inLiveGame: false })).toBe(false)
     expect(shouldRevealCombatHud({ ...base, autoHideDuringCombat: false })).toBe(false)
+  })
+
+  it('detects full build and all-augments completion and stops auto-revealing on death/respawn while keeping manual shortcut peek', () => {
+    const items = {
+      '1001': { totalGold: 300, types: ['Boots'] },
+      '3020': { totalGold: 1100, types: ['Boots'] },
+      '2051': { totalGold: 950, types: ['Health', 'Lane'] },
+      '1038': { totalGold: 1300, types: ['Damage'] },
+      '3031': { totalGold: 3400, types: ['Damage'] },
+      '3036': { totalGold: 3000, types: ['Damage'] },
+      '3072': { totalGold: 3400, types: ['Damage'] },
+      '3094': { totalGold: 2650, types: ['AttackSpeed'] },
+      '6676': { totalGold: 3000, types: ['Damage'] },
+      '3089': { totalGold: 3600, types: ['SpellDamage'] }
+    }
+    expect(isFullBuildItems(items, ['3031', '3036', '3072', '3094', '6676', '3020'])).toBe(true)
+    expect(isFullBuildItems(items, ['3031', '3036', '3072', '3094', '6676', '3089'])).toBe(true)
+    expect(isFullBuildItems(items, ['3031', '3036', '3072', '3094', '6676', '3174'])).toBe(true)
+    expect(isFullBuildItems(items, ['3031', '3036', '3072', '3094', '7005', '3020'])).toBe(true)
+    expect(isFullBuildItems(items, ['3031', '3036', '3072', '3094', '1038', '3020'])).toBe(false)
+    expect(isFullBuildItems(items, ['3031', '3036', '3072', '3094', '6676', '1001'])).toBe(false)
+    expect(isFullBuildItems(items, ['3031', '3036', '3072', '3094', '6676', '2051'])).toBe(false)
+
+    const fullItems = ['3031', '3036', '3072', '3094', '6676', '3020']
+    expect(isLiveProgressionComplete({
+      currentLevel: 15, pickedAugmentCount: 4, closedMilestones: new Set(), currentItemIds: fullItems, items
+    })).toBe(true)
+    expect(isLiveProgressionComplete({
+      currentLevel: 15, pickedAugmentCount: 3, closedMilestones: new Set([15]), currentItemIds: fullItems, items
+    })).toBe(true)
+    expect(isLiveProgressionComplete({
+      currentLevel: 15, pickedAugmentCount: 3, closedMilestones: new Set([3, 7, 11]), currentItemIds: fullItems, items
+    })).toBe(false)
+    expect(isLiveProgressionComplete({
+      currentLevel: 11, pickedAugmentCount: 3, closedMilestones: new Set([3, 7, 11]), currentItemIds: fullItems, items
+    })).toBe(false)
+    expect(isLiveProgressionComplete({
+      currentLevel: 18, pickedAugmentCount: 4, closedMilestones: new Set([3, 7, 11, 15]), currentItemIds: fullItems.slice(0, 5), items
+    })).toBe(false)
+
+    const completedBase = {
+      inLiveGame: true, autoHideDuringCombat: true, liveProgressionComplete: true,
+      hasAugmentOffer: false, isDead: true, lastRespawnedAt: 50_000, manualPeekUntil: 0,
+      now: 52_000, drawerOpen: false, hovered: false
+    }
+    expect(shouldRevealCombatHud(completedBase)).toBe(false)
+    expect(shouldRevealCombatHud({ ...completedBase, autoHideDuringCombat: false })).toBe(false)
+    expect(shouldRevealCombatHud({ ...completedBase, manualPeekUntil: 60_000 })).toBe(true)
+    expect(shouldRevealCombatHud({ ...completedBase, hasAugmentOffer: true })).toBe(true)
+    expect(shouldRevealCombatHud({ ...completedBase, hovered: true })).toBe(true)
+    expect(shouldRevealCombatHud({ ...completedBase, drawerOpen: true })).toBe(true)
   })
   const input = { inActiveSession: true, modeStatus: 'supported' as const, manuallyHidden: false,
     autoHideWhenUnfocused: true, combatAutoHide: false, tracked: { isForeground: true }, windowExists: false, windowVisible: false, now: 10000 }

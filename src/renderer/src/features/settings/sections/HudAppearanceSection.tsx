@@ -152,7 +152,7 @@ export const HudAppearanceSection: React.FC<HudAppearanceSectionProps> = ({
               <div>
                 <div className="text-xs font-semibold text-foreground">对线团战自动隐藏 HUD（高刷满帧模式，推荐开启）</div>
                 <p className="text-2xs text-muted-foreground mt-0.5">
-                  存活战斗期间隐藏；选人、选卡、阵亡及复活后 7 秒泉水缓冲期间自动弹出，局内随时可按快捷键呼出，12 秒无交互后自动收起。
+                  存活战斗期间隐藏；选人、选卡、阵亡及复活后 7 秒泉水缓冲期间自动弹出，海克斯与六神装全部完成后不再自动弹出；局内随时可按快捷键呼出，12 秒无交互后自动收起。
                 </p>
               </div>
               <Switch checked={prefs.autoHideDuringCombat !== false}

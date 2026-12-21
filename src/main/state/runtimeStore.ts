@@ -83,6 +83,7 @@ export const runtime = {
   wasInChampSelect: false,
   wasDeadInLive: false,
   lastRespawnedAt: 0,
+  liveProgressionComplete: false,
   lastTrackedDipBounds: undefined as WindowBoundsRect | undefined,
   lastTrackedPhysicalBounds: undefined as WindowBoundsRect | undefined,
   hudCaptureMaskRects: [] as HudCaptureMaskRect[],
