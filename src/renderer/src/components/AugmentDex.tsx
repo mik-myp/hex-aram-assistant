@@ -18,17 +18,6 @@ interface AugmentDexProps {
   onJumpToHero: (heroId: string) => void
 }
 
-const TAG_FILTERS: Array<{ key: string; label: string }> = [
-  { key: 'all', label: '全部机制' },
-  { key: 'crit', label: '暴击' },
-  { key: 'burn', label: '持续灼烧' },
-  { key: 'haste', label: '技能急速' },
-  { key: 'tank', label: '叠肉双抗' },
-  { key: 'onhit', label: '攻速特效' },
-  { key: 'heal', label: '回复护盾' },
-  { key: 'mobility', label: '雪球位移' }
-]
-
 export const AugmentDex: React.FC<AugmentDexProps> = ({
   augments,
   heroes,
@@ -37,7 +26,6 @@ export const AugmentDex: React.FC<AugmentDexProps> = ({
   onJumpToHero
 }) => {
   const [rarity, setRarity] = useState<'all' | AugmentRarity>('all')
-  const [tag, setTag] = useState<string>('all')
   const [query, setQuery] = useState('')
   const [selectedId, setSelectedId] = useState<string | null>(initialAugmentId || null)
   const [detail, setDetail] = useState<AugmentReverseDetail | null>(null)
@@ -50,9 +38,6 @@ export const AugmentDex: React.FC<AugmentDexProps> = ({
     return Object.values(augments)
       .filter((a) => {
         if (rarity !== 'all' && a.rarity !== rarity) return false
-        if (tag !== 'all' && !a.tags.includes(tag) && !(tag === 'heal' && a.tags.includes('shield'))) {
-          return false
-        }
         return matchesSearchQuery(query, {
           name: a.name,
           pinyinFull: a.pinyinFull,
@@ -61,7 +46,7 @@ export const AugmentDex: React.FC<AugmentDexProps> = ({
         })
       })
       .sort((a, b) => order[a.rarity] - order[b.rarity] || a.name.localeCompare(b.name, 'zh-CN'))
-  }, [augments, rarity, tag, query])
+  }, [augments, rarity, query])
 
   useEffect(() => {
     if (!selectedId && filteredList.length > 0) {
@@ -81,20 +66,20 @@ export const AugmentDex: React.FC<AugmentDexProps> = ({
 
   return (
     <div className="flex-1 flex min-h-0">
-      {/* Left Rail: All 237 Augments Catalog */}
-      <aside className="w-92 shrink-0 border-r border-border bg-[#090F1A] flex flex-col h-full">
-        <div className="p-3 space-y-2.5 border-b border-border">
+      {/* Left Rail: Full Augments Catalog */}
+      <aside className="w-92 shrink-0 border-r border-primary/18 bg-[#080e1a] flex flex-col h-full">
+        <div className="p-3 space-y-2.5 border-b border-white/[0.06] bg-[#0a111f]">
           <div className="relative">
-            <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-3.5 h-3.5 text-primary/75 absolute left-2.5 top-1/2 -translate-y-1/2" />
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="搜海克斯名 / 效果词 / 拼音 (如 zghs, 暴击)"
-              className="w-full pl-8 pr-3 py-1.5 rounded bg-[#131E30] border border-input text-xs text-foreground placeholder:text-[#8ea0b8] focus:outline-none focus:border-primary"
+              className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#0f192b] border border-primary/20 text-xs text-foreground placeholder:text-[#7f93ad] focus:outline-none focus:border-primary/65 transition"
             />
           </div>
 
-          <div className="flex gap-1">
+          <div className="grid grid-cols-4 gap-1 rounded-lg bg-[#060b14] p-0.5 border border-white/[0.06]">
             {(
               [
                 { key: 'all', label: '全部品阶' },
@@ -106,48 +91,34 @@ export const AugmentDex: React.FC<AugmentDexProps> = ({
               <button
                 key={r.key}
                 onClick={() => setRarity(r.key)}
-                className={`flex-1 py-1 rounded text-2xs cursor-pointer transition ${
+                className={`py-1 rounded-md text-2xs cursor-pointer transition ${
                   rarity === r.key
-                    ? 'bg-primary text-primary-foreground font-semibold'
-                    : 'bg-[#121C2D] text-muted-foreground hover:text-foreground'
+                    ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+                    : 'text-muted-foreground hover:text-foreground hover:bg-white/[0.04]'
                 }`}
               >
                 {r.label}
               </button>
             ))}
           </div>
-
-          <div className="flex flex-wrap gap-1">
-            {TAG_FILTERS.map((tf) => (
-              <button
-                key={tf.key}
-                onClick={() => setTag(tf.key)}
-                className={`px-2 py-0.5 rounded text-2xs cursor-pointer ${
-                  tag === tf.key
-                    ? 'bg-accent/20 text-[#5CF2E5] border border-accent/45 font-medium'
-                    : 'bg-[#121C2D] text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                {tf.label}
-              </button>
-            ))}
-          </div>
         </div>
 
-        <div className="px-3.5 py-2 text-2xs text-muted-foreground border-b border-border flex justify-between">
+        <div className="px-3.5 py-1.5 text-[11px] text-muted-foreground border-b border-white/[0.05] bg-[#070c16] flex justify-between tabular-nums">
           <span>海克斯强化图鉴（共 {filteredList.length} 项）</span>
           <span>点击反查天选英雄</span>
         </div>
 
-        <div className="flex-1 overflow-y-auto divide-y divide-white/6">
+        <div className="flex-1 overflow-y-auto divide-y divide-white/[0.045]">
           {filteredList.map((aug) => {
             const active = aug.id === selectedId
             return (
               <button
                 key={aug.id}
                 onClick={() => setSelectedId(aug.id)}
-                className={`w-full px-3.5 py-3 flex items-center gap-3 text-left cursor-pointer transition ${
-                  active ? 'bg-[#17263e] border-l-2 border-l-primary' : 'hover:bg-[#111c2e]'
+                className={`w-full px-3.5 py-2.5 flex items-center gap-3 text-left cursor-pointer transition ${
+                  active
+                    ? 'bg-gradient-to-r from-[#172742] via-[#132037] to-[#0d1729] border-l-2 border-l-primary'
+                    : 'hover:bg-[#101a2d]'
                 }`}
               >
                 {aug.iconUrl ? (
@@ -155,19 +126,21 @@ export const AugmentDex: React.FC<AugmentDexProps> = ({
                     src={aug.iconUrl}
                     alt={aug.name}
                     loading="lazy"
-                    className="w-9 h-9 rounded bg-black/50 p-0.5 border border-white/15 shrink-0"
+                    className={`w-9 h-9 rounded-lg bg-black/50 p-0.5 border shrink-0 ${
+                      active ? 'border-primary/55' : 'border-white/15'
+                    }`}
                   />
                 ) : (
-                  <div className="w-9 h-9 rounded bg-black/40 border border-white/10 shrink-0" />
+                  <div className="w-9 h-9 rounded-lg bg-black/40 border border-white/10 shrink-0" />
                 )}
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
                     <span className="text-xs font-semibold text-foreground truncate">{aug.name}</span>
-                    <span className={`text-2xs px-1.5 rounded border ${RARITY_BADGE[aug.rarity]}`}>
+                    <span className={`text-[10px] px-1.5 rounded border shrink-0 ${RARITY_BADGE[aug.rarity]}`}>
                       {RARITY_LABEL[aug.rarity]}
                     </span>
                   </div>
-                  <p className="text-2xs text-muted-foreground truncate mt-0.5">{aug.desc}</p>
+                  <p className="text-[11px] text-muted-foreground truncate mt-0.5">{aug.desc}</p>
                 </div>
               </button>
             )
@@ -176,12 +149,12 @@ export const AugmentDex: React.FC<AugmentDexProps> = ({
       </aside>
 
       {/* Right Stage: Augment Reverse Fit Leaderboard */}
-      <main className="flex-1 overflow-y-auto p-6 space-y-6 bg-[#070B12]">
+      <main className="flex-1 overflow-y-auto p-6 space-y-5 bg-[#060A12]">
         {detail ? (
           <>
-            {/* Augment Banner */}
+            {/* Editorial Augment Dossier Banner */}
             <div
-              className={`rounded-xl p-5 flex flex-wrap items-start justify-between gap-4 ${
+              className={`rounded-2xl p-5 flex flex-wrap items-center justify-between gap-5 ${
                 detail.augment.rarity === 'prismatic'
                   ? 'rarity-frame-prismatic'
                   : detail.augment.rarity === 'gold'
@@ -194,37 +167,37 @@ export const AugmentDex: React.FC<AugmentDexProps> = ({
                   <img
                     src={detail.augment.iconUrl}
                     alt={detail.augment.name}
-                    className="w-16 h-16 rounded-lg bg-black/55 p-1 border border-white/20 shrink-0"
+                    className="w-17 h-17 rounded-xl bg-black/55 p-1 border border-white/20 shadow-lg shrink-0"
                   />
                 )}
                 <div className="space-y-2">
-                  <div className="flex items-center gap-2.5">
-                    <h1 className="font-runeterra text-xl font-bold text-[#F0E6D2]">
+                  <div className="flex items-center gap-2.5 flex-wrap">
+                    <h1 className="font-runeterra text-2xl font-bold text-[#F0E6D2] tracking-tight">
                       {detail.augment.name}
                     </h1>
                     <span
-                      className={`text-xs px-2 py-0.5 rounded border font-semibold ${
+                      className={`text-xs px-2.5 py-0.5 rounded-md border font-semibold ${
                         RARITY_BADGE[detail.augment.rarity]
                       }`}
                     >
                       {RARITY_LABEL[detail.augment.rarity]}阶强化
                     </span>
                   </div>
-                  <p className="text-sm text-[#e6edf6] leading-relaxed">{detail.augment.desc}</p>
+                  <p className="text-sm text-[#dce6f4] leading-relaxed">{detail.augment.desc}</p>
                 </div>
               </div>
 
-              <div className="flex items-center gap-5 bg-black/35 px-4 py-3 rounded-lg border border-white/15 tabular-nums">
+              <div className="flex items-center gap-5 bg-[#070c16]/85 px-5 py-3.5 rounded-xl border border-white/12 tabular-nums">
                 <div>
-                  <div className="text-2xs text-muted-foreground">全英雄合并观测胜率</div>
-                  <div className="text-lg font-bold text-accent">
+                  <div className="text-[11px] text-muted-foreground">全英雄合并观测胜率</div>
+                  <div className="text-xl font-bold text-accent mt-0.5">
                     {detail.avgWinRate === null ? '暂无样本' : `${(detail.avgWinRate * 100).toFixed(1)}%`}
                   </div>
                 </div>
-                <div className="h-8 w-px bg-white/10" />
+                <div className="h-9 w-px bg-white/10" />
                 <div>
-                  <div className="text-2xs text-muted-foreground">总选取人次</div>
-                  <div className="text-lg font-bold text-foreground">
+                  <div className="text-[11px] text-muted-foreground">总选取人次</div>
+                  <div className="text-xl font-bold text-foreground mt-0.5">
                     {detail.totalPickGames.toLocaleString()}
                   </div>
                 </div>
@@ -233,13 +206,13 @@ export const AugmentDex: React.FC<AugmentDexProps> = ({
 
             {/* Best Abusers vs Worst Traps */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-              <section className="lg:col-span-7 hex-panel rounded-lg p-4 space-y-3">
-                <div className="flex items-center justify-between">
+              <section className="lg:col-span-7 hex-panel rounded-xl p-4.5 space-y-3.5">
+                <div className="flex items-baseline justify-between gap-2 flex-wrap border-b border-white/[0.06] pb-2.5">
                   <h2 className="text-sm font-semibold text-[#F0E6D2] flex items-center gap-2">
-                    <Crown className="w-4 h-4 text-[#0AC8B9]" />
+                    <Crown className="w-4 h-4 text-accent" />
                     <span>Top 10 天选适配英雄（拿到直接质变 · 点击跳转英雄出装）</span>
                   </h2>
-                  <span className="text-[11px] text-[#94A3B8]">按平滑胜率及相对英雄基准差排序，非选择收益；pp 为百分点</span>
+                  <span className="text-[11px] text-muted-foreground">按平滑胜率及相对英雄基准差排序，非选择收益；pp 为百分点</span>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
@@ -250,20 +223,26 @@ export const AugmentDex: React.FC<AugmentDexProps> = ({
                       <button
                         key={fit.heroId}
                         onClick={() => onJumpToHero(fit.heroId)}
-                        className="p-2.5 rounded bg-[#111B2C] hover:bg-[#17263E] border border-[#C8AA6E]/20 hover:border-[#0AC8B9]/50 flex items-center justify-between gap-2.5 text-left cursor-pointer transition"
+                        className="p-2.5 rounded-lg bg-[#0d1627] hover:bg-[#14223a] border border-primary/18 hover:border-accent/45 flex items-center justify-between gap-2.5 text-left cursor-pointer transition"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <span className="text-xs font-bold text-[#C8AA6E] w-4 tabular-nums">
+                          <span className={`text-xs font-bold w-5 text-center tabular-nums rounded py-0.5 ${
+                            idx === 0
+                              ? 'bg-primary/20 text-secondary-foreground'
+                              : idx < 3
+                                ? 'text-primary'
+                                : 'text-muted-foreground'
+                          }`}>
                             {idx + 1}
                           </span>
                           <img
                             src={h.avatarUrl}
                             alt={h.name}
-                            className="w-9 h-9 rounded border border-[#C8AA6E]/35 shrink-0"
+                            className="w-9 h-9 rounded-lg border border-primary/35 shrink-0"
                           />
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5">
-                              <span className="text-xs font-semibold text-[#F0E6D2] truncate">
+                              <span className="text-xs font-semibold text-foreground truncate">
                                 {h.name}
                               </span>
                               <span
@@ -272,17 +251,17 @@ export const AugmentDex: React.FC<AugmentDexProps> = ({
                                 {h.tier}
                               </span>
                             </div>
-                            <div className="text-[11px] text-[#94A3B8] tabular-nums">
+                            <div className="text-[11px] text-muted-foreground tabular-nums">
                               样本 {fit.games.toLocaleString()} 局
                             </div>
                           </div>
                         </div>
 
                         <div className="text-right shrink-0 tabular-nums">
-                          <div className="text-xs font-bold text-[#F0E6D2]">
+                          <div className="text-xs font-bold text-foreground">
                             {(fit.smoothedWinRate * 100).toFixed(1)}%
                           </div>
-                          <div className="text-[11px] font-semibold text-[#0AC8B9]">
+                          <div className="text-[11px] font-semibold text-accent">
                             {fit.deltaWinRate >= 0 ? '+' : ''}
                             {(fit.deltaWinRate * 100).toFixed(1)}pp
                           </div>
@@ -293,8 +272,8 @@ export const AugmentDex: React.FC<AugmentDexProps> = ({
                 </div>
               </section>
 
-              <section className="lg:col-span-5 rounded-lg p-4 bg-gradient-to-br from-rose-950/30 to-[#0C1320] border border-rose-500/30 space-y-3">
-                <div className="flex items-center gap-2">
+              <section className="lg:col-span-5 rounded-xl p-4.5 bg-gradient-to-b from-rose-950/24 via-[#0b1220] to-[#0b1220] border border-rose-500/28 space-y-3.5">
+                <div className="flex items-center gap-2 border-b border-rose-500/15 pb-2.5">
                   <AlertTriangle className="w-4 h-4 text-rose-400" />
                   <h2 className="text-sm font-semibold text-rose-200">
                     千万慎拿 · 该海克斯避坑英雄榜
@@ -302,7 +281,7 @@ export const AugmentDex: React.FC<AugmentDexProps> = ({
                 </div>
 
                 {detail.trapHeroes.length === 0 ? (
-                  <p className="text-xs text-[#94A3B8] py-4">
+                  <p className="text-xs text-muted-foreground py-6 leading-relaxed">
                     该海克斯通用性极佳，暂无高频选出且胜率大幅暴跌的英雄。
                   </p>
                 ) : (
@@ -314,26 +293,26 @@ export const AugmentDex: React.FC<AugmentDexProps> = ({
                         <button
                           key={fit.heroId}
                           onClick={() => onJumpToHero(fit.heroId)}
-                          className="w-full p-2.5 rounded bg-[#0B101B]/90 hover:bg-[#131B2C] border border-rose-500/25 flex items-center justify-between gap-2 text-left cursor-pointer transition"
+                          className="w-full p-2.5 rounded-lg bg-[#090f1b]/90 hover:bg-[#131d30] border border-rose-500/25 hover:border-rose-400/50 flex items-center justify-between gap-2 text-left cursor-pointer transition"
                         >
                           <div className="flex items-center gap-2.5">
                             <img
                               src={h.avatarUrl}
                               alt={h.name}
-                              className="w-8 h-8 rounded border border-rose-500/30"
+                              className="w-8.5 h-8.5 rounded-lg border border-rose-500/35"
                             />
                             <div>
-                              <div className="text-xs font-medium text-[#F0E6D2]">{h.name}</div>
-                              <div className="text-[11px] text-[#94A3B8] tabular-nums">
+                              <div className="text-xs font-semibold text-foreground">{h.name}</div>
+                              <div className="text-[11px] text-muted-foreground tabular-nums">
                                 持有样本 {fit.games.toLocaleString()} 局
                               </div>
                             </div>
                           </div>
                           <div className="text-right tabular-nums">
-                            <div className="text-xs font-semibold text-rose-400">
+                            <div className="text-xs font-bold text-rose-400">
                               {(fit.deltaWinRate * 100).toFixed(1)}pp
                             </div>
-                            <div className="text-[11px] text-[#94A3B8]">
+                            <div className="text-[11px] text-muted-foreground">
                               平滑 {(fit.smoothedWinRate * 100).toFixed(1)}%
                             </div>
                           </div>
@@ -346,8 +325,8 @@ export const AugmentDex: React.FC<AugmentDexProps> = ({
             </div>
           </>
         ) : (
-          <div className="text-xs text-[#94A3B8] flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-[#C8AA6E]" />
+          <div className="text-xs text-muted-foreground flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-primary" />
             <span>点击左侧任意海克斯查看天选适配英雄...</span>
           </div>
         )}

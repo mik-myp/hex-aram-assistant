@@ -125,34 +125,38 @@ it('passes the partial-reset message from IPC through App and GeneralSection to 
   expect(mocks.notice).not.toHaveBeenCalledWith('已恢复全部默认设置')
 })
 
-it('scrolls to the keyboard and OCR section only for an explicit readiness action', () => {
+it('scrolls to the keyboard/OCR and diagnostics cards only for explicit readiness actions', () => {
   const props = appSettings()
   const scrollIntoView = vi.fn()
   const focus = vi.fn()
   const getElementById = vi.fn(() => ({ scrollIntoView, focus }))
   vi.stubGlobal('document', { documentElement: { dataset: {} }, querySelector: () => null, getElementById })
   const harness = newHarness()
-  const render = (): ReactNode => SettingsCenter({ ...props, activeSection: 'hud' }) as ReactNode
+  const render = (): ReactNode => SettingsCenter({ ...props, activeSection: 'hotkeys' }) as ReactNode
   harness.render(render)
   expect(getElementById).not.toHaveBeenCalled()
-  harness.render(() => SettingsCenter({ ...props, activeSection: 'hud', focusHotkeysOcrRequest: 1 }) as ReactNode)
+  harness.render(() => SettingsCenter({ ...props, activeSection: 'hotkeys', focusHotkeysOcrRequest: 1 }) as ReactNode)
   expect(getElementById).toHaveBeenCalledOnce()
   expect(getElementById).toHaveBeenCalledWith('settings-hotkeys-ocr')
   expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: 'start', behavior: 'smooth' })
   expect(focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true })
 
   harness.render(() => SettingsCenter({ ...props, activeSection: 'about', focusHotkeysOcrRequest: 1 }) as ReactNode)
-  harness.render(() => SettingsCenter({ ...props, activeSection: 'hud', focusHotkeysOcrRequest: 1 }) as ReactNode)
+  harness.render(() => SettingsCenter({ ...props, activeSection: 'hotkeys', focusHotkeysOcrRequest: 1 }) as ReactNode)
   expect(scrollIntoView).toHaveBeenCalledOnce()
 
   harness.unmount()
   const remountedHarness = newHarness()
-  remountedHarness.render(() => SettingsCenter({ ...props, activeSection: 'hud', focusHotkeysOcrRequest: 1 }) as ReactNode)
+  remountedHarness.render(() => SettingsCenter({ ...props, activeSection: 'hotkeys', focusHotkeysOcrRequest: 1 }) as ReactNode)
   expect(scrollIntoView).toHaveBeenCalledOnce()
 
-  remountedHarness.render(() => SettingsCenter({ ...props, activeSection: 'hud', focusHotkeysOcrRequest: 2 }) as ReactNode)
+  remountedHarness.render(() => SettingsCenter({ ...props, activeSection: 'hotkeys', focusHotkeysOcrRequest: 2 }) as ReactNode)
   expect(scrollIntoView).toHaveBeenCalledTimes(2)
   expect(focus).toHaveBeenCalledTimes(2)
+
+  remountedHarness.render(() => SettingsCenter({ ...props, activeSection: 'about', focusDiagnosticsRequest: 1 }) as ReactNode)
+  expect(getElementById).toHaveBeenLastCalledWith('settings-env-diagnostics')
+  expect(scrollIntoView).toHaveBeenCalledTimes(3)
 })
 
 it('retains the contribution switch and has no bulk-disable-and-clean control', async () => {
@@ -186,32 +190,37 @@ it('does not refresh privacy status after a switch save fails', async () => {
 })
 
 
-it('switches among exactly three sections with general/data/privacy and HUD/hotkey content in order', async () => {
+it('switches among five focused settings sections with clean functional grouping', async () => {
   const props = { ...appSettings(), onSelectSection: vi.fn() }
   const hooks = newHarness()
   const render = () => { mocks.hooks = hooks; return hooks.render(() => SettingsCenter(props) as ReactNode) }
   const general = render()
   const sections = [GeneralSection, StrategyDataSection, CnStatsPrivacySection, HudAppearanceSection, HotkeysOcrSection, AboutDiagnosticsSection]
   expect(nodes(general).filter(node => sections.includes(node.type as typeof GeneralSection)).map(node => node.type))
-    .toEqual([GeneralSection, StrategyDataSection, CnStatsPrivacySection])
+    .toEqual([GeneralSection])
   const content = nodes(general).find(node => node.props.className === 'w-full flex flex-col gap-6')
   expect(content).toBeDefined()
-  expect(React.Children.toArray(content!.props.children)
-    .filter((node): node is React.ReactElement<{ children?: ReactNode; className?: string }> => React.isValidElement(node))
-    .flatMap(node => node.type === React.Fragment ? React.Children.toArray(node.props.children) : [node])
-    .filter(React.isValidElement).map(node => node.type))
-    .toEqual([GeneralSection, StrategyDataSection, CnStatsPrivacySection])
   expect(nodes(general).some(node => /lg:(?:grid-cols|col-start|row-span|sticky)/.test(node.props.className ?? ''))).toBe(false)
   const nav = nodes(general).filter(node => node.type === 'button') as React.ReactElement<React.ComponentProps<'button'>>[]
-  expect(nav).toHaveLength(3)
+  expect(nav).toHaveLength(5)
   expect(nav.map(node => text(node.props.children))).toEqual([
-    expect.stringContaining('常规与数据'), expect.stringContaining('HUD 外观与热键'), expect.stringContaining('诊断与关于')])
+    expect.stringContaining('常规与系统'),
+    expect.stringContaining('原位 HUD'),
+    expect.stringContaining('快捷键与识屏'),
+    expect.stringContaining('数据与隐私'),
+    expect.stringContaining('诊断与更新')
+  ])
   nav[1].props.onClick?.({} as React.MouseEvent<HTMLButtonElement>)
   expect(props.onSelectSection).toHaveBeenCalledWith('hud')
+  nav[2].props.onClick?.({} as React.MouseEvent<HTMLButtonElement>)
+  expect(props.onSelectSection).toHaveBeenCalledWith('hotkeys')
+  nav[3].props.onClick?.({} as React.MouseEvent<HTMLButtonElement>)
+  expect(props.onSelectSection).toHaveBeenCalledWith('data')
+
   props.activeSection = 'hud'
   const hud = render()
   expect(nodes(hud).filter(node => sections.includes(node.type as typeof GeneralSection)).map(node => node.type))
-    .toEqual([HudAppearanceSection, HotkeysOcrSection])
+    .toEqual([HudAppearanceSection])
   const appearance = byType<React.ComponentProps<typeof HudAppearanceSection>>(hud, HudAppearanceSection)
   const appearanceTree = renderHudAppearance(appearance.props)
   expect(text(appearanceTree)).toContain('对线团战自动隐藏 HUD（高刷满帧模式，推荐开启）')
@@ -226,10 +235,21 @@ it('switches among exactly three sections with general/data/privacy and HUD/hotk
   ;(actualCombatSwitch as React.ReactElement<React.ComponentProps<typeof Switch>>).props
     .onCheckedChange?.(false, {} as never)
   expect(onPatchPref).toHaveBeenCalledWith({ autoHideDuringCombat: false })
-  const hotkeysProps = byType<React.ComponentProps<typeof HotkeysOcrSection>>(hud, HotkeysOcrSection).props
+
+  props.activeSection = 'hotkeys'
+  const hotkeysSection = render()
+  expect(nodes(hotkeysSection).filter(node => sections.includes(node.type as typeof GeneralSection)).map(node => node.type))
+    .toEqual([HotkeysOcrSection])
+  const hotkeysProps = byType<React.ComponentProps<typeof HotkeysOcrSection>>(hotkeysSection, HotkeysOcrSection).props
   const hotkeys = HotkeysOcrSection(hotkeysProps) as ReactNode
   expect(text(hotkeys)).toContain('自动识屏')
   expect(text(hotkeys)).not.toContain('OCR 识屏引擎')
+
+  props.activeSection = 'data'
+  const dataSection = render()
+  expect(nodes(dataSection).filter(node => sections.includes(node.type as typeof GeneralSection)).map(node => node.type))
+    .toEqual([StrategyDataSection, CnStatsPrivacySection])
+
   props.activeSection = 'about'
   const about = render()
   expect(nodes(about).filter(node => sections.includes(node.type as typeof GeneralSection)).map(node => node.type))

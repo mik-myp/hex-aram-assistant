@@ -1,51 +1,192 @@
 import React, { useState } from 'react'
+import { Compass, ShieldAlert, Sparkles } from 'lucide-react'
 import type { ArchetypeCard, AugmentMeta, ItemMeta } from '@shared/types'
 
-export function HeroArchetypeStrip({ archetypes, augments, items = {} }: {
+interface HeroArchetypeStripProps {
   archetypes: ArchetypeCard[]
   augments: Record<string, AugmentMeta>
   items?: Record<string, ItemMeta>
-}) {
+  onHoverItem?: (item: ItemMeta | null) => void
+  onHoverAugment?: (augmentId: string | null) => void
+  onOpenInAugmentDex?: (augmentId: string) => void
+}
+
+export function HeroArchetypeStrip({
+  archetypes,
+  augments,
+  items = {},
+  onHoverItem,
+  onHoverAugment,
+  onOpenInAugmentDex
+}: HeroArchetypeStripProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const selected = archetypes.find(card => card.id === selectedId) ?? archetypes[0]
   if (!selected) return null
-  return <section aria-label="单核弹性流派" className="space-y-3 text-xs">
-    <div aria-label="选择流派" className="flex flex-wrap gap-1.5">
-      {archetypes.map(card => <button key={card.id} type="button" aria-pressed={card.id === selected.id}
-        onClick={() => setSelectedId(card.id)}
-        className={`rounded border px-2.5 py-1.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring ${card.id === selected.id
-          ? 'border-primary/50 bg-primary/10 text-secondary-foreground'
-          : 'border-border text-muted-foreground hover:bg-white/5 hover:text-foreground'}`}>
-        {card.title}{card.badge && <span className="ml-1 opacity-70">· {card.badge}</span>}
-      </button>)}
-    </div>
-    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-x-5 gap-y-2">
-      <div className="min-w-0">
-        <p className="mb-1.5 text-muted-foreground">单核启动卡 <span className="text-2xs">· 任一张即可，不必凑齐</span></p>
-        <div className="flex flex-wrap gap-x-3 gap-y-1.5">
-          {(selected.starterAugmentIds ?? selected.coreAugmentIds).map(id => <span key={id}
-            title={augments[id]?.desc} className="inline-flex items-center gap-1.5 text-foreground">
-            {augments[id]?.iconUrl && <img src={augments[id].iconUrl} alt="" className="size-5 rounded" />}
-            {augments[id]?.name ?? id}
-          </span>)}
+
+  const starters = selected.starterAugmentIds ?? selected.coreAugmentIds
+
+  return (
+    <section aria-label="单核弹性流派" className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      {/* Left Rail: Route Cards */}
+      <div aria-label="选择流派" className="lg:col-span-4 flex flex-col gap-2">
+        {archetypes.map((card, idx) => {
+          const active = card.id === selected.id
+          return (
+            <button
+              key={card.id}
+              type="button"
+              aria-pressed={active}
+              onClick={() => setSelectedId(card.id)}
+              className={`w-full rounded-xl border p-3.5 text-left transition cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring ${
+                active
+                  ? 'border-primary/55 bg-gradient-to-r from-[#162540] to-[#0e182c] shadow-[inset_0_1px_0_rgba(232,210,157,0.12)]'
+                  : 'border-white/[0.08] bg-[#0b1220] hover:border-primary/30 hover:bg-[#101a2d]'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className={`text-[11px] font-mono tabular-nums ${active ? 'text-primary font-bold' : 'text-muted-foreground'}`}>
+                    0{idx + 1}
+                  </span>
+                  <span className={`text-sm font-bold truncate ${active ? 'text-secondary-foreground' : 'text-foreground'}`}>
+                    {card.title}
+                  </span>
+                </div>
+                {card.badge && (
+                  <span className={`text-[10px] px-2 py-0.5 rounded-md border shrink-0 font-medium ${
+                    active
+                      ? 'border-accent/40 bg-accent/14 text-[#64f4e8]'
+                      : 'border-white/10 bg-white/[0.04] text-muted-foreground'
+                  }`}>
+                    {card.badge}
+                  </span>
+                )}
+              </div>
+              {card.summary && (
+                <p className="mt-1.5 text-xs text-muted-foreground leading-relaxed line-clamp-2">
+                  {card.summary}
+                </p>
+              )}
+            </button>
+          )
+        })}
+      </div>
+
+      {/* Right Stage: Spacious Route Blueprint */}
+      <div className="lg:col-span-8 flex flex-col gap-4">
+        <div className="rounded-2xl border border-primary/24 bg-[#0b1220] p-5 space-y-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] pb-3.5">
+            <div>
+              <div className="flex items-center gap-2">
+                <h2 className="font-runeterra text-lg font-bold text-secondary-foreground">{selected.title}</h2>
+                {selected.badge && (
+                  <span className="text-[11px] px-2 py-0.5 rounded-md border border-accent/35 bg-accent/12 text-[#64f4e8] font-medium">
+                    {selected.badge}
+                  </span>
+                )}
+              </div>
+              {selected.summary && (
+                <p className="mt-1 text-xs text-muted-foreground leading-relaxed">{selected.summary}</p>
+              )}
+            </div>
+            <span className="text-[11px] text-muted-foreground/80">机制与单卡参考，未验证组合胜率</span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* Starter Augments */}
+            <div className="rounded-xl border border-white/[0.08] bg-[#080e1a] p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-primary" />
+                  <span>单核启动卡</span>
+                </p>
+                <span className="text-[11px] text-muted-foreground">任一张即可启动，不必凑齐</span>
+              </div>
+              <div className="flex flex-col gap-2">
+                {starters.map(id => {
+                  const aug = augments[id]
+                  return (
+                    <div
+                      key={id}
+                      title={aug?.desc}
+                      onMouseEnter={() => onHoverAugment?.(id)}
+                      onMouseLeave={() => onHoverAugment?.(null)}
+                      onClick={() => onOpenInAugmentDex?.(id)}
+                      className={`flex items-center gap-3 rounded-lg border border-white/[0.08] bg-[#0e1729] px-3 py-2 transition ${
+                        onOpenInAugmentDex ? 'cursor-pointer hover:border-primary/45 hover:bg-[#132038]' : 'cursor-help'
+                      }`}
+                    >
+                      {aug?.iconUrl && (
+                        <img src={aug.iconUrl} alt="" className="size-8 rounded-md bg-black/50 p-0.5 border border-white/15 shrink-0" />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-semibold text-foreground truncate">{aug?.name ?? id}</div>
+                        {aug?.desc && (
+                          <p className="text-[11px] text-muted-foreground truncate mt-0.5">{aug.desc}</p>
+                        )}
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+
+            {/* Recommended Items */}
+            <div className="rounded-xl border border-white/[0.08] bg-[#080e1a] p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                  <Compass className="w-3.5 h-3.5 text-accent" />
+                  <span>装备参考</span>
+                </p>
+                <span className="text-[11px] text-muted-foreground">按实际对局灵活调整</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2" title={selected.itemPivotTip}>
+                {selected.recommendedItems.map(id => {
+                  const item = items[id]
+                  return (
+                    <div
+                      key={id}
+                      title={item ? `${item.name}：${item.fullDesc || item.brief || ''}` : id}
+                      onMouseEnter={() => item && onHoverItem?.(item)}
+                      onMouseLeave={() => onHoverItem?.(null)}
+                      className="flex items-center gap-2.5 rounded-lg border border-primary/20 bg-[#0e1729] hover:border-primary/45 px-2.5 py-2 transition cursor-help"
+                    >
+                      {item?.iconUrl && (
+                        <img src={item.iconUrl} alt="" className="size-8 rounded-md border border-primary/30 shrink-0" />
+                      )}
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-foreground truncate">{item?.name ?? id}</div>
+                        {item?.totalGold ? (
+                          <div className="text-[11px] text-muted-foreground tabular-nums">{item.totalGold} 金币</div>
+                        ) : null}
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* Tactical Notes Footer */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+            <div className="rounded-xl border border-white/[0.07] bg-[#080e1a] px-3.5 py-2.5 text-xs">
+              <div className="text-[11px] font-semibold text-secondary-foreground mb-1">优选词条</div>
+              <p className="text-muted-foreground leading-relaxed">
+                {selected.flexTagPool?.join(' / ') || '英雄适配属性'}
+              </p>
+            </div>
+            <div className="rounded-xl border border-amber-400/20 bg-amber-500/[0.05] px-3.5 py-2.5 text-xs">
+              <div className="text-[11px] font-semibold text-amber-200 mb-1 flex items-center gap-1.5">
+                <ShieldAlert className="w-3.5 h-3.5" />
+                <span>抽歪退路</span>
+              </div>
+              <p className="text-[#d6deea] leading-relaxed">
+                {selected.pivotFallbackTip ?? '沿用英雄常规核心，不硬赌。'}
+              </p>
+            </div>
+          </div>
         </div>
       </div>
-      <div className="min-w-0">
-        <p className="mb-1.5 text-muted-foreground">装备参考 <span className="text-2xs">· 按实际对局调整</span></p>
-        <div className="flex flex-wrap gap-2" title={selected.itemPivotTip}>
-          {selected.recommendedItems.map(id => <span key={id}
-            title={items[id] ? `${items[id].name}：${items[id].fullDesc || items[id].brief || ''}` : id}
-            className="inline-flex items-center gap-1.5 text-foreground">
-            {items[id]?.iconUrl && <img src={items[id].iconUrl} alt="" className="size-6 rounded border border-primary/25" />}
-            {items[id]?.name ?? id}
-          </span>)}
-        </div>
-      </div>
-    </div>
-    <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 border-t border-white/5 pt-2 text-[11px] leading-relaxed text-muted-foreground">
-      <p><span className="text-secondary-foreground">优选词条：</span>{selected.flexTagPool?.join(' / ') || '英雄适配属性'}</p>
-      <p><span className="text-secondary-foreground">抽歪退路：</span>{selected.pivotFallbackTip ?? '沿用英雄常规核心，不硬赌。'}</p>
-      <span>机制与单卡参考，未验证组合胜率。</span>
-    </div>
-  </section>
+    </section>
+  )
 }

@@ -24,6 +24,7 @@ const MainWorkspace: React.FC = () => {
   const [mainView, setMainView] = useState<MainViewTab>('heroes')
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId>('general')
   const [focusHotkeysOcrRequest, setFocusHotkeysOcrRequest] = useState<number | undefined>(undefined)
+  const [focusDiagnosticsRequest, setFocusDiagnosticsRequest] = useState<number | undefined>(undefined)
   const [dexFocus, setDexFocus] = useState<{ id: string; seq: number } | null>(null)
   const [commandOpen, setCommandOpen] = useState(false)
   const jumpToAugment = (aid: string): void => {
@@ -90,6 +91,7 @@ const MainWorkspace: React.FC = () => {
         mainView={mainView}
         onChangeMainView={setMainView}
         onOpenCommandPalette={() => setCommandOpen(true)}
+        onLaunchSimDemo={handleLaunchSimDemo}
         onToggleHud={async () => {
           const visible = await window.hexbuddy.toggleMiniOverlay()
           ws.showNotice(visible ? '已开启全屏透明穿透原位 HUD' : '已隐藏原位 HUD')
@@ -124,6 +126,7 @@ const MainWorkspace: React.FC = () => {
           syncing={ws.syncing}
           activeSection={settingsSection}
           focusHotkeysOcrRequest={focusHotkeysOcrRequest}
+          focusDiagnosticsRequest={focusDiagnosticsRequest}
           onSelectSection={setSettingsSection}
           onSyncNow={ws.handleSyncNow}
           onUpdatePrefs={updatePrefs}
@@ -146,7 +149,6 @@ const MainWorkspace: React.FC = () => {
             if (payload.shortcutStatus) ws.setShortcutStatus(payload.shortcutStatus)
           }}
           onCacheCleared={ws.handleCacheCleared}
-          onOpenSimPreview={handleLaunchSimDemo}
           onNotify={ws.showNotice}
         />
       ) : mainView === 'augments' ? (
@@ -207,6 +209,7 @@ const MainWorkspace: React.FC = () => {
           setSettingsSection(section)
           setMainView('settings')
           if (focus === 'ocr') setFocusHotkeysOcrRequest(previous => (previous ?? 0) + 1)
+          if (focus === 'diagnostics') setFocusDiagnosticsRequest(previous => (previous ?? 0) + 1)
         }}
       />
     </div>

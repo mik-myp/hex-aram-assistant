@@ -59,14 +59,14 @@ describe('player titlebar actions and navigation', () => {
     expect(styles).toMatch(/@media \(max-width: 1500px\) \{\s+\.app-titlebar \.titlebar-action-label,\s+\.app-titlebar \.titlebar-search \{\s+display: none;/)
   })
 
-  it.each(['lcu-champ-select', 'live-in-game', 'disconnected'] as const)('keeps calibration tools in settings during %s', connectionMode => {
+  it.each(['lcu-champ-select', 'live-in-game', 'disconnected'] as const)('offers titlebar HUD calibration entry during %s', connectionMode => {
     vi.stubGlobal('navigator', { userAgent: 'Windows' })
     const html = renderToStaticMarkup(<SimulatorBar gameState={makeGameState({ connectionMode })}
       commandShortcut="Ctrl+K" updateState={null} mainView="heroes" onChangeMainView={() => {}}
-      onOpenCommandPalette={() => {}} onToggleHud={() => {}}
+      onOpenCommandPalette={() => {}} onToggleHud={() => {}} onLaunchSimDemo={() => {}}
       onJumpToUpdateSection={() => {}} />)
-    expect(html).not.toContain('HUD 位置校准')
-    expect(html).not.toContain('选人替补席贴标')
+    expect(html).toContain('aria-label="HUD 位置校准"')
+    expect(html).toContain('位置校准')
     expect(html).toContain('aria-label="开关原位 HUD"')
   })
 
@@ -74,13 +74,13 @@ describe('player titlebar actions and navigation', () => {
     vi.stubGlobal('navigator', { userAgent: 'Windows' })
     const html = renderToStaticMarkup(<SimulatorBar gameState={makeGameState({ connectionMode: 'lcu-champ-select' })}
       commandShortcut="Ctrl+K" updateState={null} mainView="heroes" onChangeMainView={() => {}}
-      onOpenCommandPalette={() => {}} onToggleHud={() => {}}
+      onOpenCommandPalette={() => {}} onToggleHud={() => {}} onLaunchSimDemo={() => {}}
       onRefreshChampSelectHud={() => {}} onJumpToUpdateSection={() => {}} />)
     expect(html).toContain('刷新选人 HUD')
     expect(html).toContain('立即重新读取选人状态并显示原位 HUD')
     expect(html).toContain('aria-label="刷新选人 HUD"')
     expect(html).toContain('aria-label="英雄攻略图鉴"')
-    expect(html).not.toContain('aria-label="HUD 位置校准"')
+    expect(html).toContain('aria-label="HUD 位置校准"')
     expect(html).toContain('app-titlebar')
     expect(html).toContain('titlebar-search')
     expect(html).toContain('titlebar-action-label')

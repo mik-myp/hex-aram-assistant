@@ -60,33 +60,33 @@ const QUICK_SETTINGS_ENTRIES: Array<{
 }> = [
   {
     section: 'hud',
-    title: 'HUD 缩放、透明度与微调校准',
-    subtitle: '调整 80%~130% 字号倍率、毛玻璃/通透模式与上下贴标位置',
-    keywords: 'hud suofang toumingdu pianyi 缩放 透明 偏移 校准 贴标'
+    title: '原位 HUD 外观、显隐节奏与位置校准',
+    subtitle: '调整 80%~130% 缩放、背景通透度、团战自动隐藏与坐标微调',
+    keywords: 'hud suofang toumingdu pianyi 缩放 透明 偏移 校准 贴标 隐藏'
   },
   {
-    section: 'hud',
-    title: '全局快捷键录制与自动识屏',
-    subtitle: '修改、删除或重置快捷键，检测热键冲突',
+    section: 'hotkeys',
+    title: '快捷键绑定与自动识屏',
+    subtitle: '修改、删除或重置全局热键，查看自动识屏与引擎状态',
     keywords: 'hotkey kuaijiejian ocr shiping 快捷键 热键 识屏 冲突'
   },
   {
     section: 'general',
-    title: '开机静默自启、托盘休眠与配置备份',
-    subtitle: '管理低内存休眠、配置备份导入导出与恢复出厂设置',
-    keywords: 'startup tray memory backup 开机 自启 托盘 内存 备份 重置'
+    title: '常规与系统：字号、托盘休眠、自启与备份',
+    subtitle: '管理界面字号、低内存休眠、配置导入导出与恢复默认',
+    keywords: 'startup tray memory backup 开机 自启 托盘 内存 备份 重置 字号'
   },
   {
-    section: 'general',
-    title: '最新全量统计、数据热更与缓存清理',
-    subtitle: '查看当前统计版本、有效对局数与缓存空间',
-    keywords: 'data sync update cache 数据 统计 热更 版本 缓存'
+    section: 'data',
+    title: '数据与隐私：攻略热更、缓存与国服众包',
+    subtitle: '查看当前统计版本、管理缓存空间与匿名贡献隐私选项',
+    keywords: 'data sync update cache privacy 数据 统计 热更 版本 缓存 隐私 众包'
   },
   {
     section: 'about',
-    title: '在线版本升级与环境健康度诊断',
-    subtitle: '检查新版本、查看中文更新日志与导出脱敏排障摘要',
-    keywords: 'update version log zhenduan 更新 升级 版本 日志 诊断'
+    title: '诊断与更新：环境自检、在线升级与故障反馈',
+    subtitle: '检查运行环境健康度、升级新版本或导出脱敏排障摘要',
+    keywords: 'update version log zhenduan 更新 升级 版本 日志 诊断 权限 全屏'
   }
 ]
 

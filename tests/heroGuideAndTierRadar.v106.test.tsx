@@ -16,7 +16,6 @@ import { HeroGuideIdentity } from '../src/renderer/src/components/HeroGuideIdent
 import { HeroGuideHover } from '../src/renderer/src/components/HeroGuideHover'
 import { HeroArchetypeStrip } from '../src/renderer/src/components/HeroArchetypeStrip'
 import { HeroPivotBuilds } from '../src/renderer/src/components/HeroPivotBuilds'
-import { HeroBuildReference } from '../src/renderer/src/components/HeroBuildReference'
 import { TierRadar } from '../src/renderer/src/components/TierRadar'
 
 const seed = readSeedBundle()
@@ -61,7 +60,7 @@ beforeEach(() => vi.clearAllMocks())
 afterEach(() => harnesses.splice(0).forEach(hooks => hooks.unmount()))
 
 describe('v1.0.6 HeroGuide interactions', () => {
-  it('renders identity, toggles favorite, and preserves archetype and pivot context', () => {
+  it('renders identity, toggles favorite, and switches between augments, archetypes and pivots', () => {
     const view = heroGuide(); const tree = view.render()
     const identity = () => HeroGuideIdentity(childProps<React.ComponentProps<typeof HeroGuideIdentity>>(view.render(), HeroGuideIdentity)) as ReactNode
     expect(treeText(identity())).toContain(seed.heroes['99'].name)
@@ -70,15 +69,20 @@ describe('v1.0.6 HeroGuide interactions', () => {
     expect(view.props.onToggleFavorite).toHaveBeenCalledOnce()
     view.props.isFavorite = true
     expect(findTreeElement(identity(), node => node.type === 'button').props.className).toContain('text-amber-300')
-    expect(treeText(tree)).not.toContain('特定海克斯变阵首件')
     expect(treeText(tree)).toContain(seed.items['4645'].name)
-    const reference = childProps<React.ComponentProps<typeof HeroBuildReference>>(tree, HeroBuildReference)
-    expect(treeText(mount(HeroBuildReference, reference).render())).toContain('流派参考')
-    const archetypes = HeroArchetypeStrip({ archetypes: reference.guide.archetypes,
-      augments: reference.augments, items: reference.items }) as ReactNode
+    expect(treeText(tree)).toContain('流派参考')
+    expect(treeText(tree)).toContain('特定海克斯变阵首件')
+    findTreeElement(view.render(), node => node.type === 'button' && treeText(node.props.children).includes('流派参考'))
+      .props.onClick?.({} as React.MouseEvent<HTMLButtonElement>)
+    const archetypeProps = childProps<React.ComponentProps<typeof HeroArchetypeStrip>>(view.render(), HeroArchetypeStrip)
+    const archetypes = HeroArchetypeStrip(archetypeProps) as ReactNode
     expect(treeText(archetypes)).toContain('法术暴击')
     expect(treeText(archetypes)).toContain('抽歪沿用核心')
     expect(treeText(archetypes)).toContain(seed.augments['1048'].name)
+    findTreeElement(view.render(), node => node.type === 'button' && treeText(node.props.children).includes('特定海克斯变阵首件'))
+      .props.onClick?.({} as React.MouseEvent<HTMLButtonElement>)
+    const pivotProps = childProps<React.ComponentProps<typeof HeroPivotBuilds>>(view.render(), HeroPivotBuilds)
+    expect(pivotProps.pivots).toHaveLength(2)
   })
 
   it('uses a finished reference shoe until a measured national shoe is available, never Boots 1001', () => {
@@ -93,8 +97,9 @@ describe('v1.0.6 HeroGuide interactions', () => {
     expect(treeElements(view.render()).filter(node => node.type === 'img').map(node => node.props.alt)).not.toContain(seed.items['1001'].name)
   })
 
-  it('keeps three parallel rarity columns and gives build references their own compact view', () => {
-    const tree = heroGuide().render()
+  it('keeps three parallel rarity columns by default and switches cleanly to dedicated reference views', () => {
+    const view = heroGuide()
+    const tree = view.render()
     const recommendations = findTreeElement(tree, node => node.props['aria-label'] === '英雄海克斯推荐')
     expect(recommendations.props.className).toContain('grid-cols-3')
     expect(recommendations.props.className).not.toContain('overflow-y-auto')
@@ -102,9 +107,12 @@ describe('v1.0.6 HeroGuide interactions', () => {
       const group = findTreeElement(recommendations, node => node.type === 'section' && node.props['aria-label'] === title)
       expect(treeElements(group).some(node => node.props.className?.includes('overflow-y-auto'))).toBe(true)
     }
-    const reference = childProps<React.ComponentProps<typeof HeroBuildReference>>(tree, HeroBuildReference)
-    expect(reference.guide.archetypes).toHaveLength(2)
-    expect(reference.guide.augmentPivotBuilds).toHaveLength(2)
+    findTreeElement(view.render(), node => node.type === 'button' && treeText(node.props.children).includes('流派参考'))
+      .props.onClick?.({} as React.MouseEvent<HTMLButtonElement>)
+    expect(childProps<React.ComponentProps<typeof HeroArchetypeStrip>>(view.render(), HeroArchetypeStrip).archetypes).toHaveLength(2)
+    findTreeElement(view.render(), node => node.type === 'button' && treeText(node.props.children).includes('特定海克斯变阵首件'))
+      .props.onClick?.({} as React.MouseEvent<HTMLButtonElement>)
+    expect(childProps<React.ComponentProps<typeof HeroPivotBuilds>>(view.render(), HeroPivotBuilds).pivots).toHaveLength(2)
   })
 
   it('switches the compact archetype reference instead of appending long build lists', () => {
@@ -155,7 +163,7 @@ describe('v1.0.6 HeroGuide interactions', () => {
     changeQuery(view.render(), 'zghs')
     expect(treeText(view.render())).toContain('珠光护手')
     expect(treeText(view.render())).not.toContain(seed.augments['1205'].name)
-    expect(treeElements(view.render()).filter(node => node.type === 'button')).toHaveLength(1)
+    expect(treeElements(view.render()).filter(node => node.type === 'button' && node.props['data-augment-row'] === '1')).toHaveLength(1)
   })
 
   it('shows and removes augment/item hover detail and jumps to the dex on click', () => {

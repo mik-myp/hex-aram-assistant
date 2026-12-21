@@ -15,6 +15,7 @@ import { HudSimulatorUnderlay } from '../src/renderer/src/features/hud/component
 import { computeGameAugmentCardBoxes } from '../src/shared/layoutGeometry'
 import { DEFAULT_USER_PREFERENCES } from '../src/shared/configSchema'
 import { HudAppearanceSection } from '../src/renderer/src/features/settings/sections/HudAppearanceSection'
+import { SimulatorBar } from '../src/renderer/src/components/SimulatorBar'
 
 type Props = React.ComponentProps<typeof HudSimulatorDock>
 const seed = readSeedBundle()
@@ -74,23 +75,50 @@ beforeEach(() => {
 afterEach(() => { harnesses.splice(0).forEach(hooks => hooks.unmount()); vi.unstubAllGlobals() })
 
 describe('v1.0.6 player HUD calibration', () => {
-  it('offers every calibration scene and exit directly in HUD settings', () => {
-    const onOpenSimPreview = vi.fn()
-    const tree = HudAppearanceSection({ prefs: DEFAULT_USER_PREFERENCES, onPatchPref: vi.fn(), onOpenSimPreview }) as ReactNode
+  it('offers every calibration scene from the titlebar menu without duplicating them in HUD settings', () => {
+    vi.stubGlobal('navigator', { userAgent: 'Windows' })
+    vi.stubGlobal('window', { hexbuddy: { onWindowMaximizedChanged: vi.fn(() => vi.fn()) } })
+    vi.stubGlobal('document', { addEventListener: vi.fn(), removeEventListener: vi.fn() })
+    const onLaunchSimDemo = vi.fn()
+    const hooks = new ReactHookHarness()
+    harnesses.push(hooks)
+    const renderBar = () => {
+      mocks.hooks = hooks
+      return hooks.render(() => SimulatorBar({
+        gameState: makeGameState({ connectionMode: 'disconnected' }),
+        commandShortcut: 'Ctrl+K',
+        updateState: null,
+        mainView: 'heroes',
+        onChangeMainView: vi.fn(),
+        onOpenCommandPalette: vi.fn(),
+        onToggleHud: vi.fn(),
+        onLaunchSimDemo,
+        onJumpToUpdateSection: vi.fn()
+      }) as ReactNode)
+    }
     const scenarios = [
-      ['选人替补席贴标', 'champ-select'],
-      ['局内三选一贴标', 'level-7-pick'],
-      ['阵亡泉水出装', 'fountain-buy'],
-      ['退出校准', 'off']
+      ['① 校准：选人替补席贴标', 'champ-select'],
+      ['② 校准：局内三选一贴标', 'level-7-pick'],
+      ['③ 校准：阵亡泉水出装', 'fountain-buy'],
+      ['退出位置校准', 'off']
     ] as const
     for (const [label, scene] of scenarios) {
-      const action = nodes(tree).find(node => typeof node.props.onClick === 'function' && text(node.props.children) === label)
+      const bar = renderBar()
+      const trigger = nodes(bar).find(node => node.props['aria-label'] === 'HUD 位置校准')
+      expect(trigger).toBeDefined()
+      trigger?.props.onClick?.({} as React.MouseEvent<HTMLButtonElement>)
+      const openBar = renderBar()
+      const action = nodes(openBar).find(node => node.type === 'button' && text(node.props.children) === label)
       expect(action, label).toBeDefined()
       action?.props.onClick?.({} as React.MouseEvent<HTMLButtonElement>)
-      expect(onOpenSimPreview).toHaveBeenLastCalledWith(scene)
+      expect(onLaunchSimDemo).toHaveBeenLastCalledWith(scene)
     }
-    expect(text(tree)).toContain('真实选人或对局中可直接使用标题栏的「开关原位 HUD」')
-    expect(text(tree)).not.toContain('打开 HUD 位置校准台')
+
+    const settingsTree = HudAppearanceSection({ prefs: DEFAULT_USER_PREFERENCES, onPatchPref: vi.fn() }) as ReactNode
+    expect(text(settingsTree)).toContain('原位坐标偏移微调')
+    expect(text(settingsTree)).toContain('真实选人或对局中可直接使用标题栏的「开关原位 HUD」')
+    expect(text(settingsTree)).not.toContain('退出校准')
+    expect(text(settingsTree)).not.toContain('打开 HUD 位置校准台')
   })
 
   it('keeps advanced controls folded and offers in-place scale, screenshot and completion controls', () => {

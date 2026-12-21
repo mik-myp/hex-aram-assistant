@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import {
   ArrowUpCircle,
   BookMarked,
@@ -6,6 +6,7 @@ import {
   Copy,
   Eye,
   Minus,
+  ScanEye,
   Search,
   Settings,
   Square,
@@ -25,6 +26,7 @@ interface SimulatorBarProps {
   onChangeMainView: (v: MainViewTab) => void
   onOpenCommandPalette: () => void
   onToggleHud: () => void
+  onLaunchSimDemo?: (scene: 'off' | 'champ-select' | 'level-7-pick' | 'fountain-buy') => void
   onRefreshChampSelectHud?: () => void | Promise<void>
   champSelectRefreshBusy?: boolean
   onJumpToUpdateSection: () => void
@@ -38,12 +40,15 @@ export const SimulatorBar: React.FC<SimulatorBarProps> = ({
   onChangeMainView,
   onOpenCommandPalette,
   onToggleHud,
+  onLaunchSimDemo,
   onRefreshChampSelectHud,
   champSelectRefreshBusy = false,
   onJumpToUpdateSection
 }) => {
   const [isMaximized, setIsMaximized] = useState(false)
+  const [showDemoMenu, setShowDemoMenu] = useState(false)
   const [internalChampSelectRefreshBusy, setInternalChampSelectRefreshBusy] = useState(false)
+  const demoMenuRef = useRef<HTMLDivElement>(null)
   const isMac = navigator.userAgent.includes('Mac')
   const restriction = modeRestriction(gameState)
   const refreshBusy = champSelectRefreshBusy || internalChampSelectRefreshBusy
@@ -62,12 +67,30 @@ export const SimulatorBar: React.FC<SimulatorBarProps> = ({
     return window.hexbuddy.onWindowMaximizedChanged(setIsMaximized)
   }, [])
 
+  useEffect(() => {
+    if (!showDemoMenu) return
+    const onPointerDown = (event: MouseEvent): void => {
+      if (demoMenuRef.current && !demoMenuRef.current.contains(event.target as Node)) {
+        setShowDemoMenu(false)
+      }
+    }
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') setShowDemoMenu(false)
+    }
+    document.addEventListener('mousedown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [showDemoMenu])
+
   return (
     <header
       onDoubleClick={() => {
         if (!isMac) window.hexbuddy.toggleMaximizeMain()
       }}
-      className={`app-titlebar app-drag h-12 flex items-center justify-between gap-2 border-b border-border bg-[#090e18] shrink-0 ${
+      className={`app-titlebar app-drag h-12 flex items-center justify-between gap-2 border-b border-primary/18 bg-[#080e1a] shadow-[inset_0_-1px_0_rgba(255,255,255,0.03)] shrink-0 ${
         isMac ? 'pl-20 pr-3' : 'pl-3.5 pr-0'
       }`}
     >
@@ -79,10 +102,12 @@ export const SimulatorBar: React.FC<SimulatorBarProps> = ({
               ? '待命监听中（零后台轮询损耗）'
               : restriction || `已连接：${gameState.connectionMode}`
           }
-          className={`size-2 shrink-0 rounded-full ${
+          className={`size-2 shrink-0 rounded-full ring-2 ring-offset-1 ring-offset-[#080e1a] ${
             gameState.connectionMode === 'disconnected'
-              ? 'bg-primary/70'
-              : restriction ? 'bg-amber-400' : 'bg-accent shadow-[0_0_8px_#0ac8b9]'
+              ? 'bg-primary/80 ring-primary/20'
+              : restriction
+                ? 'bg-amber-400 ring-amber-400/25'
+                : 'bg-accent ring-accent/30 shadow-[0_0_8px_#12d8c8]'
           }`}
         />
 
@@ -104,7 +129,7 @@ export const SimulatorBar: React.FC<SimulatorBarProps> = ({
                 <Settings />
                 <span className="titlebar-tab-label">助手设置</span>
                 {updateState?.hasUpdate && (
-                  <span className="size-1.5 rounded-full bg-accent shadow-[0_0_6px_#0ac8b9]" />
+                  <span className="size-1.5 rounded-full bg-accent shadow-[0_0_6px_#12d8c8]" />
                 )}
               </TabsTrigger>
             </TabsList>
@@ -115,13 +140,13 @@ export const SimulatorBar: React.FC<SimulatorBarProps> = ({
           type="button"
           onClick={onOpenCommandPalette}
           title="速查英雄 / 海克斯 / 装备 / 设置项"
-          className="titlebar-search app-no-drag hidden min-w-0 lg:flex items-center justify-between gap-3 h-7 px-2.5 rounded-md bg-[#111b2c] hover:bg-[#162338] border border-border text-xs text-muted-foreground hover:text-foreground transition cursor-pointer"
+          className="titlebar-search app-no-drag hidden min-w-0 lg:flex items-center justify-between gap-3 h-7.5 px-3 rounded-lg bg-[#0d1626] hover:bg-[#132036] border border-primary/18 hover:border-primary/35 text-xs text-muted-foreground hover:text-foreground transition cursor-pointer"
         >
           <span className="inline-flex min-w-0 items-center gap-1.5">
             <Search className="size-3 shrink-0 text-primary" />
             <span className="truncate">全局速查...</span>
           </span>
-          <kbd className="shrink-0 px-1.5 py-0.2 rounded bg-black/35 border border-white/10 text-[10px] font-mono text-[#c8c1b2]">
+          <kbd className="shrink-0 px-1.5 py-0.2 rounded bg-[#070c16] border border-white/10 text-[10px] font-mono text-[#c5d1e2]">
             {commandShortcut
               ? commandShortcut
                   .replace(/CommandOrControl/g, isMac ? '⌘' : 'Ctrl')
@@ -162,6 +187,59 @@ export const SimulatorBar: React.FC<SimulatorBarProps> = ({
               <ArrowUpCircle data-icon="inline-start" />
               <span className="titlebar-action-label max-w-52 truncate">{updateLabel}</span>
             </Button>
+          )}
+
+          {onLaunchSimDemo && (
+            <div ref={demoMenuRef} className="relative">
+              <Button
+                variant={gameState.connectionMode === 'simulator' ? 'default' : 'secondary'}
+                size="sm"
+                onClick={() => setShowDemoMenu((v) => !v)}
+                title="HUD 位置校准"
+                aria-label="HUD 位置校准"
+                aria-expanded={showDemoMenu}
+              >
+                <ScanEye data-icon="inline-start" />
+                <span className="titlebar-action-label">位置校准</span>
+              </Button>
+
+              {showDemoMenu && (
+                <div
+                  onMouseLeave={() => setShowDemoMenu(false)}
+                  className="absolute right-0 mt-1.5 w-60 rounded-xl bg-popover border border-primary/40 shadow-2xl py-1.5 z-50 text-xs"
+                >
+                  {(gameState.connectionMode === 'lcu-champ-select' || gameState.connectionMode === 'live-in-game') && (
+                    <p role="status" className="px-3 py-2 text-[11px] text-amber-200 border-b border-primary/20 leading-relaxed">
+                      已检测到真实{gameState.connectionMode === 'lcu-champ-select' ? '选人' : '对局'}，请直接点击右侧「开关原位 HUD」
+                    </p>
+                  )}
+                  {(
+                    [
+                      { key: 'champ-select', label: '① 校准：选人替补席贴标' },
+                      { key: 'level-7-pick', label: '② 校准：局内三选一贴标' },
+                      { key: 'fountain-buy', label: '③ 校准：阵亡泉水出装' },
+                      { key: 'off', label: '退出位置校准' }
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => {
+                        setShowDemoMenu(false)
+                        onLaunchSimDemo(item.key)
+                      }}
+                      className={`w-full px-3 py-2 text-left transition cursor-pointer ${
+                        item.key === 'off'
+                          ? 'text-muted-foreground hover:text-foreground hover:bg-white/[0.06] border-t border-white/[0.06] mt-1'
+                          : 'text-foreground hover:bg-primary/15 hover:text-secondary-foreground'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
 
           <Button

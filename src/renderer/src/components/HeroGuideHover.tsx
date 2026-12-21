@@ -5,15 +5,17 @@ import { VERDICT_STYLE } from './heroGuideStyles'
 export function HeroGuideHover({ hoveredAug, hoveredItem, augments }: { hoveredAug: HeroAugmentStat | null; hoveredItem: ItemMeta | null; augments: Record<string, AugmentMeta> }) {
   return <>
 {(hoveredAug || hoveredItem) && (
-        <div className="fixed bottom-5 right-6 z-50 w-104 p-4 rounded-xl bg-[#0c1526]/98 border border-primary/60 shadow-2xl pointer-events-none space-y-2.5">
+        <div className="fixed bottom-11 right-6 z-50 w-104 overflow-hidden rounded-xl bg-[#0a1324]/98 border border-primary/50 shadow-[0_20px_50px_rgba(0,0,0,0.65)] pointer-events-none">
+          <div className="h-0.5 w-full bg-gradient-to-r from-primary via-accent to-primary/40" />
+          <div className="p-4 space-y-2.5">
           {hoveredItem && (
             <>
               <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <img src={hoveredItem.iconUrl} alt="" className="w-10 h-10 rounded border border-primary/45" />
+                <div className="flex items-center gap-3">
+                  <img src={hoveredItem.iconUrl} alt="" className="w-11 h-11 rounded-lg border border-primary/45" />
                   <div>
                     <div className="text-sm font-bold text-foreground">{hoveredItem.name}</div>
-                    <div className="text-xs text-secondary-foreground font-medium">总价 {hoveredItem.totalGold} 金币</div>
+                    <div className="text-xs text-secondary-foreground font-medium tabular-nums">总价 {hoveredItem.totalGold} 金币</div>
                   </div>
                 </div>
               </div>
@@ -26,12 +28,12 @@ export function HeroGuideHover({ hoveredAug, hoveredItem, augments }: { hoveredA
           {hoveredAug && !hoveredItem && augments[hoveredAug.augmentId] && (
             <>
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
+                <div className="flex items-center gap-3">
                   {augments[hoveredAug.augmentId].iconUrl && (
                     <img
                       src={augments[hoveredAug.augmentId].iconUrl}
                       alt=""
-                      className="w-10 h-10 rounded bg-black/50 p-0.5 border border-white/20"
+                      className="w-11 h-11 rounded-lg bg-black/50 p-0.5 border border-white/20"
                     />
                   )}
                   <div>
@@ -44,7 +46,7 @@ export function HeroGuideHover({ hoveredAug, hoveredItem, augments }: { hoveredA
                   </div>
                 </div>
                 <span
-                  className={`text-xs px-2 py-0.5 rounded border font-semibold ${
+                  className={`text-xs px-2 py-0.5 rounded-md border font-semibold ${
                     VERDICT_STYLE[hoveredAug.verdict]
                   }`}
                 >
@@ -54,19 +56,12 @@ export function HeroGuideHover({ hoveredAug, hoveredItem, augments }: { hoveredA
               <p className="text-sm text-[#e6edf6] leading-relaxed">
                 {augments[hoveredAug.augmentId].desc}
               </p>
-              <p className="text-xs text-muted-foreground tabular-nums">
+              <p className="text-xs text-muted-foreground tabular-nums border-t border-white/[0.06] pt-2">
                 观测胜率 {(hoveredAug.rawWinRate * 100).toFixed(1)}% · 平滑 {(hoveredAug.smoothedWinRate * 100).toFixed(1)}%；结算持有统计，非选择收益
               </p>
-              {hoveredAug.boundItems && hoveredAug.boundItems.length > 0 && (
-                <div className="pt-1 text-xs text-[#5CF2E5] font-medium">
-                  分路线首件参考（择一，非购买顺序）：
-                  {hoveredAug.boundItems
-                    .map((bi) => `${bi.style === '不拆' ? '未区分流派' : bi.style || '未区分流派'}：${bi.name}（${bi.games}局${bi.lowSample ? '·低样本' : ''}）`)
-                    .join(' / ')}
-                </div>
-              )}
             </>
           )}
+          </div>
         </div>
       )}
   </>

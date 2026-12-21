@@ -4,7 +4,7 @@ import type { DiagnosticSummary, GameLiveState, SettingsSectionId, UserPreferenc
 interface EnvironmentReadinessStripProps {
   gameState: GameLiveState
   prefs: UserPreferences
-  onOpenSettings: (section: SettingsSectionId, focus?: 'ocr') => void
+  onOpenSettings: (section: SettingsSectionId, focus?: 'ocr' | 'diagnostics') => void
 }
 
 type DiagnosticState =
@@ -14,10 +14,10 @@ type DiagnosticState =
 type ReadinessTone = 'ready' | 'warning' | 'error' | 'pending'
 
 const TONE_CLASSES: Record<ReadinessTone, string> = {
-  ready: 'border-emerald-500/25 bg-emerald-500/8 text-emerald-300',
-  warning: 'border-amber-400/30 bg-amber-400/8 text-amber-200',
-  error: 'border-red-400/30 bg-red-400/8 text-red-300',
-  pending: 'border-border bg-white/3 text-muted-foreground'
+  ready: 'border-emerald-400/20 bg-emerald-500/[0.08] text-emerald-300',
+  warning: 'border-amber-400/30 bg-amber-400/[0.1] text-amber-200',
+  error: 'border-red-400/35 bg-red-500/[0.12] text-red-300',
+  pending: 'border-white/[0.08] bg-white/[0.025] text-muted-foreground'
 }
 
 function pendingOcrReadiness(summary: DiagnosticSummary): { label: string; tone: ReadinessTone } {
@@ -94,44 +94,50 @@ export const EnvironmentReadinessStrip: React.FC<EnvironmentReadinessStripProps>
     : { label: `识屏${pendingLabel}`, tone: 'pending' as const }
   const diagnosticHint = diagnosticsCurrent && diagnostics.phase === 'failed'
     ? '环境自检读取失败，请在设置中查看诊断。' : '正在读取环境自检。'
-  const capsuleClass = 'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] leading-none'
+  const capsuleClass = 'inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] leading-none transition-colors hover:border-primary/40'
 
   return (
     <footer aria-label="环境就绪状态"
-      className="flex h-8 shrink-0 items-center gap-2 overflow-x-auto border-t border-border bg-[#090f1a] px-3">
-      <span className={`${capsuleClass} ${TONE_CLASSES[gameState.connectionMode === 'disconnected' || gameState.connectionMode === 'simulator' ? 'pending' : 'ready']}`}
-        aria-label={`客户端连接，${connectionLabel}`}>
-        <span aria-hidden="true" className="size-1 rounded-full bg-current" />
-        {connectionLabel}
+      className="flex h-8 shrink-0 items-center justify-between gap-2 overflow-x-auto border-t border-primary/18 bg-[#070c16] px-3.5">
+      <div className="flex items-center gap-1.5">
+        <span className={`${capsuleClass} ${TONE_CLASSES[gameState.connectionMode === 'disconnected' || gameState.connectionMode === 'simulator' ? 'pending' : 'ready']}`}
+          aria-label={`客户端连接，${connectionLabel}`}>
+          <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
+          {connectionLabel}
+        </span>
+        <span aria-hidden="true" className="h-3 w-px bg-white/10" />
+        <button type="button" onClick={() => onOpenSettings('about', 'diagnostics')}
+          aria-label={`权限状态，${permissionLabel}，打开诊断与更新`}
+          title={summary ? '打开「诊断与更新 → 运行环境健康度自检」，查看应用与客户端权限是否一致。' : diagnosticHint}
+          className={`${capsuleClass} ${TONE_CLASSES[!summary ? 'pending' : summary.leagueElevatedMismatch ? 'error' : 'ready']} cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary`}>
+          <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
+          {permissionLabel}
+        </button>
+        <button type="button" onClick={() => onOpenSettings('about', 'diagnostics')}
+          aria-label={`显示模式，${displayLabel}，打开诊断与更新`}
+          title={summary?.exclusiveFullscreenSuspected && summary.connectionMode === 'live-in-game' &&
+              gameState.connectionMode === 'live-in-game'
+            ? '请将游戏视频设置切换为无边框或窗口化模式，以正常叠加原位 HUD；点击查看运行环境自检。'
+            : captureAttempted ? '已有局内抓屏调用记录，但这不能确认画面成功读取或无边框/窗口化模式；点击查看运行环境自检。'
+              : summary ? '尚无已确认的选卡画面处理记录，请确认游戏使用无边框或窗口化模式；点击查看运行环境自检。' : diagnosticHint}
+          className={`${capsuleClass} ${TONE_CLASSES[!summary ? 'pending' :
+            summary.connectionMode === 'live-in-game' && gameState.connectionMode === 'live-in-game' && summary.exclusiveFullscreenSuspected
+              ? 'warning'
+              : 'pending']} cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary`}>
+          <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
+          {displayLabel}
+        </button>
+        <button type="button" onClick={() => onOpenSettings('hotkeys', 'ocr')}
+          aria-label={`识屏引擎，${ocr.label}，打开快捷键与识屏设置`}
+          title={summary?.ocrEngineSummary || diagnosticHint}
+          className={`${capsuleClass} ${TONE_CLASSES[ocr.tone]} cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary`}>
+          <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
+          {ocr.label}
+        </button>
+      </div>
+      <span className="hidden sm:inline text-[10px] tracking-wide text-muted-foreground/70 shrink-0">
+        100% 纯只读 · 无内存侵入
       </span>
-      <button type="button" onClick={() => onOpenSettings('about')}
-        aria-label={`权限状态，${permissionLabel}，打开关于与诊断`}
-        title={summary ? '打开设置中的关于与诊断，查看应用与客户端权限是否一致。' : diagnosticHint}
-        className={`${capsuleClass} ${TONE_CLASSES[!summary ? 'pending' : summary.leagueElevatedMismatch ? 'error' : 'ready']} cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary`}>
-        <span aria-hidden="true" className="size-1 rounded-full bg-current" />
-        {permissionLabel}
-      </button>
-      <button type="button" onClick={() => onOpenSettings('general')}
-        aria-label={`显示模式，${displayLabel}，打开常规设置`}
-        title={summary?.exclusiveFullscreenSuspected && summary.connectionMode === 'live-in-game' &&
-            gameState.connectionMode === 'live-in-game'
-          ? '请将游戏视频设置切换为无边框或窗口化模式，以正常叠加原位 HUD。'
-          : captureAttempted ? '已有局内抓屏调用记录，但这不能确认画面成功读取或无边框/窗口化模式。'
-            : summary ? '尚无已确认的选卡画面处理记录，请确认游戏使用无边框或窗口化模式。' : diagnosticHint}
-        className={`${capsuleClass} ${TONE_CLASSES[!summary ? 'pending' :
-          summary.connectionMode === 'live-in-game' && gameState.connectionMode === 'live-in-game' && summary.exclusiveFullscreenSuspected
-            ? 'warning'
-            : 'pending']} cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary`}>
-        <span aria-hidden="true" className="size-1 rounded-full bg-current" />
-        {displayLabel}
-      </button>
-      <button type="button" onClick={() => onOpenSettings('hud', 'ocr')}
-        aria-label={`识屏引擎，${ocr.label}，打开快捷键与识屏设置`}
-        title={summary?.ocrEngineSummary || diagnosticHint}
-        className={`${capsuleClass} ${TONE_CLASSES[ocr.tone]} cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary`}>
-        <span aria-hidden="true" className="size-1 rounded-full bg-current" />
-        {ocr.label}
-      </button>
     </footer>
   )
 }

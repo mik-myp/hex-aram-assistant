@@ -29,7 +29,7 @@ export type OcrEngineMode = 'auto' | 'tesseract'
 
 export type MainViewTab = 'heroes' | 'augments' | 'settings'
 
-export type SettingsSectionId = 'general' | 'hud' | 'about'
+export type SettingsSectionId = 'general' | 'hud' | 'hotkeys' | 'data' | 'about'
 
 export interface HeroMeta {
   id: string

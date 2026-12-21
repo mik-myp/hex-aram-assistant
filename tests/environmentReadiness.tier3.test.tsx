@@ -115,11 +115,11 @@ describe('Tier 3 environment readiness strip', () => {
     expect(display.props.title).toContain('无边框')
     expect(display.props.title).not.toContain('副屏实时伴侣模式')
     click(tree, '需管理员权限一致')
-    expect(view.props.onOpenSettings).toHaveBeenLastCalledWith('about')
+    expect(view.props.onOpenSettings).toHaveBeenLastCalledWith('about', 'diagnostics')
     click(tree, '疑似独占全屏')
-    expect(view.props.onOpenSettings).toHaveBeenLastCalledWith('general')
+    expect(view.props.onOpenSettings).toHaveBeenLastCalledWith('about', 'diagnostics')
     click(tree, '兜底曾成功')
-    expect(view.props.onOpenSettings).toHaveBeenLastCalledWith('hud', 'ocr')
+    expect(view.props.onOpenSettings).toHaveBeenLastCalledWith('hotkeys', 'ocr')
   })
 
   it.each([

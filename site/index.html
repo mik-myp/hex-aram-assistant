@@ -6,26 +6,48 @@
   <meta name="color-scheme" content="dark" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data:; form-action 'none'; base-uri 'none'" />
   <title>HexBuddy 海斗军师 · 海克斯大乱斗纯只读桌面助手</title>
-  <meta name="description" content="选人 30 秒、选卡 3 秒、泉水 10 秒，HexBuddy 把参考建议放在游戏原位。Windows 免费开源，100% 纯只读，零写 game.cfg、零 PowerShell。" />
+  <meta name="description" content="选人 30 秒、选卡 3 秒、泉水 10 秒，HexBuddy 把胜率差、下件大件与敌方针对建议放在游戏原位。Windows 免费开源，100% 纯只读，零写 game.cfg、零 PowerShell。" />
   <link rel="stylesheet" href="/styles.css" />
   <script src="/app.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">跳到主内容</a>
-  <header class="topbar shell">
-    <a class="brand" href="#main"><span class="brand-mark" aria-hidden="true">⬡</span><span><strong>HexBuddy</strong><small>海斗军师</small></span></a>
-    <nav aria-label="页面导航"><a href="#moments">局内实拍</a><a href="#community">国服众包</a><a href="#faq">常见问题</a></nav>
-    <a class="nav-download" href="#download">免费下载</a>
+
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <a class="brand" href="#main">
+        <span class="brand-mark" aria-hidden="true">⬡</span>
+        <span class="brand-text"><strong>HexBuddy</strong><small>海斗军师 · ARAM: Mayhem</small></span>
+      </a>
+      <nav aria-label="页面导航">
+        <a href="#moments">局内实拍</a>
+        <a href="#readonly">纯只读边界</a>
+        <a href="#community">国服众包</a>
+        <a href="#faq">常见问题</a>
+      </nav>
+      <a class="nav-download" href="#download">免费下载</a>
+    </div>
   </header>
+
   <main id="main">
     <section class="hero shell" aria-labelledby="hero-title">
       <div class="hero-copy">
-        <p class="game-label">英雄联盟 · 海克斯大乱斗专用</p>
+        <p class="eyebrow">英雄联盟 · 海克斯大乱斗专用</p>
         <h1 id="hero-title">看一眼建议，<br />继续打好这一局。</h1>
-        <p class="hero-lead">替补席选谁、三选一拿哪张、回泉水买什么。把参考放在游戏原位，让每次决策少一点犹豫。</p>
-        <p class="platform">Windows 10 / 11 x64 · 免费开源 · 无需外部 AI 账号</p>
-        <div id="download" class="download" aria-label="Windows 镜像下载">
-          <p id="release-status" role="status">正在检查镜像版本…</p>
+        <p class="hero-lead">替补席选谁、三选一拿哪张、回泉水补哪件大件。把关键参考贴在游戏原位，团战自动收起不挡视野、不掉帧。</p>
+
+        <ul class="hero-specs" aria-label="核心特性">
+          <li>Windows 10 / 11 x64</li>
+          <li>永久免费开源</li>
+          <li>零外部 AI 账号</li>
+          <li>100% 纯只读</li>
+        </ul>
+
+        <div id="download" class="download-dock" aria-label="Windows 镜像下载">
+          <div class="dock-head">
+            <span class="dock-title">Windows 官方镜像</span>
+            <p id="release-status" role="status">正在检查镜像版本…</p>
+          </div>
           <div class="download-options">
             <div class="download-option">
               <a id="setup-link" class="button primary" href="#release-status">下载安装版（推荐）</a>
@@ -38,47 +60,192 @@
               <details id="portable-checksum" hidden><summary>核对 SHA-256</summary><code id="portable-sha"></code></details>
             </div>
           </div>
-          <noscript><p>请启用 JavaScript 读取同源版本清单与下载链接，并在下载后核对 SHA-256。</p></noscript>
+          <noscript><p class="noscript-tip">请启用 JavaScript 读取同源版本清单与下载链接，并在下载后核对 SHA-256。</p></noscript>
         </div>
-        <p class="privacy-note">默认开启纯匿名海斗统计，可在「常规与数据」关闭贡献并预览脱敏 JSON。<a href="#privacy">了解贡献范围</a></p>
+
+        <p class="privacy-note">默认开启纯匿名海斗统计，可在「数据与隐私」关闭贡献并预览脱敏 JSON。<a href="#privacy">了解贡献范围</a></p>
       </div>
+
       <figure class="hero-shot">
-        <a href="/screenshots/hud-3pick.png" aria-label="查看三选一 HUD 原尺寸截图"><img src="/screenshots/hud-3pick.png" alt="海克斯三选一界面中的原位 HUD 推荐、备选与机制提示" width="1600" height="900" fetchpriority="high" /></a>
-        <figcaption><span>真实局内实拍</span><span>建议就在卡片旁，默认鼠标穿透</span></figcaption>
+        <div class="shot-chrome" aria-hidden="true">
+          <span class="shot-badge">原位空间 HUD · 真实实拍</span>
+          <span class="shot-meta">默认鼠标穿透 · 团战自动隐藏</span>
+        </div>
+        <a class="shot-link" href="/screenshots/hud-3pick.png" aria-label="查看三选一 HUD 原尺寸截图">
+          <img src="/screenshots/hud-3pick.png" alt="海克斯三选一界面中的原位 HUD 胜率差、首选与机制提示" width="1600" height="900" fetchpriority="high" />
+        </a>
+        <figcaption>
+          <span>直接展示相对英雄基础胜率差与首选结论</span>
+          <span>点击查看大图</span>
+        </figcaption>
       </figure>
     </section>
+
     <section id="moments" class="moments shell" aria-labelledby="moments-title">
-      <div class="section-intro"><h2 id="moments-title">三大黄金时刻</h2><p>把注意力留给对局，只在需要时看一眼。</p></div>
-      <div class="gallery">
-        <figure><a href="/screenshots/hud-bench.png" aria-label="查看选人替补席原尺寸截图"><img src="/screenshots/hud-bench.png" alt="选人阶段的替补席头像贴标与英雄参考" width="1600" height="900" loading="lazy" /></a><figcaption><h3>选人 30 秒</h3><p>替补席原位贴标，结合英雄表现与阵容需求挑选。</p></figcaption></figure>
-        <figure><a href="/screenshots/hud-3pick.png" aria-label="查看局内三选一原尺寸截图"><img src="/screenshots/hud-3pick.png" alt="局内三选一海克斯卡片旁的推荐分与机制提示" width="1600" height="900" loading="lazy" /></a><figcaption><h3>选卡 3 秒</h3><p>推荐、备选与机制冲突放在卡面旁，支持已选记录校正。</p></figcaption></figure>
-        <figure><a href="/screenshots/hud-fountain.png" aria-label="查看阵亡泉水出装原尺寸截图"><img src="/screenshots/hud-fountain.png" alt="阵亡回泉水时的装备购买建议与商店速搜码" width="1600" height="900" loading="lazy" /></a><figcaption><h3>泉水 10 秒</h3><p>结合余款、已有装备和对手情况看出装，用拼音速搜码找装备。</p></figcaption></figure>
+      <div class="section-head">
+        <div>
+          <p class="section-kicker">IN-GAME OVERLAY</p>
+          <h2 id="moments-title">三大黄金时刻</h2>
+        </div>
+        <p class="section-desc">把注意力留给对局，只在真正需要决策的瞬间安静浮出，复活 7 秒后自动退隐。</p>
+      </div>
+
+      <div class="spotlight-list">
+        <article class="spotlight-row">
+          <figure class="spotlight-media">
+            <a href="/screenshots/hud-bench.png" aria-label="查看选人替补席原尺寸截图">
+              <img src="/screenshots/hud-bench.png" alt="选人阶段的 10 槽替补席原位贴标、悬停预览与可折叠开局速览卡" width="1600" height="900" loading="lazy" />
+            </a>
+          </figure>
+          <div class="spotlight-body">
+            <span class="moment-index">01 · CHAMP SELECT</span>
+            <h3>选人 30 秒</h3>
+            <p class="spotlight-lead">替补席 10 槽原位贴标，悬停即看核心海克斯；左侧开局速览卡可随时折叠，不遮挡客户端操作。</p>
+            <ul class="moment-points">
+              <li>10 槽替补头像下方直标胜率差、定位缺口与本命高亮，留出点击安全距</li>
+              <li>悬停替补英雄即时预览关键流派与核心海克斯，换人前心里有底</li>
+              <li>开局速览卡展示当前版本已核验模式修正、加点、召唤师技能与团队换人提示</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="spotlight-row spotlight-reverse">
+          <figure class="spotlight-media">
+            <a href="/screenshots/hud-3pick.png" aria-label="查看局内三选一原尺寸截图">
+              <img src="/screenshots/hud-3pick.png" alt="局内三选一海克斯卡片旁的相对英雄胜率差与首选避坑提示" width="1600" height="900" loading="lazy" />
+            </a>
+          </figure>
+          <div class="spotlight-body">
+            <span class="moment-index">02 · AUGMENT PICK</span>
+            <h3>选卡 3 秒</h3>
+            <p class="spotlight-lead">告别难懂的抽象打分，直接在卡面旁给出相对英雄基础胜率差与清晰结论，一眼扫完不纠结。</p>
+            <ul class="moment-points">
+              <li>内置原生 C++/WinRT 与离线图标指纹双通道识卡，空载节能巡检不拖帧率</li>
+              <li>青色高亮首选增幅、警示色标出避坑与机制冲突，附 16 组黄金连招与重随参考</li>
+              <li>后台静默感知已选海克斯，彻底取消局内弹窗确认条，打团全程零打扰</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="spotlight-row">
+          <figure class="spotlight-media">
+            <a href="/screenshots/hud-fountain.png" aria-label="查看阵亡泉水出装原尺寸截图">
+              <img src="/screenshots/hud-fountain.png" alt="阵亡回泉水时的下件大件直给、敌方点名克制与属性铁砧推荐" width="1600" height="900" loading="lazy" />
+            </a>
+          </figure>
+          <div class="spotlight-body">
+            <span class="moment-index">03 · FOUNTAIN BUY</span>
+            <h3>泉水 10 秒</h3>
+            <p class="spotlight-lead">阵亡及复活后 7 秒自动展开，直接点出下一件核心大件与敌方威胁英雄，进商店双击合成一步到位。</p>
+            <ul class="moment-points">
+              <li>突出高亮下一件大件图标与中文名，精简后续路线，不再堆砌冗余小件列表</li>
+              <li>按敌方实时阵容与装备点名回复、护盾与坦克威胁，动态调整重伤 / 破盾 / 穿透顺位</li>
+              <li>六神满装或拿到「属性！」强化时主动露出 14 词条属性铁砧排序；随时按 Alt+H 呼出</li>
+            </ul>
+          </div>
+        </article>
       </div>
     </section>
-    <section class="compliance shell" aria-labelledby="compliance-title">
-      <div><h2 id="compliance-title">100% 纯只读</h2><p>零写 <code>game.cfg</code> · 零 PowerShell</p></div>
-      <p>只读本机游戏接口与屏幕画面。不注入游戏，不读写游戏内存，不改游戏文件，不代替玩家点击、施法或购买。HUD 可调位置与大小，也可导入截图校准。</p>
+
+    <section id="readonly" class="compliance shell" aria-labelledby="compliance-title">
+      <div class="compliance-panel">
+        <div class="compliance-lead">
+          <p class="section-kicker">READ-ONLY ARCHITECTURE</p>
+          <h2 id="compliance-title">100% 纯只读</h2>
+          <p class="compliance-sub">零写 <code>game.cfg</code> · 零 PowerShell</p>
+          <p class="compliance-text">只读本机官方游戏接口与屏幕局部画面。不注入游戏进程，不读写游戏内存，不修改游戏文件，不代替玩家点击、施法或购买。所有视觉识别均在本机离线完成，绝不上传屏幕截图。</p>
+        </div>
+        <div class="pillar-grid" aria-label="纯只读四项承诺">
+          <div class="pillar-item">
+            <strong>零进程侵入</strong>
+            <span>不注入 DLL，不附加调试器，不读取游戏内存地址</span>
+          </div>
+          <div class="pillar-item">
+            <strong>零文件篡改</strong>
+            <span>不改写 <code>game.cfg</code> 或客户端配置，零 PowerShell 子进程</span>
+          </div>
+          <div class="pillar-item">
+            <strong>零自动操作</strong>
+            <span>不自动抢选、换人、点天赋、购买装备或模拟键鼠输入</span>
+          </div>
+          <div class="pillar-item">
+            <strong>本机离线识图</strong>
+            <span>原生 C++/WinRT 与本地图标指纹完成识卡，截图绝不离机</span>
+          </div>
+        </div>
+      </div>
     </section>
+
     <section id="community" class="community shell" aria-labelledby="community-title">
-      <div class="section-intro"><div><h2 id="community-title">国服海斗众包看板</h2><p>只展示达到样本门槛的聚合指标；离线时仍可使用内置数据。</p></div><button id="refresh-stats" type="button">刷新看板</button></div>
-      <dl class="stats"><div><dt>当前补丁</dt><dd id="stat-patch">—</dd></div><div><dt>有效对局</dt><dd id="stat-matches">—</dd></div><div><dt>覆盖英雄</dt><dd id="stat-heroes">—</dd></div><div><dt>装备组合指标</dt><dd id="stat-items">—</dd></div><div><dt>海克斯组合指标</dt><dd id="stat-combos">—</dd></div></dl>
+      <div class="section-head">
+        <div>
+          <p class="section-kicker">CN ARAM TELEMETRY</p>
+          <h2 id="community-title">国服海斗众包看板</h2>
+          <p class="section-desc">只展示达到样本门槛的聚合指标；离线或关闭贡献时仍可使用内置数据与只读聚合。</p>
+        </div>
+        <button id="refresh-stats" type="button">刷新看板</button>
+      </div>
+
+      <dl class="stats">
+        <div class="stat-tile"><dt>当前补丁</dt><dd id="stat-patch">—</dd></div>
+        <div class="stat-tile"><dt>有效对局</dt><dd id="stat-matches">—</dd></div>
+        <div class="stat-tile"><dt>覆盖英雄</dt><dd id="stat-heroes">—</dd></div>
+        <div class="stat-tile"><dt>装备组合指标</dt><dd id="stat-items">—</dd></div>
+        <div class="stat-tile"><dt>海克斯组合指标</dt><dd id="stat-combos">—</dd></div>
+      </dl>
       <p id="stats-status" role="status">正在读取聚合快照…</p>
+
       <div id="privacy" class="privacy-detail">
         <h3>贡献什么，由你决定</h3>
-        <p>客户端默认开启纯匿名海斗统计，新安装与旧版配置升级均会一次性开启；升级后手动关闭会持续保留。局内自动暂停，结束后读取本机战绩并补扫最近 10 局。可在「常规与数据」预览脱敏 JSON，并随时关闭贡献；关闭贡献仍可只读使用聚合数据。</p>
-        <p>彻底剥离账号、昵称、QQ、Riot ID、PUUID、Account ID、原始对局 ID、精确时间与聊天记录。仅贡献 10 人英雄、海克斯、装备、技能、胜负、版本、时长、五分钟时间桶和匿名去重哈希；不上传屏幕截图。</p>
-        <p>匿名安装标识仅用于配额；关闭贡献不会重置标识。标识不关联账号或硬件。服务器处理请求所需 IP 仅在内存中限流一小时，不写入数据库，不保留访客访问日志。网页只向同源接口读取静态 JSON，不使用 Cookie、本地存储、追踪脚本或第三方资源。</p>
+        <div class="privacy-cols">
+          <p>客户端默认开启纯匿名海斗统计，新安装与旧版配置升级均会一次性开启；升级后手动关闭会持续保留。局内自动暂停，结束后读取本机战绩并补扫最近 10 局。可在「数据与隐私」预览脱敏 JSON，并随时关闭贡献；关闭贡献仍可只读使用聚合数据。</p>
+          <p>彻底剥离账号、昵称、QQ、Riot ID、PUUID、Account ID、原始对局 ID、精确时间与聊天记录。仅贡献 10 人英雄、海克斯、装备、技能、胜负、版本、时长、五分钟时间桶和匿名去重哈希；不上传屏幕截图。</p>
+          <p>匿名安装标识仅用于配额；关闭贡献不会重置标识。标识不关联账号或硬件。服务器处理请求所需 IP 仅在内存中限流一小时，不写入数据库，不保留访客访问日志。网页只向同源接口读取静态 JSON，不使用 Cookie、本地存储、追踪脚本或第三方资源。</p>
+        </div>
       </div>
     </section>
+
     <section id="faq" class="faq shell" aria-labelledby="faq-title">
-      <h2 id="faq-title">开始之前，了解这几件事</h2>
-      <details><summary>支持哪些模式和系统？</summary><p>仅交付 Windows 10 / 11 x64 版本，面向端游海克斯大乱斗。请在已确认支持的模式使用，普通大乱斗或其他模式不会提供同样的 HUD 建议。</p></details>
-      <details><summary>会修改游戏或自动操作吗？</summary><p>不会。100% 纯只读，不修改 game.cfg，不执行 PowerShell，不注入或读写游戏内存，不自动购买或施法。非 Riot 官方产品，使用前请自行了解并遵守当期游戏规则；无法承诺反作弊政策永不变化。</p></details>
-      <details><summary>HUD 没出现，或者位置不合适怎么办？</summary><p>在助手顶部打开原位 HUD；通过「HUD 位置校准」调整偏移与大小，或导入自己的游戏截图校准。快捷键可在「HUD 外观与热键」修改，Ctrl+K 可搜索英雄、海克斯、装备和设置。</p></details>
-      <details><summary>推荐分是胜率或胜负保证吗？</summary><p>推荐分用于综合统计基准和机制规则排序，不是获胜概率。样本较少或版本变化时请结合游戏内说明与自己的判断；识别有误时可手动确认或移除已选记录。</p></details>
-      <details><summary>下载后怎样核对文件？</summary><p>展开对应下载按钮下的 SHA-256，在 Windows 文件工具中计算下载文件的 SHA-256 并逐字核对。校验值只能确认文件与清单一致，不能代替可信发布来源或发布者身份认证。</p></details>
+      <div class="section-head">
+        <div>
+          <p class="section-kicker">FREQUENTLY ASKED</p>
+          <h2 id="faq-title">开始之前，了解这几件事</h2>
+        </div>
+      </div>
+      <div class="faq-list">
+        <details>
+          <summary>支持哪些模式和系统？</summary>
+          <p>仅交付 Windows 10 / 11 x64 版本，面向端游海克斯大乱斗。请在已确认支持的模式使用，普通大乱斗或其他模式不会提供同样的 HUD 建议。</p>
+        </details>
+        <details>
+          <summary>会修改游戏或自动操作吗？</summary>
+          <p>不会。100% 纯只读，不修改 game.cfg，不执行 PowerShell，不注入或读写游戏内存，不自动购买或施法。非 Riot 官方产品，使用前请自行了解并遵守当期游戏规则；无法承诺反作弊政策永不变化。</p>
+        </details>
+        <details>
+          <summary>HUD 没出现、打团想看或位置偏差怎么办？</summary>
+          <p>请确认游戏视频设置为「无边框」或「窗口化」（独占全屏会屏蔽桌面覆盖层）。开启团战自动隐藏后，HUD 会在选人、选卡、阵亡及复活后 7 秒自动出现，战斗中随时按 Alt+H 呼出 12 秒。需要对照画面微调位置时，直接点击主窗口右上角「位置校准」；缩放、通透度与显隐节奏在「助手设置 → 原位 HUD」调整，快捷键可在「快捷键与识屏」修改，Ctrl+K 可在主窗口速查英雄、海克斯与装备。</p>
+        </details>
+        <details>
+          <summary>三选一卡片上的胜率差是什么意思？</summary>
+          <p>卡片显示的 +X.X% / -X.X% 表示该英雄持有该海克斯的平滑胜率与英雄自身基础胜率的差值，用于横向比较单卡表现，并非保证本局胜率。样本较少或刚更新补丁时请结合游戏内说明与实战阵容判断。</p>
+        </details>
+        <details>
+          <summary>下载后怎样核对文件完整性？</summary>
+          <p>展开对应下载按钮下的 SHA-256，在 Windows 文件工具或终端计算下载文件的 SHA-256 并逐字核对。校验值只能确认文件与镜像清单一致，不能代替可信发布来源或发布者身份认证。</p>
+        </details>
+      </div>
     </section>
   </main>
-  <footer class="shell"><span>HexBuddy 海斗军师</span><p>源代码采用 MIT License；上游统计数据源自 aramhex-data（CC BY-NC 4.0，仅限非商业使用）。游戏资产版权归 Riot Games 所有，本项目与 Riot Games / 腾讯无隶属或背书关系。</p><a href="#download">返回下载</a></footer>
+
+  <footer class="site-footer">
+    <div class="shell footer-inner">
+      <div class="footer-brand">
+        <span class="footer-logo">⬡ HexBuddy 海斗军师</span>
+        <span class="footer-tag">永久免费开源 · 纯只读桌面助手</span>
+      </div>
+      <p>源代码采用 MIT License；上游统计数据源自 aramhex-data（CC BY-NC 4.0，仅限非商业使用）。游戏资产版权归 Riot Games 所有，本项目与 Riot Games / 腾讯无隶属或背书关系。</p>
+      <a class="footer-top" href="#download">返回下载</a>
+    </div>
+  </footer>
 </body>
 </html>

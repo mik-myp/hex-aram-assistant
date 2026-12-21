@@ -154,19 +154,16 @@ async function run(): Promise<void> {
     await waitFor(main, "document.body.innerText.includes('助手设置中心')")
     const selector = "[role=switch][aria-label='匿名贡献我的海斗对局统计']"
     await evaluate(main, `(() => {
-      const labels = ['常规与数据', 'HUD 外观与热键', '诊断与关于']
+      const labels = ['常规与系统', '原位 HUD', '快捷键与识屏', '数据与隐私', '诊断与更新']
       const buttons = Array.from(document.querySelectorAll('aside button'))
       for (const label of labels) {
         if (!buttons.some(button => button.textContent.includes(label))) {
           throw new Error('Settings sidebar button missing: ' + label)
         }
       }
-      if (!document.querySelector(${JSON.stringify(selector)})) {
-        throw new Error('Settings must activate 常规与数据 by default')
-      }
-      const general = buttons.find(button => button.textContent.includes('常规与数据'))
-      if (general.disabled) throw new Error('Settings sidebar button disabled: 常规与数据')
-      general.click()
+      const dataButton = buttons.find(button => button.textContent.includes('数据与隐私'))
+      if (!dataButton || dataButton.disabled) throw new Error('Settings sidebar button disabled: 数据与隐私')
+      dataButton.click()
     })()`)
     const switchIdle = `(() => {
       const el = document.querySelector(${JSON.stringify(selector)})

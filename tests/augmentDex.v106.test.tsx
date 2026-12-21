@@ -64,17 +64,19 @@ describe('v1.0.6 AugmentDex lifecycle and filters', () => {
     expect(mocks.reverse).toHaveBeenLastCalledWith('1404')
   })
 
-  it('combines rarity/mechanism filters including both heal and shield', () => {
-    const view = mount(); view.render()
-    expect(catalogRows(view.render())).toHaveLength(3)
-    clickText(view.render(), '回复护盾')
-    expect(catalogRows(view.render())).toHaveLength(2)
+  it('filters strictly by official rarity without heuristic mechanism tag buttons', () => {
+    const view = mount(); const initial = view.render()
+    expect(catalogRows(initial)).toHaveLength(3)
+    expect(treeText(initial)).not.toContain('全部机制')
+    expect(treeText(initial)).not.toContain('回复护盾')
     clickText(view.render(), '黄金')
     expect(catalogRows(view.render())).toHaveLength(1)
     expect(treeText(catalogRows(view.render())[0])).toContain(augments['1097'].name)
-    clickText(view.render(), '全部品阶'); clickText(view.render(), '暴击')
+    clickText(view.render(), '棱彩')
     expect(catalogRows(view.render())).toHaveLength(1)
     expect(treeText(catalogRows(view.render())[0])).toContain('珠光护手')
+    clickText(view.render(), '全部品阶')
+    expect(catalogRows(view.render())).toHaveLength(3)
   })
 
   it.each(['zghs','zhuguanghushou','暴击'])('searches initials, full pinyin and description %s', query => {

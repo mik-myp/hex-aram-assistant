@@ -1,5 +1,4 @@
 import React from 'react'
-import { ScanEye } from 'lucide-react'
 import type {
   HudDensityMode,
   OverlayOpacityMode,
@@ -13,7 +12,6 @@ import {
   CardHeader,
   CardTitle
 } from '@/components/ui/card'
-import { Separator } from '@/components/ui/separator'
 import { Slider } from '@/components/ui/slider'
 import { Switch } from '@/components/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
@@ -22,59 +20,31 @@ import { HudAppearancePreview } from '../components/HudAppearancePreview'
 interface HudAppearanceSectionProps {
   prefs: UserPreferences
   onPatchPref: (patch: Partial<UserPreferences>) => Promise<boolean>
-  onOpenSimPreview: (scene: 'off' | 'champ-select' | 'level-7-pick' | 'fountain-buy') => void
 }
 
 export const HudAppearanceSection: React.FC<HudAppearanceSectionProps> = ({
   prefs,
-  onPatchPref,
-  onOpenSimPreview
+  onPatchPref
 }) => {
   return (
     <>
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <div>
-          <h1 className="text-base font-bold text-foreground">原位 HUD 外观与空间校准</h1>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            自由定制局内透明覆盖层的缩放比例、背景通透度、信息密度与分阶段模块显隐。
-          </p>
-        </div>
+      <div>
+        <h1 className="text-base font-bold text-foreground">原位 HUD 外观、显隐与偏移微调</h1>
+        <p className="text-xs text-muted-foreground mt-0.5">
+          实时预览覆盖层样式，集中管理团战自动隐藏节奏、各阶段模块开关与坐标微调；场景交互校准请使用主窗口右上角「位置校准」。
+        </p>
       </div>
 
-      <Card>
-        <CardHeader>
-          <div>
-            <CardTitle>HUD 位置校准</CardTitle>
-            <CardDescription>
-              选择需要微调的场景，完成后退出校准即可。真实选人或对局中可直接使用标题栏的「开关原位 HUD」。
-            </CardDescription>
-          </div>
-        </CardHeader>
-        <CardContent className="flex flex-wrap gap-2">
-          <Button variant="cyan" onClick={() => onOpenSimPreview('champ-select')}>
-            <ScanEye data-icon="inline-start" />
-            选人替补席贴标
-          </Button>
-          <Button variant="outline" onClick={() => onOpenSimPreview('level-7-pick')}>
-            局内三选一贴标
-          </Button>
-          <Button variant="outline" onClick={() => onOpenSimPreview('fountain-buy')}>
-            阵亡泉水出装
-          </Button>
-          <Button variant="ghost" onClick={() => onOpenSimPreview('off')}>
-            退出校准
-          </Button>
-        </CardContent>
-      </Card>
-
+      {/* 1. Live WYSIWYG Preview */}
       <HudAppearancePreview prefs={prefs} />
 
+      {/* 2. Appearance & Information Density */}
       <Card>
         <CardHeader>
           <div>
-            <CardTitle>尺寸缩放、背景通透度与信息密度</CardTitle>
+            <CardTitle>外观比例、通透度与卡片布局</CardTitle>
             <CardDescription>
-              针对 2K/4K 大屏或 14 寸笔记本精细调节字号比例与界面遮挡程度。
+              针对 2K/4K 大屏或笔记本屏幕调节缩放、背景透光程度、信息精简度与贴标方位。
             </CardDescription>
           </div>
         </CardHeader>
@@ -166,21 +136,22 @@ export const HudAppearanceSection: React.FC<HudAppearanceSectionProps> = ({
         </CardContent>
       </Card>
 
+      {/* 3. Visibility Rhythm & Phase Modules */}
       <Card>
         <CardHeader>
           <div>
-            <CardTitle>分阶段模块开关与坐标偏移微调</CardTitle>
+            <CardTitle>自动显隐节奏与分阶段模块</CardTitle>
             <CardDescription>
-              按需开关各阶段提示条；默认自适应 16:9 / 16:10 / 21:9 全分辨率，仅在特殊窗口边框偏差时需微调。
+              保持团战满帧无遮挡，并按个人习惯独立开关选人、三选一与泉水出装模块。
             </CardDescription>
           </div>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-            <div className="p-3 rounded-lg bg-[#10192b] border border-border flex items-center justify-between gap-3">
+            <div className="p-3 rounded-lg bg-[#0d1627] border border-primary/22 flex items-center justify-between gap-3 md:col-span-2">
               <div>
                 <div className="text-xs font-semibold text-foreground">对线团战自动隐藏 HUD（高刷满帧模式，推荐开启）</div>
-                <p className="text-2xs text-muted-foreground">
+                <p className="text-2xs text-muted-foreground mt-0.5">
                   存活战斗期间隐藏；选人、选卡、阵亡及复活后 7 秒泉水缓冲期间自动弹出，局内随时可按快捷键呼出，12 秒无交互后自动收起。
                 </p>
               </div>
@@ -188,10 +159,21 @@ export const HudAppearanceSection: React.FC<HudAppearanceSectionProps> = ({
                 onCheckedChange={(checked) => onPatchPref({ autoHideDuringCombat: checked })} />
             </div>
 
-            <div className="p-3 rounded-lg bg-[#10192b] border border-border flex items-center justify-between gap-3">
+            <div className="p-3 rounded-lg bg-[#0d1627] border border-white/[0.08] flex items-center justify-between gap-3">
+              <div>
+                <div className="text-xs font-semibold text-foreground">切出游戏 (Alt+Tab) 自动隐藏</div>
+                <p className="text-2xs text-muted-foreground mt-0.5">看桌面/浏览器时不遮挡视线</p>
+              </div>
+              <Switch
+                checked={prefs.autoHideWhenUnfocused}
+                onCheckedChange={(checked) => onPatchPref({ autoHideWhenUnfocused: checked })}
+              />
+            </div>
+
+            <div className="p-3 rounded-lg bg-[#0d1627] border border-white/[0.08] flex items-center justify-between gap-3">
               <div>
                 <div className="text-xs font-semibold text-foreground">选人替补席头像贴标</div>
-                <p className="text-2xs text-muted-foreground">10 槽替补英雄胜率与本命高亮</p>
+                <p className="text-2xs text-muted-foreground mt-0.5">10 槽替补英雄胜率、悬停预览与本命高亮</p>
               </div>
               <Switch
                 checked={prefs.enableBenchBadges}
@@ -199,10 +181,10 @@ export const HudAppearanceSection: React.FC<HudAppearanceSectionProps> = ({
               />
             </div>
 
-            <div className="p-3 rounded-lg bg-[#10192b] border border-border flex items-center justify-between gap-3">
+            <div className="p-3 rounded-lg bg-[#0d1627] border border-white/[0.08] flex items-center justify-between gap-3">
               <div>
                 <div className="text-xs font-semibold text-foreground">局内三选一海克斯贴标</div>
-                <p className="text-2xs text-muted-foreground">3/7/11/15 级原位首选与避坑</p>
+                <p className="text-2xs text-muted-foreground mt-0.5">3/7/11/15 级原位胜率差、首选与避坑</p>
               </div>
               <Switch
                 checked={prefs.enableThreePickBadges}
@@ -210,31 +192,31 @@ export const HudAppearanceSection: React.FC<HudAppearanceSectionProps> = ({
               />
             </div>
 
-            <div className="p-3 rounded-lg bg-[#10192b] border border-border flex items-center justify-between gap-3">
+            <div className="p-3 rounded-lg bg-[#0d1627] border border-white/[0.08] flex items-center justify-between gap-3">
               <div>
                 <div className="text-xs font-semibold text-foreground">阵亡泉水动态出装路线</div>
-                <p className="text-2xs text-muted-foreground">阵亡逛商店自动展开针对装与复制</p>
+                <p className="text-2xs text-muted-foreground mt-0.5">阵亡逛商店自动展开下件大件与敌方针对建议</p>
               </div>
               <Switch
                 checked={prefs.enableFountainStrip}
                 onCheckedChange={(checked) => onPatchPref({ enableFountainStrip: checked })}
               />
             </div>
-
-            <div className="p-3 rounded-lg bg-[#10192b] border border-border flex items-center justify-between gap-3">
-              <div>
-                <div className="text-xs font-semibold text-foreground">切出游戏 (Alt+Tab) 自动隐藏</div>
-                <p className="text-2xs text-muted-foreground">看桌面/浏览器时不遮挡视线</p>
-              </div>
-              <Switch
-                checked={prefs.autoHideWhenUnfocused}
-                onCheckedChange={(checked) => onPatchPref({ autoHideWhenUnfocused: checked })}
-              />
-            </div>
           </div>
+        </CardContent>
+      </Card>
 
-          <Separator />
-
+      {/* 4. Coordinate Offset Fine-Tuning */}
+      <Card>
+        <CardHeader>
+          <div>
+            <CardTitle>原位坐标偏移微调</CardTitle>
+            <CardDescription>
+              默认自适应 16:9 / 16:10 / 21:9 全分辨率；如需对照游戏画面微调，请点击主窗口右上角「位置校准」，真实选人或对局中可直接使用标题栏的「开关原位 HUD」。
+            </CardDescription>
+          </div>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between text-xs">
               <span className="font-medium text-foreground">

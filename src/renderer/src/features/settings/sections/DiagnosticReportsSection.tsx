@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import type { UserPreferences } from '@shared/types'
-import { ExternalLink, RefreshCw, Send, Trash2 } from 'lucide-react'
+import { CheckCircle2, ExternalLink, FileSearch, RefreshCw, Send, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Switch } from '@/components/ui/switch'
@@ -87,42 +87,96 @@ export const DiagnosticReportsSection: React.FC<DiagnosticReportsSectionProps> =
           <ExternalLink data-icon="inline-start" />查看最近 GitHub Issue 回执
         </Button>}
 
-        <div className="rounded-md border border-border p-3 flex flex-col gap-3">
-          <div>
-            <label htmlFor="diagnostic-report-description" className="font-semibold text-foreground">补充问题描述（选填）</label>
-            <p id="diagnostic-description-privacy" className="mt-1 text-muted-foreground leading-relaxed">
-            发送后，描述与脱敏诊断会经项目服务器发布为公开 GitHub Issue；所有人都能查看，提交后不可撤回。请不要填写个人资料、账号或游戏凭据。生成预览不会发送。
-            </p>
+        {/* Guided 2-Step Manual Feedback Box */}
+        <div className="rounded-xl border border-primary/22 bg-[#080e1a] p-4 flex flex-col gap-3.5">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div>
+              <label htmlFor="diagnostic-report-description" className="font-semibold text-foreground">
+                步骤 1 · 补充问题描述（选填）
+              </label>
+              <p id="diagnostic-description-privacy" className="mt-1 text-muted-foreground leading-relaxed">
+                发送后，描述与脱敏诊断会经项目服务器发布为公开 GitHub Issue；所有人都能查看，提交后不可撤回。请不要填写个人资料、账号或游戏凭据。生成预览不会发送。
+              </p>
+            </div>
           </div>
-          <textarea id="diagnostic-report-description" aria-label="问题描述" aria-describedby="diagnostic-description-privacy"
-            maxLength={2000} rows={4} value={reports.description}
+
+          <textarea
+            id="diagnostic-report-description"
+            aria-label="问题描述"
+            aria-describedby="diagnostic-description-privacy"
+            maxLength={2000}
+            rows={4}
+            value={reports.description}
             onChange={event => reports.changeDescription(event.currentTarget.value)}
-            placeholder="发生了什么？你当时在做什么？例如：切换分辨率后，HUD 无法恢复。" disabled={reports.busy}
-            className="w-full resize-y rounded border border-border bg-background px-3 py-2 text-xs leading-relaxed text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50" />
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-muted-foreground">{reports.description.length}/2000 · 可留空；改动后需要重新预览</span>
-            <Button size="sm" variant="secondary" disabled={reports.busy} onClick={() => void reports.previewReport()}>
-              {reports.operation === 'preview' ? '正在整理报告…' : reports.preview ? '更新预览' : '检查报告内容'}
+            placeholder="发生了什么？你当时在做什么？例如：切换分辨率后，HUD 无法恢复。"
+            disabled={reports.busy}
+            className="w-full resize-y rounded-lg border border-primary/20 bg-[#0d1626] px-3 py-2 text-xs leading-relaxed text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50"
+          />
+
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <span className="text-muted-foreground tabular-nums">
+              {reports.description.length}/2000 · 可留空；点击右侧按钮自动生成脱敏预览，确认后即可提交
+            </span>
+            <Button
+              size="sm"
+              variant={reports.preview ? 'secondary' : 'default'}
+              disabled={reports.busy}
+              onClick={() => void reports.previewReport()}
+            >
+              <FileSearch data-icon="inline-start" />
+              {reports.operation === 'preview'
+                ? '正在生成脱敏预览…'
+                : reports.preview
+                  ? '重新生成预览'
+                  : '下一步：预览脱敏内容'}
             </Button>
           </div>
 
-          {reports.preview && <div className="flex flex-col gap-2">
-            <p className="font-medium text-foreground">发送前请检查下方预览，确认没有不想公开的内容。</p>
-            <pre aria-label="脱敏报告预览" className="max-h-80 overflow-auto whitespace-pre-wrap break-all rounded border border-border bg-[#090f1a] p-3 text-[11px] leading-relaxed">
-              {reports.preview.json}
-            </pre>
-            <p className="text-muted-foreground">不会在发送时临时换入新日志。此预览于 {new Date(reports.preview.snapshot.expiresAt).toLocaleTimeString()} 过期；编辑描述或预览过期后须重新检查并同意。</p>
-          </div>}
+          {reports.preview && (
+            <div className="rounded-lg border border-accent/30 bg-[#0b1424] p-3.5 flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <p className="font-semibold text-foreground flex items-center gap-1.5">
+                  <CheckCircle2 className="size-4 text-accent" />
+                  <span>步骤 2 · 检查下方预览并确认公开提交</span>
+                </p>
+                <span className="text-[11px] text-muted-foreground tabular-nums">
+                  预览有效期至 {new Date(reports.preview.snapshot.expiresAt).toLocaleTimeString()} · 编辑描述需重新生成
+                </span>
+              </div>
 
-          <label htmlFor="diagnostic-report-consent" className="flex items-start gap-2 leading-relaxed text-foreground">
-            <input id="diagnostic-report-consent" type="checkbox" aria-label="我同意将本次描述与脱敏诊断公开到 GitHub"
-              className="mt-0.5 accent-accent" checked={reports.consent} disabled={reports.busy || !reports.preview}
-              onChange={event => reports.changeConsent(event.currentTarget.checked)} />
-            <span>我已检查预览，并同意将本次描述与脱敏诊断公开发布到 GitHub</span>
-          </label>
-          <Button size="sm" className="w-fit" disabled={!reports.canSubmit} onClick={() => void reports.submitReport()}>
-            <Send data-icon="inline-start" />{reports.operation === 'submit' ? '正在提交…' : '公开提交反馈'}
-          </Button>
+              <pre aria-label="脱敏报告预览" className="max-h-72 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-white/10 bg-[#060a12] p-3 text-[11px] leading-relaxed">
+                {reports.preview.json}
+              </pre>
+
+              <p className="text-[11px] text-muted-foreground">
+                发送时严格使用上方冻结快照，不会临时换入新日志。
+              </p>
+
+              <label htmlFor="diagnostic-report-consent" className="flex items-start gap-2 leading-relaxed text-foreground cursor-pointer">
+                <input
+                  id="diagnostic-report-consent"
+                  type="checkbox"
+                  aria-label="我同意将本次描述与脱敏诊断公开到 GitHub"
+                  className="mt-0.5 accent-accent cursor-pointer"
+                  checked={reports.consent}
+                  disabled={reports.busy}
+                  onChange={event => reports.changeConsent(event.currentTarget.checked)}
+                />
+                <span>我已检查预览，并同意将本次描述与脱敏诊断公开发布到 GitHub</span>
+              </label>
+
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <Button size="sm" variant="cyanSolid" disabled={!reports.canSubmit} onClick={() => void reports.submitReport()}>
+                  <Send data-icon="inline-start" />
+                  {reports.operation === 'submit' ? '正在提交…' : '公开提交反馈'}
+                </Button>
+                {!reports.consent && (
+                  <span className="text-[11px] text-amber-200">请先勾选上方公开确认框</span>
+                )}
+              </div>
+            </div>
+          )}
+
           {reports.result && <p role="status" className="text-muted-foreground">
             {reports.result.queued
               ? '报告已加入待发队列，尚未确认创建 GitHub Issue。' + reports.result.message

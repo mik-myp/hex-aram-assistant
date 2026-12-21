@@ -86,7 +86,8 @@ describe('diagnostic report settings UI', () => {
       '截图', '原始 OCR', '游戏凭据', '待发自动报告', '不可撤回', '选人或对局']) {
       expect(treeText(tree)).toContain(disclosure)
     }
-    expect(reportAction(tree, '公开提交反馈').props.disabled).toBe(true)
+    expect(treeText(tree)).toContain('下一步：预览脱敏内容')
+    expect(treeText(tree)).not.toContain('公开提交反馈')
     const toggle = automatic.props.onCheckedChange as (checked: boolean) => void
     toggle(true)
     await view.flush()
@@ -110,10 +111,11 @@ describe('diagnostic report settings UI', () => {
       currentTarget: { value: '窗口无法显示' }
     } as unknown as React.ChangeEvent<HTMLTextAreaElement>)
     tree = view.render()
-    await button(tree, '检查报告内容').props.onClick?.({} as React.MouseEvent<HTMLButtonElement>)
+    await reportAction(tree, '下一步：预览脱敏内容').props.onClick?.({} as React.MouseEvent<HTMLButtonElement>)
     tree = await view.flush()
     expect(view.api.previewDiagnosticReport).toHaveBeenCalledWith('窗口无法显示')
     expect(treeText(tree)).toContain('检查下方预览')
+    expect(treeText(tree)).toContain('重新生成预览')
     const send = () => reportAction(view.render(), '公开提交反馈')
     expect(send().props.disabled).toBe(true)
     const consent = findTreeElement(tree, node => node.type === 'input' && node.props['aria-label'] === '我同意将本次描述与脱敏诊断公开到 GitHub')

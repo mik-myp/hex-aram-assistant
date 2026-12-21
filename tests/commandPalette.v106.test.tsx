@@ -182,8 +182,8 @@ describe('v1.0.6 equipment command palette', () => {
     expect(byType<React.ComponentProps<'input'>>(view.render(), 'input').props.value).toBe('wjzr')
   })
 
-  it.each<[string, SettingsSectionId]>([['备份', 'general'], ['热键', 'hud'], ['诊断', 'about']])(
-    'routes %s to the consolidated %s settings section', (query, section) => {
+  it.each<[string, SettingsSectionId]>([['备份', 'general'], ['校准', 'hud'], ['热键', 'hotkeys'], ['缓存', 'data'], ['诊断', 'about']])(
+    'routes %s to the reorganized %s settings section', (query, section) => {
       const view = palette({ items: {} })
       view.search(query); view.enter()
       expect(view.props.onSelectSetting).toHaveBeenCalledWith(section)

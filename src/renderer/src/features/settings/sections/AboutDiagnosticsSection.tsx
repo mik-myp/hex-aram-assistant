@@ -32,6 +32,8 @@ interface AboutDiagnosticsSectionProps {
   updateState: AppUpdateState | null
   diag: DiagnosticSummary | null
   meta: DatasetMetadata
+  updateChannelSlot?: React.ReactNode
+  feedbackSlot?: React.ReactNode
   onNotify?: (msg: string) => void
 }
 
@@ -39,6 +41,8 @@ export const AboutDiagnosticsSection: React.FC<AboutDiagnosticsSectionProps> = (
   updateState,
   diag,
   meta,
+  updateChannelSlot,
+  feedbackSlot,
   onNotify
 }) => {
   const [copiedDiag, setCopiedDiag] = useState(false)
@@ -58,11 +62,132 @@ export const AboutDiagnosticsSection: React.FC<AboutDiagnosticsSectionProps> = (
   return (
     <>
       <div>
-        <h1 className="text-base font-bold text-foreground">版本在线升级与运行环境自检</h1>
+        <h1 className="text-base font-bold text-foreground">运行环境自检与版本在线升级</h1>
         <p className="text-xs text-muted-foreground mt-0.5">
-          支持安装版与便携版更新包的完整性校验；缺少可信摘要时请手动下载。可复制运行环境信息用于排障。
+          检查客户端连接、管理员权限对等、显示模式与识屏通道，并支持安装版与便携版更新包的 SHA-256 完整性校验。
         </p>
       </div>
+
+      {diag && (
+        <Card id="settings-env-diagnostics" tabIndex={-1}>
+          <CardHeader>
+            <div>
+              <CardTitle>运行环境健康度自检</CardTitle>
+              <CardDescription>
+                实时检查游戏窗口追踪、Windows UIPI 权限对等性、显示模式、识屏通道与内存水位。
+              </CardDescription>
+            </div>
+            <CardAction>
+              <Button
+                variant="secondary"
+                size="xs"
+                onClick={() => {
+                  void window.hexbuddy.copyText(diag.formattedReport)
+                  setCopiedDiag(true)
+                  if (copiedDiagTimer.current) clearTimeout(copiedDiagTimer.current)
+                  copiedDiagTimer.current = setTimeout(() => {
+                    copiedDiagTimer.current = null
+                    setCopiedDiag(false)
+                  }, 2000)
+                }}
+              >
+                <ClipboardCopy data-icon="inline-start" className="text-accent" />
+                {copiedDiag ? '✓ 已复制摘要' : '复制脱敏诊断摘要'}
+              </Button>
+              <Button variant="outline" size="xs" onClick={() => window.hexbuddy.openLogDir()}>
+                <FolderOpen data-icon="inline-start" />
+                打开日志目录
+              </Button>
+              <Button variant="secondary" size="xs" disabled={exporting} onClick={async () => {
+                if (exportLock.current) return
+                exportLock.current = true
+                setExporting(true)
+                try {
+                  const result = await window.hexbuddy.exportDiagnostics()
+                  onNotify?.(result.message)
+                } catch { onNotify?.('导出诊断包失败，请稍后重试') }
+                finally { exportLock.current = false; setExporting(false) }
+              }}>
+                <Download data-icon="inline-start" />
+                {exporting ? '正在导出…' : '导出脱敏诊断包'}
+              </Button>
+              <Button variant="outline" size="xs" onClick={() => window.hexbuddy.openExternal(buildGithubBugReportUrl({
+                version: updateState?.currentVersion, diagnostics: diag.formattedReport
+              }))}>
+                <ExternalLink data-icon="inline-start" />
+                反馈问题 (GitHub Issue)
+              </Button>
+            </CardAction>
+          </CardHeader>
+          <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {diag.exclusiveFullscreenSuspected && (
+              <Alert variant="destructive" className="md:col-span-2">
+                <AlertTriangle className="text-amber-400 mt-0.5" />
+                <AlertTitle>
+                  检测到游戏可能运行在「独占全屏」模式（局部抓屏返回黑屏）：请在 LoL 视频设置中改为「无边框」模式，以恢复原位 HUD 自动置顶与毫秒级识卡。
+                </AlertTitle>
+              </Alert>
+            )}
+
+            <div className="p-3 rounded-lg bg-[#0d1627] border border-white/[0.08] flex items-start gap-2.5">
+              <CheckCircle2 className="size-4 text-emerald-400 shrink-0 mt-0.5" />
+              <div>
+                <div className="text-xs font-semibold text-foreground">
+                  客户端连接：{diag.connectionMode}
+                </div>
+                <p className="text-2xs text-muted-foreground mt-0.5">
+                  客户区追踪：{diag.trackedWindowSummary}
+                </p>
+              </div>
+            </div>
+
+            <div className="p-3 rounded-lg bg-[#0d1627] border border-white/[0.08] flex items-start gap-2.5">
+              {diag.leagueElevatedMismatch ? (
+                <AlertTriangle className="size-4 text-amber-400 shrink-0 mt-0.5" />
+              ) : (
+                <CheckCircle2 className="size-4 text-emerald-400 shrink-0 mt-0.5" />
+              )}
+              <div>
+                <div className="text-xs font-semibold text-foreground">
+                  系统权限：{diag.leagueElevatedMismatch ? '检测到提权不匹配' : '对等正常'}
+                </div>
+                <p className="text-2xs text-muted-foreground mt-0.5">
+                  {diag.isWindows
+                    ? diag.isSelfElevated
+                      ? '当前已运行在管理员权限'
+                      : '标准用户权限运行中'
+                    : '非 Windows 开发预览环境'}
+                </p>
+              </div>
+            </div>
+
+            <div className="p-3 rounded-lg bg-[#0d1627] border border-white/[0.08] flex items-start gap-2.5">
+              <CheckCircle2 className="size-4 text-emerald-400 shrink-0 mt-0.5" />
+              <div>
+                <div className="text-xs font-semibold text-foreground">OCR 识屏引擎就绪</div>
+                <p className="text-2xs text-muted-foreground mt-0.5">{diag.ocrEngineSummary}</p>
+                {diag.ocrTelemetry && <p className="text-2xs text-muted-foreground mt-0.5">
+                  本会话：图标直出 {diag.ocrTelemetry.iconFastHit} · 图标融合补全 {diag.ocrTelemetry.iconFusionHit} · WinRT 命中 {diag.ocrTelemetry.winrtHits} · Tesseract 命中 / 触发 {diag.ocrTelemetry.tesseractHits} / {diag.ocrTelemetry.tesseractTriggers}
+                </p>}
+              </div>
+            </div>
+
+            <div className="p-3 rounded-lg bg-[#0d1627] border border-white/[0.08] flex items-start gap-2.5">
+              <CheckCircle2 className="size-4 text-emerald-400 shrink-0 mt-0.5" />
+              <div>
+                <div className="text-xs font-semibold text-foreground">
+                  主进程 RSS：{diag.memoryRssMb} MB
+                </div>
+                <p className="text-2xs text-muted-foreground mt-0.5">数据：{diag.datasetSummary}</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      <PerformanceDiagnosticsSection snapshot={diag?.perfTelemetry} />
+
+      {updateChannelSlot}
 
       {updateState && (
         <Card className={updateState.hasUpdate ? 'border-accent/50' : ''}>
@@ -259,124 +384,7 @@ export const AboutDiagnosticsSection: React.FC<AboutDiagnosticsSectionProps> = (
         </Card>
       )}
 
-      {diag && (
-        <Card>
-          <CardHeader>
-            <div>
-              <CardTitle>运行环境健康度自检</CardTitle>
-              <CardDescription>
-                实时检查游戏窗口追踪、Windows UIPI 权限对等性、OCR 引擎与内存水位。
-              </CardDescription>
-            </div>
-            <CardAction>
-              <Button
-                variant="secondary"
-                size="xs"
-                onClick={() => {
-                  void window.hexbuddy.copyText(diag.formattedReport)
-                  setCopiedDiag(true)
-                  if (copiedDiagTimer.current) clearTimeout(copiedDiagTimer.current)
-                  copiedDiagTimer.current = setTimeout(() => {
-                    copiedDiagTimer.current = null
-                    setCopiedDiag(false)
-                  }, 2000)
-                }}
-              >
-                <ClipboardCopy data-icon="inline-start" className="text-accent" />
-                {copiedDiag ? '✓ 已复制摘要' : '复制脱敏诊断摘要'}
-              </Button>
-              <Button variant="outline" size="xs" onClick={() => window.hexbuddy.openLogDir()}>
-                <FolderOpen data-icon="inline-start" />
-                打开日志目录
-              </Button>
-              <Button variant="secondary" size="xs" disabled={exporting} onClick={async () => {
-                if (exportLock.current) return
-                exportLock.current = true
-                setExporting(true)
-                try {
-                  const result = await window.hexbuddy.exportDiagnostics()
-                  onNotify?.(result.message)
-                } catch { onNotify?.('导出诊断包失败，请稍后重试') }
-                finally { exportLock.current = false; setExporting(false) }
-              }}>
-                <Download data-icon="inline-start" />
-                {exporting ? '正在导出…' : '导出脱敏诊断包'}
-              </Button>
-              <Button variant="outline" size="xs" onClick={() => window.hexbuddy.openExternal(buildGithubBugReportUrl({
-                version: updateState?.currentVersion, diagnostics: diag.formattedReport
-              }))}>
-                <ExternalLink data-icon="inline-start" />
-                反馈问题 (GitHub Issue)
-              </Button>
-            </CardAction>
-          </CardHeader>
-          <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-            {diag.exclusiveFullscreenSuspected && (
-              <Alert variant="destructive" className="md:col-span-2">
-                <AlertTriangle className="text-amber-400 mt-0.5" />
-                <AlertTitle>
-                  检测到游戏可能运行在「独占全屏」模式（局部抓屏返回黑屏）：请在 LoL 视频设置中改为「无边框」模式，以恢复原位 HUD 自动置顶与毫秒级识卡。
-                </AlertTitle>
-              </Alert>
-            )}
-
-            <div className="p-3 rounded-lg bg-[#10192b] border border-border flex items-start gap-2.5">
-              <CheckCircle2 className="size-4 text-emerald-400 shrink-0 mt-0.5" />
-              <div>
-                <div className="text-xs font-semibold text-foreground">
-                  客户端连接：{diag.connectionMode}
-                </div>
-                <p className="text-2xs text-muted-foreground mt-0.5">
-                  客户区追踪：{diag.trackedWindowSummary}
-                </p>
-              </div>
-            </div>
-
-            <div className="p-3 rounded-lg bg-[#10192b] border border-border flex items-start gap-2.5">
-              {diag.leagueElevatedMismatch ? (
-                <AlertTriangle className="size-4 text-amber-400 shrink-0 mt-0.5" />
-              ) : (
-                <CheckCircle2 className="size-4 text-emerald-400 shrink-0 mt-0.5" />
-              )}
-              <div>
-                <div className="text-xs font-semibold text-foreground">
-                  系统权限：{diag.leagueElevatedMismatch ? '检测到提权不匹配' : '对等正常'}
-                </div>
-                <p className="text-2xs text-muted-foreground mt-0.5">
-                  {diag.isWindows
-                    ? diag.isSelfElevated
-                      ? '当前已运行在管理员权限'
-                      : '标准用户权限运行中'
-                    : '非 Windows 开发预览环境'}
-                </p>
-              </div>
-            </div>
-
-            <div className="p-3 rounded-lg bg-[#10192b] border border-border flex items-start gap-2.5">
-              <CheckCircle2 className="size-4 text-emerald-400 shrink-0 mt-0.5" />
-              <div>
-                <div className="text-xs font-semibold text-foreground">OCR 识屏引擎就绪</div>
-                <p className="text-2xs text-muted-foreground mt-0.5">{diag.ocrEngineSummary}</p>
-                {diag.ocrTelemetry && <p className="text-2xs text-muted-foreground mt-0.5">
-                  本会话：图标直出 {diag.ocrTelemetry.iconFastHit} · 图标融合补全 {diag.ocrTelemetry.iconFusionHit} · WinRT 命中 {diag.ocrTelemetry.winrtHits} · Tesseract 命中 / 触发 {diag.ocrTelemetry.tesseractHits} / {diag.ocrTelemetry.tesseractTriggers}
-                </p>}
-              </div>
-            </div>
-
-            <div className="p-3 rounded-lg bg-[#10192b] border border-border flex items-start gap-2.5">
-              <CheckCircle2 className="size-4 text-emerald-400 shrink-0 mt-0.5" />
-              <div>
-                <div className="text-xs font-semibold text-foreground">
-                  主进程 RSS：{diag.memoryRssMb} MB
-                </div>
-                <p className="text-2xs text-muted-foreground mt-0.5">数据：{diag.datasetSummary}</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      <PerformanceDiagnosticsSection snapshot={diag?.perfTelemetry} />
+      {feedbackSlot}
 
       <Card>
         <CardHeader>
