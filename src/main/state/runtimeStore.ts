@@ -55,6 +55,7 @@ export const runtime = {
 
   latestLcu: null as LcuChampSelectSnapshot | null,
   latestLive: null as LiveMatchSnapshot | null,
+  lcuClientConnected: false,
   simulatorActive: false,
 
   closedOfferMilestones: new Set<number>(),
@@ -99,6 +100,7 @@ export const runtime = {
 
   gameState: {
     connectionMode: 'disconnected',
+    lcuClientConnected: false,
     myHeroId: null,
     allyHeroIds: [],
     benchHeroIds: [],

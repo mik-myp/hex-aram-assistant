@@ -347,6 +347,7 @@ export function recomputeRealGameState(): void {
     runtime.gameState = {
       ...runtime.gameState,
       connectionMode: 'disconnected',
+      lcuClientConnected: runtime.lcuClientConnected,
       enemyPlayers: [], allyPlayers: [], lastKillerHeroId: null, liveStats: undefined, resistanceFocus: undefined, buildPathId: undefined,
       myHeroId: null, allyHeroIds: [], enemyHeroIds: [], currentItemIds: [], itemAcquisitionOrder: undefined,
       modeSupport: undefined,

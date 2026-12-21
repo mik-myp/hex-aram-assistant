@@ -270,6 +270,7 @@ export interface WindowBoundsRect {
 
 export interface GameLiveState {
   isMelee?: boolean
+  lcuClientConnected?: boolean
   champSelectRefreshRevision?: number
   champSelectBenchEnabled?: boolean
   champSelectBenchPayloadState?: 'array' | 'missing' | 'invalid'

@@ -22,6 +22,7 @@ import {
 } from './ocr/iconFingerprintStore'
 import { registerGlobalShortcuts, stopGlobalShortcuts } from './shortcuts/shortcutManager'
 import {
+  broadcastGameState,
   cnStatsCollector,
   diagnosticReports,
   initCnStats,
@@ -129,6 +130,18 @@ if (!gotSingleInstanceLock) {
       runtime.latestLcu = snap
       recomputeRealGameState()
     }, (phase, credentials) => {
+      const nextConnected = Boolean(credentials)
+      if (runtime.lcuClientConnected !== nextConnected) {
+        runtime.lcuClientConnected = nextConnected
+        if (runtime.gameState.lcuClientConnected !== nextConnected) {
+          runtime.gameState = {
+            ...runtime.gameState,
+            lcuClientConnected: nextConnected,
+            lastUpdatedAt: Date.now()
+          }
+          broadcastGameState()
+        }
+      }
       cnStatsCollector.onPhase(phase, credentials)
       diagnosticReports.suspendIfBlocked()
       if (cnStatsCollector.canSync()) void syncService.refreshCnStats()
