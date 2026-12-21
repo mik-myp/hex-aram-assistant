@@ -11,7 +11,8 @@ import {
 import { startLeagueWindowTracker, stopLeagueWindowTracker } from './game/windowTracker'
 import { registerIpcHandlers } from './ipc/registerIpcHandlers'
 import { logDiag, startPerfDisplayTracking } from './logger/diagLogger'
-import { perfTelemetry } from './logger/perfTelemetry'
+import { perfTelemetry, setPerfReadinessListener } from './logger/perfTelemetry'
+import { setOcrReadinessListener } from './ocr/ocrTelemetry'
 import { releaseLcuAgent } from './game/lcuReadOnly'
 import { releaseCaptureBuffers } from './ocr/win32ScreenCapture'
 let stopPerfDisplayTracking = (): void => {}
@@ -28,6 +29,7 @@ import {
   initCnStats,
   isInActiveMatchOrChampSelect,
   loadSettingsAndPrefs,
+  notifyDiagnosticsReadinessChanged,
   runtime,
   syncService,
   updateService
@@ -111,6 +113,8 @@ if (!gotSingleInstanceLock) {
     await initIconFingerprintStore()
     await diagnosticReports.init().catch(() => logDiag('DIAGNOSTICS', 'Local diagnostic queue unavailable; automatic reports remain paused'))
     registerIpcHandlers()
+    setPerfReadinessListener(notifyDiagnosticsReadinessChanged)
+    setOcrReadinessListener(notifyDiagnosticsReadinessChanged)
     createSystemTray(() => {
       triggerManualHudOcr().catch(() => logDiag('OCR', 'Manual recognition unavailable; see current mode status'))
     })

@@ -1,5 +1,5 @@
 import { app, Menu, nativeImage, Notification, Tray } from 'electron'
-import { runtime, updateService } from '../state/runtimeStore'
+import { notifyDiagnosticsReadinessChanged, runtime, updateService } from '../state/runtimeStore'
 
 export interface SystemTrayActions {
   showMainWindow: () => void
@@ -59,6 +59,7 @@ export function updateSystemElevationWarning(
   runtime.elevationMismatchActive = active
   if (active === elevationWarningActive) return
   elevationWarningActive = active
+  notifyDiagnosticsReadinessChanged()
   if (runtime.tray && !runtime.tray.isDestroyed()) {
     runtime.tray.setToolTip(active
       ? 'HexBuddy · 权限冲突：请以管理员身份重启 HexBuddy'

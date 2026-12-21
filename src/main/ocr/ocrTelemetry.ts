@@ -6,8 +6,23 @@ const fresh = (): OcrTelemetryStats => ({
   tesseractLangSource: 'unused'
 })
 let stats = fresh()
+let readinessListener: () => void = () => {}
 
-export function recordOcrTelemetry(key: Exclude<keyof OcrTelemetryStats, 'tesseractLangSource'>): void { stats[key]++ }
+export function setOcrReadinessListener(listener: () => void): void { readinessListener = listener }
+
+export function recordOcrTelemetry(key: Exclude<keyof OcrTelemetryStats, 'tesseractLangSource'>): void {
+  const wasWinrtVerified = stats.winrtHits + stats.winrtEmpty > 0
+  const wasTesseractVerified = stats.tesseractHits + stats.tesseractEmpty > 0
+  const wasIconHit = stats.iconFastHit + stats.iconFusionHit > 0
+  const wasFailed = stats.winrtErrors + stats.tesseractFailures + stats.tesseractTimeouts > 0
+  stats[key]++
+  const transitioned =
+    (!wasWinrtVerified && stats.winrtHits + stats.winrtEmpty > 0) ||
+    (!wasTesseractVerified && stats.tesseractHits + stats.tesseractEmpty > 0) ||
+    (!wasIconHit && stats.iconFastHit + stats.iconFusionHit > 0) ||
+    (!wasFailed && stats.winrtErrors + stats.tesseractFailures + stats.tesseractTimeouts > 0)
+  if (transitioned) readinessListener()
+}
 export function setTesseractLangSource(source: OcrTelemetryStats['tesseractLangSource']): void { stats.tesseractLangSource = source }
 export function getOcrTelemetryStats(): OcrTelemetryStats { return { ...stats } }
 export function resetOcrTelemetryStats(): void { stats = fresh() }

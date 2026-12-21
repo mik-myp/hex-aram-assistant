@@ -377,6 +377,17 @@ export function broadcastGameState(options: { forceHud?: boolean } = {}): void {
   }
 }
 
+export function notifyDiagnosticsReadinessChanged(): void {
+  const mainWin = runtime.mainWindow
+  if (!mainWin || mainWin.isDestroyed() || mainWin.webContents.isDestroyed()) return
+  if (!mainWin.isVisible() || mainWin.isMinimized()) return
+  try {
+    mainWin.webContents.send('diagnostics:readiness-changed')
+  } catch {
+    // ignore transient teardown race
+  }
+}
+
 export function isInActiveMatchOrChampSelect(): boolean {
   return (
     runtime.gameState.connectionMode === 'lcu-champ-select' ||

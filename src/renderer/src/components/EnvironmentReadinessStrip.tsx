@@ -92,9 +92,11 @@ export const EnvironmentReadinessStrip: React.FC<EnvironmentReadinessStripProps>
     refresh(true)
     const onFocus = (): void => { refresh(false) }
     window.addEventListener?.('focus', onFocus)
+    const offReadiness = window.hexbuddy.onDiagnosticsReadinessChanged?.(() => { refresh(false) })
     return () => {
       active = false
       window.removeEventListener?.('focus', onFocus)
+      offReadiness?.()
     }
   }, [diagnosticKey])
 

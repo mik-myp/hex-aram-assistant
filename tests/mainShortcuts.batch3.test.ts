@@ -43,7 +43,7 @@ vi.mock('../src/main/shortcuts/shortcutManager', () => ({ registerGlobalShortcut
 vi.mock('../src/main/state/runtimeStore', () => ({ runtime: mocks.runtime, loadSettingsAndPrefs: vi.fn(), initCnStats: vi.fn(),
   diagnosticReports: { init: diagnosticInit, stop: mocks.stopDiagnostics, capture: vi.fn(), suspendIfBlocked: vi.fn(),
     suspendMarker: mocks.suspendMarker, resumeMarker: mocks.resumeMarker },
-  isInActiveMatchOrChampSelect: () => false, cnStatsCollector: { stop: vi.fn(), suspend: vi.fn(), onPhase: vi.fn(), canSync: () => false },
+  isInActiveMatchOrChampSelect: () => false, notifyDiagnosticsReadinessChanged: vi.fn(), cnStatsCollector: { stop: vi.fn(), suspend: vi.fn(), onPhase: vi.fn(), canSync: () => false },
   syncService: { init: vi.fn(), suspendCnStats: vi.fn(), refreshCnStats: vi.fn() },
   updateService: { onStateChanged: vi.fn(), checkForUpdates: vi.fn() } }))
 vi.mock('../src/main/window/windowManager', () => ({ clearHudIdleDestroyTimer: vi.fn(), createMainWindow: vi.fn(),

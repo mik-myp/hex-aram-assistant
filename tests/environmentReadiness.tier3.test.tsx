@@ -308,4 +308,42 @@ describe('Tier 3 environment readiness strip', () => {
     expect(refreshed).toContain('WinRT 曾成功')
     expect(vi.getTimerCount()).toBe(0)
   })
+
+  it('refreshes silently on main-process readiness transition pushes without window focus or timers', async () => {
+    let pushedHandler: (() => void) | null = null
+    const unsubscribe = vi.fn(() => { pushedHandler = null })
+    vi.stubGlobal('window', {
+      hexbuddy: {
+        getDiagnostics: mocks.getDiagnostics,
+        onDiagnosticsReadinessChanged: (cb: () => void) => {
+          pushedHandler = cb
+          return unsubscribe
+        }
+      }
+    })
+    mocks.getDiagnostics
+      .mockResolvedValueOnce(diagnostic({ connectionMode: 'live-in-game' }))
+      .mockResolvedValueOnce(diagnostic({
+        connectionMode: 'live-in-game',
+        perfTelemetry: perfSnapshot({ active: true, gdiCaptureCount: 1, gdiBlackFrameCount: 0 }),
+        ocrTelemetry: { iconFastHit: 0, iconFusionHit: 0, winrtAttempts: 1, winrtHits: 0, winrtEmpty: 1,
+          winrtErrors: 0, tesseractTriggers: 0, tesseractHits: 0, tesseractEmpty: 0, tesseractFailures: 0,
+          tesseractTimeouts: 0, tesseractLangSource: 'unused' }
+      }))
+
+    const view = mount({ gameState: makeGameState({ connectionMode: 'live-in-game' }) })
+    const initial = treeText(await view.flush())
+    expect(initial).toContain('等待首次抓屏')
+    expect(initial).toContain('WinRT 就绪')
+    expect(pushedHandler).toBeTypeOf('function')
+
+    pushedHandler!()
+    const updated = treeText(await view.flush())
+    expect(updated).toContain('局内抓屏正常')
+    expect(updated).toContain('WinRT 曾成功')
+    expect(vi.getTimerCount()).toBe(0)
+
+    view.hooks.unmount()
+    expect(unsubscribe).toHaveBeenCalledTimes(1)
+  })
 })

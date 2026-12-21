@@ -50,7 +50,11 @@ export class PerfTelemetry {
   private environment: Environment = { hudBounds: { width: 0, height: 0, coversFullMonitor: false },
     exclusiveFullscreenSuspected: false, displays: [] }
 
-  constructor(private now = Date.now, private write: (snapshot: PerfTelemetrySnapshot) => void = () => {}) {}
+  constructor(
+    private now = Date.now,
+    private write: (snapshot: PerfTelemetrySnapshot) => void = () => {},
+    private onReadinessChange: () => void = () => {}
+  ) {}
 
   setActive(active: boolean): void {
     if (this.active === active) return
@@ -82,7 +86,8 @@ export class PerfTelemetry {
 
   record(counter: Counter, elapsedMs?: number): void {
     if (!this.active) return
-    this.counts[counter]++
+    const prev = this.counts[counter]
+    this.counts[counter] = prev + 1
     const second = Math.floor(this.now() / 1000)
     for (const key of this.recent.keys()) if (key <= second - 60) this.recent.delete(key)
     const bucket = this.recent.get(second) ?? {}
@@ -92,6 +97,12 @@ export class PerfTelemetry {
       const values = this.durations.get(counter) ?? new Durations()
       values.add(elapsedMs)
       this.durations.set(counter, values)
+    }
+    if (
+      prev === 0 &&
+      (counter === 'gdiCaptureCount' || counter === 'gdiBlackFrameCount' || counter === 'desktopFallbackCount')
+    ) {
+      this.onReadinessChange()
     }
   }
 
@@ -104,7 +115,14 @@ export class PerfTelemetry {
   }
 
   updateEnvironment(environment: Partial<Environment>): void {
+    const prevFullscreen = this.environment.exclusiveFullscreenSuspected
     this.environment = { ...this.environment, ...environment }
+    if (
+      environment.exclusiveFullscreenSuspected !== undefined &&
+      environment.exclusiveFullscreenSuspected !== prevFullscreen
+    ) {
+      this.onReadinessChange()
+    }
   }
 
   private readLag() {
@@ -135,6 +153,12 @@ export class PerfTelemetry {
   }
 }
 
-export const perfTelemetry = new PerfTelemetry(Date.now, snapshot => perfWriter(snapshot))
+export const perfTelemetry = new PerfTelemetry(
+  Date.now,
+  snapshot => perfWriter(snapshot),
+  () => perfReadinessListener()
+)
 let perfWriter: (snapshot: PerfTelemetrySnapshot) => void = () => {}
+let perfReadinessListener: () => void = () => {}
 export function setPerfTelemetryWriter(writer: typeof perfWriter): void { perfWriter = writer }
+export function setPerfReadinessListener(listener: () => void): void { perfReadinessListener = listener }

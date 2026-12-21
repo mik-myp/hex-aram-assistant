@@ -154,6 +154,7 @@ export interface HexBuddyApi {
   onSettingsUpdated: (cb: (settings: AppSettings) => void) => () => void
   onUpdateStateChanged: (cb: (state: AppUpdateState) => void) => () => void
   onWindowMaximizedChanged: (cb: (maximized: boolean) => void) => () => void
+  onDiagnosticsReadinessChanged: (cb: () => void) => () => void
 }
 
 const api: HexBuddyApi = {
@@ -260,6 +261,11 @@ const api: HexBuddyApi = {
     const handler = (_: unknown, maximized: boolean): void => cb(maximized)
     ipcRenderer.on('window:maximized-changed', handler)
     return () => ipcRenderer.removeListener('window:maximized-changed', handler)
+  },
+  onDiagnosticsReadinessChanged: (cb) => {
+    const handler = (): void => cb()
+    ipcRenderer.on('diagnostics:readiness-changed', handler)
+    return () => ipcRenderer.removeListener('diagnostics:readiness-changed', handler)
   }
 }
 

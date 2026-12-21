@@ -10,8 +10,8 @@ import { hudUiScaleForClientHeight } from '../src/shared/hudProjection'
 import { buildHudStateProjectionKey, livePlayerProjection } from '../src/shared/hudProjection'
 import { buildHudAdviceRenderKey } from '../src/shared/hudAdviceProjection'
 import { makeGameState } from './helpers/regressionFixtures'
-import { PerfTelemetry } from '../src/main/logger/perfTelemetry'
-import { perfTelemetry } from '../src/main/logger/perfTelemetry'
+import { PerfTelemetry, perfTelemetry } from '../src/main/logger/perfTelemetry'
+import { recordOcrTelemetry, resetOcrTelemetryStats, setOcrReadinessListener } from '../src/main/ocr/ocrTelemetry'
 import type { TacticalAdvice } from '../src/shared/types'
 
 vi.mock('electron', () => ({ app: { getPath: () => '/tmp/hexbuddy-fps-test', isPackaged: false } }))
@@ -35,7 +35,7 @@ vi.mock('../src/main/game/liveWatcher', () => ({}))
 vi.mock('../src/main/game/lcuWatcher', () => ({ lcuReadOnlyGet: vi.fn() }))
 vi.mock('../src/main/ai/augmentItemRules', () => ({ augmentEffect: vi.fn() }))
 vi.mock('../src/main/game/augmentStatDelta', () => ({ matchUniqueAugmentStatDelta: vi.fn() }))
-import { broadcastGameState, runtime } from '../src/main/state/runtimeStore'
+import { broadcastGameState, notifyDiagnosticsReadinessChanged, runtime } from '../src/main/state/runtimeStore'
 
 afterEach(() => vi.useRealTimers())
 
@@ -154,5 +154,56 @@ describe('HUD performance geometry and projection regressions', () => {
     expect(perfTelemetry.snapshot().hudBroadcastSentCount).toBe(1)
     perfTelemetry.setActive(false)
     runtime.hudWindow = null
+  })
+
+  it('notifies readiness transitions once per milestone without per-frame IPC spam', () => {
+    const perfChanges = vi.fn()
+    const telemetry = new PerfTelemetry(() => 1_000, () => {}, perfChanges)
+    telemetry.setActive(true)
+    telemetry.record('gdiCaptureCount', 5)
+    telemetry.record('gdiCaptureCount', 6)
+    telemetry.record('livePollCount', 3)
+    expect(perfChanges).toHaveBeenCalledTimes(1)
+    telemetry.updateEnvironment({ exclusiveFullscreenSuspected: true })
+    telemetry.updateEnvironment({ exclusiveFullscreenSuspected: true })
+    expect(perfChanges).toHaveBeenCalledTimes(2)
+    telemetry.setActive(false)
+
+    const ocrChanges = vi.fn()
+    resetOcrTelemetryStats()
+    setOcrReadinessListener(ocrChanges)
+    try {
+      recordOcrTelemetry('winrtAttempts')
+      expect(ocrChanges).toHaveBeenCalledTimes(0)
+      recordOcrTelemetry('winrtEmpty')
+      recordOcrTelemetry('winrtHits')
+      recordOcrTelemetry('winrtEmpty')
+      expect(ocrChanges).toHaveBeenCalledTimes(1)
+      recordOcrTelemetry('iconFastHit')
+      recordOcrTelemetry('iconFusionHit')
+      expect(ocrChanges).toHaveBeenCalledTimes(2)
+    } finally {
+      setOcrReadinessListener(() => {})
+      resetOcrTelemetryStats()
+    }
+
+    const send = vi.fn()
+    const mainWin = {
+      isDestroyed: () => false,
+      isVisible: vi.fn(() => false),
+      isMinimized: vi.fn(() => false),
+      webContents: { isDestroyed: () => false, send }
+    }
+    runtime.mainWindow = mainWin as unknown as typeof runtime.mainWindow
+    notifyDiagnosticsReadinessChanged()
+    expect(send).not.toHaveBeenCalled()
+    mainWin.isVisible.mockReturnValue(true)
+    mainWin.isMinimized.mockReturnValue(true)
+    notifyDiagnosticsReadinessChanged()
+    expect(send).not.toHaveBeenCalled()
+    mainWin.isMinimized.mockReturnValue(false)
+    notifyDiagnosticsReadinessChanged()
+    expect(send).toHaveBeenCalledExactlyOnceWith('diagnostics:readiness-changed')
+    runtime.mainWindow = null
   })
 })
