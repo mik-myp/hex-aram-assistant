@@ -22,7 +22,7 @@ import { HudAppearancePreview } from '../components/HudAppearancePreview'
 interface HudAppearanceSectionProps {
   prefs: UserPreferences
   onPatchPref: (patch: Partial<UserPreferences>) => Promise<boolean>
-  onOpenSimPreview: () => void
+  onOpenSimPreview: (scene: 'off' | 'champ-select' | 'level-7-pick' | 'fountain-buy') => void
 }
 
 export const HudAppearanceSection: React.FC<HudAppearanceSectionProps> = ({
@@ -39,11 +39,33 @@ export const HudAppearanceSection: React.FC<HudAppearanceSectionProps> = ({
             自由定制局内透明覆盖层的缩放比例、背景通透度、信息密度与分阶段模块显隐。
           </p>
         </div>
-        <Button variant="cyan" onClick={onOpenSimPreview}>
-          <ScanEye data-icon="inline-start" />
-          打开 HUD 位置校准台
-        </Button>
       </div>
+
+      <Card>
+        <CardHeader>
+          <div>
+            <CardTitle>HUD 位置校准</CardTitle>
+            <CardDescription>
+              选择需要微调的场景，完成后退出校准即可。真实选人或对局中可直接使用标题栏的「开关原位 HUD」。
+            </CardDescription>
+          </div>
+        </CardHeader>
+        <CardContent className="flex flex-wrap gap-2">
+          <Button variant="cyan" onClick={() => onOpenSimPreview('champ-select')}>
+            <ScanEye data-icon="inline-start" />
+            选人替补席贴标
+          </Button>
+          <Button variant="outline" onClick={() => onOpenSimPreview('level-7-pick')}>
+            局内三选一贴标
+          </Button>
+          <Button variant="outline" onClick={() => onOpenSimPreview('fountain-buy')}>
+            阵亡泉水出装
+          </Button>
+          <Button variant="ghost" onClick={() => onOpenSimPreview('off')}>
+            退出校准
+          </Button>
+        </CardContent>
+      </Card>
 
       <HudAppearancePreview prefs={prefs} />
 
@@ -108,7 +130,7 @@ export const HudAppearanceSection: React.FC<HudAppearanceSectionProps> = ({
             <div>
               <div className="text-xs font-medium text-foreground">卡片信息精简度</div>
               <p className="text-2xs text-muted-foreground">
-                熟悉海克斯后可切至精简推荐档，仅保留首选/避坑标签、推荐分与核心路线预览
+                精简推荐档展示首选/避坑标签、英雄相对胜率差与行动提示；详细档补充核心理由和路线预览
               </p>
             </div>
             <ToggleGroup
@@ -159,7 +181,7 @@ export const HudAppearanceSection: React.FC<HudAppearanceSectionProps> = ({
               <div>
                 <div className="text-xs font-semibold text-foreground">对线团战自动隐藏 HUD（高刷满帧模式，推荐开启）</div>
                 <p className="text-2xs text-muted-foreground">
-                  存活对线与团战期间隐藏透明叠层；选人、海克斯选卡（含开局 3 级与额外海克斯）、阵亡逛商店及 Alt+H 时自动弹出。
+                  存活战斗期间隐藏；选人、选卡、阵亡及复活后 7 秒泉水缓冲期间自动弹出，局内随时可按快捷键呼出，12 秒无交互后自动收起。
                 </p>
               </div>
               <Switch checked={prefs.autoHideDuringCombat !== false}

@@ -14,6 +14,25 @@ function orderedSkills(value: string | undefined): string | undefined {
   return third ? `${match[1]} > ${match[2]} > ${third}` : value
 }
 
+function modeModifierNotice(modifiers: NonNullable<SeedBundle['heroModeModifiers']>[string]): string | undefined {
+  const fields = [
+    ['damageDealt', '输出', 1, 100, '%'],
+    ['damageTaken', '承伤', 1, 100, '%'],
+    ['healing', '治疗', 1, 100, '%'],
+    ['shielding', '护盾', 1, 100, '%'],
+    ['abilityHaste', '急速', 0, 1, ''],
+    ['tenacity', '韧性', 0, 100, '%']
+  ] as const
+  const notices = fields.flatMap(([field, label, baseline, scale, unit]) => {
+    const value = modifiers[field]
+    if (value === undefined || !Number.isFinite(value)) return []
+    const delta = Number(((value - baseline) * scale).toFixed(2))
+    return delta === 0 ? [] : [`${label} ${delta > 0 ? '+' : ''}${delta}${unit}`]
+  })
+  if (notices.length) return notices.join(' · ')
+  return fields.some(([field]) => Number.isFinite(modifiers[field])) ? '本版本无额外模式修正' : undefined
+}
+
 function chasePicks(bundle: SeedBundle, guide: HeroDetailGuide, rarity: 'prismatic' | 'gold' | 'silver') {
   const rows = guide.augments.filter(row => bundle.augments[row.augmentId]?.rarity === rarity &&
     !bundle.excludedAugmentIds?.includes(row.augmentId) && row.deltaWinRate > 0.005 && row.verdict !== 'TRAP')
@@ -82,6 +101,6 @@ export function buildChampSelectBrief(
       tankCount: ctx.threatRadar.allyTankCount ?? ctx.allyTankCount,
       warning
     },
-    ...(modifiers && modifierSourceVerified ? { modeModifierNotice: '本版本已核验模式修正' } : {})
+    ...(modifiers && modifierSourceVerified ? { modeModifierNotice: modeModifierNotice(modifiers) } : {})
   }
 }

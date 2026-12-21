@@ -36,6 +36,7 @@ export interface SettingsCenterProps {
   updateState: AppUpdateState | null
   syncing: boolean
   activeSection: SettingsSectionId
+  focusHotkeysOcrRequest?: number
   focusCnStats?: boolean
   onSelectSection: (section: SettingsSectionId) => void
   onSyncNow: () => void
@@ -54,7 +55,7 @@ export interface SettingsCenterProps {
     items: Record<string, ItemMeta>
     itemRecipes?: Record<string, ItemRecipe>
   }) => void
-  onOpenSimPreview: () => void
+  onOpenSimPreview: (scene: 'off' | 'champ-select' | 'level-7-pick' | 'fountain-buy') => void
   onNotify: (msg: string) => void
 }
 
@@ -69,6 +70,8 @@ const SECTION_NAV: Array<{
   { id: 'about', label: '诊断与关于', desc: '在线升级、诊断与开源协议', icon: ShieldCheck }
 ]
 
+let consumedHotkeysOcrRequest: number | undefined
+
 export const SettingsCenter: React.FC<SettingsCenterProps> = ({
   settings,
   prefs,
@@ -77,6 +80,7 @@ export const SettingsCenter: React.FC<SettingsCenterProps> = ({
   updateState,
   syncing,
   activeSection,
+  focusHotkeysOcrRequest,
   focusCnStats,
   onSelectSection,
   onSyncNow,
@@ -92,13 +96,24 @@ export const SettingsCenter: React.FC<SettingsCenterProps> = ({
   const [cacheStats, setCacheStats] = useState<CacheStatsInfo | null>(null)
   const [autoSaveFlash, setAutoSaveFlash] = useState(false)
   const saveFlashTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-
   useEffect(() => {
     if (activeSection === 'general' && focusCnStats) {
       const target = document.getElementById('cn-stats-privacy')
       target?.scrollIntoView({ block: 'start' }); target?.focus({ preventScroll: true })
     }
   }, [activeSection, focusCnStats])
+
+  useEffect(() => {
+    if (activeSection === 'hud' && focusHotkeysOcrRequest !== undefined &&
+        focusHotkeysOcrRequest !== consumedHotkeysOcrRequest) {
+      const target = document.getElementById('settings-hotkeys-ocr')
+      if (target) {
+        consumedHotkeysOcrRequest = focusHotkeysOcrRequest
+        target.scrollIntoView({ block: 'start', behavior: 'smooth' })
+        target.focus({ preventScroll: true })
+      }
+    }
+  }, [activeSection, focusHotkeysOcrRequest])
 
   useEffect(() => () => {
     if (saveFlashTimer.current) clearTimeout(saveFlashTimer.current)
@@ -217,8 +232,10 @@ export const SettingsCenter: React.FC<SettingsCenterProps> = ({
           {activeSection === 'hud' && (
             <>
               <HudAppearanceSection prefs={prefs} onPatchPref={patchPref} onOpenSimPreview={onOpenSimPreview} />
-              <HotkeysOcrSection settings={settings} prefs={prefs} shortcutStatus={shortcutStatus}
-                onPatchSettings={patchSettings} onPatchPref={patchPref} />
+              <div id="settings-hotkeys-ocr" tabIndex={-1}>
+                <HotkeysOcrSection settings={settings} prefs={prefs} shortcutStatus={shortcutStatus}
+                  onPatchSettings={patchSettings} onPatchPref={patchPref} />
+              </div>
             </>
           )}
 

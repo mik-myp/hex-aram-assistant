@@ -1,11 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import {
   ArrowUpCircle,
   BookMarked,
   Compass,
   Copy,
   Eye,
-  FlaskConical,
   Minus,
   Search,
   Settings,
@@ -25,7 +24,6 @@ interface SimulatorBarProps {
   mainView: MainViewTab
   onChangeMainView: (v: MainViewTab) => void
   onOpenCommandPalette: () => void
-  onSelectSimScene: (scene: 'off' | 'champ-select' | 'level-7-pick' | 'fountain-buy') => void
   onToggleHud: () => void
   onRefreshChampSelectHud?: () => void | Promise<void>
   champSelectRefreshBusy?: boolean
@@ -39,16 +37,13 @@ export const SimulatorBar: React.FC<SimulatorBarProps> = ({
   mainView,
   onChangeMainView,
   onOpenCommandPalette,
-  onSelectSimScene,
   onToggleHud,
   onRefreshChampSelectHud,
   champSelectRefreshBusy = false,
   onJumpToUpdateSection
 }) => {
-  const [showDemoMenu, setShowDemoMenu] = useState(false)
   const [isMaximized, setIsMaximized] = useState(false)
   const [internalChampSelectRefreshBusy, setInternalChampSelectRefreshBusy] = useState(false)
-  const demoMenuRef = useRef<HTMLDivElement | null>(null)
   const isMac = navigator.userAgent.includes('Mac')
   const restriction = modeRestriction(gameState)
   const refreshBusy = champSelectRefreshBusy || internalChampSelectRefreshBusy
@@ -67,24 +62,6 @@ export const SimulatorBar: React.FC<SimulatorBarProps> = ({
     return window.hexbuddy.onWindowMaximizedChanged(setIsMaximized)
   }, [])
 
-  useEffect(() => {
-    if (!showDemoMenu) return
-    const onPointerDown = (e: PointerEvent): void => {
-      if (demoMenuRef.current && !demoMenuRef.current.contains(e.target as Node)) {
-        setShowDemoMenu(false)
-      }
-    }
-    const onKeyDown = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') setShowDemoMenu(false)
-    }
-    window.addEventListener('pointerdown', onPointerDown)
-    window.addEventListener('keydown', onKeyDown)
-    return () => {
-      window.removeEventListener('pointerdown', onPointerDown)
-      window.removeEventListener('keydown', onKeyDown)
-    }
-  }, [showDemoMenu])
-
   return (
     <header
       onDoubleClick={() => {
@@ -94,7 +71,7 @@ export const SimulatorBar: React.FC<SimulatorBarProps> = ({
         isMac ? 'pl-20 pr-3' : 'pl-3.5 pr-0'
       }`}
     >
-      {/* Left: Base UI 3-Tab Workspace Switcher + Global Ctrl+K Trigger */}
+      {/* Workspace tabs and global search. */}
       <div className="flex min-w-0 flex-1 items-center gap-2.5">
         <div
           title={
@@ -186,52 +163,6 @@ export const SimulatorBar: React.FC<SimulatorBarProps> = ({
               <span className="titlebar-action-label max-w-52 truncate">{updateLabel}</span>
             </Button>
           )}
-
-          <div ref={demoMenuRef} className="relative">
-            <Button
-              variant={gameState.connectionMode === 'simulator' ? 'default' : 'secondary'}
-              size="sm"
-              onClick={() => setShowDemoMenu((v) => !v)}
-              title="HUD 位置校准"
-              aria-label="HUD 位置校准"
-            >
-              <FlaskConical data-icon="inline-start" />
-              <span className="titlebar-action-label">HUD 位置校准</span>
-            </Button>
-
-            {showDemoMenu && (
-              <div
-                onMouseLeave={() => setShowDemoMenu(false)}
-                className="absolute right-0 mt-1.5 w-56 rounded-lg bg-popover border border-primary/40 shadow-2xl py-1 z-50 text-xs"
-              >
-                {(gameState.connectionMode === 'lcu-champ-select' || gameState.connectionMode === 'live-in-game') && (
-                  <p role="status" className="px-3 py-2 text-amber-200 border-b border-primary/20">
-                    已检测到真实{gameState.connectionMode === 'lcu-champ-select' ? '选人' : '对局'}，请直接点击右侧「开关原位 HUD」
-                  </p>
-                )}
-                {(
-                  [
-                    { key: 'champ-select', label: '① 校准：选人替补席贴标' },
-                    { key: 'level-7-pick', label: '② 校准：局内三选一贴标' },
-                    { key: 'fountain-buy', label: '③ 校准：阵亡泉水出装' },
-                    { key: 'off', label: '退出位置校准' }
-                  ] as const
-                ).map((item) => (
-                  <button
-                    key={item.key}
-                    type="button"
-                    onClick={() => {
-                      onSelectSimScene(item.key)
-                      setShowDemoMenu(false)
-                    }}
-                    className="w-full text-left px-3 py-2 text-[#c8c1b2] hover:bg-[#17263e] hover:text-foreground cursor-pointer transition"
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
 
           <Button
             variant="cyan"

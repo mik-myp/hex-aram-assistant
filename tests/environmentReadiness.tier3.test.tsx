@@ -1,0 +1,262 @@
+import React, { type DependencyList, type EffectCallback, type ReactNode } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { DiagnosticSummary } from '../src/shared/types'
+import type { PerfTelemetrySnapshot } from '../src/shared/perfTypes'
+import { DEFAULT_USER_PREFERENCES } from '../src/shared/configSchema'
+import { ReactHookHarness } from './helpers/reactHookHarness'
+import { deferred, findTreeElement, treeElements, treeText } from './helpers/reactTreeUtils'
+import { makeGameState } from './helpers/regressionFixtures'
+
+const mocks = vi.hoisted(() => ({ hooks: null as unknown as ReactHookHarness, getDiagnostics: vi.fn() }))
+vi.mock('react', async original => ({ ...await original<typeof import('react')>(),
+  useState: (initial: unknown) => mocks.hooks.useState(initial),
+  useEffect: (effect: EffectCallback, deps?: DependencyList) => mocks.hooks.useEffect(effect, deps) }))
+import { EnvironmentReadinessStrip } from '../src/renderer/src/components/EnvironmentReadinessStrip'
+
+type Props = React.ComponentProps<typeof EnvironmentReadinessStrip>
+const harnesses: ReactHookHarness[] = []
+
+function perfSnapshot(overrides: Partial<PerfTelemetrySnapshot> = {}): PerfTelemetrySnapshot {
+  return { active: false, elapsedSeconds: 0, hudWindowMode: 'hidden',
+    modeSeconds: { hidden: 0, 'compact-bar': 0, 'full-canvas': 0 },
+    hudBounds: { width: 0, height: 0, coversFullMonitor: false }, exclusiveFullscreenSuspected: false, displays: [],
+    gdiCaptureCount: 0, gdiAvgMs: 0, gdiP95Ms: 0, gdiMaxMs: 0, gdiBlackFrameCount: 0,
+    desktopFallbackCount: 0, desktopFallbackAvgMs: 0, iconPassCount: 0, iconShortCircuitCount: 0,
+    winrtOcrCount: 0, winrtAvgMs: 0, winrtP95Ms: 0, tesseractOcrCount: 0, ocrSkippedUnchangedCount: 0,
+    hudBroadcastSentCount: 0, hudBroadcastSuppressedCount: 0, topmostRaiseCount: 0, hudBoundsResizeCount: 0,
+    livePollCount: 0, livePollAvgMs: 0, lcuModePollCount: 0, lcuModeSkippedByLatchCount: 0,
+    eventLoopLagP50Ms: 0, eventLoopLagP95Ms: 0, eventLoopLagMaxMs: 0, recent60sCounts: {}, recent60sPerSecond: {},
+    ...overrides }
+}
+
+function diagnostic(overrides: Partial<DiagnosticSummary> = {}): DiagnosticSummary {
+  return { isWindows: true, isSelfElevated: true, leagueElevatedMismatch: false, exclusiveFullscreenSuspected: false,
+    connectionMode: 'disconnected', trackedWindowSummary: '未锁定游戏窗口',
+    ocrEngineSummary: 'GDI局部抓屏 + 图标指纹(100张) + WinRT常驻管道 | 尚未触发选卡识屏',
+    perfTelemetry: perfSnapshot(),
+    ocrTelemetry: { iconFastHit: 0, iconFusionHit: 0, winrtAttempts: 0, winrtHits: 0, winrtEmpty: 0,
+      winrtErrors: 0, tesseractTriggers: 0, tesseractHits: 0, tesseractEmpty: 0, tesseractFailures: 0,
+      tesseractTimeouts: 0, tesseractLangSource: 'unused' },
+    winrtOcrBackend: 'native-helper',
+    datasetSummary: '16.1 · local', memoryRssMb: 100, logDirPath: '', formattedReport: '', ...overrides }
+}
+
+function mount(overrides: Partial<Props> = {}) {
+  const hooks = new ReactHookHarness()
+  harnesses.push(hooks)
+  const props: Props = { gameState: makeGameState({ connectionMode: 'disconnected' }),
+    prefs: { ...DEFAULT_USER_PREFERENCES }, onOpenSettings: vi.fn(), ...overrides }
+  const render = () => { mocks.hooks = hooks; return hooks.render(() => EnvironmentReadinessStrip(props) as ReactNode) }
+  const flush = async () => { mocks.hooks = hooks; return hooks.flush(() => EnvironmentReadinessStrip(props) as ReactNode) }
+  return { hooks, props, render, flush }
+}
+
+function click(tree: ReactNode, label: string) {
+  findTreeElement(tree, node => node.type === 'button' && treeText(node.props.children) === label)
+    .props.onClick?.({} as React.MouseEvent<HTMLElement>)
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  vi.useFakeTimers()
+  mocks.getDiagnostics.mockResolvedValue(diagnostic())
+  vi.stubGlobal('window', { hexbuddy: { getDiagnostics: mocks.getDiagnostics } })
+})
+afterEach(() => {
+  harnesses.splice(0).forEach(hooks => hooks.unmount())
+  vi.clearAllTimers()
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+describe('Tier 3 environment readiness strip', () => {
+  it('renders four compact static capsules from connection and diagnostic evidence', async () => {
+    const view = mount({ gameState: makeGameState({ connectionMode: 'lcu-champ-select' }) })
+    const html = treeText(await view.flush())
+    expect(html).toContain('已连接选人')
+    expect(html).toContain('权限正常')
+    expect(html).toContain('显示模式待检测')
+    expect(html).toContain('WinRT 待检测')
+    const tree = view.render()
+    expect(findTreeElement(tree, node => node.type === 'footer').props.className).toContain('h-8')
+    expect(treeElements(tree).filter(node => node.props['aria-label']).length).toBe(5)
+    expect(treeElements(tree).every(node => !/animate-|animation/.test(node.props.className || ''))).toBe(true)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it.each([['disconnected', '等待英雄联盟'], ['lcu-champ-select', '已连接选人'],
+    ['live-in-game', '已连接对局'], ['simulator', '等待英雄联盟']] as const)(
+    'uses the current %s connection while diagnostics are loading', (connectionMode, label) => {
+      mocks.getDiagnostics.mockReturnValue(new Promise(() => {}))
+      const view = mount({ gameState: makeGameState({ connectionMode }) })
+      const html = treeText(view.render())
+      expect(html).toContain(label)
+      expect(html).toContain('权限检查中')
+      expect(html).toContain('显示模式检查中')
+      expect(html).toContain('识屏检查中')
+      expect(html).not.toContain('权限正常')
+      expect(html).not.toContain('无边框就绪')
+    })
+
+  it('uses measured diagnostic status and routes each actionable capsule to its settings section', async () => {
+    mocks.getDiagnostics.mockResolvedValue(diagnostic({ leagueElevatedMismatch: true, exclusiveFullscreenSuspected: true,
+      connectionMode: 'live-in-game',
+      ocrEngineSummary: 'GDI局部抓屏 + 图标指纹(100张) + Tesseract兜底 | Tesseract命中 1 张 (24ms, 1920x1080)',
+      perfTelemetry: perfSnapshot({ active: true, iconPassCount: 1 }),
+      ocrTelemetry: { iconFastHit: 0, iconFusionHit: 0, winrtAttempts: 1, winrtHits: 0, winrtEmpty: 0,
+        winrtErrors: 1, tesseractTriggers: 1, tesseractHits: 1, tesseractEmpty: 0, tesseractFailures: 0,
+        tesseractTimeouts: 0, tesseractLangSource: 'local-cache' } }))
+    const view = mount({ gameState: makeGameState({ connectionMode: 'live-in-game' }) })
+    const tree = await view.flush()
+    const permission = findTreeElement(tree, node => node.type === 'button' && treeText(node.props.children) === '需管理员权限一致')
+    expect(permission.props.className).toContain('text-red-300')
+    const display = findTreeElement(tree, node => node.type === 'button' && treeText(node.props.children) === '疑似独占全屏')
+    expect(display.props.className).toContain('text-amber-200')
+    expect(display.props.title).toContain('无边框')
+    expect(display.props.title).not.toContain('副屏实时伴侣模式')
+    click(tree, '需管理员权限一致')
+    expect(view.props.onOpenSettings).toHaveBeenLastCalledWith('about')
+    click(tree, '疑似独占全屏')
+    expect(view.props.onOpenSettings).toHaveBeenLastCalledWith('general')
+    click(tree, '兜底曾成功')
+    expect(view.props.onOpenSettings).toHaveBeenLastCalledWith('hud', 'ocr')
+  })
+
+  it.each([
+    ['auto', { winrtHits: 1 }, 'WinRT 曾成功'],
+    ['auto', { tesseractHits: 1 }, '兜底曾成功'],
+    ['auto', { iconFastHit: 1 }, '图标识别曾命中'],
+    ['tesseract', { tesseractEmpty: 1 }, 'Tesseract 曾成功'],
+    ['tesseract', { iconFastHit: 1 }, 'Tesseract 待检测'],
+    ['auto', { winrtErrors: 1 }, '识屏待检查'],
+    ['tesseract', { tesseractFailures: 1 }, 'Tesseract 待检查'],
+    ['auto', {}, 'WinRT 待检测']
+  ] as const)('uses telemetry and selected mode %s to establish OCR readiness', async (ocrEngineMode, observed, label) => {
+      const ocrTelemetry = { ...diagnostic().ocrTelemetry!, ...observed }
+      mocks.getDiagnostics.mockResolvedValue(diagnostic({
+        ocrEngineSummary: `GDI局部抓屏 + 图标指纹(100张) + ${ocrEngineMode === 'tesseract' ? 'Tesseract' : 'WinRT常驻管道'} | 尚未触发选卡识屏`,
+        ocrTelemetry
+      }))
+      const prefs = { ...DEFAULT_USER_PREFERENCES, ocrEngineMode: ocrEngineMode as 'auto' | 'tesseract' }
+      const html = treeText(await mount({ prefs }).flush())
+      expect(html).toContain(label)
+      if (label.includes('曾成功')) expect(html).not.toContain('无边框就绪')
+    })
+
+  it('reports capture attempts neutrally and never infers a display mode from them', async () => {
+    const unobserved = mount({ gameState: makeGameState({ connectionMode: 'live-in-game' }) })
+    const unobservedTree = await unobserved.flush()
+    expect(treeText(unobservedTree)).toContain('显示模式待检测')
+    expect(findTreeElement(unobservedTree, node => node.type === 'button' && treeText(node.props.children) === '显示模式待检测')
+      .props.className).toContain('text-muted-foreground')
+    mocks.getDiagnostics.mockResolvedValue(diagnostic({ connectionMode: 'live-in-game',
+      perfTelemetry: perfSnapshot({ active: true, gdiCaptureCount: 1, iconPassCount: 1 }),
+      ocrEngineSummary: 'GDI局部抓屏 + 图标指纹(100张) + WinRT常驻管道 | 图标秒识命中 3 张 (2ms, 1920x1080)',
+      ocrTelemetry: { ...diagnostic().ocrTelemetry!, iconFastHit: 1 }
+    }))
+    const observed = mount({ gameState: makeGameState({ connectionMode: 'live-in-game' }) })
+    const tree = await observed.flush()
+    const display = findTreeElement(tree, node => node.type === 'button' && treeText(node.props.children) === '抓屏已尝试')
+    expect(display.props.title).toContain('不能确认画面成功读取')
+    expect(display.props.className).toContain('text-muted-foreground')
+    expect(treeText(tree)).not.toContain('无边框就绪')
+  })
+
+  it('keeps successful telemetry in the selected OCR mode without calling it a fallback engine', async () => {
+    mocks.getDiagnostics.mockResolvedValue(diagnostic({
+      ocrEngineSummary: 'GDI局部抓屏 + 图标指纹(100张) + Tesseract | Tesseract命中 3 张 (18ms, 1920x1080)',
+      connectionMode: 'live-in-game',
+      ocrTelemetry: { ...diagnostic().ocrTelemetry!, tesseractTriggers: 1, tesseractHits: 1 }
+    }))
+    const prefs = { ...DEFAULT_USER_PREFERENCES, ocrEngineMode: 'tesseract' as const }
+    expect(treeText(await mount({ prefs }).flush())).toContain('Tesseract 曾成功')
+  })
+
+  it('does not reuse the prior match capture warning during champion select or while disconnected', async () => {
+    mocks.getDiagnostics.mockResolvedValue(diagnostic({ exclusiveFullscreenSuspected: true,
+      connectionMode: 'live-in-game', ocrEngineSummary: 'GDI抓屏 + WinRT常驻管道 | 尚未触发选卡识屏' }))
+    for (const connectionMode of ['lcu-champ-select', 'disconnected'] as const) {
+      const html = treeText(await mount({ gameState: makeGameState({ connectionMode }) }).flush())
+      expect(html).not.toContain('疑似独占全屏')
+      expect(html).toContain('显示模式待检测')
+    }
+  })
+
+  it('refreshes only on mount and the specified dependency changes', async () => {
+    const view = mount()
+    await view.flush()
+    expect(mocks.getDiagnostics).toHaveBeenCalledTimes(1)
+    view.props.gameState = { ...view.props.gameState, lastUpdatedAt: 1 }
+    view.props.prefs = { ...view.props.prefs, hudScale: 1.1 }
+    await view.flush()
+    expect(mocks.getDiagnostics).toHaveBeenCalledTimes(1)
+    view.props.gameState = { ...view.props.gameState, connectionMode: 'lcu-champ-select' }
+    await view.flush()
+    expect(mocks.getDiagnostics).toHaveBeenCalledTimes(2)
+    view.props.prefs = { ...view.props.prefs, ocrEngineMode: 'tesseract' }
+    await view.flush()
+    expect(mocks.getDiagnostics).toHaveBeenCalledTimes(3)
+    await vi.advanceTimersByTimeAsync(60_000)
+    await view.flush()
+    expect(mocks.getDiagnostics).toHaveBeenCalledTimes(3)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('immediately returns to pending state while the diagnostics for a changed session are loading', async () => {
+    const view = mount({ gameState: makeGameState({ connectionMode: 'lcu-champ-select' }) })
+    await view.flush()
+    expect(treeText(view.render())).toContain('WinRT 待检测')
+    mocks.getDiagnostics.mockReturnValue(new Promise(() => {}))
+    view.props.gameState = { ...view.props.gameState, connectionMode: 'live-in-game' }
+    const tree = view.render()
+    expect(treeText(tree)).toContain('已连接对局')
+    expect(treeText(tree)).toContain('权限检查中')
+    expect(treeText(tree)).toContain('显示模式检查中')
+    expect(treeText(tree)).toContain('识屏检查中')
+    expect(treeText(tree)).not.toContain('抓屏已就绪')
+    expect(findTreeElement(tree, node => node.type === 'button' && treeText(node.props.children) === '显示模式检查中')
+      .props.className).toContain('text-muted-foreground')
+  })
+
+  it('ignores stale requests after dependency changes and after unmount', async () => {
+    const first = deferred<DiagnosticSummary>()
+    const current = deferred<DiagnosticSummary>()
+    mocks.getDiagnostics.mockReturnValueOnce(first.promise).mockReturnValueOnce(current.promise)
+    const view = mount()
+    view.render()
+    view.props.gameState = { ...view.props.gameState, connectionMode: 'live-in-game' }
+    view.render()
+    current.resolve(diagnostic({ ocrEngineSummary: 'GDI局部抓屏 + 图标指纹(100张) + Tesseract兜底 | 尚未触发选卡识屏' }))
+    await view.flush()
+    first.resolve(diagnostic({ leagueElevatedMismatch: true, ocrEngineSummary: 'WinRT 就绪' }))
+    const html = treeText(await view.flush())
+    expect(html).toContain('已连接对局')
+    expect(html).toContain('兜底待检测')
+    expect(html).toContain('权限正常')
+    expect(html).not.toContain('需管理员权限一致')
+
+    const unmounted = deferred<DiagnosticSummary>()
+    mocks.getDiagnostics.mockReturnValueOnce(unmounted.promise)
+    const next = mount()
+    next.render()
+    next.hooks.unmount()
+    unmounted.resolve(diagnostic())
+    await Promise.resolve()
+    expect(mocks.getDiagnostics).toHaveBeenCalledTimes(3)
+  })
+
+  it('keeps failures visible without reporting unobserved readiness or retrying', async () => {
+    mocks.getDiagnostics.mockRejectedValue(new Error('IPC unavailable'))
+    const view = mount()
+    const html = treeText(await view.flush())
+    expect(html).toContain('权限待检查')
+    expect(html).toContain('显示模式待检查')
+    expect(html).toContain('识屏待检查')
+    expect(html).not.toContain('权限正常')
+    expect(html).not.toContain('抓屏已就绪')
+    const diagnosticAction = findTreeElement(view.render(), node => node.type === 'button' && treeText(node.props.children) === '权限待检查')
+    expect(diagnosticAction.props.title).toContain('环境自检读取失败')
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(mocks.getDiagnostics).toHaveBeenCalledTimes(1)
+  })
+})

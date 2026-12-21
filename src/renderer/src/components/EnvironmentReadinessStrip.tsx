@@ -1,0 +1,137 @@
+import React, { useEffect, useState } from 'react'
+import type { DiagnosticSummary, GameLiveState, SettingsSectionId, UserPreferences } from '@shared/types'
+
+interface EnvironmentReadinessStripProps {
+  gameState: GameLiveState
+  prefs: UserPreferences
+  onOpenSettings: (section: SettingsSectionId, focus?: 'ocr') => void
+}
+
+type DiagnosticState =
+  | { key: string; phase: 'loading' | 'failed'; summary: null }
+  | { key: string; phase: 'ready'; summary: DiagnosticSummary }
+
+type ReadinessTone = 'ready' | 'warning' | 'error' | 'pending'
+
+const TONE_CLASSES: Record<ReadinessTone, string> = {
+  ready: 'border-emerald-500/25 bg-emerald-500/8 text-emerald-300',
+  warning: 'border-amber-400/30 bg-amber-400/8 text-amber-200',
+  error: 'border-red-400/30 bg-red-400/8 text-red-300',
+  pending: 'border-border bg-white/3 text-muted-foreground'
+}
+
+function pendingOcrReadiness(summary: DiagnosticSummary): { label: string; tone: ReadinessTone } {
+  const engine = summary.ocrEngineSummary.split('|')[0].trim()
+  if (/Tesseract兜底/i.test(engine) || summary.isWindows && summary.winrtOcrBackend === 'none') {
+    return { label: '兜底待检测', tone: 'pending' }
+  }
+  if (/WinRT/i.test(engine) && summary.isWindows) return { label: 'WinRT 待检测', tone: 'pending' }
+  if (/Tesseract/i.test(engine) || !summary.isWindows) return { label: 'Tesseract 待检测', tone: 'pending' }
+  return { label: '识屏待检测', tone: 'pending' }
+}
+
+function hasObservedCaptureAttempt(summary: DiagnosticSummary): boolean {
+  return summary.connectionMode === 'live-in-game' && summary.perfTelemetry?.active === true &&
+    summary.perfTelemetry.gdiCaptureCount + summary.perfTelemetry.desktopFallbackCount > 0
+}
+
+function ocrReadiness(summary: DiagnosticSummary, preferredMode: UserPreferences['ocrEngineMode']): { label: string; tone: ReadinessTone } {
+  const stats = summary.ocrTelemetry
+  if (!stats) return preferredMode === 'tesseract'
+    ? { label: 'Tesseract 待检测', tone: 'pending' } : pendingOcrReadiness(summary)
+
+  const winrtVerified = stats.winrtHits + stats.winrtEmpty > 0
+  const tesseractVerified = stats.tesseractHits + stats.tesseractEmpty > 0
+  const recognitionFailed = stats.winrtErrors + stats.tesseractFailures + stats.tesseractTimeouts > 0
+
+  if (preferredMode === 'tesseract') {
+    if (tesseractVerified) return { label: 'Tesseract 曾成功', tone: 'ready' }
+    return recognitionFailed
+      ? { label: 'Tesseract 待检查', tone: 'warning' }
+      : { label: 'Tesseract 待检测', tone: 'pending' }
+  }
+
+  if (winrtVerified) return { label: 'WinRT 曾成功', tone: 'ready' }
+  if (tesseractVerified) return { label: '兜底曾成功', tone: 'ready' }
+  if (stats.iconFastHit + stats.iconFusionHit > 0) {
+    return { label: '图标识别曾命中', tone: 'ready' }
+  }
+  if (recognitionFailed) return { label: '识屏待检查', tone: 'warning' }
+  return pendingOcrReadiness(summary)
+}
+
+export const EnvironmentReadinessStrip: React.FC<EnvironmentReadinessStripProps> = ({
+  gameState, prefs, onOpenSettings
+}) => {
+  const diagnosticKey = `${gameState.connectionMode}:${prefs.ocrEngineMode}`
+  const [diagnostics, setDiagnostics] = useState<DiagnosticState>({ key: diagnosticKey, phase: 'loading', summary: null })
+
+  useEffect(() => {
+    let active = true
+    setDiagnostics({ key: diagnosticKey, phase: 'loading', summary: null })
+    window.hexbuddy.getDiagnostics().then(summary => {
+      if (active) setDiagnostics({ key: diagnosticKey, phase: 'ready', summary })
+    }).catch(() => {
+      if (active) setDiagnostics({ key: diagnosticKey, phase: 'failed', summary: null })
+    })
+    return () => { active = false }
+  }, [diagnosticKey])
+
+  const diagnosticsCurrent = diagnostics.key === diagnosticKey
+  const summary = diagnosticsCurrent ? diagnostics.summary : null
+  const pendingLabel = diagnosticsCurrent && diagnostics.phase === 'failed' ? '待检查' : '检查中'
+  const connectionLabel = gameState.connectionMode === 'lcu-champ-select' ? '已连接选人'
+    : gameState.connectionMode === 'live-in-game' ? '已连接对局' : '等待英雄联盟'
+  const permissionLabel = !summary ? `权限${pendingLabel}`
+    : summary.leagueElevatedMismatch ? '需管理员权限一致' : '权限正常'
+  const captureAttempted = summary ? hasObservedCaptureAttempt(summary) : false
+  const displayLabel = !summary ? `显示模式${pendingLabel}`
+    : gameState.connectionMode === 'live-in-game' && summary.connectionMode === 'live-in-game' &&
+        summary.exclusiveFullscreenSuspected ? '疑似独占全屏'
+      : gameState.connectionMode === 'live-in-game' && summary.connectionMode === 'live-in-game' && captureAttempted
+        ? '抓屏已尝试' : '显示模式待检测'
+  const ocr = summary ? ocrReadiness(summary, prefs.ocrEngineMode)
+    : { label: `识屏${pendingLabel}`, tone: 'pending' as const }
+  const diagnosticHint = diagnosticsCurrent && diagnostics.phase === 'failed'
+    ? '环境自检读取失败，请在设置中查看诊断。' : '正在读取环境自检。'
+  const capsuleClass = 'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] leading-none'
+
+  return (
+    <footer aria-label="环境就绪状态"
+      className="flex h-8 shrink-0 items-center gap-2 overflow-x-auto border-t border-border bg-[#090f1a] px-3">
+      <span className={`${capsuleClass} ${TONE_CLASSES[gameState.connectionMode === 'disconnected' || gameState.connectionMode === 'simulator' ? 'pending' : 'ready']}`}
+        aria-label={`客户端连接，${connectionLabel}`}>
+        <span aria-hidden="true" className="size-1 rounded-full bg-current" />
+        {connectionLabel}
+      </span>
+      <button type="button" onClick={() => onOpenSettings('about')}
+        aria-label={`权限状态，${permissionLabel}，打开关于与诊断`}
+        title={summary ? '打开设置中的关于与诊断，查看应用与客户端权限是否一致。' : diagnosticHint}
+        className={`${capsuleClass} ${TONE_CLASSES[!summary ? 'pending' : summary.leagueElevatedMismatch ? 'error' : 'ready']} cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary`}>
+        <span aria-hidden="true" className="size-1 rounded-full bg-current" />
+        {permissionLabel}
+      </button>
+      <button type="button" onClick={() => onOpenSettings('general')}
+        aria-label={`显示模式，${displayLabel}，打开常规设置`}
+        title={summary?.exclusiveFullscreenSuspected && summary.connectionMode === 'live-in-game' &&
+            gameState.connectionMode === 'live-in-game'
+          ? '请将游戏视频设置切换为无边框或窗口化模式，以正常叠加原位 HUD。'
+          : captureAttempted ? '已有局内抓屏调用记录，但这不能确认画面成功读取或无边框/窗口化模式。'
+            : summary ? '尚无已确认的选卡画面处理记录，请确认游戏使用无边框或窗口化模式。' : diagnosticHint}
+        className={`${capsuleClass} ${TONE_CLASSES[!summary ? 'pending' :
+          summary.connectionMode === 'live-in-game' && gameState.connectionMode === 'live-in-game' && summary.exclusiveFullscreenSuspected
+            ? 'warning'
+            : 'pending']} cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary`}>
+        <span aria-hidden="true" className="size-1 rounded-full bg-current" />
+        {displayLabel}
+      </button>
+      <button type="button" onClick={() => onOpenSettings('hud', 'ocr')}
+        aria-label={`识屏引擎，${ocr.label}，打开快捷键与识屏设置`}
+        title={summary?.ocrEngineSummary || diagnosticHint}
+        className={`${capsuleClass} ${TONE_CLASSES[ocr.tone]} cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary`}>
+        <span aria-hidden="true" className="size-1 rounded-full bg-current" />
+        {ocr.label}
+      </button>
+    </footer>
+  )
+}

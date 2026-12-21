@@ -5,6 +5,7 @@ import { AugmentDex } from './components/AugmentDex'
 import { HeroGuide } from './components/HeroGuide'
 import { CommandPalette } from './components/CommandPalette'
 import { MiniOverlay } from './features/hud/MiniOverlay'
+import { EnvironmentReadinessStrip } from './components/EnvironmentReadinessStrip'
 import { SettingsCenter } from './features/settings/SettingsCenter'
 import { useWorkspaceBootstrap } from './hooks/useWorkspaceBootstrap'
 import type { MainViewTab, SettingsSectionId } from '@shared/types'
@@ -22,6 +23,7 @@ const MainWorkspace: React.FC = () => {
   const ws = useWorkspaceBootstrap()
   const [mainView, setMainView] = useState<MainViewTab>('heroes')
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId>('general')
+  const [focusHotkeysOcrRequest, setFocusHotkeysOcrRequest] = useState<number | undefined>(undefined)
   const [dexFocus, setDexFocus] = useState<{ id: string; seq: number } | null>(null)
   const [commandOpen, setCommandOpen] = useState(false)
   const jumpToAugment = (aid: string): void => {
@@ -88,7 +90,6 @@ const MainWorkspace: React.FC = () => {
         mainView={mainView}
         onChangeMainView={setMainView}
         onOpenCommandPalette={() => setCommandOpen(true)}
-        onSelectSimScene={handleLaunchSimDemo}
         onToggleHud={async () => {
           const visible = await window.hexbuddy.toggleMiniOverlay()
           ws.showNotice(visible ? '已开启全屏透明穿透原位 HUD' : '已隐藏原位 HUD')
@@ -122,6 +123,7 @@ const MainWorkspace: React.FC = () => {
           updateState={ws.updateState}
           syncing={ws.syncing}
           activeSection={settingsSection}
+          focusHotkeysOcrRequest={focusHotkeysOcrRequest}
           onSelectSection={setSettingsSection}
           onSyncNow={ws.handleSyncNow}
           onUpdatePrefs={updatePrefs}
@@ -144,7 +146,7 @@ const MainWorkspace: React.FC = () => {
             if (payload.shortcutStatus) ws.setShortcutStatus(payload.shortcutStatus)
           }}
           onCacheCleared={ws.handleCacheCleared}
-          onOpenSimPreview={() => handleLaunchSimDemo('level-7-pick')}
+          onOpenSimPreview={handleLaunchSimDemo}
           onNotify={ws.showNotice}
         />
       ) : mainView === 'augments' ? (
@@ -195,6 +197,16 @@ const MainWorkspace: React.FC = () => {
         onSelectSetting={(section) => {
           setSettingsSection(section)
           setMainView('settings')
+        }}
+      />
+
+      <EnvironmentReadinessStrip
+        gameState={ws.gameState}
+        prefs={ws.prefs}
+        onOpenSettings={(section, focus) => {
+          setSettingsSection(section)
+          setMainView('settings')
+          if (focus === 'ocr') setFocusHotkeysOcrRequest(previous => (previous ?? 0) + 1)
         }}
       />
     </div>

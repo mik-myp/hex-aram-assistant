@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { Dices, ShieldCheck } from 'lucide-react'
 import {
   computeClientBenchSlotLayout,
@@ -14,6 +14,7 @@ import type {
   TacticalAdvice,
   WindowBoundsRect
 } from '@shared/types'
+import type { AllyTeamGapKind } from '@shared/tacticalTypes'
 import { resolveBenchBadgeSurface } from '../hudConstants'
 import { SpatialCardBadge } from './SpatialCardBadge'
 import { HudChampSelectBriefCard } from './HudChampSelectBriefCard'
@@ -45,6 +46,14 @@ interface HudSpatialBadgesLayerProps {
   leaveInteractive: () => void
 }
 
+const TEAM_GAP_LABELS: Record<AllyTeamGapKind, string> = {
+  frontline: '前排',
+  engage: '开团',
+  ad: '物理输出',
+  ap: '法术输出',
+  'waveclear-range': '手长清线'
+}
+
 export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
   isChampSelect,
   enableBenchBadges,
@@ -73,6 +82,46 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
   const evalByAugId = new Map(
     (advice?.situationalCandidates || []).map((ev) => [ev.augmentId, ev])
   )
+  const champSelectSessionKey = `${isChampSelect ? 'champ-select' : 'other'}:${gameState.connectionMode}:` +
+    (gameState.modeSupport?.gameId ?? gameState.simulatorScene ?? '')
+  const [hoveredBenchSlot, setHoveredBenchSlot] = useState<{
+    heroId: string
+    benchIndex: number
+    sessionKey: string
+  } | null>(null)
+  const [briefCollapseState, setBriefCollapseState] = useState({ sessionKey: champSelectSessionKey, collapsed: false })
+  const briefCollapsed = briefCollapseState.sessionKey === champSelectSessionKey && briefCollapseState.collapsed
+  const interaction = useRef({ active: false, leave: leaveInteractive })
+  interaction.current.leave = leaveInteractive
+  const enterChampSelectInteractive = (): void => {
+    interaction.current.active = true
+    enterInteractive()
+  }
+  const leaveChampSelectInteractive = (): void => {
+    interaction.current.active = false
+    leaveInteractive()
+  }
+  useEffect(() => {
+    setHoveredBenchSlot(null)
+    setBriefCollapseState({ sessionKey: champSelectSessionKey, collapsed: false })
+    return () => {
+      if (interaction.current.active) {
+        interaction.current.active = false
+        interaction.current.leave()
+      }
+    }
+  }, [isChampSelect, champSelectSessionKey])
+  useEffect(() => {
+    if (hoveredBenchSlot && (hoveredBenchSlot.sessionKey !== champSelectSessionKey ||
+      !enableBenchBadges || !isChampSelect ||
+      !benchList.some(row => row.heroId === hoveredBenchSlot.heroId &&
+        row.benchIndex === hoveredBenchSlot.benchIndex && heroes[row.heroId]))) {
+      setHoveredBenchSlot(null)
+      interaction.current.active = false
+      leaveInteractive()
+    }
+  }, [hoveredBenchSlot, champSelectSessionKey, enableBenchBadges, isChampSelect, benchList, heroes, leaveInteractive])
+
   const badgeBoxes = cardBoxes.map((box) => {
     const slot = gameState.cardSlots.find((slot) => slot.slotIndex === box.slotIndex)
     return slot && Number.isFinite(slot.xRatio) && slot.xRatio > 0 && slot.xRatio < 1
@@ -98,21 +147,36 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
             const scaledSlotUi = slot.uiScale * userHudScale
             const tagFontPx = Math.max(9.5, Math.round(11 * scaledSlotUi))
             const wrFontPx = Math.max(10.5, Math.round(12 * scaledSlotUi))
+            const badgeTopY = Math.max(Math.round(slot.badgeTopY),
+              slot.portrait.y + slot.portrait.height + 5)
+            const isHovered = hoveredBenchSlot?.sessionKey === champSelectSessionKey &&
+              hoveredBenchSlot.heroId === sug.heroId && hoveredBenchSlot.benchIndex === sug.benchIndex
+            const previewWidth = Math.min(232, Math.max(0, viewportW - 16))
+            const previewLeft = Math.max(8, Math.min(slot.centerX - previewWidth / 2, viewportW - previewWidth - 8))
 
             return (
               <div
                 key={`bench-badge-${sug.heroId}-${sug.benchIndex}`}
                 data-hud-bench-badge="1"
+                data-hud-interactive="1"
                 style={{
                   left: `${slot.centerX}px`,
-                  top: `${slot.badgeTopY}px`,
+                  top: `${badgeTopY}px`,
                   width: `${slot.badgeWidth}px`,
                   padding: `${Math.max(2, Math.round(3.5 * scaledSlotUi))}px ${Math.max(2, Math.round(4 * scaledSlotUi))}px`
                 }}
                 className={`absolute -translate-x-1/2 rounded border text-center shadow-xl ${resolveBenchBadgeSurface(
                   opacityMode,
                   isHot
-                )}`}
+                )} pointer-events-auto cursor-default`}
+                onMouseEnter={() => {
+                  setHoveredBenchSlot({ heroId: sug.heroId, benchIndex: sug.benchIndex, sessionKey: champSelectSessionKey })
+                  enterChampSelectInteractive()
+                }}
+                onMouseLeave={() => {
+                  setHoveredBenchSlot(current => current?.heroId === sug.heroId && current.benchIndex === sug.benchIndex ? null : current)
+                  leaveChampSelectInteractive()
+                }}
               >
                 <div
                   style={{ fontSize: `${tagFontPx}px` }}
@@ -139,6 +203,20 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
                     {(sug.deltaVsCurrent * 100).toFixed(1)}pp
                   </div>
                 )}
+                {isHovered && <div data-hud-bench-preview="1"
+                  style={{ left: `${previewLeft - slot.centerX + slot.badgeWidth / 2}px`, top: 'calc(100% + 4px)', width: `${previewWidth}px` }}
+                  className="pointer-events-none absolute z-50 rounded-md border border-[#C8AA6E]/55 bg-[#09101D]/98 p-2 text-left text-[#F0E6D2] shadow-xl">
+                  <div className="flex items-center gap-1.5 text-[12px] font-bold">
+                    <span className="truncate">{h.name}</span>
+                    <span className="shrink-0 rounded bg-amber-500/15 px-1 text-amber-200">{sug.tier}</span>
+                    {sug.primaryStyleLabel && <span className="ml-auto shrink-0 text-[#5CF2E5]">{sug.primaryStyleLabel}</span>}
+                  </div>
+                  <div className="mt-1 text-[11px] tabular-nums text-slate-200">
+                    胜率 {(sug.winRate * 100).toFixed(1)}% · 当前英雄差 {sug.deltaVsCurrent >= 0 ? '+' : ''}{(sug.deltaVsCurrent * 100).toFixed(1)}pp
+                  </div>
+                  <div className="mt-1 text-[11px] leading-snug text-slate-300">{sug.reason}</div>
+                  {sug.matchedGap && <div className="mt-0.5 text-[11px] text-amber-200">阵容补位：{TEAM_GAP_LABELS[sug.matchedGap]}</div>}
+                </div>}
               </div>
             )
           })}
@@ -154,6 +232,13 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
           heroes={heroes}
           clientEffective={clientEffective}
           hudUiScale={hudUiScale}
+          collapsed={briefCollapsed}
+          onToggleCollapsed={() => setBriefCollapseState(current => ({
+            sessionKey: champSelectSessionKey,
+            collapsed: current.sessionKey === champSelectSessionKey ? !current.collapsed : true
+          }))}
+          enterInteractive={enterChampSelectInteractive}
+          leaveInteractive={leaveChampSelectInteractive}
         />
       )}
 

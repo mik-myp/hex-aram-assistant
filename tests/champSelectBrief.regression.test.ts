@@ -40,4 +40,48 @@ describe('champ-select quick brief', () => {
     expect(briefFor('81')).toMatchObject({ primaryStyleLabel: ROUTE_LABELS.AD_CASTER, secondaryStyleLabel: ROUTE_LABELS.AD_CRIT })
     expect(briefFor('16')).toMatchObject({ primaryStyleLabel: ROUTE_LABELS.SUPPORT, secondaryStyleLabel: undefined })
   })
+
+  it('formats all six observed modifiers only with a matching verified patch source', () => {
+    const bundle = readSeedBundle()
+    const state = makeGameState({ connectionMode: 'lcu-champ-select', myHeroId: '22' })
+    const ctx = analyzeMatchContext(bundle, state, '22')
+    bundle.heroModeModifiers = { '22': { damageDealt: 0.95, damageTaken: 1.05, healing: 0.9,
+      shielding: 0.85, abilityHaste: -10, tenacity: 0.2 } }
+    const source = { source: 'https://example.test/observed-mode-modifiers', version: bundle.meta.patch,
+      scope: 'ARAM balance modifiers', license: 'CC0-1.0' }
+    const notice = () => buildChampSelectBrief(bundle, null, ctx)?.modeModifierNotice
+    bundle.extensionSources = [source]
+    expect(notice()).toBe('输出 -5% · 承伤 +5% · 治疗 -10% · 护盾 -15% · 急速 -10 · 韧性 +20%')
+    bundle.extensionSources = [{ ...source, version: `${bundle.meta.patch}.1` }]
+    expect(notice()).toContain('输出 -5%')
+    bundle.extensionSources = [{ ...source, version: '0.0' }]
+    expect(notice()).toBeUndefined()
+    bundle.extensionSources = [{ ...source, scope: 'item statistics' }]
+    expect(notice()).toBeUndefined()
+    bundle.extensionSources = undefined
+    expect(notice()).toBeUndefined()
+  })
+
+  it('omits defaults and avoids negative zero and fabricated absent modifiers', () => {
+    const bundle = readSeedBundle()
+    const state = makeGameState({ connectionMode: 'lcu-champ-select', myHeroId: '22' })
+    const ctx = analyzeMatchContext(bundle, state, '22')
+    bundle.extensionSources = [{ source: 'https://example.test/observed-mode-modifiers', version: bundle.meta.patch,
+      scope: 'mode modifier', license: 'CC0-1.0' }]
+    const notice = () => buildChampSelectBrief(bundle, null, ctx)?.modeModifierNotice
+    bundle.heroModeModifiers = { '22': { damageDealt: 1, damageTaken: 1, healing: 1, shielding: 1, abilityHaste: 0, tenacity: 0 } }
+    expect(notice()).toBe('本版本无额外模式修正')
+    bundle.heroModeModifiers['22'] = { damageDealt: 1, healing: 1.025, abilityHaste: 5, tenacity: -0.15 }
+    expect(notice()).toBe('治疗 +2.5% · 急速 +5 · 韧性 -15%')
+    bundle.heroModeModifiers['22'] = { damageDealt: 0.9999999999999999, tenacity: 0 }
+    expect(notice()).toBe('本版本无额外模式修正')
+    bundle.heroModeModifiers['22'] = {}
+    expect(notice()).toBeUndefined()
+    bundle.heroModeModifiers['22'] = { damageDealt: Number.NaN, tenacity: Number.POSITIVE_INFINITY }
+    expect(notice()).toBeUndefined()
+    delete bundle.heroModeModifiers['22']
+    expect(notice()).toBeUndefined()
+    bundle.heroModeModifiers = undefined
+    expect(notice()).toBeUndefined()
+  })
 })

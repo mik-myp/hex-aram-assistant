@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React from 'react'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -8,10 +8,6 @@ import { makeGameState } from './helpers/regressionFixtures'
 
 const mocks = vi.hoisted(() => ({ session: vi.fn() }))
 vi.mock('../src/renderer/src/features/hud/useHudSession', () => ({ useHudSession: mocks.session }))
-vi.mock('react', async original => {
-  const react = await original<typeof import('react')>()
-  return { ...react, useState: vi.fn(react.useState) }
-})
 import { MiniOverlay } from '../src/renderer/src/features/hud/MiniOverlay'
 import { CnStatsPrivacySection } from '../src/renderer/src/features/settings/sections/CnStatsPrivacySection'
 import { DEFAULT_USER_PREFERENCES } from '../src/shared/configSchema'
@@ -57,36 +53,38 @@ describe('first-run contribution transparency', () => {
   })
 })
 
-describe('simulator menu real-session guidance', () => {
+describe('player titlebar actions and navigation', () => {
   it('compacts titlebar labels before the search and refresh controls can overlap', () => {
     const styles = readFileSync(resolve(import.meta.dirname, '../src/renderer/src/theme/hextech.css'), 'utf8')
     expect(styles).toMatch(/@media \(max-width: 1500px\) \{\s+\.app-titlebar \.titlebar-action-label,\s+\.app-titlebar \.titlebar-search \{\s+display: none;/)
   })
 
-  it.each(['lcu-champ-select', 'live-in-game', 'disconnected'] as const)('guides real sessions to the HUD in %s', connectionMode => {
+  it.each(['lcu-champ-select', 'live-in-game', 'disconnected'] as const)('keeps calibration tools in settings during %s', connectionMode => {
     vi.stubGlobal('navigator', { userAgent: 'Windows' })
-    vi.mocked(useState).mockReturnValueOnce([true, vi.fn()]) // Open the actual menu for static rendering.
     const html = renderToStaticMarkup(<SimulatorBar gameState={makeGameState({ connectionMode })}
       commandShortcut="Ctrl+K" updateState={null} mainView="heroes" onChangeMainView={() => {}}
-      onOpenCommandPalette={() => {}} onSelectSimScene={() => {}} onToggleHud={() => {}}
+      onOpenCommandPalette={() => {}} onToggleHud={() => {}}
       onJumpToUpdateSection={() => {}} />)
-    expect(html).toContain('① 校准：选人替补席贴标')
-    if (connectionMode === 'disconnected') expect(html).not.toContain('已检测到真实')
-    else expect(html).toContain(`已检测到真实${connectionMode === 'lcu-champ-select' ? '选人' : '对局'}，请直接点击右侧「开关原位 HUD」`)
+    expect(html).not.toContain('HUD 位置校准')
+    expect(html).not.toContain('选人替补席贴标')
+    expect(html).toContain('aria-label="开关原位 HUD"')
   })
 
   it('offers a manual champion-select HUD refresh from the main window', () => {
     vi.stubGlobal('navigator', { userAgent: 'Windows' })
-    vi.mocked(useState).mockReturnValueOnce([false, vi.fn()])
     const html = renderToStaticMarkup(<SimulatorBar gameState={makeGameState({ connectionMode: 'lcu-champ-select' })}
       commandShortcut="Ctrl+K" updateState={null} mainView="heroes" onChangeMainView={() => {}}
-      onOpenCommandPalette={() => {}} onSelectSimScene={() => {}} onToggleHud={() => {}}
+      onOpenCommandPalette={() => {}} onToggleHud={() => {}}
       onRefreshChampSelectHud={() => {}} onJumpToUpdateSection={() => {}} />)
     expect(html).toContain('刷新选人 HUD')
     expect(html).toContain('立即重新读取选人状态并显示原位 HUD')
     expect(html).toContain('aria-label="刷新选人 HUD"')
     expect(html).toContain('aria-label="英雄攻略图鉴"')
-    expect(html).toContain('aria-label="HUD 位置校准"')
+    expect(html).not.toContain('aria-label="HUD 位置校准"')
+    expect(html).toContain('app-titlebar')
+    expect(html).toContain('titlebar-search')
+    expect(html).toContain('titlebar-action-label')
+    expect(html).toContain('titlebar-tab-label')
     expect(html).toContain('aria-label="开关原位 HUD"')
     expect(html).toContain('titlebar-action-label')
     expect(html).toContain('titlebar-tab-label')
@@ -98,30 +96,27 @@ describe('simulator menu real-session guidance', () => {
 
   it('offers the manual champion-select HUD refresh while the real client is temporarily disconnected', () => {
     vi.stubGlobal('navigator', { userAgent: 'Windows' })
-    vi.mocked(useState).mockReturnValueOnce([false, vi.fn()])
     const html = renderToStaticMarkup(<SimulatorBar gameState={makeGameState({ connectionMode: 'disconnected' })}
       commandShortcut="Ctrl+K" updateState={null} mainView="heroes" onChangeMainView={() => {}}
-      onOpenCommandPalette={() => {}} onSelectSimScene={() => {}} onToggleHud={() => {}}
+      onOpenCommandPalette={() => {}} onToggleHud={() => {}}
       onRefreshChampSelectHud={() => {}} onJumpToUpdateSection={() => {}} />)
     expect(html).toContain('刷新选人 HUD')
   })
 
   it.each(['live-in-game', 'simulator'] as const)('does not offer champion-select recovery from %s', connectionMode => {
     vi.stubGlobal('navigator', { userAgent: 'Windows' })
-    vi.mocked(useState).mockReturnValueOnce([false, vi.fn()])
     const html = renderToStaticMarkup(<SimulatorBar gameState={makeGameState({ connectionMode })}
       commandShortcut="Ctrl+K" updateState={null} mainView="heroes" onChangeMainView={() => {}}
-      onOpenCommandPalette={() => {}} onSelectSimScene={() => {}} onToggleHud={() => {}}
+      onOpenCommandPalette={() => {}} onToggleHud={() => {}}
       onRefreshChampSelectHud={() => {}} onJumpToUpdateSection={() => {}} />)
     expect(html).not.toContain('刷新选人 HUD')
   })
 
   it('disables the manual champion-select HUD refresh while its request is pending', () => {
     vi.stubGlobal('navigator', { userAgent: 'Windows' })
-    vi.mocked(useState).mockReturnValueOnce([false, vi.fn()])
     const html = renderToStaticMarkup(<SimulatorBar gameState={makeGameState({ connectionMode: 'lcu-champ-select' })}
       commandShortcut="Ctrl+K" updateState={null} mainView="heroes" onChangeMainView={() => {}}
-      onOpenCommandPalette={() => {}} onSelectSimScene={() => {}} onToggleHud={() => {}}
+      onOpenCommandPalette={() => {}} onToggleHud={() => {}}
       champSelectRefreshBusy onRefreshChampSelectHud={() => {}} onJumpToUpdateSection={() => {}} />)
     expect(html).toContain('disabled=""')
     expect(html).toContain('刷新选人 HUD…')

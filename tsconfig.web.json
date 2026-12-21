@@ -28,7 +28,6 @@
     "tests/diagnosticReportsUi.test.tsx",
     "tests/settingsSave.batch3.test.tsx",
     "tests/commandPalette.v106.test.tsx",
-    "tests/augmentConfirmation.v106.test.tsx",
     "tests/hudCalibration.v106.test.tsx",
     "tests/heroGuideAndTierRadar.v106.test.tsx",
     "tests/augmentDex.v106.test.tsx",
@@ -41,6 +40,9 @@
     "tests/hudSession.v102.test.ts",
     "tests/v102Presentation.render.regression.test.tsx",
     "tests/hudSpatialPosition.render.regression.test.tsx",
-    "tests/hudPickedAugmentsStrip.render.regression.test.tsx"
+    "tests/fountainItemStrip.tier1.test.tsx",
+    "tests/hudCardBadges.regression.test.tsx",
+    "tests/hudChampSelect.tier3.test.tsx",
+    "tests/environmentReadiness.tier3.test.tsx"
   ]
 }
