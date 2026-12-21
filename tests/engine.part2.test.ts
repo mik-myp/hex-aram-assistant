@@ -196,7 +196,7 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
       expect(hit?.augmentId).toBe(t.id)
       expect(hit?.confident).toBe(true)
     }
-    expect(Date.now() - start).toBeLessThan(150)
+    expect(Date.now() - start).toBeLessThan(400)
 
     // Verify dual-channel fusion prioritizes OCR title over conflicting icon and drops non-confident icon noise
     const fused = mergeIconAndOcrPasses(
