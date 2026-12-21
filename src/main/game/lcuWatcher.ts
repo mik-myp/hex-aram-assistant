@@ -304,7 +304,7 @@ export class ReadOnlyLcuWatcher {
         revision !== this.sessionRevision && !this.latestSession) return null
       const flowEvidence = parseGameflowMode(flow)
       if (this.lastLobbyMode && this.lastLobbyModeGameId === null) {
-        this.lastLobbyModeGameId = flowEvidence?.gameId ?? gameId(session?.gameId)
+        this.lastLobbyModeGameId = gameId(session?.gameId) ?? flowEvidence?.gameId ?? null
       }
       let lobbyRaw: unknown = null
       let lobbyEvidence = this.lobbyEvidenceForSession(session)
@@ -322,7 +322,7 @@ export class ReadOnlyLcuWatcher {
         const liveLobbyEvidence = parseLobbyMode(lobbyRaw)
         if (liveLobbyEvidence) {
           this.lastLobbyMode = liveLobbyEvidence
-          this.lastLobbyModeGameId = flowEvidence?.gameId ?? gameId(session?.gameId)
+          this.lastLobbyModeGameId = gameId(session?.gameId) ?? flowEvidence?.gameId ?? null
         }
         lobbyEvidence = liveLobbyEvidence ?? this.lobbyEvidenceForSession(session)
         assessed = assessChampSelectModeWithFallback(flowEvidence, lobbyEvidence, session?.gameId,

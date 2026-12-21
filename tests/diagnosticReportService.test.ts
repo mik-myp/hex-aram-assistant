@@ -15,11 +15,18 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-function makeService(options: { directory?: string; enabled?: boolean; blocked?: boolean } = {}) {
+function makeService(options: {
+  directory?: string
+  enabled?: boolean
+  blocked?: boolean
+  version?: string
+  now?: number
+  systemBootAt?: () => number | null
+} = {}) {
   const directory = options.directory ?? mkdtempSync(join(tmpdir(), 'hexbuddy-reports-'))
   if (!directories.includes(directory)) directories.push(directory)
-  const state = { enabled: options.enabled ?? true, blocked: options.blocked ?? false, now: 1_800_000_000_000,
-    version: '1.0.7', diagnostics: { environment: { platform: 'win32', arch: 'x64', memoryRssMb: 123 },
+  const state = { enabled: options.enabled ?? true, blocked: options.blocked ?? false, now: options.now ?? 1_800_000_000_000,
+    version: options.version ?? '1.0.7', diagnostics: { environment: { platform: 'win32', arch: 'x64', memoryRssMb: 123 },
       runtime: { connectionMode: 'lcu', ocrEngineSummary: 'WinRT 就绪', datasetSummary: '旧会话数据集' },
       recentLogs: ['旧会话日志'] } as Record<string, unknown> }
   const fetcher = vi.fn<typeof fetch>(async (_input, init) => {
@@ -30,7 +37,8 @@ function makeService(options: { directory?: string; enabled?: boolean; blocked?:
   const buildDiagnostics = vi.fn(async () => state.diagnostics)
   const service = new DiagnosticReportService({ directory: () => directory, version: () => state.version,
     automaticEnabled: () => state.enabled, networkBlocked: () => state.blocked,
-    buildDiagnostics, log, fetcher, now: () => state.now })
+    buildDiagnostics, log, fetcher, now: () => state.now,
+    ...(options.systemBootAt ? { systemBootAt: options.systemBootAt } : {}) })
   services.push(service)
   return { service, state, fetcher, log, buildDiagnostics, directory }
 }
@@ -197,5 +205,64 @@ describe('DiagnosticReportService 授权与手动快照', () => {
     expect(context.fetcher.mock.calls[0]).toMatchObject([DIAGNOSTIC_REPORT_ENDPOINT, { method: 'POST', redirect: 'error', credentials: 'omit' }])
     expect(new Headers(context.fetcher.mock.calls[0][1]?.headers).has('Authorization')).toBe(false)
     expect(context.service.status()).toMatchObject({ pendingCount: 0, lastIssueUrl: issueUrl, lastSubmittedAt: context.state.now, isSending: false })
+  })
+
+  it('跨版本升级替换旧进程时忽略旧版 unclean-exit 标记，但保留已捕获的真实崩溃', async () => {
+    const previous = makeService({ version: '1.0.8' })
+    await previous.service.init()
+    expect(existsSync(join(previous.directory, 'session.json'))).toBe(true)
+
+    const upgraded = makeService({ directory: previous.directory, version: '1.0.9' })
+    await upgraded.service.init()
+    expect(upgraded.service.status().automaticPendingCount).toBe(0)
+    await upgraded.service.flush()
+    expect(upgraded.fetcher).not.toHaveBeenCalled()
+
+    const crashBeforeUpgrade = makeService({ version: '1.0.8', blocked: true })
+    await crashBeforeUpgrade.service.init()
+    crashBeforeUpgrade.service.capture('renderer-crash', 'upgrade-preserved-crash')
+    const afterUpgrade = makeService({ directory: crashBeforeUpgrade.directory, version: '1.0.9' })
+    await afterUpgrade.service.init()
+    expect(afterUpgrade.service.status().automaticPendingCount).toBe(1)
+    await afterUpgrade.service.flush()
+    expect(afterUpgrade.fetcher).toHaveBeenCalledOnce()
+    expect(requestBody(afterUpgrade.fetcher)).toMatchObject({ category: 'renderer-crash', version: '1.0.8' })
+  })
+
+  it('系统关机重启前的残留 unclean-exit 标记不再误报，同一次开机内的异常退出仍正常上报', async () => {
+    const firstBoot = 1_800_000_000_000
+    const previous = makeService({ now: firstBoot + 60_000, systemBootAt: () => firstBoot })
+    await previous.service.init()
+
+    // Same Windows boot: marker updatedAt (firstBoot + 60s) >= systemBootAt (firstBoot) => genuine crash.
+    const sameBoot = makeService({ directory: previous.directory, now: firstBoot + 120_000, systemBootAt: () => firstBoot })
+    await sameBoot.service.init()
+    expect(sameBoot.service.status().automaticPendingCount).toBe(1)
+    await sameBoot.service.flush()
+    expect(sameBoot.fetcher).toHaveBeenCalledOnce()
+    expect(requestBody(sameBoot.fetcher).category).toBe('unclean-exit')
+
+    // After a Windows reboot: new systemBootAt is strictly after the previous marker's updatedAt => ignore.
+    const nextBoot = firstBoot + 300_000
+    const afterReboot = makeService({ directory: previous.directory, now: nextBoot + 30_000, systemBootAt: () => nextBoot })
+    await afterReboot.service.init()
+    expect(afterReboot.service.status().automaticPendingCount).toBe(0)
+    await afterReboot.service.flush()
+    expect(afterReboot.fetcher).not.toHaveBeenCalled()
+  })
+
+  it('系统休眠期间暂停退出标记，唤醒后恢复且不会在休眠期内被刷新重建', async () => {
+    vi.useFakeTimers()
+    const context = makeService()
+    await context.service.init()
+    expect(existsSync(join(context.directory, 'session.json'))).toBe(true)
+
+    context.service.suspendMarker()
+    expect(existsSync(join(context.directory, 'session.json'))).toBe(false)
+    await vi.advanceTimersByTimeAsync(DIAGNOSTIC_REPORT_FLUSH_INTERVAL_MS)
+    expect(existsSync(join(context.directory, 'session.json'))).toBe(false)
+
+    context.service.resumeMarker()
+    expect(existsSync(join(context.directory, 'session.json'))).toBe(true)
   })
 })

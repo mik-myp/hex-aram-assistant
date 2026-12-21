@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
 import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
+import { uptime } from 'node:os'
 import { dirname, join } from 'node:path'
 import { app, type BrowserWindow, session, type Tray } from 'electron'
 import { DEFAULT_CN_STATS_ENDPOINT } from '@shared/cnStatsEndpoint'
@@ -136,6 +137,7 @@ export const diagnosticReports = new DiagnosticReportService({
     ])
     return buildSanitizedDiagnosticBundle(collectDiagnosticExtra())
   },
+  systemBootAt: () => Date.now() - Math.floor(uptime() * 1000),
   log: message => logDiag('DIAGNOSTICS', message)
 })
 

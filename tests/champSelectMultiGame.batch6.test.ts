@@ -847,4 +847,95 @@ describe('Batch 6 cross-game champ-select stability', () => {
     expect(updates.at(-1)?.modeSupport?.status).toBe('supported')
     watcher.stop()
   })
+
+  it('binds lobby evidence to session.gameId when flow.gameId diverges, avoiding redundant lobby polls and stale dodge carryover', async () => {
+    const values: Record<string, unknown> = {
+      '/lol-gameflow/v1/gameflow-phase': 'ReadyCheck',
+      '/lol-champ-select/v1/session': null,
+      '/lol-gameflow/v1/session': { phase: 'ReadyCheck', gameData: { gameId: 9001, queue: { id: 2400 }, isCustomGame: false } },
+      '/lol-lobby/v2/lobby': { gameConfig: { queueId: 2400, isCustom: false } }
+    }
+    const pollPaths: string[] = []
+    mocks.request.mockImplementation((options: { path: string }, callback: (response: unknown) => void) => {
+      pollPaths.push(options.path)
+      const responseEvents = new Map<string, Array<(...args: unknown[]) => void>>()
+      const response = {
+        statusCode: 200,
+        resume: vi.fn(),
+        on: (event: string, handler: (...args: unknown[]) => void) => {
+          const handlers = responseEvents.get(event) ?? []
+          handlers.push(handler)
+          responseEvents.set(event, handlers)
+          return response
+        }
+      }
+      const request = {
+        on: () => request,
+        destroy: vi.fn(),
+        end: () => {
+          callback(response)
+          queueMicrotask(() => {
+            for (const handler of responseEvents.get('data') ?? []) {
+              handler(Buffer.from(JSON.stringify(values[options.path] ?? null)))
+            }
+            for (const handler of responseEvents.get('end') ?? []) handler()
+          })
+        }
+      }
+      return request
+    })
+
+    const updates: Array<LcuChampSelectSnapshot | null> = []
+    const watcher = new ReadOnlyLcuWatcher(snapshot => updates.push(snapshot))
+    watcher.start()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(pollPaths.filter(path => path === '/lol-lobby/v2/lobby')).toHaveLength(1)
+
+    // Enter ChampSelect where flow.gameId (9001) !== session.gameId (7701) and live lobby GET transiently returns null.
+    values['/lol-gameflow/v1/gameflow-phase'] = 'ChampSelect'
+    values['/lol-champ-select/v1/session'] = {
+      gameId: 7701,
+      localPlayerCellId: 1,
+      benchEnabled: true,
+      benchChampions: [{ championId: 22 }],
+      myTeam: [{ cellId: 1, championId: 1 }]
+    }
+    values['/lol-gameflow/v1/session'] = { phase: 'ChampSelect', gameData: { gameId: 9001, queue: { id: 2400 }, isCustomGame: false } }
+    values['/lol-lobby/v2/lobby'] = null
+    await vi.advanceTimersByTimeAsync(3500)
+    expect(updates.at(-1)?.modeSupport?.status).toBe('supported')
+    const lobbyPollsAfterEntry = pollPaths.filter(path => path === '/lol-lobby/v2/lobby').length
+    expect(lobbyPollsAfterEntry).toBe(1)
+
+    // Subsequent poll in the same mismatched-gameId session reuses cached lobby evidence without another lobby GET.
+    values['/lol-champ-select/v1/session'] = {
+      gameId: 7701,
+      localPlayerCellId: 1,
+      benchEnabled: true,
+      benchChampions: [{ championId: 22 }, { championId: 99 }],
+      myTeam: [{ cellId: 1, championId: 1 }]
+    }
+    await vi.advanceTimersByTimeAsync(3500)
+    expect(updates.at(-1)?.modeSupport?.status).toBe('supported')
+    expect(pollPaths.filter(path => path === '/lol-lobby/v2/lobby')).toHaveLength(lobbyPollsAfterEntry)
+
+    // A dodge / new ChampSelect with a different session.gameId (7702) must NOT reuse 7701's lobby evidence.
+    values['/lol-champ-select/v1/session'] = {
+      gameId: 7702,
+      localPlayerCellId: 1,
+      benchEnabled: true,
+      benchChampions: [{ championId: 22 }],
+      myTeam: [{ cellId: 1, championId: 1 }]
+    }
+    values['/lol-lobby/v2/lobby'] = { gameConfig: { queueId: 450, isCustom: false } }
+    await vi.advanceTimersByTimeAsync(3500)
+    expect(pollPaths.filter(path => path === '/lol-lobby/v2/lobby')).toHaveLength(lobbyPollsAfterEntry + 1)
+    expect(updates.at(-1)?.modeSupport?.status).toBe('unknown')
+
+    // Once gameflow also reflects the non-Mayhem queue, ChampSelect settles to unsupported.
+    values['/lol-gameflow/v1/session'] = { phase: 'ChampSelect', gameData: { gameId: 7702, queue: { id: 450 }, isCustomGame: false } }
+    await vi.advanceTimersByTimeAsync(3500)
+    expect(updates.at(-1)?.modeSupport?.status).toBe('unsupported')
+    watcher.stop()
+  })
 })

@@ -6,7 +6,7 @@ import type { AppSettings, ShortcutStatusMap, UserPreferences } from '../src/sha
 const mocks = vi.hoisted(() => ({
   handlers: new Map<string, (event?: unknown, value?: unknown) => unknown>(),
   write: vi.fn(), rename: vi.fn(), read: vi.fn(), startup: vi.fn(), register: vi.fn(), recording: vi.fn(),
-  open: vi.fn(), toggle: vi.fn(), saveDialog: vi.fn(), bundle: vi.fn()
+  open: vi.fn(), toggle: vi.fn(), saveDialog: vi.fn(), bundle: vi.fn(), installUpdate: vi.fn()
 }))
 const hudSync = vi.hoisted(() => ({ sync: vi.fn() }))
 vi.mock('node:fs', async original => ({ ...await original<typeof import('node:fs')>(), existsSync: () => false }))
@@ -20,7 +20,7 @@ vi.mock('electron', () => ({
 }))
 vi.mock('../src/main/data/syncService', () => ({ DataSyncService: class { cnPreferencesChanged = vi.fn(); getMeta = () => ({ patch: '26.24', modeLabel: '海斗', seq: 1, fromSource: 'seed' }) } }))
 vi.mock('../src/main/data/cnStatsCollector', () => ({ CnStatsCollector: class { preferencesChanged = vi.fn() } }))
-vi.mock('../src/main/updater/updateService', () => ({ AppUpdateService: class { setChannel = vi.fn() } }))
+vi.mock('../src/main/updater/updateService', () => ({ AppUpdateService: class { setChannel = vi.fn(); installDownloadedUpdate = mocks.installUpdate } }))
 vi.mock('../src/main/system/windowsStartupTask', () => ({ updateWindowsStartupTask: mocks.startup }))
 vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: vi.fn(), getLogDirPath: vi.fn(), buildDiagnosticSummary: vi.fn(), buildSanitizedDiagnosticBundle: mocks.bundle }))
 vi.mock('../src/main/game/visionLoop', () => ({ triggerManualHudOcr: vi.fn() }))
@@ -35,7 +35,7 @@ vi.mock('../src/main/shortcuts/shortcutManager', () => ({ registerGlobalShortcut
 vi.mock('../src/main/window/hudInteraction', () => ({ setHudInteractiveRects: vi.fn(), setHudRendererHover: vi.fn() }))
 vi.mock('../src/main/window/hudBoundsSync', () => ({ syncHudBoundsToLeagueWindow: hudSync.sync }))
 vi.mock('../src/main/window/windowManager', () => ({ openSafeExternalUrl: vi.fn(), showMainWindow: vi.fn(), toggleSpatialHud: mocks.toggle }))
-import { runtime } from '../src/main/state/runtimeStore'
+import { diagnosticReports, runtime } from '../src/main/state/runtimeStore'
 import { registerSystemAndPrefsIpc } from '../src/main/ipc/registerSystemAndPrefsIpc'
 
 interface ConfigResult { ok?: boolean; message?: string; prefs: UserPreferences; settings: AppSettings; shortcutStatus: ShortcutStatusMap }
@@ -155,4 +155,15 @@ it('cancels diagnostics export without writing and reports failures without leak
   mocks.saveDialog.mockResolvedValue({ canceled: false, filePath: win32.join('C:\\', 'private.json') })
   mocks.write.mockRejectedValueOnce(new Error('C:\\Users\\Private\\private.json'))
   expect(await invoke('system:export-diagnostics')).toEqual({ ok: false, message: '导出诊断包失败，请检查保存位置后重试' })
+})
+
+it('stops diagnosticReports immediately when preparing to quit for an installer update', async () => {
+  const stopSpy = vi.spyOn(diagnosticReports, 'stop')
+  mocks.installUpdate.mockImplementation(async (prepareQuit: () => void) => {
+    prepareQuit()
+    return { ok: true }
+  })
+  expect(await invoke('updater:install')).toEqual({ ok: true })
+  expect(runtime.isQuitting).toBe(true)
+  expect(stopSpy).toHaveBeenCalledOnce()
 })

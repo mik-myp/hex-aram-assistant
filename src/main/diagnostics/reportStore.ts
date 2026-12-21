@@ -73,7 +73,12 @@ export class DiagnosticReportStore {
     if (identity !== this.installationId) this.write(identityPath, { installationId: this.installationId })
   }
 
-  load(now: number): { queue: QueuedDiagnosticReport[]; history: Record<string, unknown>; marker: QueuedDiagnosticReport | null } {
+  load(now: number): {
+    queue: QueuedDiagnosticReport[]
+    history: Record<string, unknown>
+    marker: QueuedDiagnosticReport | null
+    markerUpdatedAt: number | null
+  } {
     const saved = reportRecord(this.read(this.queuePath, DIAGNOSTIC_REPORT_MAX_JSON_BYTES * DIAGNOSTIC_REPORT_QUEUE_LIMIT + 8192))
     const items = saved.schemaVersion === 1 && Array.isArray(saved.queue) ? saved.queue : []
     const queue: QueuedDiagnosticReport[] = []
@@ -88,16 +93,22 @@ export class DiagnosticReportStore {
     const markerValue = reportRecord(this.read(this.markerPath, DIAGNOSTIC_REPORT_MAX_JSON_BYTES + 4096))
     const marker = markerValue.schemaVersion === 1 && markerValue.automaticConsent === true
       ? parseQueuedReport(markerValue.entry, this.installationId, now) : null
-    return { queue, history: reportRecord(saved.history),
-      marker: marker?.payload.kind === 'automatic' ? marker : null }
+    const validMarker = marker?.payload.kind === 'automatic' ? marker : null
+    const rawUpdatedAt = markerValue.updatedAt
+    const markerUpdatedAt = validMarker
+      ? (typeof rawUpdatedAt === 'number' && Number.isFinite(rawUpdatedAt) &&
+          rawUpdatedAt >= validMarker.createdAt && rawUpdatedAt <= now
+          ? rawUpdatedAt : validMarker.createdAt)
+      : null
+    return { queue, history: reportRecord(saved.history), marker: validMarker, markerUpdatedAt }
   }
 
   save(queue: QueuedDiagnosticReport[], history: DiagnosticReportHistory): void {
     this.write(this.queuePath, { schemaVersion: 1, queue, history })
   }
 
-  saveMarker(entry: QueuedDiagnosticReport): void {
-    this.write(this.markerPath, { schemaVersion: 1, automaticConsent: true, entry })
+  saveMarker(entry: QueuedDiagnosticReport, updatedAt = entry.createdAt): void {
+    this.write(this.markerPath, { schemaVersion: 1, automaticConsent: true, updatedAt, entry })
   }
 
   removeMarker(): void {

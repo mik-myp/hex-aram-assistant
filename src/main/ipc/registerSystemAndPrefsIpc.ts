@@ -21,6 +21,7 @@ import {
   broadcastGameState,
   cnStatsCollector,
   computeCacheStats,
+  diagnosticReports,
   runtime,
   savePrefsToDisk,
   saveSettingsToDisk,
@@ -223,6 +224,7 @@ export function registerSystemAndPrefsIpc(): void {
   ipcMain.handle('updater:install', () =>
     updateService.installDownloadedUpdate(() => {
       runtime.isQuitting = true
+      diagnosticReports.stop()
     })
   )
 

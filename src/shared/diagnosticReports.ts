@@ -85,6 +85,7 @@ export interface DiagnosticReportServiceOptions {
   log: (message: string) => void
   fetcher?: typeof fetch
   now?: () => number
+  systemBootAt?: () => number | null
 }
 
 export function diagnosticReportUtf8Bytes(input: string): number {

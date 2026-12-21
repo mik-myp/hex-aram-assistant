@@ -46,10 +46,13 @@ export function diagnosticReportFingerprint(category: DiagnosticReportCategory, 
   return createHash('sha256').update(category + '\n' + message).digest('hex')
 }
 
+const SYSTEM_BOOT_MARGIN_MS = 5_000
+
 export class DiagnosticReportService {
   private store: DiagnosticReportStore | null = null
   private ready = false
   private stopped = false
+  private suspended = false
   private initialization: Promise<void> | null = null
   private automaticConsent = false
   private lifecycle = 0
@@ -86,7 +89,9 @@ export class DiagnosticReportService {
       this.currentVersion = reportVersion(this.options.version())
       this.automaticConsent = this.enabled()
       this.queue = saved.queue.filter(entry => entry.payload.kind === 'manual' || this.automaticConsent)
-      const interruptedReport = this.automaticConsent ? saved.marker : null
+      const interruptedReport = this.automaticConsent && saved.marker &&
+        !this.shouldIgnoreStaleUncleanExit(saved.marker, saved.markerUpdatedAt)
+        ? saved.marker : null
       if (isDiagnosticReportIssueUrl(saved.history.lastIssueUrl)) this.history.lastIssueUrl = saved.history.lastIssueUrl
       if (typeof saved.history.lastSubmittedAt === 'number' && Number.isFinite(saved.history.lastSubmittedAt) &&
           saved.history.lastSubmittedAt >= 0 && saved.history.lastSubmittedAt <= this.now()) {
@@ -101,7 +106,7 @@ export class DiagnosticReportService {
       store.removeMarker()
       if (this.automaticConsent) {
         this.session = this.makeEntry('automatic', 'unclean-exit', this.snapshot)
-        store.saveMarker(this.session)
+        store.saveMarker(this.session, this.now())
       }
       await this.refreshSnapshot()
       if (this.stopped || lifecycle !== this.lifecycle) return
@@ -245,9 +250,26 @@ export class DiagnosticReportService {
     return { ok: true, message: '本地待发队列已清空，已公开的 Issue 不受影响。', queued: false }
   }
 
+  suspendMarker(): void {
+    if (!this.ready || this.stopped) return
+    this.suspended = true
+    if (this.session?.payload.category === 'unclean-exit' && !this.queue.includes(this.session)) {
+      this.removeMarker()
+    }
+  }
+
+  resumeMarker(): void {
+    if (!this.ready || this.stopped) return
+    this.suspended = false
+    if (!this.automaticConsent || !this.enabled() || !this.store) return
+    if (!this.session) this.session = this.makeEntry('automatic', 'unclean-exit', this.snapshot)
+    this.saveMarker()
+  }
+
   stop(): void {
     if (this.stopped) return
     this.stopped = true
+    this.suspended = false
     this.ready = false
     this.lifecycle++
     this.previewRevision++
@@ -399,9 +421,34 @@ export class DiagnosticReportService {
     return this.snapshotRefresh
   }
 
+  private shouldIgnoreStaleUncleanExit(marker: QueuedDiagnosticReport, markerUpdatedAt: number | null): boolean {
+    if (marker.payload.category !== 'unclean-exit') return false
+    if (marker.payload.version !== this.currentVersion) {
+      this.log(`已忽略跨版本残留退出标记（${marker.payload.version} -> ${this.currentVersion}），不作为闪退上报。`)
+      return true
+    }
+    const systemBootAt = this.systemBootAt()
+    const lastObservedAt = markerUpdatedAt ?? marker.createdAt
+    if (systemBootAt !== null && lastObservedAt + SYSTEM_BOOT_MARGIN_MS < systemBootAt) {
+      this.log('已忽略上次系统重启或关机前的残留退出标记，不作为闪退上报。')
+      return true
+    }
+    return false
+  }
+
+  private systemBootAt(): number | null {
+    try {
+      const value = this.options.systemBootAt?.()
+      return typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= this.now() ? value : null
+    } catch {
+      return null
+    }
+  }
+
   private saveMarker(): void {
     if (!this.session || !this.store || !this.enabled() || this.stopped) return
-    try { this.store.saveMarker(this.session) } catch {
+    if (this.suspended && this.session.payload.category === 'unclean-exit') return
+    try { this.store.saveMarker(this.session, this.now()) } catch {
       this.lastError = '本地故障恢复标记无法保存。'
       this.log(this.lastError)
     }

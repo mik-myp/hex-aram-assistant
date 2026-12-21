@@ -1,4 +1,4 @@
-import { app, globalShortcut, Menu, session } from 'electron'
+import { app, globalShortcut, Menu, powerMonitor, session } from 'electron'
 import { ReadOnlyLcuWatcher } from './game/lcuWatcher'
 import { ReadOnlyLiveWatcher } from './game/liveWatcher'
 import { readGameflowMode } from './game/modeProbe'
@@ -61,6 +61,16 @@ process.on('unhandledRejection', (reason) => {
   diagnosticReports.capture('unhandled-rejection', reason)
   console.error('[HexBuddy] Unhandled rejection guarded:', reason)
 })
+
+function markCleanProcessExit(triggerQuit = false): void {
+  runtime.isQuitting = true
+  diagnosticReports.stop()
+  if (triggerQuit) app.quit()
+}
+
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGBREAK'] as const) {
+  process.on(signal, () => markCleanProcessExit(true))
+}
 
 const gotSingleInstanceLock = app.requestSingleInstanceLock()
 if (!gotSingleInstanceLock) {
@@ -179,12 +189,27 @@ if (!gotSingleInstanceLock) {
     app.on('activate', () => {
       showMainWindow()
     })
+
+    powerMonitor.on('shutdown', () => {
+      markCleanProcessExit()
+    })
+    powerMonitor.on('suspend', () => {
+      diagnosticReports.suspendMarker()
+    })
+    powerMonitor.on('resume', () => {
+      diagnosticReports.resumeMarker()
+    })
   })
 }
 
 app.on('before-quit', () => {
-  runtime.isQuitting = true
-  diagnosticReports.stop()
+  markCleanProcessExit()
+})
+
+app.on('browser-window-created', (_, win) => {
+  win.on('session-end', () => {
+    markCleanProcessExit()
+  })
 })
 
 app.on('web-contents-created', (_, contents) => {
@@ -206,6 +231,7 @@ app.on('will-quit', (event) => {
   if (finalizedQuit) return
   event.preventDefault()
   finalizedQuit = true
+  markCleanProcessExit()
   globalShortcut.unregisterAll()
   clearHudIdleDestroyTimer()
   if (runtime.hudLoopTimer) clearInterval(runtime.hudLoopTimer)
