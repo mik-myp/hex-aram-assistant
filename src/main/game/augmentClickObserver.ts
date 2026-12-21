@@ -14,6 +14,13 @@ function clearClickRescan(): void {
   if (clickRescanTimer) clearTimeout(clickRescanTimer)
   clickRescanTimer = null
 }
+function scheduleClickRescan(shouldRescan: () => boolean): void {
+  clickRescanTimer = setTimeout(() => {
+    clickRescanTimer = null
+    if (shouldRescan()) void rescanOffer?.().catch(() => {})
+  }, CLICK_OFFER_GRACE_MS + 10)
+  clickRescanTimer.unref()
+}
 function isLeagueForeground(): boolean {
   return process.platform !== 'win32' || Boolean(getActiveLeagueWindow()?.isForeground)
 }
@@ -56,9 +63,21 @@ export function syncAugmentClickObserver(onClickRescan?: () => Promise<void>): v
     if (reroll) {
       clearClickRescan()
       const slotCard = runtime.gameState.cardSlots.find(slot => slot.slotIndex === reroll.slotIndex)
+      const offerId = runtime.pickTracker.offerId
       runtime.pickTracker = { ...runtime.pickTracker, click: undefined, lastRerollClickAt: now,
+        lastRerollOfferId: offerId,
         rerolledSlots: { ...runtime.pickTracker.rerolledSlots,
           ...(slotCard ? { [reroll.slotIndex]: { oldAugmentId: slotCard.augmentId, at: now } } : {}) } }
+      if (slotCard) {
+        const rerollSlotIndex = reroll.slotIndex
+        const rerollEvidence = { oldAugmentId: slotCard.augmentId, at: now }
+        scheduleClickRescan(() => {
+          const stale = runtime.pickTracker.rerolledSlots?.[rerollSlotIndex]
+          return runtime.pickTracker.offerId === offerId &&
+            stale?.oldAugmentId === rerollEvidence.oldAugmentId && stale.at === rerollEvidence.at &&
+            runtime.gameState.cardSlots.length > 0 && isLeagueForeground()
+        })
+      }
       return
     }
     const region = regions.find(entry => containsPoint(entry.card, x, y))
@@ -68,17 +87,12 @@ export function syncAugmentClickObserver(onClickRescan?: () => Promise<void>): v
       const blocked = stale && stale.oldAugmentId === card.augmentId && now >= stale.at &&
         now - stale.at <= REROLL_STALE_SLOT_WINDOW_MS
       runtime.pickTracker = blocked ? { ...runtime.pickTracker, click: undefined }
-        : recordCardClick(runtime.pickTracker, card.augmentId, now)
+        : recordCardClick(runtime.pickTracker, card.augmentId, now, card.slotIndex)
       clearClickRescan()
       if (!blocked) {
         const click = runtime.pickTracker.click
-        clickRescanTimer = setTimeout(() => {
-          clickRescanTimer = null
-          if (runtime.pickTracker.click === click && runtime.gameState.cardSlots.length && isLeagueForeground()) {
-            void rescanOffer?.().catch(() => {})
-          }
-        }, CLICK_OFFER_GRACE_MS + 10)
-        clickRescanTimer.unref()
+        scheduleClickRescan(() => runtime.pickTracker.click === click &&
+          runtime.gameState.cardSlots.length > 0 && isLeagueForeground())
       }
     }
   }, 25)

@@ -79,7 +79,8 @@ describe('BUG-002 spatial OCR', () => {
       augmentId: id, score: 0.94, confident: true, margin: 0.2
     }]))
     const withIcons = mergeIconAndOcrPasses({
-      slotMatches: icons, totalSlots: 3, confidentCount: 3, matchedIds: ids, avgScore: 0.94, elapsedMs: 1
+      slotMatches: icons, totalSlots: 3, confidentCount: 3, matchedIds: ids, avgScore: 0.94,
+      bestScore: 0.94, hasCardEvidence: true, elapsedMs: 1
     }, pass)
     expect([...withIcons.slotMap.values()]).toEqual(ids)
   })
@@ -106,6 +107,8 @@ describe('BUG-002 spatial OCR', () => {
       confidentCount: 2,
       matchedIds: ['icon-third', 'icon-fourth'],
       avgScore: 0.92,
+      bestScore: 0.92,
+      hasCardEvidence: true,
       elapsedMs: 1,
       slotMatches: new Map([
         [2, { augmentId: 'icon-third', score: 0.92, margin: 0.2, confident: true }],

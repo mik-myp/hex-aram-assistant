@@ -15,8 +15,9 @@ export interface PickTrackerState {
   preDismissBaseline: GameLiveState | null
   firstMissingAt: number
   dismissedAt: number
-  click?: { augmentId: string; at: number }
+  click?: { augmentId: string; at: number; slotIndex?: number }
   lastRerollClickAt: number
+  lastRerollOfferId?: string
   rerolledSlots?: Partial<Record<number, { oldAugmentId: string; at: number }>>
   meleeRangeSince?: number
   meleeRangeSamples?: number
@@ -28,8 +29,26 @@ export interface PickTrackerState {
 export function createPickTracker(): PickTrackerState {
   return { offerId: '', candidateIds: [], milestone: 3, baseline: null,
     preDismissBaseline: null, firstMissingAt: 0, dismissedAt: 0, residualFrames: 0,
-    lastRerollClickAt: 0, rerolledSlots: {}, meleeRangeSamples: 0 }
+    lastRerollClickAt: 0, lastRerollOfferId: '', rerolledSlots: {}, meleeRangeSamples: 0 }
 }
+
+function clickTargetsRerolledSlot(
+  click: PickTrackerState['click'], rerolledSlots: PickTrackerState['rerolledSlots']
+): boolean {
+  if (!click) return false
+  const staleSlots = click.slotIndex === undefined
+    ? Object.values(rerolledSlots ?? {})
+    : [rerolledSlots?.[click.slotIndex]]
+  return staleSlots.some(stale => stale && stale.oldAugmentId === click.augmentId &&
+    click.at >= stale.at && click.at - stale.at <= REROLL_STALE_SLOT_WINDOW_MS)
+}
+
+function clickedCardWasReplaced(click: PickTrackerState['click'], state: GameLiveState): boolean {
+  if (!click || click.slotIndex === undefined) return false
+  const currentSlot = state.cardSlots.find(slot => slot.slotIndex === click.slotIndex)
+  return Boolean(currentSlot && currentSlot.augmentId !== click.augmentId)
+}
+
 export function observeLiveRangeStability(tracker: PickTrackerState, state: GameLiveState, now: number): PickTrackerState {
   const range = state.liveStats?.stats.attackRange
   return !state.isDead && range !== undefined && range >= 100 && range < 300
@@ -68,20 +87,26 @@ export function trackOffer(tracker: PickTrackerState, state: GameLiveState, now 
       rerolledSlots[Number(index)] = stale
     }
   }
-  if (selection.offerId === tracker.offerId) return { ...tracker, rerolledSlots }
+  if (selection.offerId === tracker.offerId) return { ...tracker, rerolledSlots,
+    click: clickTargetsRerolledSlot(tracker.click, rerolledSlots) || clickedCardWasReplaced(tracker.click, state)
+      ? undefined : tracker.click }
   const baseline = snapshot(state)
   const sameActiveOffer = tracker.offerId !== '' && tracker.dismissedAt === 0 &&
     tracker.milestone === selection.milestone &&
     selection.candidateIds.some(id => tracker.candidateIds.includes(id))
   if (sameActiveOffer) {
     const click = tracker.click
-    const clickIsStaleReroll = Boolean(click && Object.values(rerolledSlots).some(stale =>
-      stale !== undefined && stale.oldAugmentId === click.augmentId && click.at >= stale.at &&
-      click.at - stale.at <= REROLL_STALE_SLOT_WINDOW_MS))
-    return { ...tracker, offerId: selection.offerId, candidateIds: [...selection.candidateIds],
+    const clickIsStaleReroll = clickTargetsRerolledSlot(click, rerolledSlots)
+    const clickIsRecent = click && now >= click.at && now - click.at <= 5000
+    const candidateIds = [...selection.candidateIds]
+    const clickedSlotReplaced = clickedCardWasReplaced(click, state)
+    if (clickIsRecent && !clickIsStaleReroll && !clickedSlotReplaced && !candidateIds.includes(click.augmentId)) {
+      candidateIds.push(click.augmentId)
+    }
+    return { ...tracker, offerId: selection.offerId, candidateIds,
       baseline: tracker.baseline ?? baseline,
       preDismissBaseline: tracker.preDismissBaseline ?? tracker.baseline ?? baseline,
-      click: tracker.click && selection.candidateIds.includes(tracker.click.augmentId) && !clickIsStaleReroll
+      click: clickIsRecent && !clickIsStaleReroll && !clickedSlotReplaced
         ? tracker.click : undefined,
       rerolledSlots }
   }
@@ -95,8 +120,10 @@ export function refreshPreDismissBaseline(tracker: PickTrackerState, state: Game
   if (!tracker.offerId || (!state.cardSlots.length && !state.candidateAugmentIds.length)) return tracker
   return { ...tracker, preDismissBaseline: snapshot(state) }
 }
-export function recordCardClick(tracker: PickTrackerState, augmentId: string, at: number): PickTrackerState {
-  return { ...tracker, click: { augmentId, at },
+export function recordCardClick(
+  tracker: PickTrackerState, augmentId: string, at: number, slotIndex?: number
+): PickTrackerState {
+  return { ...tracker, click: { augmentId, at, ...(slotIndex === undefined ? {} : { slotIndex }) },
     firstMissingAt: tracker.firstMissingAt > 0 && tracker.firstMissingAt < at ? 0 : tracker.firstMissingAt }
 }
 export function markFirstMissingFrame(tracker: PickTrackerState, now: number): PickTrackerState {
@@ -168,13 +195,12 @@ export function inferredPick(
           return adjustedGold >= -20 && adjustedGold <= effect.grantsGold + tolerance &&
             Math.abs(adjustedGold - effect.grantsGold) <= tolerance
         })()) add(id, 0.86, '无击杀/助攻的赠金增量吻合', 'auto-inferred')
-    const clickBlockedByReroll = Object.values(tracker.rerolledSlots ?? {}).some(stale => stale && tracker.click &&
-        now >= stale.at && tracker.click.augmentId === stale.oldAugmentId &&
-        tracker.click.at >= stale.at && tracker.click.at - stale.at <= REROLL_STALE_SLOT_WINDOW_MS)
+    const clickBlockedByReroll = clickTargetsRerolledSlot(tracker.click, tracker.rerolledSlots)
     const clickClosedQuickly = !clickBlockedByReroll && tracker.click && tracker.firstMissingAt >= tracker.click.at
       ? tracker.firstMissingAt - tracker.click.at <= 5000
       : tracker.click && tracker.firstMissingAt === 0
-        ? !clickBlockedByReroll && tracker.dismissedAt - tracker.click.at <= 5000
+        ? !clickBlockedByReroll && tracker.dismissedAt >= tracker.click.at &&
+          tracker.dismissedAt - tracker.click.at <= 5000
         : false
     if (justClosed && tracker.click?.augmentId === id && clickClosedQuickly) {
       add(id, 0.86, '只读点击落点与选卡闭合吻合（已排除刷新区）', 'auto-inferred')

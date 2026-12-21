@@ -358,7 +358,7 @@ export const AboutDiagnosticsSection: React.FC<AboutDiagnosticsSectionProps> = (
                 <div className="text-xs font-semibold text-foreground">OCR 识屏引擎就绪</div>
                 <p className="text-2xs text-muted-foreground mt-0.5">{diag.ocrEngineSummary}</p>
                 {diag.ocrTelemetry && <p className="text-2xs text-muted-foreground mt-0.5">
-                  本会话：图标直出 {diag.ocrTelemetry.iconFastHit} · WinRT 命中 {diag.ocrTelemetry.winrtHits} · Tesseract 触发 {diag.ocrTelemetry.tesseractTriggers}
+                  本会话：图标直出 {diag.ocrTelemetry.iconFastHit} · 图标融合补全 {diag.ocrTelemetry.iconFusionHit} · WinRT 命中 {diag.ocrTelemetry.winrtHits} · Tesseract 命中 / 触发 {diag.ocrTelemetry.tesseractHits} / {diag.ocrTelemetry.tesseractTriggers}
                 </p>}
               </div>
             </div>

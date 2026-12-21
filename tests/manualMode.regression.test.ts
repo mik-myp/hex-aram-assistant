@@ -27,15 +27,15 @@ const champ = (overrides: Partial<LcuChampSelectSnapshot> = {}): LcuChampSelectS
 })
 
 describe('temporary human mode confirmation', () => {
-  it('binds manual permission to the current roster and rejects an explicit unsupported queue', () => {
+  it.each([2, 7])('binds manual permission to the current roster without starting a hot window at level %i', level => {
     const live: LiveMatchSnapshot = { inGame: true, playerCount: 10, modeSupport: unknownGameMode(), myHeroId: '22',
       allyHeroIds: ['22', '1', '2', '3', '4'], enemyHeroIds: ['5', '6', '7', '8', '9'],
-      enemyPlayers: [], currentItemIds: [], currentLevel: 7, currentGold: 1000, isDead: false,
-      isAugmentMilestone: true, gameTimeSec: 100 }
+      enemyPlayers: [], currentItemIds: [], currentLevel: level, currentGold: 1000, isDead: false,
+      isAugmentMilestone: level === 7, gameTimeSec: 100 }
     Object.assign(mocks.runtime, { latestLive: live, gameState: makeGameState(),
       midGameRecovery: createMidGameRecoveryState(), simulatorActive: false, manualModeSignature: '' })
     expect(confirmCurrentMayhemMode().modeSupport?.manualConfirmed).toBe(true)
-    expect(mocks.runtime.midGameRecovery.bootstrapUntil).toBeGreaterThan(Date.now() + 39_000)
+    expect(mocks.runtime.midGameRecovery).toMatchObject({ bootstrapUntil: 0, progressHotUntil: 0 })
     expect(mocks.toggleHud).toHaveBeenCalledWith(true, false)
     expect(mocks.syncBounds).toHaveBeenCalledWith(true)
     expect(mocks.prewarm).toHaveBeenCalledOnce()

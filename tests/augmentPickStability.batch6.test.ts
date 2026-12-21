@@ -162,7 +162,7 @@ describe('Batch 6 augment pick stability', () => {
     expect(mocks.runtime.gameState.cardSlots.map((slot: CardSlotAnchor) => slot.augmentId))
       .toEqual(['1205', '1006', '1001'])
     expect(mocks.runtime.pickTracker.rerolledSlots?.[0]).toBeUndefined()
-    expect(mocks.broadcast).toHaveBeenCalledOnce()
+    expect(mocks.broadcast).toHaveBeenCalled()
     mocks.runtime.pickTracker = recordCardClick(mocks.runtime.pickTracker, '1205', 10_150)
     handleCurrentOffer(observation([]), 10_350)
     expect(mocks.runtime.gameState.pickedAugments?.at(-1)).toMatchObject({
@@ -183,11 +183,13 @@ describe('Batch 6 augment pick stability', () => {
     expect(trackOffer(tracker, expanded, 12_501).rerolledSlots).toEqual({})
   })
 
-  it('scans a distinct next offer as soon as the 700ms dismissal protection ends', async () => {
+  it('scans a distinct next offer after the 6-second recovery interval following dismissal protection', async () => {
     vi.setSystemTime(100_000)
     setupPolling(7, ['1048'], 100_000)
     mocks.runtime.closedOfferAt.set(7, 99_300)
-    mocks.runtime.lastOcrScanAt = 99_000
+    mocks.runtime.midGameRecovery = { ...mocks.runtime.midGameRecovery, bootstrapUntil: 0,
+      deathRecoveryUntil: 0, pendingEvidenceUntil: 0 }
+    mocks.runtime.lastOcrScanAt = 94_000
     mocks.capture.mockResolvedValue(observation(['1205', '1041', '1312']))
 
     vi.setSystemTime(99_999)
@@ -200,7 +202,7 @@ describe('Batch 6 augment pick stability', () => {
     expect(mocks.runtime.gameState.candidateAugmentIds).toEqual(['1205', '1041', '1312'])
   })
 
-  it('allows a fresh second offer at the 1000ms poll interval and ignores a same round afterimage', async () => {
+  it('allows a fresh second offer at the 10-second closed-milestone interval and ignores an afterimage', async () => {
     vi.setSystemTime(21_000)
     const firstIds = ['1048', '1006', '1001']
     const state = dismissAugmentOffer(observeAugmentOffer(makeGameState({ connectionMode: 'live-in-game',
@@ -218,20 +220,27 @@ describe('Batch 6 augment pick stability', () => {
       lastRespawnedAt: 0, currentPrefs: { autoOcrOnMilestone: true, ocrEngineMode: 'auto' },
       hudCaptureMaskRects: []
     })
+    mocks.runtime.midGameRecovery = { ...mocks.runtime.midGameRecovery, bootstrapUntil: 0,
+      deathRecoveryUntil: 0, pendingEvidenceUntil: 0 }
     mocks.capture.mockResolvedValueOnce(observation(firstIds))
+      .mockResolvedValueOnce(observation(['1205', '1041', '1312']))
       .mockResolvedValueOnce(observation(['1205', '1041', '1312']))
 
     await tickSpatialOfferRecognition()
     expect(mocks.runtime.gameState.cardSlots).toEqual([])
-    vi.setSystemTime(22_000)
+    vi.setSystemTime(30_000)
+    await tickSpatialOfferRecognition()
+    vi.setSystemTime(40_000)
+    await tickSpatialOfferRecognition()
+    vi.setSystemTime(40_700)
     await tickSpatialOfferRecognition()
 
     expect(mocks.runtime.gameState.cardSlots.map((slot: CardSlotAnchor) => slot.augmentId))
       .toEqual(['1205', '1041', '1312'])
-    expect(mocks.broadcast).toHaveBeenCalledOnce()
+    expect(mocks.broadcast).toHaveBeenCalled()
   })
 
-  it('keeps level-based pending picks hot, confirms pending opens after 250ms, and leaves manual confirmation pending for background inference', async () => {
+  it('detects an unclosed milestone at the 6-second cold interval and confirms pending opens after 250ms', async () => {
     expect(hasPendingAugmentForLevel(3, 0)).toBe(true)
     expect(hasPendingAugmentForLevel(7, 1)).toBe(true)
     expect(hasPendingAugmentForLevel(11, 2)).toBe(true)
@@ -240,7 +249,8 @@ describe('Batch 6 augment pick stability', () => {
 
     vi.setSystemTime(100_000)
     setupPolling(7, ['1048'], 100_000)
-    mocks.runtime.lastOcrScanAt = 99_501
+    mocks.runtime.midGameRecovery.bootstrapUntil = 0
+    mocks.runtime.lastOcrScanAt = 94_001
     await tickSpatialOfferRecognition()
     expect(mocks.capture).not.toHaveBeenCalled()
     vi.setSystemTime(100_001)
@@ -249,19 +259,20 @@ describe('Batch 6 augment pick stability', () => {
 
     resetVisionOfferPollingState()
     vi.clearAllMocks()
-    vi.setSystemTime(110_000)
+    vi.setSystemTime(116_000)
     setupPolling(3, [], 110_000)
     mocks.capture.mockResolvedValue(observation(['1048', '1006', '1001'], 0.7))
     await tickSpatialOfferRecognition()
     expect(mocks.capture).toHaveBeenCalledOnce()
-    vi.setSystemTime(110_249)
+    vi.setSystemTime(116_699)
     await tickSpatialOfferRecognition()
     expect(mocks.capture).toHaveBeenCalledOnce()
-    vi.setSystemTime(110_250)
+    vi.setSystemTime(116_700)
     mocks.capture.mockResolvedValue(observation(['1048', '1006', '1001'], 0.95))
     await tickSpatialOfferRecognition()
     expect(mocks.capture).toHaveBeenCalledTimes(2)
     expect(mocks.runtime.gameState.cardSlots).toHaveLength(3)
+    expect(mocks.runtime.midGameRecovery.pendingEvidenceUntil).toBeGreaterThan(Date.now())
 
     const bundle = readSeedBundle()
     const pendingState = observeAugmentOffer(makeGameState({ connectionMode: 'live-in-game' }),

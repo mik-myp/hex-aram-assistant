@@ -66,23 +66,51 @@ describe('Batch 5B fast offer dismissal', () => {
     expect(mocks.runtime.pickTracker.firstMissingAt).toBe(0)
     expect(mocks.runtime.gameState.cardSlots).toHaveLength(3)
   })
-  it('scans normal open offers at 400ms without scanning the 300ms main-loop tick', async () => {
-    mocks.runtime.lastOcrScanAt = 9750
+  it('scans open offers every 700ms under normal polling', async () => {
+    mocks.runtime.lastOcrScanAt = 10_000
+    vi.setSystemTime(10_300)
     await tickSpatialOfferRecognition()
     expect(mocks.capture).not.toHaveBeenCalled()
-    vi.setSystemTime(10_150)
+    vi.setSystemTime(10_699)
+    await tickSpatialOfferRecognition()
+    expect(mocks.capture).not.toHaveBeenCalled()
+    vi.setSystemTime(10_700)
     await tickSpatialOfferRecognition()
     expect(mocks.capture).toHaveBeenCalledOnce()
   })
-  it.each([true, false])('uses 150ms click scans and enables the empty-frame fast path only with every fingerprint (%s)', allFingerprints => {
-    return (async () => {
+  it.each([true, false])('allows one 150ms scan per new click and gates the empty-frame fast path on fingerprints (%s)',
+    async allFingerprints => {
       mocks.runtime.pickTracker = recordCardClick(mocks.runtime.pickTracker, '1048', 10_000)
       mocks.runtime.lastOcrScanAt = 10_000
       mocks.hasFingerprint.mockImplementation(id => allFingerprints || id !== '1006')
-      vi.setSystemTime(10_149); await tickSpatialOfferRecognition()
+      mocks.capture.mockResolvedValue({ ...empty(), skippedUnchanged: true })
+
+      vi.setSystemTime(10_149)
+      await tickSpatialOfferRecognition()
       expect(mocks.capture).not.toHaveBeenCalled()
-      vi.setSystemTime(10_150); await tickSpatialOfferRecognition()
+      vi.setSystemTime(10_150)
+      await tickSpatialOfferRecognition()
+      expect(mocks.capture).toHaveBeenCalledOnce()
       expect(mocks.capture.mock.calls[0][3].skipOcrOnEmptyClickCheck).toBe(allFingerprints)
-    })()
-  })
+
+      vi.setSystemTime(10_300)
+      await tickSpatialOfferRecognition()
+      expect(mocks.capture).toHaveBeenCalledOnce()
+      vi.setSystemTime(10_850)
+      await tickSpatialOfferRecognition()
+      expect(mocks.capture).toHaveBeenCalledTimes(2)
+      mocks.runtime.pickTracker = recordCardClick(mocks.runtime.pickTracker, '1006', 10_700)
+      vi.setSystemTime(11_000)
+      await tickSpatialOfferRecognition()
+      expect(mocks.capture).toHaveBeenCalledTimes(3)
+      expect(mocks.capture.mock.calls[2][3].skipOcrOnEmptyClickCheck).toBe(allFingerprints)
+
+      mocks.runtime.pickTracker = recordCardClick(mocks.runtime.pickTracker, '1006', 11_000)
+      vi.setSystemTime(11_149)
+      await tickSpatialOfferRecognition()
+      expect(mocks.capture).toHaveBeenCalledTimes(3)
+      vi.setSystemTime(11_150)
+      await tickSpatialOfferRecognition()
+      expect(mocks.capture).toHaveBeenCalledTimes(4)
+    })
 })

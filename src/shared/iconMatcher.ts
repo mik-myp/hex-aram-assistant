@@ -27,6 +27,8 @@ export interface CompiledIconTemplate {
   rarity?: AugmentRarity
   lumaNorm: Float32Array
   edgeNorm: Float32Array
+  /** Eight-by-eight silhouette used for low-cost template preselection. */
+  coarseNorm: Float32Array
 }
 
 export interface IconSlotMatchResult {
@@ -34,11 +36,49 @@ export interface IconSlotMatchResult {
   score: number
   margin: number
   confident: boolean
+  candidateCount?: number
+  probeCount?: number
+  dotProducts?: number
 }
 
 export interface IconSearchOptions {
   offsetRatio?: number
   scales?: readonly number[]
+  coarseScan?: IconCoarseScan
+  /** Ignore the low-cost shortlist for a direct, deterministic match. */
+  exhaustive?: boolean
+}
+
+export interface IconCoarseScan {
+  bestScore: number
+  contrast: number
+  candidateTemplates: CompiledIconTemplate[]
+  coarseDotProducts: number
+}
+
+const COARSE_FP_SIZE = 8
+const MIN_COARSE_CONTRAST = 14
+const CENTER_WEIGHTS = Float32Array.from({ length: ICON_FP_LEN }, (_, index) => {
+  const x = index % ICON_FP_SIZE
+  const y = Math.floor(index / ICON_FP_SIZE)
+  const edge = Math.min(x, y, ICON_FP_SIZE - 1 - x, ICON_FP_SIZE - 1 - y)
+  return edge === 0 ? 0.24 : edge === 1 ? 0.68 : 1
+})
+
+function normalizeCenterWeighted(src: Float32Array): Float32Array {
+  const weighted = new Float32Array(src.length)
+  let sum = 0
+  let totalWeight = 0
+  for (let index = 0; index < src.length; index++) {
+    const weight = CENTER_WEIGHTS[index] ?? 1
+    sum += src[index] * weight
+    totalWeight += weight
+  }
+  const mean = sum / Math.max(1, totalWeight)
+  for (let index = 0; index < src.length; index++) {
+    weighted[index] = (src[index] - mean) * (CENTER_WEIGHTS[index] ?? 1)
+  }
+  return normalizeZeroMeanUnit(weighted)
 }
 
 export function normalizeZeroMeanUnit(src: Float32Array): Float32Array {
@@ -180,11 +220,24 @@ export function compileIconTemplate(
   }
   if (maxVal < 8) return null
   const edge = computeSobelEdgeGrid(luma, ICON_FP_SIZE)
+  const coarse = new Float32Array(COARSE_FP_SIZE * COARSE_FP_SIZE)
+  for (let y = 0; y < COARSE_FP_SIZE; y++) {
+    for (let x = 0; x < COARSE_FP_SIZE; x++) {
+      let sum = 0
+      for (let by = 0; by < ICON_FP_SIZE / COARSE_FP_SIZE; by++) {
+        for (let bx = 0; bx < ICON_FP_SIZE / COARSE_FP_SIZE; bx++) {
+          sum += luma[(y * 2 + by) * ICON_FP_SIZE + x * 2 + bx]
+        }
+      }
+      coarse[y * COARSE_FP_SIZE + x] = sum / 4
+    }
+  }
   return {
     augmentId,
     rarity,
-    lumaNorm: normalizeZeroMeanUnit(luma),
-    edgeNorm: normalizeZeroMeanUnit(edge)
+    lumaNorm: normalizeCenterWeighted(luma),
+    edgeNorm: normalizeCenterWeighted(edge),
+    coarseNorm: normalizeZeroMeanUnit(coarse)
   }
 }
 
@@ -196,18 +249,19 @@ function sampleSubRegionLumaGrid(
   ry: number,
   rw: number,
   rh: number,
-  isBgra: boolean
+  isBgra: boolean,
+  size = ICON_FP_SIZE
 ): { grid: Float32Array; contrast: number } {
-  const grid = new Float32Array(ICON_FP_LEN)
-  const stepX = rw / ICON_FP_SIZE
-  const stepY = rh / ICON_FP_SIZE
+  const grid = new Float32Array(size * size)
+  const stepX = rw / size
+  const stepY = rh / size
   let minL = 255
   let maxL = 0
 
-  for (let gy = 0; gy < ICON_FP_SIZE; gy++) {
+  for (let gy = 0; gy < size; gy++) {
     const sy0 = Math.max(0, Math.min(imgH - 1, Math.floor(ry + gy * stepY)))
     const sy1 = Math.max(sy0 + 1, Math.min(imgH, Math.ceil(ry + (gy + 1) * stepY)))
-    for (let gx = 0; gx < ICON_FP_SIZE; gx++) {
+    for (let gx = 0; gx < size; gx++) {
       const sx0 = Math.max(0, Math.min(imgW - 1, Math.floor(rx + gx * stepX)))
       const sx1 = Math.max(sx0 + 1, Math.min(imgW, Math.ceil(rx + (gx + 1) * stepX)))
       let sum = 0
@@ -219,13 +273,12 @@ function sampleSubRegionLumaGrid(
           const r = isBgra ? pixels[i + 2] : pixels[i]
           const g = pixels[i + 1]
           const b = isBgra ? pixels[i] : pixels[i + 2]
-          // Highlight bright foreground glyph while suppressing dark card art
           sum += 0.299 * r + 0.587 * g + 0.114 * b
           cnt++
         }
       }
       const val = cnt > 0 ? sum / cnt : 0
-      grid[gy * ICON_FP_SIZE + gx] = val
+      grid[gy * size + gx] = val
       if (val < minL) minL = val
       if (val > maxL) maxL = val
     }
@@ -238,6 +291,67 @@ function dotProduct(a: Float32Array, b: Float32Array): number {
   let acc = 0
   for (let i = 0; i < a.length; i++) acc += a[i] * b[i]
   return acc
+}
+
+/** Low-resolution prefilter. It preserves a generous candidate set so near-duplicate glyphs remain safe. */
+export function scanIconSlotCandidates(
+  pixels: Uint8Array,
+  imgW: number,
+  imgH: number,
+  iconRect: { x: number; y: number; width: number; height: number },
+  templates: CompiledIconTemplate[],
+  isBgra = true
+): IconCoarseScan {
+  if (templates.length === 0 || iconRect.width < 12 || iconRect.height < 12) {
+    return { bestScore: 0, contrast: 0, candidateTemplates: [], coarseDotProducts: 0 }
+  }
+  const cx = iconRect.x + iconRect.width / 2
+  const cy = iconRect.y + iconRect.height / 2
+  const baseSide = (iconRect.width + iconRect.height) / 2
+  const sample = (scale: number, offsetX = 0, offsetY = 0) => {
+    const side = baseSide * scale
+    return sampleSubRegionLumaGrid(pixels, imgW, imgH,
+      cx - side / 2 + offsetX * baseSide, cy - side / 2 + offsetY * baseSide,
+      side, side, isBgra, COARSE_FP_SIZE)
+  }
+  const baseSamples = [[0.68, 0, 0], [0.78, 0, 0], [0.90, 0, 0], [1.02, 0, 0]] as const
+  const baseQueries: Float32Array[] = []
+  let baseContrast = 0
+  for (const [scale, offsetX, offsetY] of baseSamples) {
+    const { grid, contrast } = sample(scale, offsetX, offsetY)
+    baseContrast = Math.max(baseContrast, contrast)
+    if (contrast >= MIN_COARSE_CONTRAST) baseQueries.push(normalizeZeroMeanUnit(grid))
+  }
+  if (baseContrast < MIN_COARSE_CONTRAST) {
+    return { bestScore: 0, contrast: baseContrast, candidateTemplates: [], coarseDotProducts: 0 }
+  }
+
+  let maxContrast = baseContrast
+  const queries = [...baseQueries]
+  const probeSpecs = [
+    [0.78, -0.055, -0.055], [0.78, -0.055, 0.055],
+    [0.78, 0.055, -0.055], [0.78, 0.055, 0.055]
+  ] as const
+  for (const [scale, offsetX, offsetY] of probeSpecs) {
+    const { grid, contrast } = sample(scale, offsetX, offsetY)
+    maxContrast = Math.max(maxContrast, contrast)
+    if (contrast >= MIN_COARSE_CONTRAST) queries.push(normalizeZeroMeanUnit(grid))
+  }
+  const bestScores = new Float32Array(templates.length).fill(-1)
+  for (const query of queries) {
+    for (let index = 0; index < templates.length; index++) {
+      const score = dotProduct(query, templates[index].coarseNorm)
+      bestScores[index] = Math.max(bestScores[index], score)
+    }
+  }
+  const ranked = templates.map((template, index) => ({ template, score: bestScores[index] }))
+    .sort((leftValue, rightValue) => rightValue.score - leftValue.score)
+  return {
+    bestScore: ranked[0]?.score ?? 0,
+    contrast: maxContrast,
+    candidateTemplates: ranked.slice(0, 24).map(entry => entry.template),
+    coarseDotProducts: queries.length * templates.length
+  }
 }
 
 /**
@@ -260,42 +374,51 @@ export function matchIconSlotFromBuffer(
   const cy = iconRect.y + iconRect.height / 2
   const baseSide = (iconRect.width + iconRect.height) / 2
 
-  // Pre-build 2 scales x 5 center offsets = 10 compact normalized query probes
-  const scales = searchOptions.scales || [0.84, 0.98]
-  const offsetRatio = searchOptions.offsetRatio ?? 0.04
+  // Automatic scans use a bounded probe set after coarse shortlist selection.
+  const scales = searchOptions.scales || [0.68, 0.72, 0.80, 0.84, 0.92, 0.98, 1.04]
+  const offsetRatio = searchOptions.offsetRatio ?? 0.055
   const offsets: Array<[number, number]> = [
     [0, 0],
     [-offsetRatio, 0],
     [offsetRatio, 0],
     [0, -offsetRatio],
-    [0, offsetRatio]
+    [0, offsetRatio],
+    [-offsetRatio, -offsetRatio],
+    [-offsetRatio, offsetRatio],
+    [offsetRatio, -offsetRatio],
+    [offsetRatio, offsetRatio]
   ]
 
   const probes: Array<{ luma: Float32Array; edge: Float32Array }> = []
   let maxContrast = 0
+  const boundedProbes = searchOptions.coarseScan && !searchOptions.exhaustive ? [
+    { scale: 0.68, offset: offsets[0] },
+    { scale: 0.78, offset: offsets[0] },
+    { scale: 0.90, offset: offsets[0] },
+    { scale: 1.02, offset: offsets[0] },
+    { scale: 0.78, offset: offsets[5] },
+    { scale: 0.78, offset: offsets[6] },
+    { scale: 0.78, offset: offsets[7] },
+    { scale: 0.78, offset: offsets[8] },
+    { scale: 0.78, offset: offsets[1] },
+    { scale: 0.78, offset: offsets[2] },
+    { scale: 0.78, offset: offsets[3] },
+    { scale: 0.78, offset: offsets[4] }
+  ] : scales.flatMap((scale) => offsets.map((offset) => ({ scale, offset })))
 
-  for (const sc of scales) {
+  for (const { scale: sc, offset: [ox, oy] } of boundedProbes) {
     const side = baseSide * sc
-    for (const [ox, oy] of offsets) {
-      const rx = cx - side / 2 + ox * baseSide
-      const ry = cy - side / 2 + oy * baseSide
-      const { grid, contrast } = sampleSubRegionLumaGrid(
-        pixels,
-        imgW,
-        imgH,
-        rx,
-        ry,
-        side,
-        side,
-        isBgra
-      )
-      if (contrast > maxContrast) maxContrast = contrast
-      if (contrast >= 18) {
-        probes.push({
-          luma: normalizeZeroMeanUnit(grid),
-          edge: normalizeZeroMeanUnit(computeSobelEdgeGrid(grid, ICON_FP_SIZE))
-        })
-      }
+    const rx = cx - side / 2 + ox * baseSide
+    const ry = cy - side / 2 + oy * baseSide
+    const { grid, contrast } = sampleSubRegionLumaGrid(
+      pixels, imgW, imgH, rx, ry, side, side, isBgra
+    )
+    if (contrast > maxContrast) maxContrast = contrast
+    if (contrast >= 18) {
+      probes.push({
+        luma: normalizeCenterWeighted(grid),
+        edge: normalizeCenterWeighted(computeSobelEdgeGrid(grid, ICON_FP_SIZE))
+      })
     }
   }
 
@@ -305,12 +428,16 @@ export function matchIconSlotFromBuffer(
   let bestScore = -1
   let secondScore = -1
 
-  for (const tpl of templates) {
+  const coarse = searchOptions.coarseScan
+  const candidates = searchOptions.exhaustive ? templates
+    : coarse ? coarse.candidateTemplates : templates
+  if (candidates.length === 0) return null
+  for (const tpl of candidates) {
     let tplBest = -1
     for (const pr of probes) {
       const lumaSim = dotProduct(pr.luma, tpl.lumaNorm)
       const edgeSim = dotProduct(pr.edge, tpl.edgeNorm)
-      const combined = lumaSim * 0.65 + edgeSim * 0.35
+      const combined = lumaSim * 0.75 + edgeSim * 0.25
       if (combined > tplBest) tplBest = combined
     }
     if (preferredRarity && tpl.rarity === preferredRarity) {
@@ -325,14 +452,17 @@ export function matchIconSlotFromBuffer(
     }
   }
 
-  if (!bestId || bestScore < 0.62) return null
+  if (!bestId || bestScore < 0) return null
   const margin = Math.max(0, Number((bestScore - Math.max(0, secondScore)).toFixed(12)))
-  const confident = (bestScore >= 0.78 && margin >= 0.015) || (bestScore >= 0.72 && margin >= 0.12)
+  const confident = (bestScore >= 0.78 && margin >= 0.005) || (bestScore >= 0.72 && margin >= 0.12)
 
   return {
     augmentId: bestId,
     score: Number(bestScore.toFixed(4)),
     margin: Number(margin.toFixed(4)),
-    confident
+    confident,
+    candidateCount: candidates.length,
+    probeCount: probes.length,
+    dotProducts: candidates.length * probes.length * 2
   }
 }

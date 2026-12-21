@@ -5,12 +5,17 @@ export interface MidGameRecoveryState {
   bootstrapUntil: number
   lastLevel: number
   lastItemKey: string
+  progressHotMilestone: number
   progressHotUntil: number
   lastObservedAt: number
   partialHoldUntil: number
   partialMisses: number
   lastCompleteOfferAt: number
   consecutiveOfferMisses: number
+  deathRecoveryMilestone: number
+  deathRecoveryUntil: number
+  pendingEvidenceMilestone: number
+  pendingEvidenceUntil: number
 }
 
 export interface MidGameRecoveryInput {
@@ -21,8 +26,11 @@ export interface MidGameRecoveryInput {
   hadCompleteOffer?: boolean
 }
 
-export const MID_GAME_BOOTSTRAP_MS = 40_000
-export const MID_GAME_RENEWAL_MS = 35_000
+export const MID_GAME_BOOTSTRAP_MS = 25_000
+export const MID_GAME_RENEWAL_MS = 25_000
+export const DEATH_OFFER_RECOVERY_MS = 12_000
+export const PENDING_OFFER_EVIDENCE_MS = 12_000
+export const HOT_OFFER_POLL_INTERVAL_MS = 700
 export const PARTIAL_OFFER_HOLD_MS = 900
 export const CLICK_OFFER_GRACE_MS = 180
 export const COMPLETE_OFFER_GRACE_MS = 900
@@ -32,12 +40,17 @@ export function createMidGameRecoveryState(now = Date.now(), level = 0, currentI
     bootstrapUntil: 0,
     lastLevel: level,
     lastItemKey: [...currentItemIds].sort().join(','),
+    progressHotMilestone: 0,
     progressHotUntil: 0,
     lastObservedAt: now,
     partialHoldUntil: 0,
     partialMisses: 0,
     lastCompleteOfferAt: 0,
-    consecutiveOfferMisses: 0
+    consecutiveOfferMisses: 0,
+    deathRecoveryMilestone: 0,
+    deathRecoveryUntil: 0,
+    pendingEvidenceMilestone: 0,
+    pendingEvidenceUntil: 0
   }
 }
 
@@ -46,18 +59,22 @@ export function observeMidGameProgress(
   input: MidGameRecoveryInput
 ): MidGameRecoveryState {
   const level = Math.max(previous.lastLevel, input.level)
-  const levelUp = level > previous.lastLevel
   const itemKey = [...input.currentItemIds].sort().join(',')
-  const crossedMilestone = levelUp && previous.lastLevel > 0 &&
+  // The first offer is available on match entry. Keep its independent bootstrap
+  // budget even when Mayhem starts at level 3 or a reconnect begins later.
+  const crossedMilestone = !input.enteredNewMatch && previous.lastLevel > 0 &&
     (previous.lastLevel < 3 && level >= 3 ||
       augmentMilestone(level) > augmentMilestone(previous.lastLevel))
-  const shouldRenew = input.enteredNewMatch || crossedMilestone
-  const progressHotUntil = input.enteredNewMatch ? input.now + MID_GAME_BOOTSTRAP_MS
-    : crossedMilestone ? input.now + MID_GAME_RENEWAL_MS
-      : previous.progressHotUntil
+  const bootstrapUntil = input.enteredNewMatch
+    ? input.now + MID_GAME_BOOTSTRAP_MS
+    : previous.bootstrapUntil
+  const progressHotUntil = crossedMilestone ? input.now + MID_GAME_RENEWAL_MS : previous.progressHotUntil
+  const progressHotMilestone = crossedMilestone
+    ? augmentMilestone(level) : previous.progressHotMilestone
   return {
     ...previous,
-    bootstrapUntil: shouldRenew ? Math.max(previous.bootstrapUntil, progressHotUntil) : previous.bootstrapUntil,
+    bootstrapUntil,
+    progressHotMilestone,
     progressHotUntil,
     lastLevel: level,
     lastItemKey: itemKey,
@@ -66,12 +83,78 @@ export function observeMidGameProgress(
   }
 }
 
+export function clearBootstrapHotWindow(state: MidGameRecoveryState): MidGameRecoveryState {
+  return { ...state, bootstrapUntil: 0, progressHotUntil: 0, pendingEvidenceUntil: 0 }
+}
+
+/** Clear all recovery budgets when the current milestone is fully resolved. */
 export function clearRecoveryHotWindow(state: MidGameRecoveryState): MidGameRecoveryState {
-  return { ...state, bootstrapUntil: 0, progressHotUntil: 0 }
+  return { ...state, bootstrapUntil: 0, progressHotUntil: 0,
+    deathRecoveryUntil: 0, pendingEvidenceUntil: 0 }
+}
+
+/**
+ * Close one observed offer without discarding a newer milestone's budget.
+ * Recovery milestones are monotonic, so budgets attached to a later
+ * milestone remain available when an older offer closes asynchronously.
+ */
+export function clearClosedOfferRecovery(
+  state: MidGameRecoveryState,
+  closedMilestone: number
+): MidGameRecoveryState {
+  return {
+    ...state,
+    bootstrapUntil: 0,
+    progressHotUntil: state.progressHotMilestone > closedMilestone ? state.progressHotUntil : 0,
+    deathRecoveryUntil: state.deathRecoveryMilestone > closedMilestone ? state.deathRecoveryUntil : 0,
+    pendingEvidenceUntil: state.pendingEvidenceMilestone > closedMilestone ? state.pendingEvidenceUntil : 0
+  }
+}
+
+export function beginDeathOfferRecovery(
+  state: MidGameRecoveryState,
+  milestone: number,
+  now: number
+): MidGameRecoveryState {
+  if (state.deathRecoveryMilestone >= milestone) return state
+  return {
+    ...state,
+    deathRecoveryMilestone: milestone,
+    deathRecoveryUntil: now + DEATH_OFFER_RECOVERY_MS
+  }
+}
+
+export function beginPendingOfferEvidence(
+  state: MidGameRecoveryState,
+  milestone: number,
+  now: number
+): MidGameRecoveryState {
+  if (state.pendingEvidenceMilestone >= milestone) return state
+  return {
+    ...state,
+    pendingEvidenceMilestone: milestone,
+    pendingEvidenceUntil: now + PENDING_OFFER_EVIDENCE_MS
+  }
 }
 
 export function isRecoveryHotWindow(state: MidGameRecoveryState, now = Date.now()): boolean {
-  return now < state.bootstrapUntil
+  return now < Math.max(state.bootstrapUntil, state.progressHotUntil) || now < state.deathRecoveryUntil ||
+    now < state.pendingEvidenceUntil
+}
+
+export function resolveVisionPollIntervalMs(input: {
+  offerOpen: boolean
+  pendingCandidate: boolean
+  recoveryHot: boolean
+  isDead: boolean
+  recentlyRespawned: boolean
+  pendingMilestone: boolean
+  milestoneClosed: boolean
+}): number {
+  if (input.offerOpen || input.pendingCandidate || input.recoveryHot) return HOT_OFFER_POLL_INTERVAL_MS
+  if (input.isDead || input.recentlyRespawned) return 2200
+  if (!input.pendingMilestone || input.milestoneClosed) return 10_000
+  return 6000
 }
 
 export function beginPartialOfferHold(

@@ -41,6 +41,8 @@ export interface CaptureOcrOptions {
   skipIfUnchanged?: boolean
   /** A recent current-offer click whose visible cards all have compiled icon fingerprints. */
   skipOcrOnEmptyClickCheck?: boolean
+  /** Let a newly observed click or reroll run an open offer's title OCR promptly. */
+  prioritizeOpenOfferTextOcr?: boolean
   /** Raw physical pixels of the League game client area for zero-DPI-error Win32 BitBlt */
   trackedPhysicalBounds?: WindowBoundsRect
   /** Renderer label rectangles expressed as ratios of the tracked game client area. */
@@ -51,6 +53,9 @@ export interface CaptureOcrOptions {
 
 export interface ExtendedOcrResult extends OcrRecognizeResult {
   skippedUnchanged?: boolean
+  textOcrDeferred?: boolean
+  /** True when the icon channel saw card-like structure, even if text OCR was deferred. */
+  cardEvidence?: boolean
   visualChanged?: boolean
   partialIconEvidence?: boolean
   iconMatchCount?: number
@@ -116,6 +121,7 @@ async function recognizeAugmentsFromNativeImage(
       isAutoPoll,
       skipIfUnchanged: Boolean(options.skipIfUnchanged),
       skipOcrOnEmptyClickCheck: options.skipOcrOnEmptyClickCheck,
+      prioritizeOpenOfferTextOcr: options.prioritizeOpenOfferTextOcr,
       startMs: start,
       sourceTag: '',
       hudCaptureMaskRects: options.hudCaptureMaskRects,
@@ -176,7 +182,8 @@ export async function captureScreenAndRecognizeAugments(
 ): Promise<ExtendedOcrResult> {
   const start = Date.now()
   const isAutoPoll = options.mode === 'auto-poll'
-  if (isAutoPoll && isExclusiveFullscreenSuspected() && start - lastAutoCaptureAt < 8000) {
+  if (isAutoPoll && !options.prioritizeOpenOfferTextOcr && isExclusiveFullscreenSuspected() &&
+      start - lastAutoCaptureAt < 8000) {
     return { success: false, skippedUnchanged: true, visualChanged: false, matchedAugmentIds: [],
       cardSlots: [], rawTexts: [], confidence: 0, elapsedMs: 0 }
   }
@@ -205,6 +212,7 @@ export async function captureScreenAndRecognizeAugments(
             isAutoPoll,
             skipIfUnchanged: Boolean(options.skipIfUnchanged),
             skipOcrOnEmptyClickCheck: options.skipOcrOnEmptyClickCheck,
+            prioritizeOpenOfferTextOcr: options.prioritizeOpenOfferTextOcr,
             startMs: start,
             sourceTag: 'GDI·',
             hudCaptureMaskRects: options.hudCaptureMaskRects,
@@ -217,7 +225,11 @@ export async function captureScreenAndRecognizeAugments(
               ? (partialFrameKey === key ? partialFrames : 0) + 1 : 0
             partialFrameKey = key
           }
-          const autoWide = isAutoPoll && !result.skippedUnchanged && partialFrames >= 2
+          // The wide fallback is a second-stage text probe. A deferred card-band
+          // result has not earned another capture yet, so it must remain on the
+          // shared hot/cold OCR budget.
+          const autoWide = isAutoPoll && !result.skippedUnchanged &&
+            result.textOcrDeferred !== true && partialFrames >= 2
           if (partialFrames === 1) resetBandCache()
           if ((!isAutoPoll || autoWide) && result.matchedAugmentIds.length < 2) {
             partialFrames = 0

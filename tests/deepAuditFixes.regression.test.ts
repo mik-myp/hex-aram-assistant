@@ -131,6 +131,8 @@ describe('OCR matching, clustering, and fusion regressions', () => {
       confidentCount: 3,
       matchedIds: ['1001', '1002', '1003'],
       avgScore: 0.88,
+      bestScore: 0.91,
+      hasCardEvidence: true,
       elapsedMs: 2
     }
     // OCR is silent on slot 0, but definitively reads '1001' on slot 1 and '1003' on slot 2

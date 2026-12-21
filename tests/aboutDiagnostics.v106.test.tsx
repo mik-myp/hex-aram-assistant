@@ -180,6 +180,6 @@ describe('v1.0.6 AboutDiagnosticsSection update and diagnostics flows', () => {
         tesseractTimeouts: 0, tesseractLangSource: 'local-cache' } }) }).render()
     expect(treeText(tree)).toContain('独占全屏')
     expect(treeText(tree)).toContain('检测到提权不匹配')
-    expect(treeText(tree)).toContain('图标直出 7 · WinRT 命中 2 · Tesseract 触发 2')
+    expect(treeText(tree)).toContain('图标直出 7 · 图标融合补全 1 · WinRT 命中 2 · Tesseract 命中 / 触发 1 / 2')
   })
 })

@@ -117,6 +117,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.setSystemTime(new Date('2026-11-30T10:00:00+08:00'))
   vi.clearAllMocks()
+  mocks.capture.mockReset()
   Object.assign(mocks.runtime, {
     pickTracker: createPickTracker(), simulatorActive: false, latestLive: null, latestLcu: null,
     gameState: makeGameState(), wasLiveInGame: false, wasInChampSelect: false,
@@ -328,16 +329,17 @@ describe('OCR confirmation and live session regressions', () => {
     vi.advanceTimersByTime(1500)
     mocks.capture.mockResolvedValue(recognized([]))
     await tickSpatialVisionAndCursor()
+    expect(mocks.capture).toHaveBeenCalledTimes(2)
     expect(mocks.runtime.gameState.candidateAugmentIds).toHaveLength(3)
-    vi.advanceTimersByTime(500)
+    vi.advanceTimersByTime(700)
     await tickSpatialVisionAndCursor()
+    expect(mocks.capture).toHaveBeenCalledTimes(3)
     expect(mocks.runtime.gameState.candidateAugmentIds).toEqual([])
     expect(shoppingAvailability(mocks.runtime.gameState).status).toBe('ready')
     expect(mocks.runtime.gameState.pickedAugmentIds).toEqual([])
     vi.advanceTimersByTime(3000)
-    mocks.capture.mockClear()
     await tickSpatialVisionAndCursor()
-    expect(mocks.capture).not.toHaveBeenCalled() // Do not start new discovery while disabled.
+    expect(mocks.capture).toHaveBeenCalledTimes(3) // Do not start new discovery while disabled.
   })
 
   it('BUG-025 confirms quick closure on stable empty frames without another player action', async () => {
@@ -345,36 +347,43 @@ describe('OCR confirmation and live session regressions', () => {
     recomputeRealGameState()
     mocks.capture.mockResolvedValueOnce(recognized(['1205', '1030', '2087']))
     await tickSpatialVisionAndCursor()
-    vi.advanceTimersByTime(600)
+    vi.advanceTimersByTime(700)
     mocks.capture.mockResolvedValueOnce(recognized([]))
     await tickSpatialVisionAndCursor()
+    expect(mocks.capture).toHaveBeenCalledTimes(2)
     expect(mocks.runtime.emptyOfferScans).toBe(1)
     mocks.capture.mockImplementation(async (_a, _b, _c, options: { skipIfUnchanged: boolean }) => ({
       ...recognized([]), visualChanged: false, skippedUnchanged: options.skipIfUnchanged
     }))
-    vi.advanceTimersByTime(1300)
+    vi.advanceTimersByTime(700)
     await tickSpatialVisionAndCursor()
+    expect(mocks.capture).toHaveBeenCalledTimes(3)
+    expect(mocks.capture.mock.calls[2][3].skipIfUnchanged).toBe(false)
     expect(mocks.runtime.gameState.augmentSelection?.phase).toBe('dismissed')
     expect(shoppingAvailability(mocks.runtime.gameState).status).toBe('ready')
     expect(mocks.runtime.gameState.pickedAugmentIds).toEqual([])
   })
 
-  it.each([[false, 600], [true, 600], [false, 1000], [true, 1000]] as const)(
+  it.each([[false, 700], [true, 700], [false, 1000], [true, 1000]] as const)(
     'keeps cards open after one noisy miss (auto=%s, age=%s)', async (automatic, age) => {
-    mocks.runtime.latestLive = liveSnapshot('22')
-    recomputeRealGameState()
-    mocks.runtime.currentPrefs.autoOcrOnMilestone = automatic
-    const cards = recognized(['1205', '1030', '2087'])
-    mocks.capture.mockResolvedValueOnce(cards)
-    await triggerManualHudOcr()
-    vi.advanceTimersByTime(age)
-    mocks.capture.mockResolvedValueOnce(recognized([]))
-    await tickSpatialVisionAndCursor()
-    expect(mocks.runtime.gameState.candidateAugmentIds).toHaveLength(3)
-    vi.advanceTimersByTime(500)
-    mocks.capture.mockResolvedValueOnce({ ...cards, visualChanged: false })
-    await tickSpatialVisionAndCursor()
-    expect(mocks.runtime.gameState.candidateAugmentIds).toHaveLength(3)
-    expect(mocks.runtime.emptyOfferScans).toBe(0)
-  })
+      mocks.runtime.latestLive = liveSnapshot('22')
+      recomputeRealGameState()
+      mocks.runtime.currentPrefs.autoOcrOnMilestone = automatic
+      const cards = recognized(['1205', '1030', '2087'])
+      mocks.capture.mockResolvedValueOnce(cards)
+      await triggerManualHudOcr()
+      vi.advanceTimersByTime(age)
+      mocks.capture.mockResolvedValueOnce(recognized([]))
+      await tickSpatialVisionAndCursor()
+      expect(mocks.capture).toHaveBeenCalledTimes(2)
+      expect(mocks.runtime.emptyOfferScans).toBe(1)
+      expect(mocks.runtime.gameState.candidateAugmentIds).toHaveLength(3)
+
+      vi.advanceTimersByTime(700)
+      mocks.capture.mockResolvedValueOnce({ ...cards, visualChanged: false })
+      await tickSpatialVisionAndCursor()
+      expect(mocks.capture).toHaveBeenCalledTimes(3)
+      expect(mocks.runtime.gameState.candidateAugmentIds).toHaveLength(3)
+      expect(mocks.runtime.emptyOfferScans).toBe(0)
+    })
 })

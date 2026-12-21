@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { makeGameState, readSeedBundle } from './helpers/regressionFixtures'
-import { observeAugmentOffer } from '../src/main/game/augmentSelection'
+import { dismissAugmentOffer, observeAugmentOffer } from '../src/main/game/augmentSelection'
+import { hasHudOffer } from '../src/shared/hudProjection'
+import type { CardSlotAnchor } from '../src/shared/types'
 import {
   closeTrackedOffer, createPickTracker, inferredPick, markFirstMissingFrame,
   recordCardClick, refreshPreDismissBaseline, trackOffer
@@ -77,5 +79,52 @@ describe('Batch 2 pre-dismiss Live API baseline', () => {
     expect(closed.firstMissingAt).toBeGreaterThan(closed.click!.at)
     expect(closeTrackedOffer(bundle, state, closed, 11_000).pickedAugments?.at(-1))
       .toMatchObject({ augmentId: '1048', source: 'auto-inferred' })
+  })
+})
+
+describe('silent pick with a delayed close', () => {
+  const ids = ['1048', '2087', '1310', '1205']
+  const anchors = ids.map((augmentId, index): CardSlotAnchor => ({
+    augmentId, slotIndex: index as CardSlotAnchor['slotIndex'], totalSlots: 4, xRatio: 0.15 + index * 0.23, yRatio: 0.208
+  }))
+
+  it('keeps the click during a short OCR dropout of the target after a different slot was rerolled', () => {
+    const state = observeAugmentOffer(makeGameState({ connectionMode: 'live-in-game', currentLevel: 7 }), ids, anchors)
+    let tracker = trackOffer(createPickTracker(), state, 9000)
+    tracker = { ...tracker, lastRerollClickAt: 9800, rerolledSlots: { 0: { oldAugmentId: ids[0], at: 9800 } } }
+    tracker = recordCardClick(tracker, ids[1], 10_000, 1)
+    const visible = [{ ...anchors[0], augmentId: '1041' }, anchors[2], anchors[3]]
+    const refreshing = observeAugmentOffer(state, visible.map(s => s.augmentId), visible)
+    tracker = trackOffer(tracker, refreshing, 10_300)
+    tracker = trackOffer(tracker, refreshing, 10_600) // two residual animation frames
+    expect(refreshing.pickedAugmentIds).toEqual([])
+
+    const closedAt = 10_900
+    const closed = dismissAugmentOffer(closeTrackedOffer(readSeedBundle(), refreshing,
+      { ...markFirstMissingFrame(tracker, closedAt), dismissedAt: closedAt }, closedAt))
+    expect(closed.pickedAugmentIds).toEqual([ids[1]])
+    expect(closed.pickedAugments?.at(-1)).toMatchObject({ augmentId: ids[1], source: 'auto-inferred' })
+    expect(closed.pendingAugmentConfirmation).toBeUndefined()
+    expect(hasHudOffer(closed)).toBe(false)
+  })
+
+  it('discards an old click when the target slot is recognized as a different card before closing', () => {
+    const state = observeAugmentOffer(makeGameState({ connectionMode: 'live-in-game', currentLevel: 7 }), ids, anchors)
+    const clicked = recordCardClick(trackOffer(createPickTracker(), state, 9000), ids[1], 10_000, 1)
+    const changed = anchors.map(slot => slot.slotIndex === 1 ? { ...slot, augmentId: '1041' } : slot)
+    const updated = observeAugmentOffer(state, changed.map(s => s.augmentId), changed)
+    const tracker = trackOffer(clicked, updated, 10_300)
+    const closedAt = 10_600
+    const closed = dismissAugmentOffer(closeTrackedOffer(readSeedBundle(), updated,
+      { ...markFirstMissingFrame(tracker, closedAt), dismissedAt: closedAt }, closedAt))
+    expect(closed.pickedAugmentIds).toEqual([])
+    expect(hasHudOffer(closed)).toBe(false)
+  })
+
+  it('rejects a click observed after the close even when there is no first missing timestamp', () => {
+    const state = observeAugmentOffer(makeGameState({ connectionMode: 'live-in-game' }), ids, anchors)
+    const clicked = recordCardClick(trackOffer(createPickTracker(), state, 9000), ids[1], 10_300)
+    const closed = closeTrackedOffer(readSeedBundle(), state, { ...clicked, dismissedAt: 10_000 }, 10_500)
+    expect(closed.pickedAugmentIds).toEqual([])
   })
 })

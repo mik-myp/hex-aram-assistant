@@ -1,9 +1,11 @@
 import {
   matchIconSlotFromBuffer,
+  scanIconSlotCandidates,
   type CompiledIconTemplate,
+  type IconCoarseScan,
   type IconSlotMatchResult
 } from '@shared/iconMatcher'
-import { computeGameAugmentCardBoxesForCount, GAME_CARD_STEP_BY_H } from '@shared/layoutGeometry'
+import { computeGameAugmentCardBoxesForCount } from '@shared/layoutGeometry'
 import type { AugmentMeta, AugmentOfferSlotIndex, AugmentRarity } from '@shared/types'
 import { getCompiledIconTemplates } from './iconFingerprintStore'
 import type { ParsedOcrPass } from './winrtOcrAdapter'
@@ -14,7 +16,176 @@ export interface IconBandMatchPass {
   confidentCount: number
   matchedIds: string[]
   avgScore: number
+  bestScore: number
+  hasCardEvidence: boolean
   elapsedMs: number
+}
+
+export type IconOcrMergedPass = ParsedOcrPass & { ocrSlotCount: number; iconFilledCount: number }
+
+interface LayoutMatchPass extends Omit<IconBandMatchPass, 'elapsedMs'> {
+}
+
+interface LocalIconRect {
+  slotIndex: AugmentOfferSlotIndex
+  rect: { x: number; y: number; width: number; height: number }
+}
+
+function makeLocalRects(
+  bandW: number,
+  bandH: number,
+  bandOffsetX: number,
+  bandOffsetY: number,
+  gameW: number,
+  gameH: number,
+  cardCount: 3 | 4
+): LocalIconRect[] {
+  return computeGameAugmentCardBoxesForCount(gameW, gameH, cardCount)
+    .filter((box) => {
+      const { x, y, width, height } = box.iconRect
+      return x >= bandOffsetX - 10 && y >= bandOffsetY - 10 &&
+        x + width <= bandOffsetX + bandW + 10 && y + height <= bandOffsetY + bandH + 10
+    })
+    .map((box) => ({
+      slotIndex: box.slotIndex,
+      rect: {
+        x: box.iconRect.x - bandOffsetX,
+        y: box.iconRect.y - bandOffsetY,
+        width: box.iconRect.width,
+        height: box.iconRect.height
+      }
+    }))
+}
+
+function emptyLayoutPass(cardCount: 3 | 4): LayoutMatchPass {
+  return {
+    slotMatches: new Map(),
+    totalSlots: cardCount,
+    confidentCount: 0,
+    matchedIds: [],
+    avgScore: 0,
+    bestScore: 0,
+    hasCardEvidence: false
+  }
+}
+
+function layoutPassFromScans(
+  rects: LocalIconRect[],
+  scans: Map<AugmentOfferSlotIndex, IconCoarseScan>,
+  templates: CompiledIconTemplate[],
+  cardCount: 3 | 4,
+  augments: Record<string, AugmentMeta>,
+  bgra: Uint8Array,
+  bandW: number,
+  bandH: number,
+  isBgra: boolean,
+  recoverySlots: readonly number[]
+): LayoutMatchPass {
+  const out = emptyLayoutPass(cardCount)
+  for (const { slotIndex, rect } of rects) {
+    const scan = scans.get(slotIndex)
+    if (!scan || scan.contrast < 14 || scan.bestScore < 0.20) continue
+    const hit = matchIconSlotFromBuffer(
+      bgra, bandW, bandH, rect, templates, isBgra, undefined, {
+        coarseScan: scan,
+        exhaustive: recoverySlots.includes(slotIndex),
+        offsetRatio: recoverySlots.includes(slotIndex) ? 0.075 : 0.055,
+        scales: recoverySlots.includes(slotIndex) ? [0.64, 0.72, 0.82, 0.92, 1.02] : undefined
+      }
+    )
+    if (hit && hit.score >= 0.62) out.slotMatches.set(slotIndex, hit)
+  }
+  refineRarityConsensus(out, rects, scans, templates, augments, bgra, bandW, bandH, isBgra, recoverySlots)
+  removeDuplicateMatches(out.slotMatches)
+  finishLayoutScores(out, scans)
+  return out
+}
+
+function refineRarityConsensus(
+  out: LayoutMatchPass,
+  rects: LocalIconRect[],
+  scans: Map<AugmentOfferSlotIndex, IconCoarseScan>,
+  templates: CompiledIconTemplate[],
+  augments: Record<string, AugmentMeta>,
+  bgra: Uint8Array,
+  bandW: number,
+  bandH: number,
+  isBgra: boolean,
+  recoverySlots: readonly number[]
+): void {
+  const rarityCounts = new Map<AugmentRarity, number>()
+  for (const hit of out.slotMatches.values()) {
+    if (!hit.confident) continue
+    const rarity = augments[hit.augmentId]?.rarity
+    if (rarity) rarityCounts.set(rarity, (rarityCounts.get(rarity) ?? 0) + 1)
+  }
+  const majorityRarity = [...rarityCounts.entries()]
+    .find(([, count]) => count >= 2)?.[0]
+  if (!majorityRarity) return
+  for (const { slotIndex, rect } of rects) {
+    if (out.slotMatches.get(slotIndex)?.confident) continue
+    const scan = scans.get(slotIndex)
+    if (!scan) continue
+    const hit = matchIconSlotFromBuffer(bgra, bandW, bandH, rect, templates, isBgra, majorityRarity, {
+      coarseScan: scan,
+      exhaustive: recoverySlots.includes(slotIndex),
+      offsetRatio: recoverySlots.includes(slotIndex) ? 0.075 : 0.055,
+      scales: recoverySlots.includes(slotIndex) ? [0.64, 0.72, 0.82, 0.92, 1.02] : undefined
+    })
+    const current = out.slotMatches.get(slotIndex)
+    if (hit && hit.score >= 0.62 && (!current || hit.score > current.score)) {
+      out.slotMatches.set(slotIndex, hit)
+    }
+  }
+}
+
+function removeDuplicateMatches(slotMatches: Map<AugmentOfferSlotIndex, IconSlotMatchResult>): void {
+  const bestById = new Map<string, { slotIndex: AugmentOfferSlotIndex; score: number; confident: boolean }>()
+  for (const [slotIndex, match] of slotMatches) {
+    const previous = bestById.get(match.augmentId)
+    if (!previous) {
+      bestById.set(match.augmentId, { slotIndex, score: match.score, confident: match.confident })
+      continue
+    }
+    if (match.confident && !previous.confident || match.confident === previous.confident && match.score > previous.score) {
+      slotMatches.delete(previous.slotIndex)
+      bestById.set(match.augmentId, { slotIndex, score: match.score, confident: match.confident })
+    } else {
+      slotMatches.delete(slotIndex)
+    }
+  }
+}
+
+export function resolveIconLayoutBestScore(
+  slotMatches: ReadonlyMap<AugmentOfferSlotIndex, IconSlotMatchResult>,
+  scans: ReadonlyMap<AugmentOfferSlotIndex, IconCoarseScan>
+): number {
+  const templateScores = [...slotMatches.values()].map(({ score }) => score)
+  return templateScores.length > 0
+    ? Math.max(...templateScores)
+    : Math.max(0, ...[...scans.values()].map(({ bestScore }) => bestScore))
+}
+
+function finishLayoutScores(
+  out: LayoutMatchPass,
+  scans: Map<AugmentOfferSlotIndex, IconCoarseScan>
+): void {
+  const confidentIds = new Set<string>()
+  let totalScore = 0
+  for (const [slotIndex, match] of out.slotMatches) {
+    if (!match.confident) continue
+    confidentIds.add(match.augmentId)
+    totalScore += match.score
+    out.confidentCount++
+    out.hasCardEvidence = true
+  }
+  out.matchedIds = [...out.slotMatches.entries()]
+    .filter(([, match]) => match.confident)
+    .sort(([left], [right]) => left - right)
+    .map(([, match]) => match.augmentId)
+  out.avgScore = out.confidentCount > 0 ? Number((totalScore / out.confidentCount).toFixed(3)) : 0
+  out.bestScore = resolveIconLayoutBestScore(out.slotMatches, scans)
+  if (confidentIds.size !== out.matchedIds.length) out.hasCardEvidence = false
 }
 
 export function matchIconsForCardCount(
@@ -31,103 +202,79 @@ export function matchIconsForCardCount(
   isBgra: boolean,
   recoverySlots: readonly number[] = []
 ): Omit<IconBandMatchPass, 'elapsedMs'> {
-  const slotMatches = new Map<AugmentOfferSlotIndex, IconSlotMatchResult>()
-  const boxes = computeGameAugmentCardBoxesForCount(gameW, gameH, cardCount)
-
-  const localRects = boxes.map((box) => ({
-    slotIndex: box.slotIndex,
-    rect: {
-      x: box.iconRect.x - bandOffsetX,
-      y: box.iconRect.y - bandOffsetY,
-      width: box.iconRect.width,
-      height: box.iconRect.height
-    }
-  }))
-
-  for (const { slotIndex, rect } of localRects) {
-    if (rect.x < -10 || rect.y < -10 || rect.x + rect.width > bandW + 10 || rect.y + rect.height > bandH + 10) {
-      continue
-    }
-    const hit = matchIconSlotFromBuffer(
-      bgra, bandW, bandH, rect, templates, isBgra, undefined,
-      recoverySlots.includes(slotIndex) ? { offsetRatio: 0.08, scales: [0.78, 0.9, 1.04] } : undefined
-    )
-    if (hit) slotMatches.set(slotIndex, hit)
+  const rects = makeLocalRects(bandW, bandH, bandOffsetX, bandOffsetY, gameW, gameH, cardCount)
+  const scans = new Map<AugmentOfferSlotIndex, IconCoarseScan>()
+  for (const { slotIndex, rect } of rects) {
+    scans.set(slotIndex, scanIconSlotCandidates(bgra, bandW, bandH, rect, templates, isBgra))
   }
-
-  // Rarity consistency refinement (cards offered in the same pick share a rarity tier)
-  const rarityCounts = new Map<AugmentRarity, number>()
-  for (const hit of slotMatches.values()) {
-    if (!hit.confident) continue
-    const rar = augments[hit.augmentId]?.rarity
-    if (rar) rarityCounts.set(rar, (rarityCounts.get(rar) ?? 0) + 1)
-  }
-  let majorityRarity: AugmentRarity | undefined
-  for (const [rar, cnt] of rarityCounts.entries()) {
-    if (cnt >= 2) majorityRarity = rar
-  }
-  if (majorityRarity) {
-    for (const { slotIndex, rect } of localRects) {
-      if (rect.x < -10 || rect.y < -10 || rect.x + rect.width > bandW + 10 || rect.y + rect.height > bandH + 10) {
-        continue
-      }
-      const existing = slotMatches.get(slotIndex)
-      if (existing?.confident) continue
-      const refined = matchIconSlotFromBuffer(
-        bgra,
-        bandW,
-        bandH,
-        rect,
-        templates,
-        isBgra,
-        majorityRarity,
-        recoverySlots.includes(slotIndex)
-          ? { offsetRatio: 0.08, scales: [0.78, 0.9, 1.04] }
-          : undefined
-      )
-      if (refined && (!existing || refined.score > existing.score)) {
-        slotMatches.set(slotIndex, refined)
-      }
-    }
-  }
-
-  // Deduplicate identical augment IDs across slots by keeping the highest-scoring slot
-  const byId = new Map<string, { col: AugmentOfferSlotIndex; score: number }>()
-  for (const [col, hit] of slotMatches.entries()) {
-    const prev = byId.get(hit.augmentId)
-    if (!prev) {
-      byId.set(hit.augmentId, { col, score: hit.score })
-    } else if (hit.score > prev.score) {
-      slotMatches.delete(prev.col)
-      byId.set(hit.augmentId, { col, score: hit.score })
-    } else {
-      slotMatches.delete(col)
-    }
-  }
-
-  const matchedIds: string[] = []
-  let confidentCount = 0
-  let scoreSum = 0
-  for (let i = 0; i < cardCount; i++) {
-    const hit = slotMatches.get(i as AugmentOfferSlotIndex)
-    if (!hit) continue
-    matchedIds.push(hit.augmentId)
-    scoreSum += hit.score
-    if (hit.confident) confidentCount++
-  }
-
+  const layout = layoutPassFromScans(
+    rects, scans, templates, cardCount, augments, bgra, bandW, bandH, isBgra, recoverySlots
+  )
   return {
-    slotMatches,
-    totalSlots: cardCount,
-    confidentCount,
-    matchedIds,
-    avgScore: matchedIds.length > 0 ? Number((scoreSum / matchedIds.length).toFixed(3)) : 0
+    slotMatches: layout.slotMatches,
+    totalSlots: layout.totalSlots,
+    confidentCount: layout.confidentCount,
+    matchedIds: layout.matchedIds,
+    avgScore: layout.avgScore,
+    bestScore: layout.bestScore,
+    hasCardEvidence: layout.hasCardEvidence
   }
 }
 
-/**
- * Automatically evaluates BOTH standard 3-card and special 4-card layouts on the widened BGRA band (~3–6ms).
- */
+function uniqueCompleteLayout(layout: Omit<IconBandMatchPass, 'elapsedMs'>): boolean {
+  return layout.confidentCount === layout.totalSlots &&
+    new Set(layout.matchedIds).size === layout.totalSlots &&
+    layout.matchedIds.length === layout.totalSlots && layout.avgScore >= 0.78
+}
+
+function completeOffersCompete(
+  left: Omit<IconBandMatchPass, 'elapsedMs'>,
+  right: Omit<IconBandMatchPass, 'elapsedMs'>
+): boolean {
+  if (!uniqueCompleteLayout(left) || !uniqueCompleteLayout(right)) return false
+  const sameIds = left.matchedIds.every((id) => right.matchedIds.includes(id))
+  return !sameIds && Math.abs(left.avgScore - right.avgScore) < 0.055
+}
+
+function supportsLayout(
+  shortPass: Omit<IconBandMatchPass, 'elapsedMs'>,
+  longPass: Omit<IconBandMatchPass, 'elapsedMs'>
+): boolean {
+  let strongerSharedSlots = 0
+  for (const [slotIndex, shortMatch] of shortPass.slotMatches) {
+    const longMatch = longPass.slotMatches.get(slotIndex + 1 as AugmentOfferSlotIndex)
+    if (longMatch && longMatch.confident && longMatch.score >= shortMatch.score + 0.035) {
+      strongerSharedSlots++
+    }
+  }
+  return strongerSharedSlots >= 2
+}
+
+function chooseLayout(
+  three: Omit<IconBandMatchPass, 'elapsedMs'>,
+  four: Omit<IconBandMatchPass, 'elapsedMs'>
+): Omit<IconBandMatchPass, 'elapsedMs'> {
+  if (completeOffersCompete(three, four)) return four
+  if (uniqueCompleteLayout(four) && !uniqueCompleteLayout(three)) return four
+  if (uniqueCompleteLayout(three)) return three
+  if (three.confidentCount >= 2 && supportsLayout(four, three)) return three
+  if (four.confidentCount >= 2 && supportsLayout(three, four)) return four
+  if (three.confidentCount !== four.confidentCount) {
+    return four.confidentCount > three.confidentCount ? four : three
+  }
+  if (three.hasCardEvidence !== four.hasCardEvidence) return three.hasCardEvidence ? three : four
+  return three.bestScore >= four.bestScore ? three : four
+}
+
+function copyWithElapsed(pass: Omit<IconBandMatchPass, 'elapsedMs'>, startedAt: number): IconBandMatchPass {
+  return { ...pass, elapsedMs: Math.max(0, Date.now() - startedAt) }
+}
+
+/** Returns true only for a complete, unique and confident offer recognition. */
+export function isFullIconOffer(pass: IconBandMatchPass): boolean {
+  return uniqueCompleteLayout(pass) && pass.bestScore >= 0.8
+}
+
 export function runIconMatchOnCardBand(
   bgra: Uint8Array,
   bandW: number,
@@ -139,44 +286,54 @@ export function runIconMatchOnCardBand(
   augments: Record<string, AugmentMeta>,
   isBgra = true
 ): IconBandMatchPass {
-  const start = Date.now()
+  const startedAt = Date.now()
   const templates = getCompiledIconTemplates(augments)
-  if (templates.length === 0) {
-    return {
-      slotMatches: new Map(),
-      totalSlots: 3,
-      confidentCount: 0,
-      matchedIds: [],
-      avgScore: 0,
-      elapsedMs: 0
+  if (templates.length === 0) return copyWithElapsed({
+    ...emptyLayoutPass(3), bestScore: 0, hasCardEvidence: false
+  }, startedAt)
+  const rects3 = makeLocalRects(bandW, bandH, bandOffsetX, bandOffsetY, gameW, gameH, 3)
+  const rects4 = makeLocalRects(bandW, bandH, bandOffsetX, bandOffsetY, gameW, gameH, 4)
+  const centerRect = rects3.find(({ slotIndex }) => slotIndex === 1)?.rect
+  const centerScan = centerRect ? scanIconSlotCandidates(bgra, bandW, bandH, centerRect, templates, isBgra) :
+    { bestScore: 0, contrast: 0, candidateTemplates: [], coarseDotProducts: 0 }
+  const fourCenterRects = rects4.filter(({ slotIndex }) => slotIndex === 1 || slotIndex === 2)
+  const fourCenterScans = fourCenterRects.map(({ rect }) => scanIconSlotCandidates(bgra, bandW, bandH, rect, templates, isBgra))
+  const cardLikeCenter = (scan: IconCoarseScan): boolean =>
+    scan.contrast >= 24 && scan.bestScore >= 0.42
+  const possibleThree = cardLikeCenter(centerScan)
+  const possibleFour = fourCenterScans.some(cardLikeCenter)
+  if (!possibleThree && !possibleFour) return copyWithElapsed({
+    ...emptyLayoutPass(3),
+    bestScore: Math.max(centerScan.bestScore, ...fourCenterScans.map(({ bestScore }) => bestScore)),
+    hasCardEvidence: false
+  }, startedAt)
+  const scans3 = new Map<AugmentOfferSlotIndex, IconCoarseScan>([[1, centerScan]])
+  if (possibleThree) {
+    for (const { slotIndex, rect } of rects3) {
+      if (slotIndex !== 1) scans3.set(slotIndex, scanIconSlotCandidates(bgra, bandW, bandH, rect, templates, isBgra))
     }
   }
-
-  const pass3 = matchIconsForCardCount(
-    bgra, bandW, bandH, bandOffsetX, bandOffsetY, gameW, gameH, 3, templates, augments, isBgra
+  const pass3 = layoutPassFromScans(
+    rects3, scans3, templates, 3, augments, bgra, bandW, bandH, isBgra, []
   )
+  if (uniqueCompleteLayout(pass3) && pass3.avgScore >= 0.84) return copyWithElapsed(pass3, startedAt)
 
-  // Fast exit when all 3 standard slots matched cleanly with very high confidence
-  if (pass3.confidentCount === 3 && pass3.avgScore >= 0.82) {
-    return { ...pass3, elapsedMs: Date.now() - start }
+  const scans4 = new Map<AugmentOfferSlotIndex, IconCoarseScan>()
+  if (possibleFour) for (const { slotIndex, rect } of rects4) {
+    const centerScanForSlot = fourCenterRects.find((candidate) => candidate.slotIndex === slotIndex)
+    const scan = centerScanForSlot
+      ? fourCenterScans[fourCenterRects.indexOf(centerScanForSlot)]
+      : scanIconSlotCandidates(bgra, bandW, bandH, rect, templates, isBgra)
+    scans4.set(slotIndex, scan ?? { bestScore: 0, contrast: 0, candidateTemplates: [] })
   }
-
-  // Otherwise also probe 4-card layout (special 4-pick rounds in Hextech ARAM)
-  const pass4 = matchIconsForCardCount(
-    bgra, bandW, bandH, bandOffsetX, bandOffsetY, gameW, gameH, 4, templates, augments, isBgra
+  const pass4 = layoutPassFromScans(
+    rects4, scans4, templates, 4, augments, bgra, bandW, bandH, isBgra, []
   )
-
-  const prefer4 =
-    pass4.confidentCount > pass3.confidentCount ||
-    (pass4.confidentCount >= 3 && pass4.matchedIds.length > pass3.matchedIds.length) ||
-    (pass4.confidentCount === pass3.confidentCount &&
-      pass4.matchedIds.length > pass3.matchedIds.length &&
-      pass4.avgScore >= pass3.avgScore - 0.02)
-
-  return { ...(prefer4 ? pass4 : pass3), elapsedMs: Date.now() - start }
+  return copyWithElapsed(chooseLayout(possibleThree ? pass3 : emptyLayoutPass(3),
+    possibleFour ? pass4 : emptyLayoutPass(4)), startedAt)
 }
 
-/** Re-run only the layout selected by spatial OCR so a 3/4-card disagreement never drops icons. */
+/** Re-runs only the layout selected by spatial OCR, with broader recovery scales for missing slots. */
 export function rerunIconMatchForCardCount(
   bgra: Uint8Array,
   bandW: number,
@@ -190,91 +347,56 @@ export function rerunIconMatchForCardCount(
   isBgra = true,
   recoverySlots: readonly number[] = []
 ): IconBandMatchPass {
-  const start = Date.now()
+  const startedAt = Date.now()
   const templates = getCompiledIconTemplates(augments)
   const pass = matchIconsForCardCount(
     bgra, bandW, bandH, bandOffsetX, bandOffsetY, gameW, gameH,
     cardCount, templates, augments, isBgra, recoverySlots
   )
-  return { ...pass, elapsedMs: Date.now() - start }
+  return copyWithElapsed(pass, startedAt)
 }
 
-/**
- * Fuses OCR title channel + Icon Fingerprint channel per slot (0..totalSlots-1) across 2/3/4-card offers.
- * Priority rule: Exact/strong OCR Chinese title text ALWAYS wins over icon guessing so hover-glow or
- * card shimmer animations never cause A -> B -> A flickering. Non-confident icon hits are dropped to
- * prevent mid-combat false-positive popups.
- */
+/** OCR titles have first claim to a slot. Unique confident icons fill the remaining positions. */
 export function mergeIconAndOcrPasses(
   iconPass: IconBandMatchPass | null,
   ocrPass: ParsedOcrPass | null
-): ParsedOcrPass {
-  const ocrHasLayout = Boolean(ocrPass && ocrPass.matchedIds.length >= 2 && ocrPass.totalSlots)
-  const totalSlots: 2 | 3 | 4 = ocrHasLayout
-    ? ocrPass!.totalSlots!
+): IconOcrMergedPass {
+  const totalSlots: 2 | 3 | 4 = ocrPass?.totalSlots && ocrPass.matchedIds.length >= 2
+    ? ocrPass.totalSlots
     : iconPass && iconPass.confidentCount >= 2
       ? iconPass.totalSlots
-      : ocrPass?.totalSlots || 3
+      : ocrPass?.totalSlots ?? 3
   const slotMap = new Map<AugmentOfferSlotIndex, string>()
   const usedIds = new Set<string>()
-  let confSum = 0
-
-  const iconMatchesLayout = iconPass && iconPass.totalSlots === totalSlots ? iconPass : null
+  const iconMatchesLayout = iconPass?.totalSlots === totalSlots ? iconPass : null
   const ocrMatchesLayout = ocrPass && (ocrPass.totalSlots === totalSlots || ocrPass.matchedIds.length === 1)
     ? ocrPass : null
-  const ocrSlots = new Map<AugmentOfferSlotIndex, string>()
-  if (ocrMatchesLayout) {
-    const targetCenters = Array.from(
-      { length: totalSlots },
-      (_, index) => index - (totalSlots - 1) / 2
-    )
-    for (const [slot, id] of ocrMatchesLayout.slotMap) {
-      if (ocrMatchesLayout.totalSlots === totalSlots || ocrMatchesLayout.matchedIds.length !== 1) {
-        ocrSlots.set(slot, id)
-        continue
-      }
-      const offset = ocrMatchesLayout.slotOffsetsByStep?.[slot]
-      const nearest: AugmentOfferSlotIndex = offset === undefined ? slot : targetCenters.reduce<AugmentOfferSlotIndex>(
-        (best, center, index) =>
-          Math.abs(center - offset) < Math.abs(targetCenters[best] - offset)
-            ? index as AugmentOfferSlotIndex : best,
-        0 as AugmentOfferSlotIndex
-      )
-      ocrSlots.set(nearest, id)
-    }
-  }
-
-  // Pass 1: exact/strong OCR title hits claim their slots first so an earlier icon misread cannot steal an OCR ID.
-  for (let i = 0; i < totalSlots; i++) {
-    const col = i as AugmentOfferSlotIndex
-    const ocrId = ocrSlots.get(col)
+  const ocrSlots = resolveOcrSlots(ocrMatchesLayout, totalSlots)
+  let confidenceSum = 0
+  for (let index = 0; index < totalSlots; index++) {
+    const slotIndex = index as AugmentOfferSlotIndex
+    const ocrId = ocrSlots.get(slotIndex)
     if (!ocrId || usedIds.has(ocrId)) continue
-    const iconHit = iconMatchesLayout?.slotMatches.get(col)
-    slotMap.set(col, ocrId)
+    const iconHit = iconMatchesLayout?.slotMatches.get(slotIndex)
+    slotMap.set(slotIndex, ocrId)
     usedIds.add(ocrId)
-    const baseOcrConf = ocrMatchesLayout?.avgConf || 0.84
-    confSum += iconHit?.augmentId === ocrId ? Math.min(0.99, baseOcrConf + 0.1) : baseOcrConf
+    const ocrConfidence = ocrMatchesLayout?.avgConf || 0.84
+    confidenceSum += iconHit?.augmentId === ocrId ? Math.min(0.99, ocrConfidence + 0.1) : ocrConfidence
   }
-
-  // Pass 2: fill any remaining empty slots with confident icon matches that do not collide with OCR IDs.
-  for (let i = 0; i < totalSlots; i++) {
-    const col = i as AugmentOfferSlotIndex
-    if (slotMap.has(col)) continue
-    const iconHit = iconMatchesLayout?.slotMatches.get(col)
-    if (iconHit && iconHit.confident && !usedIds.has(iconHit.augmentId)) {
-      slotMap.set(col, iconHit.augmentId)
-      usedIds.add(iconHit.augmentId)
-      confSum += iconHit.score
-    }
+  const ocrSlotCount = slotMap.size
+  let iconFilledCount = 0
+  for (let index = 0; index < totalSlots; index++) {
+    const slotIndex = index as AugmentOfferSlotIndex
+    if (slotMap.has(slotIndex)) continue
+    const iconHit = iconMatchesLayout?.slotMatches.get(slotIndex)
+    if (!iconHit?.confident || usedIds.has(iconHit.augmentId)) continue
+    slotMap.set(slotIndex, iconHit.augmentId)
+    usedIds.add(iconHit.augmentId)
+    confidenceSum += iconHit.score
+    iconFilledCount++
   }
-
-  const matchedIds: string[] = []
-  for (let i = 0; i < totalSlots; i++) {
-    const aid = slotMap.get(i as AugmentOfferSlotIndex)
-    if (aid) matchedIds.push(aid)
-  }
-
-  const avgConf = matchedIds.length > 0 ? Number((confSum / matchedIds.length).toFixed(3)) : 0
+  const matchedIds = [...slotMap.entries()].sort(([left], [right]) => left - right)
+    .map(([, augmentId]) => augmentId)
   return {
     matchedIds,
     slotMap,
@@ -282,6 +404,31 @@ export function mergeIconAndOcrPasses(
     slotCentersRatio: ocrMatchesLayout?.slotCentersRatio,
     slotOffsetsByStep: ocrMatchesLayout?.slotOffsetsByStep,
     rawLines: ocrPass?.rawLines || [],
-    avgConf
+    avgConf: matchedIds.length > 0 ? Number((confidenceSum / matchedIds.length).toFixed(3)) : 0,
+    ocrSlotCount,
+    iconFilledCount
   }
+}
+
+function resolveOcrSlots(
+  ocrPass: ParsedOcrPass | null,
+  totalSlots: 2 | 3 | 4
+): Map<AugmentOfferSlotIndex, string> {
+  const result = new Map<AugmentOfferSlotIndex, string>()
+  if (!ocrPass) return result
+  const targetCenters = Array.from({ length: totalSlots }, (_, index) => index - (totalSlots - 1) / 2)
+  for (const [slot, augmentId] of ocrPass.slotMap) {
+    if (ocrPass.totalSlots === totalSlots || ocrPass.matchedIds.length !== 1) {
+      result.set(slot, augmentId)
+      continue
+    }
+    const offset = ocrPass.slotOffsetsByStep?.[slot]
+    const nearest: AugmentOfferSlotIndex = offset === undefined ? slot : targetCenters.reduce<AugmentOfferSlotIndex>(
+      (best, center, index) => Math.abs(center - offset) < Math.abs(targetCenters[best] - offset)
+        ? index as AugmentOfferSlotIndex : best,
+      0 as AugmentOfferSlotIndex
+    )
+    result.set(nearest, augmentId)
+  }
+  return result
 }

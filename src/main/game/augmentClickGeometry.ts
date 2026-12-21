@@ -1,7 +1,26 @@
-import { computeGameAugmentCardBoxesForCount } from '@shared/layoutGeometry'
+import {
+  computeGameAugmentCardBoxesForCount, GAME_CARD_REROLL_TOP_BY_H, GAME_CARD_REROLL_BOTTOM_BY_H
+} from '@shared/layoutGeometry'
 import type { CardSlotAnchor, WindowBoundsRect } from '@shared/types'
 
-export interface AugmentClickRegion { slotIndex: number; card: WindowBoundsRect; reroll: WindowBoundsRect }
+const CARD_CLICK_TOP_BY_H = 0.21
+const CARD_CLICK_BOTTOM_BY_H = 0.655
+// Keep the horizontal allowance for the dice artwork, scaled to the observed card width.
+const REROLL_CLICK_WIDTH_BY_CARD = 0.62
+
+export interface AugmentClickRegion {
+  slotIndex: CardSlotAnchor['slotIndex']
+  card: WindowBoundsRect
+  reroll: WindowBoundsRect
+}
+
+function hitRect(
+  centerX: number, hitWidth: number, viewportWidth: number, top: number, bottom: number
+): WindowBoundsRect {
+  const left = Math.max(0, centerX - hitWidth / 2)
+  const right = Math.min(viewportWidth, centerX + hitWidth / 2)
+  return { x: left, y: top, width: right - left, height: bottom - top }
+}
 
 export function buildAugmentClickRegions(
   width: number, height: number, slots: readonly CardSlotAnchor[], count: 2 | 3 | 4
@@ -12,14 +31,14 @@ export function buildAugmentClickRegions(
     if (!box) return []
     const centerX = Number.isFinite(slot.xRatio) && slot.xRatio > 0 && slot.xRatio < 1
       ? slot.xRatio * width : box.centerX
-    const cardWidth = Number.isFinite(slot.cardWidthRatio) && (slot.cardWidthRatio ?? 0) > 0 &&
-      (slot.cardWidthRatio ?? 0) < 1 ? (slot.cardWidthRatio ?? 0) * width : box.cardFrame.width
-    const rerollWidth = box.rerollRect.width * 1.35
-    const rerollHeight = box.rerollRect.height * 1.2
-    return [{ slotIndex: slot.slotIndex,
-      card: { x: centerX - cardWidth / 2, y: height * 0.21, width: cardWidth, height: height * 0.44 },
-      reroll: { x: centerX - rerollWidth / 2, y: box.rerollRect.y - box.rerollRect.height * 0.1,
-        width: rerollWidth, height: rerollHeight } }]
+    const widthRatio = slot.cardWidthRatio ?? 0
+    const cardWidth = widthRatio > 0 && widthRatio < 1 ? widthRatio * width : box.cardFrame.width
+    return [{
+      slotIndex: slot.slotIndex,
+      card: hitRect(centerX, cardWidth, width, height * CARD_CLICK_TOP_BY_H, height * CARD_CLICK_BOTTOM_BY_H),
+      reroll: hitRect(centerX, cardWidth * REROLL_CLICK_WIDTH_BY_CARD, width,
+        height * GAME_CARD_REROLL_TOP_BY_H, height * GAME_CARD_REROLL_BOTTOM_BY_H)
+    }]
   })
 }
 

@@ -210,6 +210,8 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
         confidentCount: 2,
         matchedIds: ['9999', '1008', '1006'],
         avgScore: 0.77,
+        bestScore: 0.88,
+        hasCardEvidence: true,
         elapsedMs: 3
       },
       {
@@ -238,6 +240,8 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
         confidentCount: 0,
         matchedIds: ['1001', '1004'],
         avgScore: 0.65,
+        bestScore: 0.66,
+        hasCardEvidence: false,
         elapsedMs: 3
       },
       null

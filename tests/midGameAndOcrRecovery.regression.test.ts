@@ -4,6 +4,10 @@ import {
   COMPLETE_OFFER_GRACE_MS,
   createMidGameRecoveryState,
   clearRecoveryHotWindow,
+  clearBootstrapHotWindow,
+  clearClosedOfferRecovery,
+  beginDeathOfferRecovery,
+  beginPendingOfferEvidence,
   findMissingOfferSlots,
   isRecoveryHotWindow,
   observeMidGameProgress,
@@ -26,32 +30,78 @@ import { mergeIconAndOcrPasses } from '../src/main/ocr/iconFusionPass'
 import type { IconBandMatchPass } from '../src/main/ocr/iconFusionPass'
 
 describe('mid-game recovery windows', () => {
-  it('bounds bootstrap to 40s and renews only at match entry or across augment milestones', () => {
+  it('bounds the opening bootstrap to 25 seconds', () => {
     const now = 10_000
-    const start = observeMidGameProgress(createMidGameRecoveryState(now, 7, ['1001', '1002']), {
-      now, level: 7, currentItemIds: ['1001', '1002'], enteredNewMatch: true
+    const start = observeMidGameProgress(createMidGameRecoveryState(now, 2), {
+      now, level: 2, currentItemIds: [], enteredNewMatch: true
     })
-    expect(start.bootstrapUntil).toBe(now + 40_000)
-    expect(isRecoveryHotWindow(start, now + 39_999)).toBe(true)
-    expect(isRecoveryHotWindow(start, now + 40_000)).toBe(false)
+    expect(start.bootstrapUntil).toBe(now + 25_000)
+    expect(isRecoveryHotWindow(start, now + 24_999)).toBe(true)
+    expect(isRecoveryHotWindow(start, now + 25_000)).toBe(false)
+  })
+
+  it.each([3, 7, 11, 15])('starts the opening bootstrap when first observing a match at level %i', level => {
+    const now = 10_000
+    const start = observeMidGameProgress(createMidGameRecoveryState(now, level), {
+      now, level, currentItemIds: [], enteredNewMatch: true
+    })
+    expect(start).toMatchObject({ bootstrapUntil: now + 25_000, progressHotUntil: 0 })
+    expect(isRecoveryHotWindow(start, now)).toBe(true)
+  })
+
+  it('keeps the level-3 opening bootstrap until the first offer closes', () => {
+    const now = 10_000
+    const start = observeMidGameProgress(createMidGameRecoveryState(now, 3), {
+      now, level: 3, currentItemIds: [], enteredNewMatch: true
+    })
+    expect(start.bootstrapUntil).toBe(now + 25_000)
+    expect(clearClosedOfferRecovery(start, 3).bootstrapUntil).toBe(0)
+    expect(isRecoveryHotWindow(start, now + 24_999)).toBe(true)
+    expect(isRecoveryHotWindow(start, now + 25_000)).toBe(false)
+  })
+
+  it.each([3, 4])('preserves bootstrap and starts the capped level-3 progress budget when level 2 progresses to %i', level => {
+    const now = 10_000
+    const start = observeMidGameProgress(createMidGameRecoveryState(now, 2), {
+      now, level: 2, currentItemIds: [], enteredNewMatch: true
+    })
+    expect(isRecoveryHotWindow(start, now + 999)).toBe(true)
+    const reachedThree = observeMidGameProgress(start, { now: now + 1_000, level, currentItemIds: [] })
+    expect(reachedThree).toMatchObject({ bootstrapUntil: now + 25_000, progressHotUntil: now + 26_000 })
+    expect(isRecoveryHotWindow(reachedThree, now + 25_999)).toBe(true)
+    const closed = clearClosedOfferRecovery(reachedThree, 3)
+    expect(closed.bootstrapUntil).toBe(0)
+    expect(closed.progressHotUntil).toBe(0)
+  })
+
+  it('renews the 25-second progress window only upon crossing an augment milestone', () => {
+    const now = 10_000
+    const start = observeMidGameProgress(createMidGameRecoveryState(now, 6, ['1001', '1002']), {
+      now, level: 7, currentItemIds: ['1001', '1002']
+    })
+    expect(start).toMatchObject({ bootstrapUntil: 0, progressHotUntil: now + 25_000 })
+    expect(isRecoveryHotWindow(start, now + 24_999)).toBe(true)
+    expect(isRecoveryHotWindow(start, now + 25_000)).toBe(false)
 
     const levelUp = observeMidGameProgress(start, { now: now + 20_000, level: 8, currentItemIds: ['1001', '1002'] })
-    expect(levelUp.bootstrapUntil).toBe(start.bootstrapUntil)
+    expect(levelUp.progressHotUntil).toBe(start.progressHotUntil)
     const milestone = observeMidGameProgress(levelUp, { now: now + 21_000, level: 11, currentItemIds: ['1001', '1002'] })
-    expect(milestone.bootstrapUntil).toBe(now + 56_000)
+    expect(milestone).toMatchObject({ bootstrapUntil: 0, progressHotUntil: now + 46_000 })
     const largePurchase = observeMidGameProgress(levelUp, {
       now: now + 25_000, level: 8, currentItemIds: ['1001', '3002']
     })
-    expect(largePurchase.bootstrapUntil).toBe(start.bootstrapUntil)
+    expect(largePurchase.progressHotUntil).toBe(start.progressHotUntil)
     const reordered = observeMidGameProgress(largePurchase, { now: now + 26_000, level: 8, currentItemIds: ['3002', '1001'] })
-    expect(reordered.bootstrapUntil).toBe(largePurchase.bootstrapUntil)
+    expect(reordered.progressHotUntil).toBe(largePurchase.progressHotUntil)
   })
-  it.each([[2, 3], [2, 4], [6, 7], [10, 11], [14, 15], [2, 7], [6, 11], [10, 15]])(
+
+  it.each([[6, 7], [10, 11], [14, 15], [2, 7], [6, 11], [10, 15]])(
     'renews across milestone levels %i -> %i, including +1 level jumps', (previousLevel, level) => {
       const previous = createMidGameRecoveryState(1_000, previousLevel)
-      expect(observeMidGameProgress(previous, { now: 2_000, level, currentItemIds: [] }).bootstrapUntil)
-        .toBe(37_000)
+      expect(observeMidGameProgress(previous, { now: 2_000, level, currentItemIds: [] }))
+        .toMatchObject({ bootstrapUntil: 0, progressHotUntil: 27_000 })
     })
+
   it('does not renew a milestone recovery window after a transient level rollback', () => {
     const beforeMilestone = createMidGameRecoveryState(1_000, 6)
     const atMilestone = observeMidGameProgress(beforeMilestone, { now: 2_000, level: 7, currentItemIds: [] })
@@ -59,12 +109,56 @@ describe('mid-game recovery windows', () => {
     const recovered = observeMidGameProgress(rolledBack, { now: 31_000, level: 7, currentItemIds: [] })
 
     expect(rolledBack.lastLevel).toBe(7)
-    expect(recovered.bootstrapUntil).toBe(atMilestone.bootstrapUntil)
+    expect(recovered.progressHotUntil).toBe(atMilestone.progressHotUntil)
+    expect(isRecoveryHotWindow(recovered, 31_000)).toBe(false)
   })
+
+  it('allows one bounded death or respawn recovery attempt per augment milestone', () => {
+    const initial = createMidGameRecoveryState(0, 7)
+    const deathAttempt = beginDeathOfferRecovery(initial, 7, 12_000)
+    expect(deathAttempt.deathRecoveryUntil).toBe(24_000)
+    expect(isRecoveryHotWindow(deathAttempt, 23_999)).toBe(true)
+    expect(isRecoveryHotWindow(deathAttempt, 24_000)).toBe(false)
+    expect(beginDeathOfferRecovery(deathAttempt, 7, 30_000)).toBe(deathAttempt)
+    const nextMilestone = beginDeathOfferRecovery(deathAttempt, 11, 31_000)
+    expect(nextMilestone.deathRecoveryMilestone).toBe(11)
+    expect(nextMilestone.deathRecoveryUntil).toBe(43_000)
+  })
+
+  it('allows one bounded candidate recovery attempt per augment milestone', () => {
+    const initial = createMidGameRecoveryState(0, 7)
+    const candidate = beginPendingOfferEvidence(initial, 7, 1_000)
+    expect(candidate.pendingEvidenceUntil).toBe(13_000)
+    expect(beginPendingOfferEvidence(candidate, 7, 7_000)).toBe(candidate)
+    expect(beginPendingOfferEvidence(candidate, 7, 14_000)).toBe(candidate)
+    expect(isRecoveryHotWindow(candidate, 12_999)).toBe(true)
+    expect(isRecoveryHotWindow(candidate, 13_000)).toBe(false)
+    expect(beginPendingOfferEvidence(candidate, 11, 15_000))
+      .toMatchObject({ pendingEvidenceMilestone: 11, pendingEvidenceUntil: 27_000 })
+  })
+
   it('clears a completed recovery hot window immediately', () => {
-    const active = observeMidGameProgress(createMidGameRecoveryState(0),
-      { now: 1_000, level: 3, currentItemIds: [], enteredNewMatch: true })
-    expect(clearRecoveryHotWindow(active)).toMatchObject({ bootstrapUntil: 0, progressHotUntil: 0 })
+    const progress = observeMidGameProgress(createMidGameRecoveryState(0, 6),
+      { now: 1_000, level: 7, currentItemIds: [] })
+    const death = beginDeathOfferRecovery(progress, 7, 2_000)
+    const active = beginPendingOfferEvidence(death, 7, 3_000)
+    const closed = clearRecoveryHotWindow(active)
+    expect(closed).toMatchObject({ bootstrapUntil: 0, progressHotUntil: 0,
+      deathRecoveryUntil: 0, pendingEvidenceUntil: 0 })
+    expect(isRecoveryHotWindow(closed, 3_000)).toBe(false)
+    expect(beginDeathOfferRecovery(closed, 7, 3_000)).toBe(closed)
+    expect(beginPendingOfferEvidence(closed, 7, 3_000)).toBe(closed)
+  })
+
+  it('ends bootstrap after the first closed offer while preserving death recovery state', () => {
+    const started = observeMidGameProgress(createMidGameRecoveryState(0),
+      { now: 1_000, level: 2, currentItemIds: [], enteredNewMatch: true })
+    const death = beginDeathOfferRecovery(started, 3, 2_000)
+    const candidate = beginPendingOfferEvidence(death, 3, 3_000)
+    const afterFirstClosure = clearBootstrapHotWindow(candidate)
+    expect(afterFirstClosure).toMatchObject({ bootstrapUntil: 0, progressHotUntil: 0,
+      deathRecoveryUntil: 14_000, pendingEvidenceUntil: 0 })
+    expect(isRecoveryHotWindow(afterFirstClosure, 13_999)).toBe(true)
   })
 
   it('holds a partial offer, shows its missing slots, and retains a complete offer through transient misses', () => {
@@ -134,6 +228,8 @@ describe('OCR layout and recovery pipeline', () => {
       confidentCount: 2,
       matchedIds: ['icon-left', 'icon-right'],
       avgScore: 0.91,
+      bestScore: 0.92,
+      hasCardEvidence: true,
       elapsedMs: 2,
       slotMatches: new Map([
         [1, { augmentId: 'icon-left', score: 0.92, margin: 0.2, confident: true }],
@@ -153,7 +249,8 @@ describe('OCR layout and recovery pipeline', () => {
 
   it('keeps 3 icon slots when one OCR hit is fitted to a 4-card layout', () => {
     const iconPass: IconBandMatchPass = {
-      totalSlots: 3, confidentCount: 2, matchedIds: ['icon-left', 'icon-right'], avgScore: 0.91, elapsedMs: 1,
+      totalSlots: 3, confidentCount: 2, matchedIds: ['icon-left', 'icon-right'], avgScore: 0.91,
+      bestScore: 0.92, hasCardEvidence: true, elapsedMs: 1,
       slotMatches: new Map([
         [1, { augmentId: 'icon-left', score: 0.92, margin: 0.2, confident: true }],
         [2, { augmentId: 'icon-right', score: 0.9, margin: 0.18, confident: true }]
