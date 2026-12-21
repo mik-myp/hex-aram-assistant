@@ -49,6 +49,8 @@ export interface CaptureOcrOptions {
   hudCaptureMaskRects?: HudCaptureMaskRect[]
   offerCurrentlyOpen?: boolean
   hotWindowKey?: string
+  /** Optional cold-probe text OCR interval override to match fountain/pending poll cadence. */
+  textRetryIntervalMs?: number
 }
 
 export interface ExtendedOcrResult extends OcrRecognizeResult {
@@ -125,7 +127,9 @@ async function recognizeAugmentsFromNativeImage(
       startMs: start,
       sourceTag: '',
       hudCaptureMaskRects: options.hudCaptureMaskRects,
-      offerCurrentlyOpen: options.offerCurrentlyOpen, hotWindowKey: options.hotWindowKey
+      offerCurrentlyOpen: options.offerCurrentlyOpen,
+      hotWindowKey: options.hotWindowKey,
+      textRetryIntervalMs: options.textRetryIntervalMs
     })
     if (bandResult.skippedUnchanged || isAutoPoll || bandResult.matchedAugmentIds.length >= 2 ||
         Boolean(options.hudCaptureMaskRects?.length)) {
@@ -217,7 +221,8 @@ export async function captureScreenAndRecognizeAugments(
             sourceTag: 'GDI·',
             hudCaptureMaskRects: options.hudCaptureMaskRects,
             offerCurrentlyOpen: options.offerCurrentlyOpen,
-            hotWindowKey: options.hotWindowKey
+            hotWindowKey: options.hotWindowKey,
+            textRetryIntervalMs: options.textRetryIntervalMs
           })
           const key = `${phys.x}:${phys.y}:${phys.width}:${phys.height}`
           if (!result.skippedUnchanged) {

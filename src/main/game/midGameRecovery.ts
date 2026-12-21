@@ -16,6 +16,8 @@ export interface MidGameRecoveryState {
   deathRecoveryUntil: number
   pendingEvidenceMilestone: number
   pendingEvidenceUntil: number
+  foregroundReturnUntil: number
+  lastForegroundRecoveryAt: number
 }
 
 export interface MidGameRecoveryInput {
@@ -30,6 +32,8 @@ export const MID_GAME_BOOTSTRAP_MS = 25_000
 export const MID_GAME_RENEWAL_MS = 25_000
 export const DEATH_OFFER_RECOVERY_MS = 12_000
 export const PENDING_OFFER_EVIDENCE_MS = 12_000
+export const FOREGROUND_RETURN_RECOVERY_MS = 4_000
+export const FOREGROUND_RETURN_COOLDOWN_MS = 10_000
 export const HOT_OFFER_POLL_INTERVAL_MS = 700
 export const PARTIAL_OFFER_HOLD_MS = 900
 export const CLICK_OFFER_GRACE_MS = 180
@@ -50,7 +54,9 @@ export function createMidGameRecoveryState(now = Date.now(), level = 0, currentI
     deathRecoveryMilestone: 0,
     deathRecoveryUntil: 0,
     pendingEvidenceMilestone: 0,
-    pendingEvidenceUntil: 0
+    pendingEvidenceUntil: 0,
+    foregroundReturnUntil: 0,
+    lastForegroundRecoveryAt: 0
   }
 }
 
@@ -90,7 +96,7 @@ export function clearBootstrapHotWindow(state: MidGameRecoveryState): MidGameRec
 /** Clear all recovery budgets when the current milestone is fully resolved. */
 export function clearRecoveryHotWindow(state: MidGameRecoveryState): MidGameRecoveryState {
   return { ...state, bootstrapUntil: 0, progressHotUntil: 0,
-    deathRecoveryUntil: 0, pendingEvidenceUntil: 0 }
+    deathRecoveryUntil: 0, pendingEvidenceUntil: 0, foregroundReturnUntil: 0 }
 }
 
 /**
@@ -107,7 +113,22 @@ export function clearClosedOfferRecovery(
     bootstrapUntil: 0,
     progressHotUntil: state.progressHotMilestone > closedMilestone ? state.progressHotUntil : 0,
     deathRecoveryUntil: state.deathRecoveryMilestone > closedMilestone ? state.deathRecoveryUntil : 0,
-    pendingEvidenceUntil: state.pendingEvidenceMilestone > closedMilestone ? state.pendingEvidenceUntil : 0
+    pendingEvidenceUntil: state.pendingEvidenceMilestone > closedMilestone ? state.pendingEvidenceUntil : 0,
+    foregroundReturnUntil: 0
+  }
+}
+
+export function beginForegroundReturnRecovery(
+  state: MidGameRecoveryState,
+  now: number
+): MidGameRecoveryState {
+  if (state.lastForegroundRecoveryAt > 0 && now - state.lastForegroundRecoveryAt < FOREGROUND_RETURN_COOLDOWN_MS) {
+    return state
+  }
+  return {
+    ...state,
+    lastForegroundRecoveryAt: now,
+    foregroundReturnUntil: now + FOREGROUND_RETURN_RECOVERY_MS
   }
 }
 
@@ -139,7 +160,7 @@ export function beginPendingOfferEvidence(
 
 export function isRecoveryHotWindow(state: MidGameRecoveryState, now = Date.now()): boolean {
   return now < Math.max(state.bootstrapUntil, state.progressHotUntil) || now < state.deathRecoveryUntil ||
-    now < state.pendingEvidenceUntil
+    now < state.pendingEvidenceUntil || now < state.foregroundReturnUntil
 }
 
 export function resolveVisionPollIntervalMs(input: {

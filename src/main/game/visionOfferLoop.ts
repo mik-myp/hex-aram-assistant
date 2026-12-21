@@ -19,6 +19,7 @@ import {
 } from './augmentSelection'
 import {
   beginDeathOfferRecovery,
+  beginForegroundReturnRecovery,
   beginPendingOfferEvidence,
   clearClosedOfferRecovery,
   clearPartialOfferHold,
@@ -57,6 +58,7 @@ let pendingUpdateOfferKey = ''
 const diagnosticAt = new Map<string, number>()
 let lastFastClickScanAt = 0
 let lastFastRerollScanAt = 0
+let lastHandledForegroundAt = 0
 const DEATH_RECENT_RESPAWN_MS = 7000
 const FAST_OFFER_SCAN_MS = 150
 const OFFER_INTERACTION_MAX_AGE_MS = 1500
@@ -84,6 +86,7 @@ export function resetVisionOfferPollingState(): void {
   pendingUpdateOfferKey = ''
   lastFastClickScanAt = 0
   lastFastRerollScanAt = 0
+  lastHandledForegroundAt = 0
 }
 
 function showHudForCardsImmediately(): void {
@@ -328,13 +331,26 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
     runtime.gameState.candidateAugmentIds.length > 0
   if (!runtime.currentPrefs.autoOcrOnMilestone && !offerCurrentlyOpen) return
   const now = Date.now()
+  let returnedToForeground = false
+  if ((runtime.lastLeagueForegroundAt ?? 0) > lastHandledForegroundAt) {
+    lastHandledForegroundAt = runtime.lastLeagueForegroundAt
+    returnedToForeground = true
+    runtime.lastOcrScanAt = 0
+    const pendingForForeground = hasPendingAugmentForLevel(
+      runtime.latestLive.currentLevel,
+      runtime.gameState.pickedAugmentIds.length
+    )
+    if (!offerCurrentlyOpen && (pendingForForeground || runtime.latestLive.isDead)) {
+      runtime.midGameRecovery = beginForegroundReturnRecovery(runtime.midGameRecovery, now)
+    }
+  }
   const token = selectionToken(runtime.gameState)
   if (offerCurrentlyOpen) {
     const clickedAt = currentOfferClickedAt(now, OFFER_INTERACTION_MAX_AGE_MS)
     const rerolledAt = currentOfferRerolledAt(now)
     const shouldFastScanForClick = clickedAt > lastFastClickScanAt
     const shouldFastScanForReroll = rerolledAt > lastFastRerollScanAt
-    const prioritizeOpenOfferTextOcr = shouldFastScanForClick || shouldFastScanForReroll
+    const prioritizeOpenOfferTextOcr = shouldFastScanForClick || shouldFastScanForReroll || returnedToForeground
     const pollInterval = prioritizeOpenOfferTextOcr ? FAST_OFFER_SCAN_MS : HOT_OFFER_POLL_INTERVAL_MS
     if (!prioritizeOpenOfferTextOcr && isExclusiveFullscreenSuspected() &&
         now - runtime.lastOcrScanAt < EXCLUSIVE_FULLSCREEN_RETRY_MS) return
@@ -356,7 +372,7 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
           offerCurrentlyOpen: true,
           skipOcrOnEmptyClickCheck,
           prioritizeOpenOfferTextOcr,
-          skipIfUnchanged: pendingUpdateOfferKey === '' && runtime.emptyOfferScans === 0 &&
+          skipIfUnchanged: !returnedToForeground && pendingUpdateOfferKey === '' && runtime.emptyOfferScans === 0 &&
             runtime.midGameRecovery.consecutiveOfferMisses === 0 &&
             (runtime.gameState.unrecognizedCardSlots?.length ?? 0) === 0,
           trackedPhysicalBounds: runtime.lastTrackedPhysicalBounds,
@@ -411,7 +427,13 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
   const hotWindowKey = now < Math.max(recovery.bootstrapUntil, recovery.progressHotUntil) ? `progress:${milestone}`
     : now < recovery.deathRecoveryUntil ? `death:${recovery.deathRecoveryMilestone}`
       : now < recovery.pendingEvidenceUntil ? `candidate:${recovery.pendingEvidenceMilestone}`
-        : pendingCandidate ? `confirm:${milestone}` : ''
+        : now < recovery.foregroundReturnUntil ? `foreground:${recovery.lastForegroundRecoveryAt}`
+          : pendingCandidate ? `confirm:${milestone}` : ''
+  const textRetryIntervalMs = runtime.latestLive.isDead || recentRespawn
+    ? 1_300
+    : pendingMilestone && !runtime.closedOfferMilestones.has(milestone)
+      ? 3_400
+      : undefined
   if (!milestoneUnresolved || now - runtime.lastOcrScanAt < pollIntervalMs) return
 
   runtime.ocrBusy = true
@@ -425,7 +447,8 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
         mode: 'auto-poll',
         offerCurrentlyOpen: false,
         hotWindowKey: isHotWindow || pendingCandidate ? hotWindowKey : '',
-        skipIfUnchanged: !pendingCandidate,
+        textRetryIntervalMs,
+        skipIfUnchanged: !pendingCandidate && !returnedToForeground,
         trackedPhysicalBounds: runtime.lastTrackedPhysicalBounds,
         hudCaptureMaskRects: hasHudOffer(runtime.gameState) ? runtime.hudCaptureMaskRects : []
       }

@@ -135,6 +135,7 @@ export async function recognizeFromCardBandBgra(params: {
   offerCurrentlyOpen?: boolean
   prioritizeOpenOfferTextOcr?: boolean
   hotWindowKey?: string
+  textRetryIntervalMs?: number
 }): Promise<ExtendedOcrResult> {
   const {
     bandBgra: capturedBandBgra,
@@ -151,7 +152,8 @@ export async function recognizeFromCardBandBgra(params: {
     hudCaptureMaskRects = [],
     offerCurrentlyOpen = false,
     prioritizeOpenOfferTextOcr = false,
-    hotWindowKey = ''
+    hotWindowKey = '',
+    textRetryIntervalMs
   } = params
   const preOfferHotWindow = !offerCurrentlyOpen && hotWindowKey !== ''
   const coldCombatProbe = !offerCurrentlyOpen && !preOfferHotWindow
@@ -174,7 +176,8 @@ export async function recognizeFromCardBandBgra(params: {
     } else if (preOfferHotWindow) {
       textRetryDue = hotWindowKey !== lastHotWindowKey || elapsedSinceText >= HOT_WINDOW_TEXT_RETRY_MS
     } else {
-      textRetryDue = now - combatFrameFirstAt >= COLD_TEXT_RETRY_MS && elapsedSinceText >= COLD_TEXT_RETRY_MS
+      const coldRetryMs = textRetryIntervalMs ?? COLD_TEXT_RETRY_MS
+      textRetryDue = now - combatFrameFirstAt >= coldRetryMs && elapsedSinceText >= coldRetryMs
     }
     if (skipIfUnchanged && !visualChanged && !textRetryDue) {
       perfTelemetry.record('ocrSkippedUnchangedCount')

@@ -696,6 +696,57 @@ describe('bounded automatic scan scheduling', () => {
     expect(mocks.capture).toHaveBeenCalledOnce()
     expect(mocks.capture.mock.calls[0][3]).toMatchObject({ prioritizeOpenOfferTextOcr: true })
   })
+
+  it('wakes immediately after Alt-Tab foreground return and aligns textRetryIntervalMs for dead and pending polls', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(80_000)
+    mocks.runtime.gameState = makeGameState({ connectionMode: 'live-in-game', currentLevel: 11, pickedAugmentIds: ['1001', '1006'] })
+    mocks.runtime.latestLive = { ...mocks.runtime.gameState, inGame: true, currentLevel: 11,
+      gameTimeSec: 500, isDead: true }
+    mocks.runtime.midGameRecovery = {
+      ...createMidGameRecoveryState(0, 11),
+      deathRecoveryMilestone: 11,
+      deathRecoveryUntil: 20_000
+    }
+    mocks.runtime.closedOfferAt = new Map()
+    mocks.runtime.closedOfferMilestones = new Set()
+    mocks.runtime.currentPrefs.autoOcrOnMilestone = true
+    mocks.runtime.currentPrefs.ocrEngineMode = 'auto'
+    mocks.runtime.manuallyHiddenHud = false
+    mocks.runtime.ocrBusy = false
+    mocks.runtime.simulatorActive = false
+    mocks.runtime.hudCaptureMaskRects = []
+    mocks.runtime.lastOcrScanAt = 79_800
+    mocks.runtime.lastLeagueForegroundAt = 80_000
+    mocks.capture.mockResolvedValue({ ...observation([]), cardSlots: [], totalSlots: 3 })
+
+    await tickSpatialOfferRecognition()
+    expect(mocks.capture).toHaveBeenCalledOnce()
+    expect(mocks.capture.mock.calls[0][3]).toMatchObject({
+      hotWindowKey: 'foreground:80000',
+      textRetryIntervalMs: 1_300,
+      skipIfUnchanged: false
+    })
+
+    // After the 4s foreground window expires, alive-pending aligns to 3400ms (matching 3500ms poll)
+    // and closed-milestone alive combat returns to default 5000ms (undefined).
+    mocks.capture.mockClear()
+    mocks.runtime.latestLive.isDead = false
+    vi.setSystemTime(85_000)
+    await tickSpatialOfferRecognition()
+    expect(mocks.capture).toHaveBeenCalledOnce()
+    expect(mocks.capture.mock.calls[0][3]).toMatchObject({
+      hotWindowKey: '',
+      textRetryIntervalMs: 3_400
+    })
+
+    mocks.capture.mockClear()
+    mocks.runtime.closedOfferMilestones.add(11)
+    vi.setSystemTime(92_500)
+    await tickSpatialOfferRecognition()
+    expect(mocks.capture).toHaveBeenCalledOnce()
+    expect(mocks.capture.mock.calls[0][3].textRetryIntervalMs).toBeUndefined()
+  })
 })
 
 afterEach(() => { vi.useRealTimers() })

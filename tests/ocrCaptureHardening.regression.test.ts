@@ -261,6 +261,23 @@ describe('Win32 GDI manual and automatic fallback pipeline', () => {
     await recognizeFromCardBandBgra(params)
     expect(mocks.ocr).toHaveBeenCalledTimes(3)
   })
+  it('honors fountain/pending textRetryIntervalMs override without altering default cold-combat throttle', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(50_000)
+    mocks.fingerprintCount = 1
+    const params = { bandBgra: Buffer.alloc(1920 * 1080 * 4, 140),
+      bandRect: { x: 0, y: 0, width: 1920, height: 1080 }, gameW: 1920, gameH: 1080, augments: {},
+      engineMode: 'auto' as const, isAutoPoll: true, skipIfUnchanged: true, startMs: Date.now(),
+      sourceTag: 'fountain-cadence', hotWindowKey: '', textRetryIntervalMs: 1_300 }
+    await recognizeFromCardBandBgra(params)
+    expect(mocks.ocr).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1_300)
+    await recognizeFromCardBandBgra(params)
+    expect(mocks.ocr).toHaveBeenCalledOnce()
+    vi.advanceTimersByTime(1_300)
+    await recognizeFromCardBandBgra(params)
+    expect(mocks.ocr).toHaveBeenCalledTimes(2)
+  })
   it('records a sanitized numeric icon shadow sample when title OCR finds an offer', async () => {
     mocks.fingerprintCount = 1
     mocks.icons.mockReturnValue({ totalSlots: 3, confidentCount: 0, matchedIds: [], avgScore: 0,

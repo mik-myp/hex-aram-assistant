@@ -254,6 +254,7 @@ export function syncHudBoundsToLeagueWindow(forceRaiseTopmost = false, allowManu
     return
   }
   const becameForeground = decision.becameForeground
+  if (inLiveGame && becameForeground) runtime.lastLeagueForegroundAt = now
   if (becameForeground && runtime.gameState.cardSlots.length > 0) syncAugmentClickObserver()
 
   const dipRect = runtime.lastTrackedDipBounds ?? null

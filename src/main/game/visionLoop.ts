@@ -164,6 +164,7 @@ export function recomputeRealGameState(): void {
       runtime.lastOcrScanAt = 0
       runtime.emptyOfferScans = 0
       runtime.lastRespawnedAt = 0
+      runtime.lastLeagueForegroundAt = 0
       runtime.liveProgressionComplete = false
       runtime.wasDeadInLive = false
       runtime.wasInChampSelect = false
@@ -207,6 +208,7 @@ export function recomputeRealGameState(): void {
       runtime.lastRespawnedAt = Date.now()
       resetAutoOcrVisualCache()
     } else if (!runtime.wasDeadInLive && runtime.latestLive.isDead) {
+      runtime.lastOcrScanAt = 0
       resetAutoOcrVisualCache()
     }
     if (runtime.wasDeadInLive && !runtime.latestLive.isDead &&
@@ -294,6 +296,7 @@ export function recomputeRealGameState(): void {
       runtime.hudInteractiveHovered = false
       runtime.hudShoppingDrawerOpen = false
       runtime.lastRespawnedAt = 0
+      runtime.lastLeagueForegroundAt = 0
       resetPickPerceptionStats()
       runtime.manuallyHiddenHud = false
       runtime.closedOfferMilestones.clear()
@@ -359,6 +362,7 @@ export function recomputeRealGameState(): void {
     runtime.hudShoppingDrawerOpen = false
     runtime.manualChampSelectHudReveal = false
     runtime.lastRespawnedAt = 0
+    runtime.lastLeagueForegroundAt = 0
     runPendingUpdateRecheck = runtime.pendingUpdateRecheck === true
     runtime.pendingUpdateRecheck = false
     runtime.wasDeadInLive = false
