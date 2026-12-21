@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { computeHudWindowGeometry, hudMasksToClient, normalizeIntegerBounds } from '../src/main/window/hudWindowGeometry'
+import {
+  clampCompactBarPosition,
+  computeCompactBarAnchorFromBounds,
+  computeHudWindowGeometry,
+  hudMasksToClient,
+  normalizeIntegerBounds
+} from '../src/main/window/hudWindowGeometry'
 import { hudUiScaleForClientHeight } from '../src/shared/hudProjection'
 import { buildHudStateProjectionKey, livePlayerProjection } from '../src/shared/hudProjection'
 import { buildHudAdviceRenderKey } from '../src/shared/hudAdviceProjection'
@@ -67,6 +73,20 @@ describe('HUD performance geometry and projection regressions', () => {
       { x: 580, y: 0, width: 760, height: 72 }, client)
     expect(mask).toEqual([{ xRatio: 0.4010416666666667, yRatio: 0.006666666666666667,
       widthRatio: 0.07916666666666666, heightRatio: 0.006666666666666667 }])
+
+    // Custom dragged compact-bar position persists cleanly and clamps drawer expansion inside the game window
+    const draggedCompact = computeHudWindowGeometry(
+      client, makeGameState({ connectionMode: 'live-in-game' }), false, false, 1, true, { x: 0.8, y: 0.85 }
+    )
+    expect(draggedCompact).toMatchObject({ mode: 'compact-bar', bounds: { x: 1156, y: 918, width: 760, height: 72 } })
+    const draggedDrawer = computeHudWindowGeometry(
+      client, makeGameState({ connectionMode: 'live-in-game' }), false, true, 1, true, { x: 0.8, y: 0.85 }
+    )
+    expect(draggedDrawer).toMatchObject({ mode: 'compact-bar', bounds: { x: 1156, y: 780, width: 760, height: 300 } })
+    const clampedDrag = clampCompactBarPosition({ x: 580, y: 0, width: 760, height: 72 }, 900, 1200, client)
+    expect(clampedDrag).toEqual({ x: 1160, y: 1008, width: 760, height: 72 })
+    expect(computeCompactBarAnchorFromBounds({ x: 1156, y: 918, width: 760, height: 72 }, client))
+      .toEqual({ x: 0.8, y: 0.85 })
   })
 
   it('ignores precise live telemetry in the HUD key and preserves fed/death/offer transitions', () => {

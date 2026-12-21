@@ -189,6 +189,13 @@ export interface SeedBundle extends SeedBundleV2Extensions {
 
 export type UpdateChannel = 'stable' | 'prerelease'
 
+export interface HudAnchorPosition {
+  /** Normalized horizontal anchor (0..1) relative to tracked client/game viewport width. */
+  x: number
+  /** Normalized vertical top anchor (0..1) relative to tracked client/game viewport height. */
+  y: number
+}
+
 export interface UserPreferences {
   schemaVersion: number
   uiFontScale: UiFontScale
@@ -216,6 +223,9 @@ export interface UserPreferences {
   autoHideDuringCombat: boolean
   hudOffsetX: number
   hudOffsetY: number
+  hudLiveTopBarPos?: HudAnchorPosition | null
+  hudChampTopBarPos?: HudAnchorPosition | null
+  hudChampBriefPos?: HudAnchorPosition | null
 }
 
 export interface BenchSuggestion {

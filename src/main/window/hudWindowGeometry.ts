@@ -1,4 +1,4 @@
-import type { GameLiveState, HudCaptureMaskRect, WindowBoundsRect } from '@shared/types'
+import type { GameLiveState, HudAnchorPosition, HudCaptureMaskRect, WindowBoundsRect } from '@shared/types'
 import { hasHudOffer, hudUiScaleForClientHeight } from '@shared/hudProjection'
 
 export function normalizeIntegerBounds(rect: WindowBoundsRect, minimumHeight = 240): WindowBoundsRect | null {
@@ -8,9 +8,37 @@ export function normalizeIntegerBounds(rect: WindowBoundsRect, minimumHeight = 2
   return { x: Math.round(rect.x), y: Math.round(rect.y), width, height }
 }
 
+export function clampCompactBarPosition(
+  origin: WindowBoundsRect,
+  dx: number,
+  dy: number,
+  client: WindowBoundsRect
+): WindowBoundsRect {
+  const maxX = client.x + Math.max(0, client.width - origin.width)
+  const maxY = client.y + Math.max(0, client.height - origin.height)
+  return {
+    x: Math.round(Math.max(client.x, Math.min(maxX, origin.x + dx))),
+    y: Math.round(Math.max(client.y, Math.min(maxY, origin.y + dy))),
+    width: origin.width,
+    height: origin.height
+  }
+}
+
+export function computeCompactBarAnchorFromBounds(
+  bounds: WindowBoundsRect,
+  client: WindowBoundsRect
+): HudAnchorPosition {
+  const xRatio = (bounds.x + bounds.width / 2 - client.x) / Math.max(1, client.width)
+  const yRatio = (bounds.y - client.y) / Math.max(1, client.height)
+  return {
+    x: Number(Math.max(0.05, Math.min(0.95, xRatio)).toFixed(4)),
+    y: Number(Math.max(0, Math.min(0.92, yRatio)).toFixed(4))
+  }
+}
+
 export function computeHudWindowGeometry(
   dipRect: WindowBoundsRect, state: GameLiveState, simulatorActive: boolean, drawerOpen: boolean,
-  userScale: number, coversFullMonitor: boolean
+  userScale: number, coversFullMonitor: boolean, liveTopBarPos: HudAnchorPosition | null = null
 ): { mode: 'compact-bar' | 'full-canvas'; bounds: WindowBoundsRect } | null {
   const client = normalizeIntegerBounds(dipRect)
   if (!client) return null
@@ -23,8 +51,16 @@ export function computeHudWindowGeometry(
   const width = Math.min(client.width, Math.max(drawerOpen ? 520 : 480, Math.round(760 * scale)))
   const requestedHeight = Math.round((drawerOpen ? 300 : 72) * scale)
   const height = Math.min(client.height - (drawerOpen ? 16 : 0), Math.max(48, requestedHeight))
-  const bounds = normalizeIntegerBounds({ x: client.x + Math.round((client.width - width) / 2),
-    y: client.y, width, height }, 48)
+  const defaultX = client.x + Math.round((client.width - width) / 2)
+  const maxX = client.x + Math.max(0, client.width - width)
+  const maxY = client.y + Math.max(0, client.height - height)
+  const x = liveTopBarPos
+    ? Math.max(client.x, Math.min(maxX, Math.round(client.x + liveTopBarPos.x * client.width - width / 2)))
+    : defaultX
+  const y = liveTopBarPos
+    ? Math.max(client.y, Math.min(maxY, Math.round(client.y + liveTopBarPos.y * client.height)))
+    : client.y
+  const bounds = normalizeIntegerBounds({ x, y, width, height }, 48)
   return bounds ? { mode: 'compact-bar', bounds } : null
 }
 

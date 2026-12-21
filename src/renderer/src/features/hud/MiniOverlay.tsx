@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useCallback, useState } from 'react'
 import { X } from 'lucide-react'
 import {
   clamp,
@@ -12,8 +12,10 @@ import { HudSimulatorDock } from './components/HudSimulatorDock'
 import { HudSimulatorUnderlay } from './components/HudSimulatorUnderlay'
 import { HudSpatialBadgesLayer } from './components/HudSpatialBadgesLayer'
 import { HudTopControlBar } from './components/HudTopControlBar'
+import { computeChampSelectBriefCoords } from './components/HudChampSelectBriefCard'
 import { HudBootstrapFallback } from './components/HudBootstrapFallback'
 import { useHudSession, type CustomScreenshotState } from './useHudSession'
+import { useHudDraggable } from './useHudDraggable'
 import { hasActiveAugmentOffer, shouldShowShoppingDrawer } from './hudPresentation'
 
 export const MiniOverlay: React.FC = () => {
@@ -23,6 +25,121 @@ export const MiniOverlay: React.FC = () => {
   const [customScreenshot, setCustomScreenshot] = useState<CustomScreenshotState | null>(null)
 
   const { gameState, prefs, heroes, augments, items, benchList, advice, hostSize } = session
+
+  const isSimulator = gameState?.connectionMode === 'simulator'
+  const isChampSelect =
+    gameState?.connectionMode === 'lcu-champ-select' ||
+    (isSimulator && gameState?.simulatorScene === 'champ-select')
+  const isCompactWindow = !isSimulator && gameState?.hudWindowContext?.mode === 'compact-bar'
+  const userHudScale = prefs?.hudScale ?? 1
+
+  const activePreset =
+    SIMULATOR_RESOLUTION_PRESETS.find((p) => p.id === session.simPresetId) || null
+  let viewportW = hostSize?.w ?? 1920
+  let viewportH = hostSize?.h ?? 1080
+  let stageFitScale = 1
+
+  if (isSimulator) {
+    if (customScreenshot) {
+      viewportW = customScreenshot.width
+      viewportH = customScreenshot.height
+    } else if (activePreset) {
+      viewportW = activePreset.width
+      viewportH = activePreset.height
+    }
+    const availW = Math.max(320, hostSize.w - (activePreset || customScreenshot ? 40 : 0))
+    const availH = Math.max(240, hostSize.h - (activePreset || customScreenshot ? 118 : 0))
+    if (activePreset || customScreenshot) {
+      stageFitScale = Math.min(availW / viewportW, availH / viewportH, 1)
+    }
+  }
+
+  const clientEffective = resolveClientEffectiveRect(viewportW, viewportH)
+  const hudUiScale =
+    clamp((isChampSelect ? clientEffective.height : !isSimulator
+      ? gameState?.hudWindowContext?.clientDipHeight ?? viewportH : viewportH) / 1080, 0.66, 2.15) * userHudScale
+
+  const baseTopBarCenterX = isCompactWindow
+    ? Math.round(viewportW / 2)
+    : isChampSelect
+      ? prefs?.hudChampTopBarPos
+        ? clientEffective.x + prefs.hudChampTopBarPos.x * clientEffective.width
+        : clientEffective.x + clientEffective.width / 2
+      : prefs?.hudLiveTopBarPos
+        ? prefs.hudLiveTopBarPos.x * viewportW
+        : viewportW / 2
+  const baseTopBarTopPx = isCompactWindow
+    ? 8
+    : isChampSelect
+      ? prefs?.hudChampTopBarPos
+        ? clientEffective.y + prefs.hudChampTopBarPos.y * clientEffective.height
+        : clientEffective.y + clientEffective.height * 0.158
+      : prefs?.hudLiveTopBarPos
+        ? prefs.hudLiveTopBarPos.y * viewportH
+        : 8
+
+  const commitTopBarCanvasDelta = useCallback((dx: number, dy: number) => {
+    if (isChampSelect) {
+      const nextCenterX = clamp(
+        baseTopBarCenterX + dx,
+        clientEffective.x + 48,
+        Math.max(clientEffective.x + 48, clientEffective.x + clientEffective.width - 48)
+      )
+      const nextTopY = clamp(
+        baseTopBarTopPx + dy,
+        clientEffective.y + 4,
+        Math.max(clientEffective.y + 4, clientEffective.y + clientEffective.height - 36)
+      )
+      const x = Number(clamp((nextCenterX - clientEffective.x) / Math.max(1, clientEffective.width), 0.05, 0.95).toFixed(4))
+      const y = Number(clamp((nextTopY - clientEffective.y) / Math.max(1, clientEffective.height), 0, 0.92).toFixed(4))
+      void window.hexbuddy.savePrefs({ hudChampTopBarPos: { x, y } })
+      return
+    }
+    const nextCenterX = clamp(baseTopBarCenterX + dx, 48, Math.max(48, viewportW - 48))
+    const nextTopY = clamp(baseTopBarTopPx + dy, 4, Math.max(4, viewportH - 36))
+    const x = Number(clamp(nextCenterX / Math.max(1, viewportW), 0.05, 0.95).toFixed(4))
+    const y = Number(clamp(nextTopY / Math.max(1, viewportH), 0, 0.92).toFixed(4))
+    void window.hexbuddy.savePrefs({ hudLiveTopBarPos: { x, y } })
+  }, [baseTopBarCenterX, baseTopBarTopPx, clientEffective, isChampSelect, viewportH, viewportW])
+
+  const resetTopBarPosition = useCallback(() => {
+    void window.hexbuddy.savePrefs(isChampSelect ? { hudChampTopBarPos: null } : { hudLiveTopBarPos: null })
+  }, [isChampSelect])
+
+  const topBarDrag = useHudDraggable({
+    mode: isCompactWindow ? 'compact-window' : 'canvas',
+    stageScale: stageFitScale,
+    onCommitCanvasDelta: commitTopBarCanvasDelta,
+    onReset: resetTopBarPosition,
+    enterInteractive: session.enterInteractive,
+    leaveInteractive: session.leaveInteractive
+  })
+
+  const commitChampBriefDelta = useCallback((dx: number, dy: number) => {
+    const { left, top } = computeChampSelectBriefCoords(
+      clientEffective,
+      hudUiScale,
+      prefs?.hudChampBriefPos,
+      { dx, dy }
+    )
+    const x = Number(clamp((left - clientEffective.x) / Math.max(1, clientEffective.width), 0, 0.9).toFixed(4))
+    const y = Number(clamp((top - clientEffective.y) / Math.max(1, clientEffective.height), 0, 0.9).toFixed(4))
+    void window.hexbuddy.savePrefs({ hudChampBriefPos: { x, y } })
+  }, [clientEffective, hudUiScale, prefs?.hudChampBriefPos])
+
+  const resetChampBriefPosition = useCallback(() => {
+    void window.hexbuddy.savePrefs({ hudChampBriefPos: null })
+  }, [])
+
+  const champBriefDrag = useHudDraggable({
+    mode: 'canvas',
+    stageScale: stageFitScale,
+    onCommitCanvasDelta: commitChampBriefDelta,
+    onReset: resetChampBriefPosition,
+    enterInteractive: session.enterInteractive,
+    leaveInteractive: session.leaveInteractive
+  })
+
   if (!gameState) return <HudBootstrapFallback
     message={session.hudBootstrapError ?? session.actionError}
     onRetry={session.retryHudBootstrap}
@@ -66,16 +183,11 @@ export const MiniOverlay: React.FC = () => {
     </div>
   )
 
-  const isSimulator = gameState.connectionMode === 'simulator'
-  const isChampSelect =
-    gameState.connectionMode === 'lcu-champ-select' ||
-    (isSimulator && gameState.simulatorScene === 'champ-select')
   const hasThreePick = hasActiveAugmentOffer(gameState)
 
   const enableBenchBadges = prefs?.enableBenchBadges ?? true
   const enableThreePickBadges = prefs?.enableThreePickBadges ?? true
   const enableFountainStrip = prefs?.enableFountainStrip ?? true
-  const userHudScale = prefs?.hudScale ?? 1
   const opacityMode: OverlayOpacityMode = prefs?.overlayOpacity || 'solid'
   const densityMode: HudDensityMode = prefs?.hudDensity || 'compact'
   const badgeAtBottom = prefs?.badgePosition === 'bottom'
@@ -89,27 +201,6 @@ export const MiniOverlay: React.FC = () => {
   const showShoppingDrawer = shouldShowShoppingDrawer(gameState, session.drawerPreference, enableFountainStrip)
   const handleToggleShoppingDrawer = (): void => session.setShoppingDrawerOpen(!showShoppingDrawer)
 
-  const activePreset =
-    SIMULATOR_RESOLUTION_PRESETS.find((p) => p.id === session.simPresetId) || null
-  let viewportW = hostSize.w
-  let viewportH = hostSize.h
-  let stageFitScale = 1
-
-  if (isSimulator) {
-    if (customScreenshot) {
-      viewportW = customScreenshot.width
-      viewportH = customScreenshot.height
-    } else if (activePreset) {
-      viewportW = activePreset.width
-      viewportH = activePreset.height
-    }
-    const availW = Math.max(320, hostSize.w - (activePreset || customScreenshot ? 40 : 0))
-    const availH = Math.max(240, hostSize.h - (activePreset || customScreenshot ? 118 : 0))
-    if (activePreset || customScreenshot) {
-      stageFitScale = Math.min(availW / viewportW, availH / viewportH, 1)
-    }
-  }
-
   const offerCardCount: 2 | 3 | 4 =
     gameState.cardSlots[0]?.totalSlots ??
     (gameState.cardSlots.length >= 4 || gameState.cardSlots.some((s) => s.slotIndex >= 3)
@@ -117,7 +208,6 @@ export const MiniOverlay: React.FC = () => {
       : gameState.cardSlots.length === 2
         ? 2
         : 3)
-  const clientEffective = resolveClientEffectiveRect(viewportW, viewportH)
   const cardBoxes = computeGameAugmentCardBoxesForCount(
     viewportW,
     viewportH,
@@ -125,16 +215,25 @@ export const MiniOverlay: React.FC = () => {
     offsetX,
     offsetY
   )
-  const hudUiScale =
-    clamp((isChampSelect ? clientEffective.height : !isSimulator
-      ? gameState.hudWindowContext?.clientDipHeight ?? viewportH : viewportH) / 1080, 0.66, 2.15) * userHudScale
 
-  const topBarTopPx = isChampSelect
-    ? Math.round(clientEffective.y + clientEffective.height * 0.158)
-    : 8
-  const topBarCenterX = isChampSelect
-    ? Math.round(clientEffective.x + clientEffective.width / 2)
-    : Math.round(viewportW / 2)
+  const topBarCenterX = isCompactWindow
+    ? Math.round(viewportW / 2)
+    : isChampSelect
+      ? Math.round(clamp(
+          baseTopBarCenterX + topBarDrag.canvasOffset.dx,
+          clientEffective.x + 48,
+          Math.max(clientEffective.x + 48, clientEffective.x + clientEffective.width - 48)
+        ))
+      : Math.round(clamp(baseTopBarCenterX + topBarDrag.canvasOffset.dx, 48, Math.max(48, viewportW - 48)))
+  const topBarTopPx = isCompactWindow
+    ? 8
+    : isChampSelect
+      ? Math.round(clamp(
+          baseTopBarTopPx + topBarDrag.canvasOffset.dy,
+          clientEffective.y + 4,
+          Math.max(clientEffective.y + 4, clientEffective.y + clientEffective.height - 36)
+        ))
+      : Math.round(clamp(baseTopBarTopPx + topBarDrag.canvasOffset.dy, 4, Math.max(4, viewportH - 36)))
 
   return (
     <div
@@ -210,6 +309,8 @@ export const MiniOverlay: React.FC = () => {
           onChampSelectRefresh={() => { void session.handleChampSelectRefresh() }}
           actionError={session.actionError}
           maxPanelHeight={Math.max(140, viewportH / hudUiScale - 76)}
+          dragHandleProps={topBarDrag.dragHandleProps}
+          dragging={topBarDrag.dragging}
           enterInteractive={session.enterInteractive}
           leaveInteractive={session.leaveInteractive}
         />
@@ -235,6 +336,10 @@ export const MiniOverlay: React.FC = () => {
           densityMode={densityMode}
           clientEffective={clientEffective}
           cardBoxes={cardBoxes}
+          champBriefPos={prefs?.hudChampBriefPos}
+          champBriefDragOffset={champBriefDrag.canvasOffset}
+          champBriefDragHandleProps={champBriefDrag.dragHandleProps}
+          champBriefDragging={champBriefDrag.dragging}
           onRescan={() => { void session.handleManualOcr() }}
           enterInteractive={session.enterInteractive}
           leaveInteractive={session.leaveInteractive}

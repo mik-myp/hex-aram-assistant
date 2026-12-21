@@ -1,6 +1,7 @@
 import React from 'react'
-import { ChevronDown, ChevronUp } from 'lucide-react'
-import type { ChampSelectBrief, BenchSuggestion, HeroMeta, WindowBoundsRect } from '@shared/types'
+import { ChevronDown, ChevronUp, GripVertical } from 'lucide-react'
+import type { ChampSelectBrief, BenchSuggestion, HeroMeta, HudAnchorPosition, WindowBoundsRect } from '@shared/types'
+import type { HudDragHandleProps, HudDragOffset } from '../useHudDraggable'
 
 interface HudChampSelectBriefCardProps {
   brief?: ChampSelectBrief
@@ -11,6 +12,10 @@ interface HudChampSelectBriefCardProps {
   hudUiScale: number
   collapsed?: boolean
   onToggleCollapsed?: () => void
+  customPosition?: HudAnchorPosition | null
+  dragOffset?: HudDragOffset
+  dragHandleProps?: HudDragHandleProps
+  dragging?: boolean
   enterInteractive?: () => void
   leaveInteractive?: () => void
 }
@@ -21,20 +26,41 @@ const RARITY: Record<'prismatic' | 'gold' | 'silver', { label: string; color: st
   silver: { label: '白银', color: 'text-sky-200' }
 }
 
+export function computeChampSelectBriefCoords(
+  clientEffective: WindowBoundsRect,
+  hudUiScale: number,
+  customPosition?: HudAnchorPosition | null,
+  dragOffset?: HudDragOffset
+): { left: number; top: number; briefWidth: number; briefScale: number } {
+  const briefScale = Math.max(0.88, Math.min(1.25, hudUiScale))
+  const horizontalInset = Math.min(8, clientEffective.width / 2)
+  const briefWidth = Math.max(0, Math.min(296, clientEffective.width / briefScale - horizontalInset * 2))
+  const minLeft = clientEffective.x + horizontalInset
+  const maxLeft = Math.max(minLeft, clientEffective.x + clientEffective.width - briefWidth * briefScale - horizontalInset)
+  const minTop = clientEffective.y + 8
+  const maxTop = Math.max(minTop, clientEffective.y + clientEffective.height - 64)
+  const baseLeft = customPosition
+    ? clientEffective.x + customPosition.x * clientEffective.width
+    : clientEffective.x + (192 / 1920) * clientEffective.width
+  const baseTop = customPosition
+    ? clientEffective.y + customPosition.y * clientEffective.height
+    : clientEffective.y + (260 / 1080) * clientEffective.height
+  const left = Math.round(Math.max(minLeft, Math.min(maxLeft, baseLeft + (dragOffset?.dx ?? 0))))
+  const top = Math.round(Math.max(minTop, Math.min(maxTop, baseTop + (dragOffset?.dy ?? 0))))
+  return { left, top, briefWidth, briefScale }
+}
+
 export const HudChampSelectBriefCard: React.FC<HudChampSelectBriefCardProps> = ({
   brief, hero, benchList, heroes, clientEffective, hudUiScale, collapsed = false,
-  onToggleCollapsed, enterInteractive, leaveInteractive
+  onToggleCollapsed, customPosition, dragOffset, dragHandleProps, dragging = false,
+  enterInteractive, leaveInteractive
 }) => {
   const bestSwap = hero && benchList.filter(row => row.score > hero.smoothedWinRate + 0.015)
     .sort((a, b) => b.score - a.score)[0]
   const swapHero = bestSwap ? heroes[bestSwap.heroId] : undefined
-  const briefScale = Math.max(0.88, Math.min(1.25, hudUiScale))
-  const horizontalInset = Math.min(8, clientEffective.width / 2)
-  const briefWidth = Math.max(0, Math.min(296, clientEffective.width / briefScale - horizontalInset * 2))
-  const preferredLeft = clientEffective.x + (192 / 1920) * clientEffective.width
-  const left = Math.round(Math.max(clientEffective.x + horizontalInset,
-    Math.min(preferredLeft, clientEffective.x + clientEffective.width - briefWidth * briefScale - horizontalInset)))
-  const top = Math.round(clientEffective.y + (260 / 1080) * clientEffective.height)
+  const { left, top, briefWidth, briefScale } = computeChampSelectBriefCoords(
+    clientEffective, hudUiScale, customPosition, dragOffset
+  )
   return (
     <div data-hud-role="champ-select-brief" aria-label="选人速览卡"
       style={{ left, top, width: briefWidth, transform: `scale(${briefScale})`, transformOrigin: 'top left' }}
@@ -43,6 +69,23 @@ export const HudChampSelectBriefCard: React.FC<HudChampSelectBriefCardProps> = (
       }`}>
       <section className={collapsed ? '' : 'border-b border-white/10 pb-1'}>
         <div className="flex items-center gap-1.5">
+          {dragHandleProps && (
+            <button
+              type="button"
+              data-hud-interactive="1"
+              data-hud-drag-handle="champ-select-brief"
+              aria-label="拖动选人速览卡位置（双击回正）"
+              title="拖动调整位置（双击回正）"
+              onMouseEnter={enterInteractive}
+              onMouseLeave={leaveInteractive}
+              className={`pointer-events-auto -ml-1 inline-flex h-6 w-5 shrink-0 items-center justify-center rounded text-[#94A3B8] hover:bg-white/10 hover:text-[#E2C992] touch-none focus-visible:outline focus-visible:outline-[#C8AA6E] ${
+                dragging ? 'cursor-grabbing text-[#E2C992]' : 'cursor-grab'
+              }`}
+              {...dragHandleProps}
+            >
+              <GripVertical className="h-3.5 w-3.5" />
+            </button>
+          )}
           <strong className="truncate text-[15px] font-bold">{brief?.heroName ?? hero?.name ?? '英雄速览'}</strong>
           <span className="shrink-0 rounded bg-amber-500/15 px-1 text-[11px] text-amber-200">{brief?.heroTier ?? hero?.tier ?? '—'}</span>
           <button type="button" data-hud-interactive="1"

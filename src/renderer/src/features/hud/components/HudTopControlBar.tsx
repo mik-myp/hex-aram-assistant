@@ -1,10 +1,11 @@
 import React from 'react'
-import { BookOpen, Camera, ChevronDown, ChevronUp, Loader2, RefreshCw, X } from 'lucide-react'
+import { BookOpen, Camera, ChevronDown, ChevronUp, GripVertical, Loader2, RefreshCw, X } from 'lucide-react'
 import type { GameLiveState, HeroMeta, ItemMeta, OverlayOpacityMode, TacticalAdvice } from '@shared/types'
 import { shopItemSearchLabel } from '@shared/shopSearch'
 import { resolveTopPillSurface } from '../hudConstants'
 import { HudFountainRoadmap } from './HudFountainRoadmap'
 import { hasActiveAugmentOffer } from '../hudPresentation'
+import type { HudDragHandleProps } from '../useHudDraggable'
 
 interface HudTopControlBarProps {
   currentHero?: HeroMeta
@@ -27,6 +28,8 @@ interface HudTopControlBarProps {
   champSelectRefreshBusy?: boolean
   onChampSelectRefresh?: () => void
   actionError: string | null
+  dragHandleProps?: HudDragHandleProps
+  dragging?: boolean
   enterInteractive: () => void
   leaveInteractive: () => void
 }
@@ -35,7 +38,8 @@ export const HudTopControlBar: React.FC<HudTopControlBarProps> = ({
   currentHero, gameState, items, advice, isChampSelect, isSimulator,
   canShowShoppingDrawer, showShoppingDrawer, onToggleShoppingDrawer, hoveredBar, topBarCenterX, topBarTopPx,
   hudUiScale, maxPanelHeight, opacityMode, ocrBusy, onManualOcr, actionError,
-  champSelectRefreshBusy = false, onChampSelectRefresh = () => {}, enterInteractive, leaveInteractive
+  champSelectRefreshBusy = false, onChampSelectRefresh = () => {},
+  dragHandleProps, dragging = false, enterInteractive, leaveInteractive
 }) => {
   const blocked = hasActiveAugmentOffer(gameState)
   const nextStep = advice?.immediateNextItem || advice?.dynamicBuildPlan.find((step) => !step.owned)
@@ -51,7 +55,21 @@ export const HudTopControlBar: React.FC<HudTopControlBarProps> = ({
       className={`pointer-events-none absolute z-40 flex flex-col whitespace-nowrap ${blocked ? 'items-end' : 'items-center'}`}>
       <div data-hud-role="top-capsule" data-hud-capture-mask="1" data-hud-interactive="1" onMouseEnter={enterInteractive} onMouseLeave={leaveInteractive}
         className={`pointer-events-auto px-2.5 py-1 rounded-full border flex items-center gap-2 shadow-xl ${
-          resolveTopPillSurface(opacityMode, hoveredBar || gameState.isDead || isSimulator || showShoppingDrawer)}`}>
+          resolveTopPillSurface(opacityMode, hoveredBar || dragging || gameState.isDead || isSimulator || showShoppingDrawer)}`}>
+        {!blocked && dragHandleProps && (
+          <button
+            type="button"
+            data-hud-drag-handle="top-capsule"
+            aria-label="拖动调整顶部浮窗位置（双击回正）"
+            title="拖动调整位置（双击回正）"
+            className={`-ml-1 inline-flex items-center justify-center rounded-full p-0.5 text-[#94A3B8] hover:bg-white/10 hover:text-[#E2C992] touch-none ${
+              dragging ? 'cursor-grabbing text-[#E2C992]' : 'cursor-grab'
+            }`}
+            {...dragHandleProps}
+          >
+            <GripVertical className="w-3 h-3" />
+          </button>
+        )}
         {currentHero && !blocked && <span className="font-semibold text-[#F0E6D2]">{currentHero.name}</span>}
         {nextItem && nextStep && showShoppingControls && (
           <div title={`${nextStep.reason}；商店可输入拼音首字母搜索`}

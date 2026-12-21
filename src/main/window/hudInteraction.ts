@@ -9,6 +9,26 @@ let interactiveRects: WindowBoundsRect[] = []
 let lastAppliedInteractive: boolean | null = null
 let lastAppliedWindow: BrowserWindow | null = null
 let hitTestTimer: NodeJS.Timeout | null = null
+let hudDragActive = false
+
+export function isHudDragActive(): boolean {
+  return hudDragActive
+}
+
+export function setHudDragActive(active: boolean): void {
+  hudDragActive = active
+  const win = runtime.hudWindow
+  if (!win || win.isDestroyed() || !win.isVisible()) {
+    if (!active) runtime.hudInteractiveHovered = false
+    return
+  }
+  if (active) {
+    runtime.hudInteractiveHovered = true
+    applyHudMouseInteractive(win, true)
+  } else {
+    syncHudInteractiveFromCursor()
+  }
+}
 
 export function isPointInsideInteractiveRects(
   localX: number,
@@ -49,6 +69,11 @@ export function syncHudInteractiveFromCursor(): void {
   const win = runtime.hudWindow
   if (!win || win.isDestroyed() || !win.isVisible()) {
     runtime.hudInteractiveHovered = false
+    return
+  }
+  if (hudDragActive) {
+    runtime.hudInteractiveHovered = true
+    applyHudMouseInteractive(win, true)
     return
   }
   if (interactiveRects.length === 0) {
@@ -125,6 +150,7 @@ export function stopHudCursorHitTestLoop(): void {
     clearInterval(hitTestTimer)
     hitTestTimer = null
   }
+  hudDragActive = false
   runtime.hudInteractiveHovered = false
 }
 

@@ -32,8 +32,8 @@ vi.mock('../src/main/ocr/winrtOcrAdapter', () => ({ getWinrtOcrBackend: vi.fn() 
 vi.mock('../src/main/ocr/win32ScreenCapture', () => ({ isExclusiveFullscreenSuspected: vi.fn() }))
 vi.mock('../src/main/shortcuts/shortcutManager', () => ({ registerGlobalShortcuts: mocks.register,
   setShortcutRecordingPaused: mocks.recording }))
-vi.mock('../src/main/window/hudInteraction', () => ({ setHudInteractiveRects: vi.fn(), setHudRendererHover: vi.fn() }))
-vi.mock('../src/main/window/hudBoundsSync', () => ({ syncHudBoundsToLeagueWindow: hudSync.sync }))
+vi.mock('../src/main/window/hudInteraction', () => ({ setHudInteractiveRects: vi.fn(), setHudRendererHover: vi.fn(), setHudDragActive: vi.fn(), isHudDragActive: () => false }))
+vi.mock('../src/main/window/hudBoundsSync', () => ({ syncHudBoundsToLeagueWindow: hudSync.sync, handleCompactHudDrag: vi.fn() }))
 vi.mock('../src/main/window/windowManager', () => ({ openSafeExternalUrl: vi.fn(), showMainWindow: vi.fn(), toggleSpatialHud: mocks.toggle }))
 import { diagnosticReports, runtime } from '../src/main/state/runtimeStore'
 import { registerSystemAndPrefsIpc } from '../src/main/ipc/registerSystemAndPrefsIpc'

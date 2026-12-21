@@ -29,7 +29,8 @@ vi.mock('../src/main/game/win32Native', () => ({ getWin32: () => ({
 }) }))
 vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: vi.fn() }))
 vi.mock('../src/main/window/hudInteraction', () => ({
-  startHudCursorHitTestLoop: vi.fn(), stopHudCursorHitTestLoop: vi.fn()
+  startHudCursorHitTestLoop: vi.fn(), stopHudCursorHitTestLoop: vi.fn(),
+  setHudDragActive: vi.fn(), isHudDragActive: () => false
 }))
 
 import { syncAugmentClickObserver } from '../src/main/game/augmentClickObserver'

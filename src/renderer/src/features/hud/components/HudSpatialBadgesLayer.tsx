@@ -9,6 +9,7 @@ import type {
   BenchSuggestion,
   GameLiveState,
   HeroMeta,
+  HudAnchorPosition,
   HudDensityMode,
   OverlayOpacityMode,
   TacticalAdvice,
@@ -19,6 +20,7 @@ import { resolveBenchBadgeSurface } from '../hudConstants'
 import { SpatialCardBadge } from './SpatialCardBadge'
 import { HudChampSelectBriefCard } from './HudChampSelectBriefCard'
 import { cardBadgeCssWidth, unrecognizedCardBadgeTop } from '../hudPresentation'
+import type { HudDragHandleProps, HudDragOffset } from '../useHudDraggable'
 
 interface HudSpatialBadgesLayerProps {
   isChampSelect: boolean
@@ -41,6 +43,10 @@ interface HudSpatialBadgesLayerProps {
   densityMode: HudDensityMode
   clientEffective: WindowBoundsRect
   cardBoxes: GameAugmentCardBox[]
+  champBriefPos?: HudAnchorPosition | null
+  champBriefDragOffset?: HudDragOffset
+  champBriefDragHandleProps?: HudDragHandleProps
+  champBriefDragging?: boolean
   onRescan: () => void
   enterInteractive: () => void
   leaveInteractive: () => void
@@ -75,6 +81,10 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
   densityMode,
   clientEffective,
   cardBoxes,
+  champBriefPos,
+  champBriefDragOffset,
+  champBriefDragHandleProps,
+  champBriefDragging,
   onRescan,
   enterInteractive,
   leaveInteractive
@@ -244,6 +254,10 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
             sessionKey: champSelectSessionKey,
             collapsed: current.sessionKey === champSelectSessionKey ? !current.collapsed : true
           }))}
+          customPosition={champBriefPos}
+          dragOffset={champBriefDragOffset}
+          dragHandleProps={champBriefDragHandleProps}
+          dragging={champBriefDragging}
           enterInteractive={enterChampSelectInteractive}
           leaveInteractive={leaveChampSelectInteractive}
         />

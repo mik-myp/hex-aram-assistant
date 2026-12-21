@@ -1,5 +1,6 @@
 import type {
   AppSettings,
+  HudAnchorPosition,
   HudDensityMode,
   OcrEngineMode,
   OverlayOpacityMode,
@@ -41,7 +42,10 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   autoHideWhenUnfocused: true,
   autoHideDuringCombat: true,
   hudOffsetX: 0,
-  hudOffsetY: 0
+  hudOffsetY: 0,
+  hudLiveTopBarPos: null,
+  hudChampTopBarPos: null,
+  hudChampBriefPos: null
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -65,6 +69,23 @@ function clampFinite(val: unknown, min: number, max: number, fallback: number): 
 
 function asBool(val: unknown, fallback: boolean): boolean {
   return typeof val === 'boolean' ? val : fallback
+}
+
+function sanitizeHudAnchorPosition(
+  raw: unknown,
+  minX: number,
+  maxX: number,
+  minY: number,
+  maxY: number
+): HudAnchorPosition | null {
+  if (!isPlainObject(raw)) return null
+  if (typeof raw.x !== 'number' || !Number.isFinite(raw.x) || typeof raw.y !== 'number' || !Number.isFinite(raw.y)) {
+    return null
+  }
+  return {
+    x: Number(Math.min(maxX, Math.max(minX, raw.x)).toFixed(4)),
+    y: Number(Math.min(maxY, Math.max(minY, raw.y)).toFixed(4))
+  }
 }
 
 export function hasOlderConfigSchema(raw: unknown): boolean {
@@ -167,7 +188,10 @@ export function sanitizeUserPreferences(raw: unknown): UserPreferences {
     ),
     autoHideDuringCombat: rawSchemaVersion < 6 ? true : asBool(src.autoHideDuringCombat, true),
     hudOffsetX,
-    hudOffsetY
+    hudOffsetY,
+    hudLiveTopBarPos: sanitizeHudAnchorPosition(src.hudLiveTopBarPos, 0.05, 0.95, 0, 0.92),
+    hudChampTopBarPos: sanitizeHudAnchorPosition(src.hudChampTopBarPos, 0.05, 0.95, 0, 0.92),
+    hudChampBriefPos: sanitizeHudAnchorPosition(src.hudChampBriefPos, 0, 0.9, 0, 0.9)
   }
 }
 

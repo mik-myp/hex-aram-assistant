@@ -256,6 +256,30 @@ export const HudAppearanceSection: React.FC<HudAppearanceSectionProps> = ({
               </div>
             </div>
           </div>
+
+          <div className="flex items-center justify-between gap-3 border-t border-white/[0.06] pt-3">
+            <div>
+              <div className="text-xs font-medium text-foreground">浮窗拖拽位置记忆</div>
+              <p className="text-2xs text-muted-foreground">
+                按住顶部浮窗或选人速览卡左侧手柄（⋮⋮）即可拖动并自动记住位置，双击手柄可一键回正
+              </p>
+            </div>
+            {(prefs.hudLiveTopBarPos || prefs.hudChampTopBarPos || prefs.hudChampBriefPos) && (
+              <Button
+                variant="outline"
+                size="xs"
+                onClick={() =>
+                  onPatchPref({
+                    hudLiveTopBarPos: null,
+                    hudChampTopBarPos: null,
+                    hudChampBriefPos: null
+                  })
+                }
+              >
+                重置浮窗位置
+              </Button>
+            )}
+          </div>
         </CardContent>
       </Card>
     </>

@@ -13,7 +13,8 @@ vi.mock('react', async original => ({ ...await original<typeof import('react')>(
   useRef: (initial: unknown) => mocks.hooks.useRef(initial),
   useEffect: (effect: EffectCallback, deps?: DependencyList) => mocks.hooks.useEffect(effect, deps) }))
 import { HudSpatialBadgesLayer } from '../src/renderer/src/features/hud/components/HudSpatialBadgesLayer'
-import { HudChampSelectBriefCard } from '../src/renderer/src/features/hud/components/HudChampSelectBriefCard'
+import { computeChampSelectBriefCoords, HudChampSelectBriefCard } from '../src/renderer/src/features/hud/components/HudChampSelectBriefCard'
+import { HudTopControlBar } from '../src/renderer/src/features/hud/components/HudTopControlBar'
 
 const seed = readSeedBundle()
 let hooks = new ReactHookHarness()
@@ -197,6 +198,85 @@ describe('Tier 3 champion-select HUD', () => {
       chaseAugments: { prismatic: [], gold: [], silver: [] }, compSummary: { adCount: 0, apCount: 0, tankCount: 0 } }
     const markup = renderLayerMarkup(brief)
     expect(markup).toContain('输出 -5% · 承伤 +5% · 急速 -10')
+  })
+
+  it('positions floating brief card from persisted ratios, clamps drag offsets, and exposes drag handles safely', () => {
+    const client = { x: 0, y: 0, width: 1600, height: 900 }
+    const saved = computeChampSelectBriefCoords(client, 1, { x: 0.6, y: 0.3 }, { dx: 40, dy: -20 })
+    expect(saved.left).toBe(1000)
+    expect(saved.top).toBe(250)
+    const clamped = computeChampSelectBriefCoords(client, 1, { x: 0.95, y: 0.95 }, { dx: 500, dy: 500 })
+    expect(clamped.left).toBeLessThanOrEqual(client.width - clamped.briefWidth - 8)
+    expect(clamped.top).toBe(client.height - 64)
+
+    const noopHandle = {
+      onPointerDown: vi.fn(),
+      onPointerMove: vi.fn(),
+      onPointerUp: vi.fn(),
+      onPointerCancel: vi.fn(),
+      onDoubleClick: vi.fn()
+    }
+    const briefTree = HudChampSelectBriefCard({
+      hero: seed.heroes['22'], benchList: [], heroes: seed.heroes,
+      clientEffective: client, hudUiScale: 1, dragHandleProps: noopHandle,
+      enterInteractive: vi.fn(), leaveInteractive: vi.fn()
+    }) as ReactNode
+    const grip = findTreeElement(briefTree, node => node.props['data-hud-drag-handle'] === 'champ-select-brief')
+    expect(grip.props['data-hud-interactive']).toBe('1')
+
+    const topMarkup = renderToStaticMarkup(
+      <HudTopControlBar
+        currentHero={seed.heroes['22']}
+        gameState={makeGameState({ connectionMode: 'live-in-game' })}
+        items={seed.items}
+        advice={null}
+        isChampSelect={false}
+        isSimulator={false}
+        canShowShoppingDrawer={false}
+        showShoppingDrawer={false}
+        onToggleShoppingDrawer={vi.fn()}
+        hoveredBar={false}
+        topBarCenterX={800}
+        topBarTopPx={8}
+        hudUiScale={1}
+        maxPanelHeight={500}
+        opacityMode="solid"
+        ocrBusy={false}
+        onManualOcr={vi.fn()}
+        actionError={null}
+        dragHandleProps={noopHandle}
+        enterInteractive={vi.fn()}
+        leaveInteractive={vi.fn()}
+      />
+    )
+    expect(topMarkup).toContain('data-hud-drag-handle="top-capsule"')
+
+    const blockedMarkup = renderToStaticMarkup(
+      <HudTopControlBar
+        currentHero={seed.heroes['22']}
+        gameState={makeGameState({ connectionMode: 'live-in-game', candidateAugmentIds: ['1048'] })}
+        items={seed.items}
+        advice={null}
+        isChampSelect={false}
+        isSimulator={false}
+        canShowShoppingDrawer={false}
+        showShoppingDrawer={false}
+        onToggleShoppingDrawer={vi.fn()}
+        hoveredBar={false}
+        topBarCenterX={800}
+        topBarTopPx={8}
+        hudUiScale={1}
+        maxPanelHeight={500}
+        opacityMode="solid"
+        ocrBusy={false}
+        onManualOcr={vi.fn()}
+        actionError={null}
+        dragHandleProps={noopHandle}
+        enterInteractive={vi.fn()}
+        leaveInteractive={vi.fn()}
+      />
+    )
+    expect(blockedMarkup).not.toContain('data-hud-drag-handle="top-capsule"')
   })
 })
 

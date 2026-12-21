@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('electron', () => ({ screen: { getCursorScreenPoint: mocks.cursor } }))
 vi.mock('../src/main/state/runtimeStore', () => ({ runtime: mocks.runtime }))
 import {
-  resetHudInteractiveState, setHudInteractiveRects, setHudRendererHover,
+  isHudDragActive, resetHudInteractiveState, setHudDragActive, setHudInteractiveRects, setHudRendererHover,
   startHudCursorHitTestLoop, stopHudCursorHitTestLoop, syncHudInteractiveFromCursor
 } from '../src/main/window/hudInteraction'
 
@@ -111,5 +111,28 @@ describe('WIN-P0-1 native HUD mouse passthrough', () => {
     setHudInteractiveRects([{ x: 10, y: 10, width: 100, height: 32 }])
     syncHudInteractiveFromCursor()
     expect(win.setIgnoreMouseEvents.mock.calls).toEqual([[true], [true]])
+  })
+
+  it('keeps mouse events locked while a HUD drag is active and clears drag state on stop', () => {
+    setHudInteractiveRects([{ x: 10, y: 10, width: 100, height: 32 }])
+    mocks.cursor.mockReturnValue({ x: 0, y: 0 })
+    setHudDragActive(true)
+    expect(isHudDragActive()).toBe(true)
+    expect(mocks.runtime.hudInteractiveHovered).toBe(true)
+    expect(win.setIgnoreMouseEvents).toHaveBeenLastCalledWith(false)
+
+    syncHudInteractiveFromCursor()
+    expect(mocks.runtime.hudInteractiveHovered).toBe(true)
+    expect(win.setIgnoreMouseEvents).toHaveBeenLastCalledWith(false)
+
+    setHudDragActive(false)
+    expect(isHudDragActive()).toBe(false)
+    expect(mocks.runtime.hudInteractiveHovered).toBe(false)
+    expect(win.setIgnoreMouseEvents).toHaveBeenLastCalledWith(true)
+
+    setHudDragActive(true)
+    stopHudCursorHitTestLoop()
+    expect(isHudDragActive()).toBe(false)
+    expect(mocks.runtime.hudInteractiveHovered).toBe(false)
   })
 })

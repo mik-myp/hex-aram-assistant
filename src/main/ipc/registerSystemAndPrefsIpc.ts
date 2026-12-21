@@ -29,7 +29,8 @@ import {
   syncService,
   updateService
 } from '../state/runtimeStore'
-import { setHudInteractiveRects, setHudRendererHover } from '../window/hudInteraction'
+import { setHudDragActive, setHudInteractiveRects, setHudRendererHover } from '../window/hudInteraction'
+import { handleCompactHudDrag } from '../window/hudBoundsSync'
 import { internalLiveState } from '../game/internalLiveState'
 import { hudMasksToClient } from '../window/hudWindowGeometry'
 import { openSafeExternalUrl, showMainWindow, syncHudBoundsToLeagueWindow, toggleSpatialHud } from '../window/windowManager'
@@ -188,6 +189,20 @@ export function registerSystemAndPrefsIpc(): void {
     if (open) runtime.gameState = { ...internalLiveState(), lastUpdatedAt: Date.now() }
     syncHudBoundsToLeagueWindow()
     broadcastGameState({ forceHud: open })
+  })
+  ipcMain.on('hud:set-drag-active', (event, active: unknown) => {
+    if (event.sender !== runtime.hudWindow?.webContents || typeof active !== 'boolean') return
+    setHudDragActive(active)
+  })
+  ipcMain.on('hud:drag-compact-bar', (event, payload: unknown) => {
+    if (event.sender !== runtime.hudWindow?.webContents || !payload || typeof payload !== 'object') return
+    const data = payload as Partial<{ phase: 'start' | 'move' | 'end' | 'cancel'; dx: number; dy: number }>
+    if (data.phase !== 'start' && data.phase !== 'move' && data.phase !== 'end' && data.phase !== 'cancel') return
+    handleCompactHudDrag({
+      phase: data.phase,
+      dx: typeof data.dx === 'number' ? data.dx : 0,
+      dy: typeof data.dy === 'number' ? data.dy : 0
+    })
   })
   ipcMain.on('window:set-hud-interactive-rects', (_, rects: WindowBoundsRect[]) => {
     setHudInteractiveRects(rects)

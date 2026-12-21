@@ -3,11 +3,19 @@ import type { WindowBoundsRect } from '@shared/types'
 import { getActiveLeagueWindow, raiseWindowTopmostNoActivate } from '../game/windowTracker'
 import { syncAugmentClickObserver } from '../game/augmentClickObserver'
 import { logDiag } from '../logger/diagLogger'
-import { broadcastGameState, runtime } from '../state/runtimeStore'
-import { computeHudWindowGeometry, hudMasksToClient, normalizeIntegerBounds } from './hudWindowGeometry'
+import { broadcastGameState, runtime, savePrefsToDisk } from '../state/runtimeStore'
+import {
+  clampCompactBarPosition,
+  computeCompactBarAnchorFromBounds,
+  computeHudWindowGeometry,
+  hudMasksToClient,
+  normalizeIntegerBounds
+} from './hudWindowGeometry'
 import { perfTelemetry } from '../logger/perfTelemetry'
 export { normalizeIntegerBounds } from './hudWindowGeometry'
 import {
+  isHudDragActive,
+  setHudDragActive,
   startHudCursorHitTestLoop,
   stopHudCursorHitTestLoop
 } from './hudInteraction'
@@ -22,6 +30,7 @@ let lastBlockedLogAt = 0
 let lastChampSelectVisibilityLogAt = 0
 let lastChampSelectVisibilityLog = ''
 let lastAppliedTargetBounds: WindowBoundsRect | null = null
+let compactDragOrigin: WindowBoundsRect | null = null
 let createHud: (() => void) | null = null
 export function registerHudRecreation(create: () => void): void { createHud = create }
 export function resetHudVisibility(): void {
@@ -31,8 +40,59 @@ export function resetHudVisibility(): void {
   lastChampSelectVisibilityLogAt = 0
   lastChampSelectVisibilityLog = ''
   lastAppliedTargetBounds = null
+  compactDragOrigin = null
+  setHudDragActive(false)
 }
 export function resetHudBoundsSyncState(): void { resetHudVisibility() }
+
+export function handleCompactHudDrag(payload: {
+  phase: 'start' | 'move' | 'end' | 'cancel'
+  dx: number
+  dy: number
+}): void {
+  const hud = runtime.hudWindow
+  const client = runtime.lastTrackedDipBounds
+  if (!hud || hud.isDestroyed() || !client || runtime.gameState.hudWindowContext?.mode !== 'compact-bar') {
+    compactDragOrigin = null
+    setHudDragActive(false)
+    return
+  }
+  const dx = Number.isFinite(payload.dx) ? payload.dx : 0
+  const dy = Number.isFinite(payload.dy) ? payload.dy : 0
+  if (payload.phase === 'start') {
+    compactDragOrigin = hud.getBounds()
+    setHudDragActive(true)
+    return
+  }
+  if (payload.phase === 'cancel') {
+    if (compactDragOrigin) {
+      try {
+        hud.setBounds(compactDragOrigin, false)
+        lastAppliedTargetBounds = compactDragOrigin
+      } catch {
+        // ignore transient window teardown
+      }
+    }
+    compactDragOrigin = null
+    setHudDragActive(false)
+    return
+  }
+  const origin = compactDragOrigin ?? hud.getBounds()
+  const nextBounds = clampCompactBarPosition(origin, dx, dy, client)
+  try {
+    hud.setBounds(nextBounds, false)
+    lastAppliedTargetBounds = nextBounds
+    runtime.hudCaptureMaskRects = hudMasksToClient(runtime.hudLocalCaptureMaskRects, nextBounds, client)
+  } catch {
+    // ignore transient window teardown
+  }
+  if (payload.phase === 'end') {
+    compactDragOrigin = null
+    setHudDragActive(false)
+    const anchor = computeCompactBarAnchorFromBounds(nextBounds, client)
+    void savePrefsToDisk({ hudLiveTopBarPos: anchor }).catch(() => {})
+  }
+}
 
 export function isLeagueCurrentlyForeground(): boolean {
   if (process.platform !== 'win32') return true
@@ -210,9 +270,13 @@ export function syncHudBoundsToLeagueWindow(forceRaiseTopmost = false, allowManu
     Math.abs(dipRect.width - dispBounds.width) <= 3 &&
     Math.abs(dipRect.height - dispBounds.height) <= 3
 
-  const geometry = computeHudWindowGeometry(dipRect, runtime.gameState, runtime.simulatorActive,
-    runtime.hudShoppingDrawerOpen, runtime.currentPrefs.hudScale, coversFullMonitor)
+  const geometry = computeHudWindowGeometry(
+    dipRect, runtime.gameState, runtime.simulatorActive,
+    runtime.hudShoppingDrawerOpen, runtime.currentPrefs.hudScale, coversFullMonitor,
+    runtime.currentPrefs.hudLiveTopBarPos ?? null
+  )
   if (!geometry) return
+  if (isHudDragActive() && geometry.mode === 'compact-bar') return
   const safeBounds = geometry.bounds
   const previousContext = runtime.gameState.hudWindowContext
   const contextChanged = previousContext?.mode !== geometry.mode || previousContext.clientDipHeight !== dipRect.height

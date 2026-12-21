@@ -135,7 +135,9 @@ vi.mock('../src/main/ocr/augmentOcr', () => ({ terminateOcrWorker: mocks.ocrWork
 vi.mock('../src/main/window/hudInteraction', () => ({
   resetHudInteractiveState: mocks.resetInteractiveState,
   startHudCursorHitTestLoop: mocks.startCursorLoop,
-  stopHudCursorHitTestLoop: mocks.stopCursorLoop
+  stopHudCursorHitTestLoop: mocks.stopCursorLoop,
+  setHudDragActive: vi.fn(),
+  isHudDragActive: () => false
 }))
 vi.mock('../src/main/window/systemTray', () => ({ createSystemTray: vi.fn(), updateSystemElevationWarning: vi.fn() }))
 vi.mock('../src/main/game/win32Native', () => ({

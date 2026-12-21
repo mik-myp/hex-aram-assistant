@@ -53,5 +53,28 @@ describe('v8 preferences migration and defaults', () => {
       expect(migrated).not.toHaveProperty('excludeHudFromCapture')
     }
   })
+  it('sanitizes and clamps persisted HUD floating drag positions safely', () => {
+    expect(DEFAULT_USER_PREFERENCES).toMatchObject({
+      hudLiveTopBarPos: null,
+      hudChampTopBarPos: null,
+      hudChampBriefPos: null
+    })
+    const valid = sanitizeUserPreferences({
+      hudLiveTopBarPos: { x: 0.75126, y: 0.12344 },
+      hudChampTopBarPos: { x: 0.01, y: 0.99 },
+      hudChampBriefPos: { x: -0.2, y: 0.95 }
+    })
+    expect(valid.hudLiveTopBarPos).toEqual({ x: 0.7513, y: 0.1234 })
+    expect(valid.hudChampTopBarPos).toEqual({ x: 0.05, y: 0.92 })
+    expect(valid.hudChampBriefPos).toEqual({ x: 0, y: 0.9 })
+    const malformed = sanitizeUserPreferences({
+      hudLiveTopBarPos: { x: Number.NaN, y: 0.2 },
+      hudChampTopBarPos: 'invalid',
+      hudChampBriefPos: { x: 0.4 }
+    })
+    expect(malformed.hudLiveTopBarPos).toBeNull()
+    expect(malformed.hudChampTopBarPos).toBeNull()
+    expect(malformed.hudChampBriefPos).toBeNull()
+  })
 })
 

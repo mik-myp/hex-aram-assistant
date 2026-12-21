@@ -271,7 +271,8 @@ async function persistPrefs(next: Partial<UserPreferences>): Promise<UserPrefere
   if (prefs.enableAutomaticDiagnostics !== previousPrefs.enableAutomaticDiagnostics) {
     await diagnosticReports.preferencesChanged()
   }
-  if (next.autoHideDuringCombat !== undefined || next.autoHideWhenUnfocused !== undefined) {
+  if (next.autoHideDuringCombat !== undefined || next.autoHideWhenUnfocused !== undefined ||
+      next.hudLiveTopBarPos !== undefined) {
     perfTelemetry.updateEnvironment({ autoHideDuringCombat: prefs.autoHideDuringCombat })
     const { syncHudBoundsToLeagueWindow } = await import('../window/hudBoundsSync')
     syncHudBoundsToLeagueWindow()

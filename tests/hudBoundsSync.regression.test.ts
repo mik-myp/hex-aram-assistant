@@ -15,7 +15,8 @@ vi.mock('../src/main/game/windowTracker', () => ({ getActiveLeagueWindow: mocks.
 vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: mocks.log }))
 vi.mock('../src/main/game/augmentClickObserver', () => ({ syncAugmentClickObserver: mocks.clickObserver }))
 vi.mock('../src/main/window/hudInteraction', () => ({
-  syncHudInteractiveFromCursor: mocks.hitSync, startHudCursorHitTestLoop: mocks.start, stopHudCursorHitTestLoop: mocks.stop
+  syncHudInteractiveFromCursor: mocks.hitSync, startHudCursorHitTestLoop: mocks.start, stopHudCursorHitTestLoop: mocks.stop,
+  setHudDragActive: vi.fn(), isHudDragActive: () => false
 }))
 import { syncHudBoundsToLeagueWindow, resetHudVisibility, registerHudRecreation } from '../src/main/window/hudBoundsSync'
 import { broadcastGameState } from '../src/main/state/runtimeStore'
