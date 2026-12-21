@@ -1,6 +1,9 @@
+import { EventEmitter } from 'node:events'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GameLiveState } from '../src/shared/types'
 import { DEFAULT_USER_PREFERENCES } from '../src/shared/configSchema'
+import { modeRestriction } from '../src/shared/gameMode'
+import { computeClientBenchSlotLayout } from '../src/shared/layoutGeometry'
 
 const mocks = vi.hoisted(() => {
   const browserWindows: Array<InstanceType<typeof BrowserWindowMock>> = []
@@ -256,6 +259,57 @@ afterEach(() => {
 })
 
 describe('Batch 6 cross-game champ-select stability', () => {
+  it('automatically shows bench badges when fresh Mayhem flow and lobby corroborate differing selection IDs', async () => {
+    const values: Record<string, unknown> = {
+      '/lol-gameflow/v1/gameflow-phase': 'ChampSelect',
+      '/lol-champ-select/v1/session': { gameId: 200, localPlayerCellId: 1, benchEnabled: true,
+        myTeam: [{ cellId: 1, championId: 22 }],
+        benchChampions: [99, 14, 54, 16, 63].map(championId => ({ championId })) },
+      '/lol-gameflow/v1/session': { phase: 'ChampSelect',
+        gameData: { gameId: 100, queue: { id: 2400 }, isCustomGame: false } },
+      '/lol-lobby/v2/lobby': { gameConfig: { queueId: 2400, isCustom: false } }
+    }
+    mocks.request.mockImplementation((options: { path: string }, callback: (response: EventEmitter) => void) =>
+      Object.assign(new EventEmitter(), { destroy: vi.fn(), end: () => {
+        const response = Object.assign(new EventEmitter(), { statusCode: 200, resume: vi.fn() })
+        callback(response)
+        response.emit('data', Buffer.from(JSON.stringify(values[options.path] ?? null)))
+        response.emit('end')
+      } }))
+    mocks.trackedApi.GetForegroundWindow.mockReturnValue(12n)
+    mocks.runtime.currentPrefs = { ...DEFAULT_USER_PREFERENCES, releaseMainOnMatch: false }
+    const watcher = new ReadOnlyLcuWatcher(snapshot => {
+      mocks.runtime.latestLcu = snapshot
+      recomputeRealGameState()
+    })
+    const refresh = vi.spyOn(watcher, 'refresh')
+    try {
+      watcher.start()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(mocks.runtime.gameState).toMatchObject({ connectionMode: 'lcu-champ-select',
+        modeSupport: { status: 'supported', queueId: 2400, gameId: '200' } })
+      const hud = mocks.browserWindows.at(-1)!
+      hud.emit('ready-to-show')
+      expect(hud.isVisible()).toBe(true)
+      expect(mocks.runtime.gameState.targetWindowKind).toBe('client')
+      expect(modeRestriction(mocks.runtime.gameState)).toBeNull()
+      expect(mocks.runtime.gameState.modeSupport?.manualConfirmed).not.toBe(true)
+      expect(mocks.runtime.manualChampModeSignature).toBe('')
+      expect(refresh).not.toHaveBeenCalled()
+      const snapshot = mocks.runtime.latestLcu!
+      expect(snapshot?.benchHeroIds).toHaveLength(5)
+      for (const benchIndex of snapshot?.benchHeroIds.map((_, index) => index) ?? []) {
+        const slot = computeClientBenchSlotLayout(1600, 900, benchIndex, 0, 0)
+        expect(slot.centerX).toBeGreaterThan(0)
+        expect(slot.centerX).toBeLessThan(1600)
+        expect(slot.badgeTopY).toBeGreaterThan(0)
+        expect(slot.badgeTopY).toBeLessThan(900)
+      }
+    } finally {
+      watcher.stop()
+    }
+  })
+
   it.each(['Lobby', 'Matchmaking', 'ReadyCheck', 'EndOfGame', 'None'])(
     'ignores a previous gameflow gameId in stale %s while honoring the fresh Mayhem lobby', phase => {
       const flow = gameflow(phase, 100, 450, true)
@@ -264,10 +318,9 @@ describe('Batch 6 cross-game champ-select stability', () => {
       expect(assessChampSelectModeWithFallback(flow, lobby, 200, 10_000).gameId).toBe('200')
     })
 
-  it('keeps the same-gameId mismatch guard for ChampSelect flow evidence', () => {
+  it('keeps the same-gameId mismatch guard without current Lobby evidence', () => {
     const flow = gameflow('ChampSelect', 100)
-    const lobby = parseLobbyMode({ gameConfig: { queueId: 2400, isCustom: false } }, 10_000)
-    expect(assessChampSelectModeWithFallback(flow, lobby, 200, 10_000).status).toBe('unknown')
+    expect(assessChampSelectModeWithFallback(flow, null, 200, 10_000).status).toBe('unknown')
   })
 
   it('ranks the largest visible LeagueClientUx canvas and prefers it over a leftover game window', () => {

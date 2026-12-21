@@ -81,9 +81,17 @@ export function assessChampSelectModeWithFallback(
   lobbyMaxAgeMs = 15_000
 ): GameModeSupport {
   const sessionGameId = positiveId(gameId)
+  const freshMayhemLobby = lobby !== null && now >= lobby.observedAt &&
+    now - lobby.observedAt <= lobbyMaxAgeMs && lobby.queueId === 2400 && lobby.customGame === false
   let currentFlow = fresh(flow, now) ? flow : null
   if (currentFlow && sessionGameId && currentFlow.gameId && sessionGameId !== currentFlow.gameId) {
-    if (currentFlow.phase === 'ChampSelect') return unknownGameMode()
+    if (currentFlow.phase === 'ChampSelect') {
+      const flowConflictsWithMayhem = currentFlow.customGame === true ||
+        currentFlow.queueId > 0 && currentFlow.queueId !== 2400
+      if (flowConflictsWithMayhem || !freshMayhemLobby) return unknownGameMode()
+      return { status: 'supported', queueId: 2400, gameId: sessionGameId, ruleset: 'unverified',
+        reason: '已通过选人会话及独立海克斯队列证据交叉核验' }
+    }
     currentFlow = null
   }
   if (currentFlow) {

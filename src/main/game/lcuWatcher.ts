@@ -344,7 +344,8 @@ export class ReadOnlyLcuWatcher {
         ? this.cachedMode(currentSession) ?? assessed
         : assessed
       if (currentSnap.modeSupport.status === 'unknown') {
-        this.lastUnknownModeLogAt = logUnknownChampSelectMode(flowEvidence, lobbyEvidence, this.lastUnknownModeLogAt)
+        this.lastUnknownModeLogAt = logUnknownChampSelectMode(flowEvidence, lobbyEvidence,
+          currentSession?.gameId, this.lastUnknownModeLogAt)
         this.scheduleQuickRetry()
       } else {
         this.resetQuickRetries()

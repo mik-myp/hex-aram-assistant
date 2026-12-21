@@ -1,8 +1,13 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { assessChampSelectMode, assessChampSelectModeWithFallback, assessLiveMode, parseGameflowMode, parseLobbyMode } from '../src/main/game/gameflowMode'
 import { modeRestriction } from '../src/shared/gameMode'
 import { computeLocalTacticalAdvice } from '../src/main/ai/tacticalEngine'
 import { makeGameState, readSeedBundle } from './helpers/regressionFixtures'
+
+const mocks = vi.hoisted(() => ({ log: vi.fn() }))
+vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: mocks.log }))
+
+import { logUnknownChampSelectMode } from '../src/main/game/lcuModeDiagnostics'
 
 const now = 10_000
 const heroes = ['1', '12', '22', '32', '40', '53', '54', '63', '99', '222']
@@ -135,6 +140,33 @@ describe('current-match mode admission', () => {
       expect(assessChampSelectModeWithFallback(flow, lobby, '100', now).status).toBe('unsupported')
     }
   )
+  it('uses independent positive lobby queue evidence to admit a fresh Mayhem selection across mismatched session IDs', () => {
+    const flow = { ...evidence(), phase: 'ChampSelect', gameId: '100' }
+    const lobby = parseLobbyMode({ gameConfig: { queueId: 2400, isCustom: false } }, now)
+    expect(assessChampSelectModeWithFallback(flow, lobby, '200', now)).toMatchObject({
+      status: 'supported', queueId: 2400, gameId: '200'
+    })
+  })
+  it('does not let mismatched session flow queue/custom conflicts override the active selection', () => {
+    const lobby = parseLobbyMode({ gameConfig: { queueId: 2400, isCustom: false } }, now)
+    for (const flow of [{ ...evidence(450), phase: 'ChampSelect', gameId: '100' },
+      { ...evidence(), phase: 'ChampSelect', customGame: true, gameId: '100' }]) {
+      expect(assessChampSelectModeWithFallback(flow, lobby, '200', now).status).toBe('unknown')
+    }
+    const conflictingLobby = parseLobbyMode({ gameConfig: { queueId: 450, isCustom: false } }, now)
+    expect(assessChampSelectModeWithFallback(
+      { ...evidence(), phase: 'ChampSelect', gameId: '100' }, conflictingLobby, '200', now
+    ).status).toBe('unknown')
+  })
+  it('logs only whether ChampSelect session IDs match, never the IDs themselves', () => {
+    vi.spyOn(Date, 'now').mockReturnValue(now)
+    const flow = { ...evidence(), phase: 'ChampSelect', gameId: '100' }
+    const lobby = parseLobbyMode({ gameConfig: { queueId: 2400, isCustom: false } }, now)
+    logUnknownChampSelectMode(flow, lobby, '200', now - 15_000)
+    const message = String(mocks.log.mock.calls.at(-1)?.[1])
+    expect(message).toContain('flowSession=mismatch')
+    expect(message).not.toMatch(/(?:^|\D)100(?:\D|$)|(?:^|\D)200(?:\D|$)/)
+  })
   it('rejects an explicit non-Mayhem queue even when the custom-game flag is missing', () => {
     const lobby = parseLobbyMode({ gameConfig: { queueId: 2400, isCustom: false } }, now)
     const conflictingFlow = { ...evidence(450), phase: 'ChampSelect', customGame: null }
