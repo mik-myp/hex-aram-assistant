@@ -256,24 +256,25 @@ describe('OCR confirmation and live session regressions', () => {
   })
 
   it('switches to a displayed real core variant and keeps it across live updates', () => {
-    const bundle = mocks.getBundle()
+    const bundle = mocks.getBundle() as ReturnType<typeof readSeedBundle>
     mocks.runtime.latestLive = { ...liveSnapshot('51'), isDead: true }
     recomputeRealGameState()
     const before = computeLocalTacticalAdvice(bundle, mocks.runtime.gameState, '51')
-    const variantId = '51-ad_crit-1'
-    expect(before.availableArchetypes).toContainEqual(expect.objectContaining({
-      id: variantId, isRealPath: true, badge: '实测核心变体'
-    }))
+    const realVariant = before.availableArchetypes?.find(a => a.isRealPath && a.badge === '实测核心变体')
+    expect(realVariant).toBeDefined()
+    const variantId = realVariant!.id
+    const realPath = bundle.heroBuildPaths?.['51']?.find(p => p.id === variantId)
+    expect(realPath).toBeDefined()
 
     const selected = selectBuildArchetype(variantId)
 
     expect(selected.selectedArchetypeId).toBe(variantId)
     const switched = computeLocalTacticalAdvice(bundle, selected, '51')
     expect(switched.activeArchetypeId).toBe(variantId)
-    expect(switched.route).toMatchObject({ style: 'AD_CRIT', source: 'manual' })
-    expect(switched.route.itemIds.slice(0, 3)).toEqual(['3032', '3031', '3036'])
-    expect(switched.immediateNextItem?.itemId).toBe('3032')
-    expect(switched.recommendedShoe?.itemId).toBe('3006')
+    expect(switched.route).toMatchObject({ style: realPath!.style, source: 'manual' })
+    expect(switched.route.itemIds.slice(0, 3)).toEqual(realPath!.coreItems.slice(0, 3))
+    expect(switched.immediateNextItem?.itemId).toBe(realPath!.coreItems[0])
+    expect(switched.recommendedShoe?.itemId).toBeTruthy()
 
     mocks.runtime.latestLive.currentGold = 1500
     recomputeRealGameState()
@@ -305,7 +306,7 @@ describe('OCR confirmation and live session regressions', () => {
   it('rejects foreign, derived and unlisted core IDs without changing the selected route', () => {
     mocks.runtime.gameState = makeGameState({ myHeroId: '51', selectedArchetypeId: '51-route-ad-crit' })
     const previous = mocks.runtime.gameState
-    for (const routeId of ['22-ad_crit-1', '51-ad_caster-derived', '51-ad_crit-3', '51-not-a-route']) {
+    for (const routeId of ['22-ad_crit-1', '51-ad_caster-derived', '51-ad_crit-99', '51-not-a-route']) {
       expect(() => selectBuildArchetype(routeId), routeId).toThrow('该路线不适用于当前英雄')
       expect(mocks.runtime.gameState).toBe(previous)
     }

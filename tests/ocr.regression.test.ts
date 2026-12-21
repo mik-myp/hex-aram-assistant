@@ -13,10 +13,12 @@ const paths = vi.hoisted(() => ({ userData: '' }))
 vi.mock('electron', () => ({ app: { getPath: () => paths.userData } }))
 vi.mock('tesseract.js', () => ({ createWorker: vi.fn(async () => worker) }))
 vi.mock('../src/main/ocr/tesseractLangData', () => ({ ensureTesseractLangData: vi.fn(async () => ({ gzip: false })) }))
+import { matchAugmentsFromOcrText } from '../src/shared/pinyin'
 import { runTesseractPassOnBuffer, terminateTesseractWorker } from '../src/main/ocr/tesseractOcrAdapter'
 import { matchWordsAdaptiveColumns } from '../src/main/ocr/ocrColumnMatcher'
 import { mergeIconAndOcrPasses } from '../src/main/ocr/iconFusionPass'
 import type { IconBandMatchPass } from '../src/main/ocr/iconFusionPass'
+import { recoverMissingOcrSlots } from '../src/main/ocr/ocrRecoveryPipeline'
 
 const userDataPath = mkdtempSync(join(tmpdir(), 'hex-ocr-regression-'))
 paths.userData = userDataPath
@@ -119,5 +121,68 @@ describe('BUG-002 spatial OCR', () => {
     expect(ocrPass.totalSlots).toBe(3)
     expect(ocrPass.slotOffsetsByStep?.[0]).toBeCloseTo(-1, 2)
     expect(mergeIconAndOcrPasses(iconPass, ocrPass).slotMap.get(0)).toBe(augmentId)
+  })
+
+  it('matches 1-char stem augments (邦！), punctuation variants, and new live Kiwi augments', () => {
+    const { augments } = readSeedBundle()
+    // 邦！ (2111) survives dropped or misread exclamation mark without matching long combat lines
+    expect(matchAugmentsFromOcrText(['邦'], augments, 1).matchedIds).toEqual(['2111'])
+    expect(matchAugmentsFromOcrText(['邦1'], augments, 1).matchedIds).toEqual(['2111'])
+    expect(matchAugmentsFromOcrText(['邦|'], augments, 1).matchedIds).toEqual(['2111'])
+    expect(matchAugmentsFromOcrText(['联邦士兵冲锋'], augments, 1).matchedIds).toEqual([])
+    // Punctuation normalization (half-width colon/comma, em-dash)
+    expect(matchAugmentsFromOcrText(['升级:无尽之刃'], augments, 1).matchedIds).toEqual(['1336'])
+    expect(matchAugmentsFromOcrText(['王中王,靴中靴'], augments, 1).matchedIds).toEqual(['1343'])
+    expect(matchAugmentsFromOcrText(['纯粹主义者—术师'], augments, 1).matchedIds).toEqual(['2018'])
+    // Newly supplemented live Kiwi augments (gtimg + 7000-series CommunityDragon)
+    expect(matchAugmentsFromOcrText(['多兰的最铁粉丝'], augments, 1).matchedIds).toEqual(['7008'])
+    expect(matchAugmentsFromOcrText(['升级：冥火之拥'], augments, 1).matchedIds).toEqual(['7007'])
+    expect(matchAugmentsFromOcrText(['复位'], augments, 1).matchedIds).toEqual(['2109'])
+    expect(matchAugmentsFromOcrText(['装填'], augments, 1).matchedIds).toEqual(['2126'])
+    // Single-slot recovery rescues 2-char names with minor border noise or homophone typo
+    expect(matchAugmentsFromOcrText(['大力丨'], augments, 1).matchedIds).toEqual([])
+    expect(matchAugmentsFromOcrText(['大力丨'], augments, 1, { singleSlotRecovery: true }).matchedIds).toEqual(['1007'])
+    expect(matchAugmentsFromOcrText(['装甜'], augments, 1, { singleSlotRecovery: true }).matchedIds).toEqual(['2126'])
+  })
+
+  it('merges 2-line wrapped titles within the same card column at 1920×1440', () => {
+    const { augments } = readSeedBundle()
+    const boxes = computeGameAugmentCardBoxesForCount(1920, 1440, 3)
+    const pass = matchWordsAdaptiveColumns([
+      { t: '纯粹主义者', x0: boxes[0].centerX - 75, x1: boxes[0].centerX + 75, y0: 20, y1: 42 },
+      { t: '- 术师', x0: boxes[0].centerX - 45, x1: boxes[0].centerX + 45, y0: 48, y1: 70 },
+      { t: '鼓声暴起', x0: boxes[1].centerX - 60, x1: boxes[1].centerX + 60, y0: 20, y1: 42 },
+      { t: '低音轰鸣', x0: boxes[1].centerX - 60, x1: boxes[1].centerX + 60, y0: 48, y1: 70 },
+      { t: '王中王，', x0: boxes[2].centerX - 60, x1: boxes[2].centerX + 60, y0: 20, y1: 42 },
+      { t: '靴中靴', x0: boxes[2].centerX - 50, x1: boxes[2].centerX + 50, y0: 48, y1: 70 }
+    ], 1920, [], augments, { stripOriginX: 0, stripScale: 1, gameW: 1920, gameH: 1440 })
+    expect(pass.totalSlots).toBe(3)
+    expect(pass.matchedIds).toEqual(['2018', '3078', '1343'])
+  })
+
+  it('recovers a missing slot via single-slot raw line fallback when column fit is empty', async () => {
+    const { augments } = readSeedBundle()
+    const bandRect = { x: 0, y: 300, width: 1920, height: 420 }
+    const bandBgra = Buffer.alloc(bandRect.width * bandRect.height * 4, 128)
+    const current = {
+      matchedIds: ['1048', '1006'],
+      slotMap: new Map<0 | 1 | 2, string>([[0, '1048'], [2, '1006']]),
+      totalSlots: 3 as const,
+      rawLines: ['珠光护手', '利刃华尔兹'],
+      avgConf: 0.96
+    }
+    const recovered = await recoverMissingOcrSlots({
+      bandBgra,
+      bandRect,
+      gameW: 1920,
+      gameH: 1440,
+      totalSlots: 3,
+      current,
+      augments,
+      runOcr: async () => ({ matchedIds: [], slotMap: new Map(), rawLines: [], avgConf: 0 }),
+      runOcrBgra: async () => ({ matchedIds: [], slotMap: new Map(), rawLines: ['大力丨'], avgConf: 0 })
+    })
+    expect(recovered.slotMap.get(1)).toBe('1007')
+    expect(recovered.matchedIds).toEqual(['1048', '1007', '1006'])
   })
 })

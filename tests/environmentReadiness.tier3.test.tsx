@@ -259,4 +259,35 @@ describe('Tier 3 environment readiness strip', () => {
     await vi.advanceTimersByTimeAsync(60_000)
     expect(mocks.getDiagnostics).toHaveBeenCalledTimes(1)
   })
+
+  it('refreshes readiness once when the window regains focus without starting any timers', async () => {
+    const listeners = new Map<string, Set<() => void>>()
+    vi.stubGlobal('window', {
+      hexbuddy: { getDiagnostics: mocks.getDiagnostics },
+      addEventListener: (event: string, handler: () => void) => {
+        if (!listeners.has(event)) listeners.set(event, new Set())
+        listeners.get(event)!.add(handler)
+      },
+      removeEventListener: (event: string, handler: () => void) => {
+        listeners.get(event)?.delete(handler)
+      }
+    })
+    mocks.getDiagnostics
+      .mockResolvedValueOnce(diagnostic())
+      .mockResolvedValueOnce(diagnostic({
+        connectionMode: 'live-in-game',
+        perfTelemetry: perfSnapshot({ active: true, gdiCaptureCount: 3 }),
+        ocrTelemetry: { iconFastHit: 0, iconFusionHit: 0, winrtAttempts: 2, winrtHits: 1, winrtEmpty: 1,
+          winrtErrors: 0, tesseractTriggers: 0, tesseractHits: 0, tesseractEmpty: 0, tesseractFailures: 0,
+          tesseractTimeouts: 0, tesseractLangSource: 'unused' }
+      }))
+    const view = mount({ gameState: makeGameState({ connectionMode: 'live-in-game' }) })
+    expect(treeText(await view.flush())).toContain('WinRT 待检测')
+    expect(vi.getTimerCount()).toBe(0)
+    listeners.get('focus')?.forEach((handler) => handler())
+    const refreshed = treeText(await view.flush())
+    expect(refreshed).toContain('抓屏已尝试')
+    expect(refreshed).toContain('WinRT 曾成功')
+    expect(vi.getTimerCount()).toBe(0)
+  })
 })

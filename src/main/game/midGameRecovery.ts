@@ -152,9 +152,9 @@ export function resolveVisionPollIntervalMs(input: {
   milestoneClosed: boolean
 }): number {
   if (input.offerOpen || input.pendingCandidate || input.recoveryHot) return HOT_OFFER_POLL_INTERVAL_MS
-  if (input.isDead || input.recentlyRespawned) return 2200
-  if (!input.pendingMilestone || input.milestoneClosed) return 10_000
-  return 6000
+  if (input.isDead || input.recentlyRespawned) return 1400
+  if (!input.pendingMilestone || input.milestoneClosed) return 7000
+  return 3500
 }
 
 export function beginPartialOfferHold(

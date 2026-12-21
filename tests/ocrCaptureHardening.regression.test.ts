@@ -208,7 +208,7 @@ describe('Win32 GDI manual and automatic fallback pipeline', () => {
     await recognizeFromCardBandBgra({ ...params, skipIfUnchanged: true, hotWindowKey: 'recovery:11' })
     expect(mocks.ocr).toHaveBeenCalledTimes(2)
   })
-  it('limits ongoing hot-window text retries to 1200ms after the immediate entry check', async () => {
+  it('limits ongoing hot-window text retries to 700ms after the immediate entry check', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(50_000)
     mocks.fingerprintCount = 1
@@ -218,16 +218,16 @@ describe('Win32 GDI manual and automatic fallback pipeline', () => {
       sourceTag: 'hot-throttle', hotWindowKey: 'milestone:7' }
     await recognizeFromCardBandBgra(params)
     expect(mocks.ocr).toHaveBeenCalledOnce()
-    for (let frame = 0; frame < 3; frame++) {
+    for (let frame = 0; frame < 2; frame++) {
       vi.advanceTimersByTime(300)
       await recognizeFromCardBandBgra(params)
     }
     expect(mocks.ocr).toHaveBeenCalledOnce()
-    vi.advanceTimersByTime(300)
+    vi.advanceTimersByTime(100)
     await recognizeFromCardBandBgra(params)
     expect(mocks.ocr).toHaveBeenCalledTimes(2)
   })
-  it('limits cold-combat text OCR to a 10-second retry interval', async () => {
+  it('limits cold-combat text OCR to 5s without card evidence and 1.5s with changed card evidence', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(50_000)
     mocks.fingerprintCount = 1
@@ -237,12 +237,12 @@ describe('Win32 GDI manual and automatic fallback pipeline', () => {
       sourceTag: 'cold-throttle', hotWindowKey: '' }
     await recognizeFromCardBandBgra(params)
     expect(mocks.ocr).not.toHaveBeenCalled()
-    for (let second = 0; second < 10; second++) {
+    for (let second = 0; second < 5; second++) {
       vi.advanceTimersByTime(1000)
       await recognizeFromCardBandBgra(params)
     }
     expect(mocks.ocr).toHaveBeenCalledOnce()
-    for (let second = 0; second < 9; second++) {
+    for (let second = 0; second < 4; second++) {
       vi.advanceTimersByTime(1000)
       await recognizeFromCardBandBgra(params)
     }
@@ -250,6 +250,16 @@ describe('Win32 GDI manual and automatic fallback pipeline', () => {
     vi.advanceTimersByTime(1000)
     await recognizeFromCardBandBgra(params)
     expect(mocks.ocr).toHaveBeenCalledTimes(2)
+
+    // With shared-icon card evidence on a changed frame, cold probe wakes after 1500ms instead of 5000ms.
+    mocks.icons.mockReturnValue({ totalSlots: 3, confidentCount: 0, matchedIds: [], avgScore: 0,
+      bestScore: 0.81, hasCardEvidence: true, elapsedMs: 0, slotMatches: new Map() })
+    vi.advanceTimersByTime(1499)
+    await recognizeFromCardBandBgra(params)
+    expect(mocks.ocr).toHaveBeenCalledTimes(2)
+    vi.advanceTimersByTime(1)
+    await recognizeFromCardBandBgra(params)
+    expect(mocks.ocr).toHaveBeenCalledTimes(3)
   })
   it('records a sanitized numeric icon shadow sample when title OCR finds an offer', async () => {
     mocks.fingerprintCount = 1
@@ -375,6 +385,42 @@ describe('automatic static-frame cache commits', () => {
     expect(await poll(augments)).toMatchObject({ success: false, diagnosticReason: 'short-name-only-guard' })
     vi.advanceTimersByTime(10_000)
     expect(await poll(augments)).toMatchObject({ success: true, matchedAugmentIds: ['a', 'b', 'c'] })
+  })
+
+  it('does not block two spatially aligned 2-char augments or a 2-char augment backed by shared-icon evidence', async () => {
+    const reference = readSeedBundle().augments['1048']
+    const augments = {
+      a: { ...reference, id: 'a', name: '大力' },
+      b: { ...reference, id: 'b', name: '冰寒' },
+      c: { ...reference, id: 'c', name: '测试候选三' }
+    }
+    mocks.icons.mockReturnValue({ totalSlots: 3, confidentCount: 0, matchedIds: [], avgScore: 0,
+      bestScore: 0.28, hasCardEvidence: false, elapsedMs: 0, slotMatches: new Map() })
+    mocks.ocr.mockResolvedValueOnce({
+      ...empty(), totalSlots: 3, matchedIds: ['a', 'b'], slotMap: new Map([[0, 'a'], [1, 'b']]), avgConf: 0.99
+    })
+    const pairResult = await recognizeFromCardBandBgra({
+      bandBgra: Buffer.alloc(1920 * 1080 * 4, 140),
+      bandRect: { x: 0, y: 0, width: 1920, height: 1080 }, gameW: 1920, gameH: 1080, augments,
+      engineMode: 'auto', isAutoPoll: true, skipIfUnchanged: false, startMs: Date.now(),
+      sourceTag: 'two-short', hotWindowKey: 'milestone:3'
+    })
+    expect(pairResult.diagnosticReason).not.toBe('short-name-only-guard')
+    expect(pairResult.matchedAugmentIds).toEqual(['a', 'b'])
+
+    mocks.icons.mockReturnValue({ totalSlots: 3, confidentCount: 0, matchedIds: [], avgScore: 0,
+      bestScore: 0.81, hasCardEvidence: true, elapsedMs: 0, slotMatches: new Map() })
+    mocks.ocr.mockResolvedValueOnce({
+      ...empty(), matchedIds: ['a'], slotMap: new Map([[0, 'a']]), avgConf: 0.99
+    })
+    const iconBacked = await recognizeFromCardBandBgra({
+      bandBgra: Buffer.alloc(1920 * 1080 * 4, 140),
+      bandRect: { x: 0, y: 0, width: 1920, height: 1080 }, gameW: 1920, gameH: 1080, augments,
+      engineMode: 'auto', isAutoPoll: true, skipIfUnchanged: false, startMs: Date.now(),
+      sourceTag: 'short-with-icon', hotWindowKey: 'milestone:7'
+    })
+    expect(iconBacked.diagnosticReason).not.toBe('short-name-only-guard')
+    expect(iconBacked.matchedAugmentIds).toEqual(['a'])
   })
 
   it('caches a genuinely low-contrast frame without running an OCR engine', async () => {

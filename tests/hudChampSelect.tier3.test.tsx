@@ -122,6 +122,9 @@ describe('Tier 3 champion-select HUD', () => {
     }
     badges[1].props.onMouseEnter?.()
     tree = renderLayer()
+    const benchLayerHovered = findTreeElement(tree, node => node.props['data-hud-bench-layer'] === '1')
+    expect(benchLayerHovered.props.className).toContain('z-50')
+    expect(benchLayerHovered.props.className).not.toContain('z-30')
     let preview = findTreeElement(tree, node => node.props['data-hud-bench-preview'] === '1')
     expect(treeText(preview)).toContain(seed.heroes['14'].name)
     expect(treeText(preview)).toContain('T2')
@@ -135,6 +138,7 @@ describe('Tier 3 champion-select HUD', () => {
     expect(badge.props.onMouseLeave).toBeTypeOf('function')
     badges[1].props.onMouseLeave?.()
     tree = renderLayer()
+    expect(findTreeElement(tree, node => node.props['data-hud-bench-layer'] === '1').props.className).toContain('z-30')
     expect(treeElements(tree).some(node => node.props['data-hud-bench-preview'] === '1')).toBe(false)
 
     props = makeProps()

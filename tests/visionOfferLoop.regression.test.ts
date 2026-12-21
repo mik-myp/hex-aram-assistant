@@ -246,7 +246,7 @@ describe('slow OCR completion timestamps', () => {
     expect(mocks.runtime.manualCombatPeekActive).toBe(false)
   })
 
-  it('uses the 10-second cold window after a picked milestone', async () => {
+  it('uses the 7-second cold window after a picked milestone', async () => {
     mocks.runtime.gameState = makeGameState({ connectionMode: 'live-in-game', currentLevel: 7,
       pickedAugmentIds: ['1048', '1006'] })
     mocks.runtime.latestLive = { ...mocks.runtime.gameState, inGame: true, currentLevel: 7,
@@ -259,7 +259,7 @@ describe('slow OCR completion timestamps', () => {
     mocks.runtime.simulatorActive = false
     mocks.runtime.ocrBusy = false
     mocks.runtime.lastOcrScanAt = 20_000
-    vi.setSystemTime(30_000)
+    vi.setSystemTime(27_000)
     mocks.capture.mockResolvedValueOnce(observation([]))
     await tickSpatialOfferRecognition()
     expect(mocks.capture).toHaveBeenCalledOnce()
@@ -267,15 +267,15 @@ describe('slow OCR completion timestamps', () => {
 
     mocks.capture.mockClear()
     if (mocks.runtime.latestLive) mocks.runtime.latestLive.isDead = true
-    vi.setSystemTime(31_000)
+    vi.setSystemTime(28_000)
     await tickSpatialOfferRecognition()
     expect(mocks.capture).not.toHaveBeenCalled()
     if (mocks.runtime.latestLive) mocks.runtime.latestLive.isDead = false
     mocks.runtime.lastRespawnedAt = Date.now()
-    vi.setSystemTime(32_000)
+    vi.setSystemTime(28_399)
     await tickSpatialOfferRecognition()
     expect(mocks.capture).not.toHaveBeenCalled()
-    expect(mocks.runtime.lastOcrScanAt).toBe(30_000)
+    expect(mocks.runtime.lastOcrScanAt).toBe(27_000)
   })
 
   it('returns to a 2800ms cold scan immediately after the last pending milestone offer closes', async () => {
@@ -302,7 +302,7 @@ describe('slow OCR completion timestamps', () => {
     expect(mocks.capture.mock.calls[0][3]).toMatchObject({ hotWindowKey: '' })
   })
 
-  it.each([4, 5])('uses the 10-second cold window after %i picks while retaining one final discovery scan', async pickedCount => {
+  it.each([4, 5])('uses the 7-second cold window after %i picks while retaining one final discovery scan', async pickedCount => {
     const pickedAugmentIds = ['a', 'b', 'c', 'd', 'e'].slice(0, pickedCount)
     mocks.runtime.gameState = makeGameState({ connectionMode: 'live-in-game', currentLevel: 15,
       pickedAugmentIds })
@@ -311,16 +311,16 @@ describe('slow OCR completion timestamps', () => {
     mocks.runtime.midGameRecovery = createMidGameRecoveryState(0, 15)
     mocks.runtime.closedOfferAt = new Map([[15, 1]])
     mocks.runtime.lastOcrScanAt = 20_000
-    vi.setSystemTime(30_000)
+    vi.setSystemTime(27_000)
     mocks.capture.mockResolvedValueOnce(observation([]))
     await tickSpatialOfferRecognition()
     expect(mocks.capture).toHaveBeenCalledOnce()
     expect(mocks.capture.mock.calls[0][3]).toMatchObject({ hotWindowKey: '' })
     mocks.capture.mockClear()
-    vi.setSystemTime(39_999)
+    vi.setSystemTime(33_999)
     await tickSpatialOfferRecognition()
     expect(mocks.capture).not.toHaveBeenCalled()
-    vi.setSystemTime(40_000)
+    vi.setSystemTime(34_000)
     mocks.capture.mockResolvedValueOnce(observation([]))
     await tickSpatialOfferRecognition()
     expect(mocks.capture).toHaveBeenCalledOnce()
@@ -416,11 +416,11 @@ describe('bounded automatic scan scheduling', () => {
         ...overrides })
     expect(resolve({ recoveryHot: true })).toBe(700)
     expect(resolve({ pendingCandidate: true })).toBe(700)
-    expect(resolve({ isDead: true })).toBe(2200)
-    expect(resolve({ recentlyRespawned: true })).toBe(2200)
-    expect(resolve()).toBe(6000)
-    expect(resolve({ pendingMilestone: false })).toBe(10_000)
-    expect(resolve({ milestoneClosed: true })).toBe(10_000)
+    expect(resolve({ isDead: true })).toBe(1400)
+    expect(resolve({ recentlyRespawned: true })).toBe(1400)
+    expect(resolve()).toBe(3500)
+    expect(resolve({ pendingMilestone: false })).toBe(7000)
+    expect(resolve({ milestoneClosed: true })).toBe(7000)
   })
 
   it('runs a 20-minute automatic polling replay through four milestones and ten death cycles', async () => {
@@ -518,7 +518,7 @@ describe('bounded automatic scan scheduling', () => {
     }
 
     const captureCount = mocks.capture.mock.calls.length
-    expect(captureCount).toBe(170)
+    expect(captureCount).toBe(242)
     expect(captureCount, 'scheduled capture count in the 20-minute replay').toBeLessThan(350)
     expect(mocks.runtime.closedOfferMilestones).toEqual(new Set([3, 7, 11, 15]))
     expect([...mocks.runtime.closedOfferAt.keys()].sort((left, right) => left - right)).toEqual([3, 7, 11, 15])
@@ -585,6 +585,40 @@ describe('bounded automatic scan scheduling', () => {
     await tickSpatialOfferRecognition()
     expect(mocks.capture).toHaveBeenCalledOnce()
     expect(mocks.capture.mock.calls[0][3].hotWindowKey).toBe('candidate:7')
+  })
+
+  it('confirms a partial or sub-0.85 offer in 700ms even after the milestone candidate budget already expired', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(60_000)
+    mocks.runtime.gameState = makeGameState({ connectionMode: 'live-in-game', currentLevel: 7, pickedAugmentIds: ['a'] })
+    mocks.runtime.latestLive = { ...mocks.runtime.gameState, inGame: true, currentLevel: 7,
+      gameTimeSec: 180, isDead: false }
+    // Simulate a milestone whose one-shot pendingEvidence budget already ran and expired earlier
+    mocks.runtime.midGameRecovery = {
+      ...createMidGameRecoveryState(0, 7),
+      pendingEvidenceMilestone: 7,
+      pendingEvidenceUntil: 40_000
+    }
+    mocks.runtime.closedOfferAt = new Map()
+    mocks.runtime.closedOfferMilestones = new Set()
+    mocks.runtime.currentPrefs.autoOcrOnMilestone = true
+    mocks.runtime.currentPrefs.ocrEngineMode = 'auto'
+    mocks.runtime.manuallyHiddenHud = false
+    mocks.runtime.ocrBusy = false
+    mocks.runtime.simulatorActive = false
+    mocks.runtime.hudCaptureMaskRects = []
+    mocks.runtime.lastOcrScanAt = 0
+    const subConfThree = { ...observation(originalIds), confidence: 0.81 }
+    mocks.capture.mockResolvedValue(subConfThree)
+
+    await tickSpatialOfferRecognition()
+    expect(mocks.runtime.gameState.cardSlots).toHaveLength(0)
+
+    vi.setSystemTime(60_700)
+    await tickSpatialOfferRecognition()
+    expect(mocks.capture).toHaveBeenCalledTimes(2)
+    expect(mocks.capture.mock.calls[1][3].hotWindowKey).toBe('confirm:7')
+    expect(mocks.runtime.gameState.cardSlots).toHaveLength(3)
   })
 
   it('bypasses the fullscreen cool-down for a newly observed card click', async () => {

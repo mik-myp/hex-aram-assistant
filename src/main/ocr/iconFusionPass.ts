@@ -172,11 +172,20 @@ function finishLayoutScores(
 ): void {
   const confidentIds = new Set<string>()
   let totalScore = 0
-  for (const [slotIndex, match] of out.slotMatches) {
+  let highSharedSlots = 0
+  let solidSharedSlots = 0
+  for (const [, match] of out.slotMatches) {
+    if (match.score >= 0.78) highSharedSlots++
+    if (match.score >= 0.72) solidSharedSlots++
     if (!match.confident) continue
     confidentIds.add(match.augmentId)
     totalScore += match.score
     out.confidentCount++
+    out.hasCardEvidence = true
+  }
+  if (!out.hasCardEvidence && (highSharedSlots >= 1 || solidSharedSlots >= 2)) {
+    // Shared Riot icons (40+ duplicate groups) have margin=0 so cannot fast-hit an ID,
+    // but a >=0.78 silhouette match is still strong proof that augment cards are on screen.
     out.hasCardEvidence = true
   }
   out.matchedIds = [...out.slotMatches.entries()]

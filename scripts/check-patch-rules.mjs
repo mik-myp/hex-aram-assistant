@@ -7,6 +7,8 @@ import { syncCnStatsItemCatalog } from './sync-cn-stats-item-catalog.mjs'
 
 export const LEGACY_COMPAT_ITEM_IDS = ['447118']
 export const LEGACY_COMPAT_AUGMENT_ALIASES = ['超级九头蛇', '升级：中娅沙漏', '升级：狂妄']
+/** Nostalgic/granted item upgrades that do not require purchasing a base shop item. */
+export const STANDALONE_UPGRADE_AUGMENTS = new Set(['升级：冥火之拥', '升级：激发之匣', '升级：兹若特传送门'])
 
 const SOURCE_FILES = ['src/shared/seedMechanics.ts', 'src/main/ai/augmentUpgradeCatalog.ts',
   'src/main/ai/augmentMechanicsIndex.ts']
@@ -112,7 +114,7 @@ export async function checkPatchRules({ rootDir = process.cwd(), pathApi = path,
   for (const name of rules.augmentNames) if (!Object.values(seed.augments ?? {}).some(row => row?.name === name) &&
     !LEGACY_COMPAT_AUGMENT_ALIASES.includes(name)) errors.push(`Unknown handwritten augment name: ${name}`)
   for (const name of Object.values(seed.augments ?? {}).map(row => row?.name).filter(name => /^升级[：:]/.test(name ?? ''))) {
-    if (!rules.upgradeNames.has(name) && !upgradeBaseMatches(name, seed.items ?? {})) {
+    if (!rules.upgradeNames.has(name) && !STANDALONE_UPGRADE_AUGMENTS.has(name) && !upgradeBaseMatches(name, seed.items ?? {})) {
       errors.push(`Unregistered upgrade augment: ${name}`)
     }
   }

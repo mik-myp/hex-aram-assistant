@@ -35,10 +35,53 @@ export function cleanRiotDescText(raw: string): string {
 }
 
 const GTIMG_KIWI_URL = 'https://game.gtimg.cn/images/lol/act/img/js/kiwi/kiwi_augments.json'
+const CDRAGON_CHERRY_AUGMENTS_URL =
+  'https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/zh_cn/v1/cherry-augments.json'
+const CDRAGON_ASSET_PREFIX =
+  'https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/'
 const KIWI_RARITIES: Record<string, AugmentMeta['rarity']> = {
   kPrismatic: 'prismatic', kGold: 'gold', kSilver: 'silver'
 }
 const RARITY_FIX: Record<string, AugmentMeta['rarity']> = { '2078': 'gold' }
+
+/** Pure catalog projection for brand-new Riot Kiwi augments (7000-series) before stats tables update. */
+export function mergeCdragonKiwiAugments(
+  augments: Record<string, AugmentMeta>, rawPayload: unknown
+): Record<string, AugmentMeta> {
+  const merged = { ...augments }
+  if (!Array.isArray(rawPayload)) return merged
+  for (const raw of rawPayload) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue
+    const c = raw as Record<string, unknown>
+    const numId = Number(c.id)
+    const id = typeof c.id === 'number' || typeof c.id === 'string' ? String(c.id) : ''
+    const iconPath = String(c.augmentLargeIconPath ?? c.augmentSmallIconPath ?? '')
+    if (!Number.isFinite(numId) || numId < 7000 || numId >= 10000 || !/\/UX\/Kiwi\//i.test(iconPath)) continue
+    const name = typeof c.nameTRA === 'string' ? c.nameTRA.trim() : ''
+    const rarity = typeof c.rarity === 'string' ? RARITY_FIX[id] || KIWI_RARITIES[c.rarity] : undefined
+    if (!/^[1-9]\d{0,6}$/.test(id) || !name || /BlankName|^GoH_|^ARAM_|Test|Placeholder/i.test(name) || !rarity) continue
+    const rel = iconPath.replace(/^\/lol-game-data\/assets\//i, '').toLowerCase()
+    const iconUrl = rel ? `${CDRAGON_ASSET_PREFIX}${rel}` : ''
+    const desc = cleanRiotDescText(typeof c.summaryDescription === 'string' ? c.summaryDescription : '')
+    const previous = merged[id]
+    if (previous) {
+      if (!previous.iconUrl && iconUrl) merged[id] = { ...previous, iconUrl }
+      continue
+    }
+    const py = toPinyinIndex(name)
+    merged[id] = {
+      id,
+      name,
+      rarity,
+      desc: desc || `${rarity === 'prismatic' ? '棱彩阶' : rarity === 'gold' ? '黄金阶' : '白银阶'}海斗专属强化符文`,
+      iconUrl,
+      tags: ['general'],
+      pinyinFull: py.full,
+      pinyinInitials: py.initials
+    }
+  }
+  return merged
+}
 
 /** Pure catalog projection; live catalog rows never create statistical samples. */
 export function mergeGtimgKiwiAugments(
@@ -232,6 +275,22 @@ export async function selfHealMissingCatalogEntries(params: {
           if (!Array.isArray(data)) return
           Object.assign(augments, mergeGtimgKiwiAugments(augments, data))
           logDiag('SYNC', 'Auto-healed new augment icons/descriptions from game.gtimg.cn')
+        })
+        .catch(() => {})
+    )
+
+  tasks.push(
+      fetch(CDRAGON_CHERRY_AUGMENTS_URL, {
+        signal: AbortSignal.any([AbortSignal.timeout(8000), ...(signal ? [signal] : [])])
+      })
+        .then((r): Promise<unknown> | null => r.ok ? r.json() : null)
+        .then((data) => {
+          if (!Array.isArray(data)) return
+          const beforeCount = Object.keys(augments).length
+          Object.assign(augments, mergeCdragonKiwiAugments(augments, data))
+          if (Object.keys(augments).length > beforeCount) {
+            logDiag('SYNC', `Auto-healed ${Object.keys(augments).length - beforeCount} new Kiwi augments from CommunityDragon`)
+          }
         })
         .catch(() => {})
     )

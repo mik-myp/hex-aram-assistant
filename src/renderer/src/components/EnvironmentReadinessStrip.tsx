@@ -68,13 +68,23 @@ export const EnvironmentReadinessStrip: React.FC<EnvironmentReadinessStripProps>
 
   useEffect(() => {
     let active = true
-    setDiagnostics({ key: diagnosticKey, phase: 'loading', summary: null })
-    window.hexbuddy.getDiagnostics().then(summary => {
-      if (active) setDiagnostics({ key: diagnosticKey, phase: 'ready', summary })
-    }).catch(() => {
-      if (active) setDiagnostics({ key: diagnosticKey, phase: 'failed', summary: null })
-    })
-    return () => { active = false }
+    let requestSeq = 0
+    const refresh = (showLoading: boolean): void => {
+      const seq = ++requestSeq
+      if (showLoading) setDiagnostics({ key: diagnosticKey, phase: 'loading', summary: null })
+      window.hexbuddy.getDiagnostics().then(summary => {
+        if (active && seq === requestSeq) setDiagnostics({ key: diagnosticKey, phase: 'ready', summary })
+      }).catch(() => {
+        if (active && seq === requestSeq) setDiagnostics({ key: diagnosticKey, phase: 'failed', summary: null })
+      })
+    }
+    refresh(true)
+    const onFocus = (): void => { refresh(false) }
+    window.addEventListener?.('focus', onFocus)
+    return () => {
+      active = false
+      window.removeEventListener?.('focus', onFocus)
+    }
   }, [diagnosticKey])
 
   const diagnosticsCurrent = diagnostics.key === diagnosticKey

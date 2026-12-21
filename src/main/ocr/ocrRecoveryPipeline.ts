@@ -1,7 +1,8 @@
 import { nativeImage } from 'electron'
+import { matchAugmentsFromOcrText } from '@shared/pinyin'
 import type { AugmentMeta } from '@shared/types'
 import { cropBgraSubRegion } from './win32ScreenCapture'
-import { createOcrSlotRecoveryPlan, preprocessRecoveryBgra } from './ocrSlotRecovery'
+import { createOcrSlotRecoveryPlan, DEFAULT_OCR_ALIASES, normalizeOcrAlias, preprocessRecoveryBgra } from './ocrSlotRecovery'
 import type { ParsedOcrPass } from './ocrColumnMatcher'
 
 export interface OcrRecoveryParams {
@@ -79,11 +80,34 @@ export async function recoverMissingOcrSlots(params: OcrRecoveryParams): Promise
       gameW: params.gameW,
       gameH: params.gameH
     }
+    const targetSlot = plan.missingSlots[i]
     const pass = params.runOcrBgra
       ? await params.runOcrBgra(enhanced.bgra, width, enhanced.height, params.augments, geometry)
       : await params.runOcr(nativeImage.createFromBitmap(enhanced.bgra, {
         width, height: enhanced.height }).toPNG(), width, params.augments, geometry)
-    recovered = combinePasses(recovered, pass, params.totalSlots)
+    let enrichedPass = pass
+    if (!pass.slotMap.has(targetSlot) && pass.rawLines.length > 0) {
+      const normalizedLines = pass.rawLines.map((line) => normalizeOcrAlias(line, DEFAULT_OCR_ALIASES))
+      const joined = normalizedLines.join('')
+      const direct = matchAugmentsFromOcrText(
+        joined ? [joined, ...normalizedLines] : normalizedLines,
+        params.augments,
+        1,
+        { singleSlotRecovery: true }
+      )
+      const directId = direct.matchedIds[0]
+      if (directId) {
+        const nextSlotMap = new Map(pass.slotMap)
+        nextSlotMap.set(targetSlot, directId)
+        enrichedPass = {
+          ...pass,
+          matchedIds: [...new Set([...pass.matchedIds, directId])],
+          slotMap: nextSlotMap,
+          avgConf: Math.max(pass.avgConf, direct.confidence)
+        }
+      }
+    }
+    recovered = combinePasses(recovered, enrichedPass, params.totalSlots)
     if (recovered.matchedIds.length >= params.totalSlots) break
   }
   return recovered

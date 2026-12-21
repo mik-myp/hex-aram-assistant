@@ -50,6 +50,8 @@ import {
 } from '../window/windowManager'
 
 let pendingOpenOfferKey = ''
+let pendingOpenOfferUpdatedAt = 0
+let pendingOpenOfferMilestone = 0
 let pendingUpdateOfferKey = ''
 const diagnosticAt = new Map<string, number>()
 let lastFastClickScanAt = 0
@@ -58,6 +60,7 @@ const DEATH_RECENT_RESPAWN_MS = 7000
 const FAST_OFFER_SCAN_MS = 150
 const OFFER_INTERACTION_MAX_AGE_MS = 1500
 const EXCLUSIVE_FULLSCREEN_RETRY_MS = 8000
+const PENDING_OPEN_OFFER_TTL_MS = 12_000
 
 export function logOcrDiagnostic(reason: string, result?: { elapsedMs: number; iconMatchCount?: number;
   confidence: number; matchedAugmentIds?: string[] }): void {
@@ -75,6 +78,8 @@ function highConfidenceSingleIcon(result: Awaited<ReturnType<typeof captureScree
 
 export function resetVisionOfferPollingState(): void {
   pendingOpenOfferKey = ''
+  pendingOpenOfferUpdatedAt = 0
+  pendingOpenOfferMilestone = 0
   pendingUpdateOfferKey = ''
   lastFastClickScanAt = 0
   lastFastRerollScanAt = 0
@@ -90,8 +95,10 @@ function offerKey(slots: readonly { slotIndex: number; augmentId: string }[]): s
   return slots.map((slot) => `${slot.slotIndex}:${slot.augmentId}`).join(',')
 }
 
-function setPendingOpenOfferKey(key: string, _now: number): void {
+function setPendingOpenOfferKey(key: string, now: number, milestone = 0): void {
   pendingOpenOfferKey = key
+  pendingOpenOfferUpdatedAt = key ? now : 0
+  pendingOpenOfferMilestone = key ? milestone : 0
 }
 
 export function hasPendingAugmentForLevel(level: number, pickedCount: number): boolean {
@@ -372,13 +379,18 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
     runtime.midGameRecovery = beginDeathOfferRecovery(runtime.midGameRecovery, milestone, now)
   }
   const recovery = runtime.midGameRecovery
-  if (pendingOpenOfferKey && (recovery.pendingEvidenceMilestone !== milestone ||
-      now >= recovery.pendingEvidenceUntil)) {
+  if (pendingOpenOfferKey && (
+    pendingOpenOfferMilestone !== milestone ||
+    now < pendingOpenOfferUpdatedAt ||
+    now - pendingOpenOfferUpdatedAt >= PENDING_OPEN_OFFER_TTL_MS
+  )) {
     setPendingOpenOfferKey('', now)
   }
   const isHotWindow = isRecoveryHotWindow(runtime.midGameRecovery, now)
   const pendingCandidate = pendingOpenOfferKey !== '' &&
-    recovery.pendingEvidenceMilestone === milestone && now < recovery.pendingEvidenceUntil
+    pendingOpenOfferMilestone === milestone &&
+    now >= pendingOpenOfferUpdatedAt &&
+    now - pendingOpenOfferUpdatedAt < PENDING_OPEN_OFFER_TTL_MS
   const pollIntervalMs = resolveVisionPollIntervalMs({
     offerOpen: offerCurrentlyOpen,
     pendingCandidate,
@@ -390,7 +402,8 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
   })
   const hotWindowKey = now < Math.max(recovery.bootstrapUntil, recovery.progressHotUntil) ? `progress:${milestone}`
     : now < recovery.deathRecoveryUntil ? `death:${recovery.deathRecoveryMilestone}`
-      : now < recovery.pendingEvidenceUntil ? `candidate:${recovery.pendingEvidenceMilestone}` : ''
+      : now < recovery.pendingEvidenceUntil ? `candidate:${recovery.pendingEvidenceMilestone}`
+        : pendingCandidate ? `confirm:${milestone}` : ''
   if (!milestoneUnresolved || now - runtime.lastOcrScanAt < pollIntervalMs) return
 
   runtime.ocrBusy = true
@@ -403,7 +416,7 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
       {
         mode: 'auto-poll',
         offerCurrentlyOpen: false,
-        hotWindowKey: isHotWindow ? hotWindowKey : '',
+        hotWindowKey: isHotWindow || pendingCandidate ? hotWindowKey : '',
         skipIfUnchanged: !pendingCandidate,
         trackedPhysicalBounds: runtime.lastTrackedPhysicalBounds,
         hudCaptureMaskRects: hasHudOffer(runtime.gameState) ? runtime.hudCaptureMaskRects : []
@@ -446,7 +459,7 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
       (result.matchedAugmentIds.length >= 3 && result.confidence >= 0.85 ||
         pendingCandidate && pendingOpenOfferKey === key)
     if (!partialReady && !completeReady) {
-      setPendingOpenOfferKey(key, completedAt)
+      setPendingOpenOfferKey(key, completedAt, milestone)
       runtime.midGameRecovery = beginPendingOfferEvidence(runtime.midGameRecovery, milestone, completedAt)
       return
     }

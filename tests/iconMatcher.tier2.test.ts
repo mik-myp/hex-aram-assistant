@@ -24,13 +24,13 @@ const templates = Object.entries(entries).flatMap(([id, encoded]) => {
   const template = compileIconTemplate(id, decodeFingerprintBytesBase64(encoded), augments[id]?.rarity)
   return template ? [template] : []
 })
-// Supplement the shipped catalog to match the 245-template diagnosis size.
-for (let index = templates.length; index < 245; index++) {
+// Keep shipped catalog size (at least 260 templates) for realistic coarse shortlist pressure.
+for (let index = templates.length; index < 260; index++) {
   templates.push(compileIconTemplate(`decoy-${index}`, Uint8Array.from(
     { length: ICON_FP_SIZE ** 2 }, (_, cell) => Math.imul((index + 7) ^ (cell + 17), cell * 3781 + 17) & 255
   ))!)
 }
-const ids = ['1001', '2034', '2137', '1005']
+const ids = ['1001', '1048', '2137', '1005']
 
 function setPixel(frame: Uint8Array, width: number, x: number, y: number, b: number, g: number, r: number): void {
   const index = (y * width + x) * 4
@@ -194,13 +194,32 @@ describe('Tier 2 icon matching on synthetic game-size bands', () => {
     const { band, frame, rects } = cardBand(1920, 1080, 3)
     const scan = scanIconSlotCandidates(frame, band.width, band.height, rects[1], templates, true)
     expect(scan.candidateTemplates.length).toBeLessThanOrEqual(24)
-    expect(templates).toHaveLength(245)
+    expect(templates).toHaveLength(260)
     expect(scan.coarseDotProducts).toBeGreaterThan(0)
-    expect(scan.coarseDotProducts).toBeLessThanOrEqual(245 * 8)
+    expect(scan.coarseDotProducts).toBeLessThanOrEqual(260 * 8)
     const hit = matchIconSlotFromBuffer(frame, band.width, band.height, rects[1], templates, true, undefined, {
       coarseScan: scan
     })
     expect(hit?.candidateCount).toBeLessThanOrEqual(24)
     expect(hit?.dotProducts).toBeLessThanOrEqual(24 * 12 * 2)
+  })
+
+  it('sets hasCardEvidence for shared-icon cards without falsely fast-hitting an ambiguous ID', () => {
+    const width = 1920, height = 1440
+    const band = computeOcrCardBandCropRect(width, height)
+    const frame = new Uint8Array(band.width * band.height * 4).fill(20)
+    const rects = localIconRects(width, height, 3, band)
+    // Shared Riot icons (1103/1150/1151 share identical fingerprint bytes -> margin = 0)
+    paintCardIcon(frame, band.width, rects[0], decodeFingerprintBytesBase64(entries['1103']), 0)
+    paintCardIcon(frame, band.width, rects[1], decodeFingerprintBytesBase64(entries['2054']), 1)
+    paintCardIcon(frame, band.width, rects[2], decodeFingerprintBytesBase64(entries['3170']), 2)
+    const pass = iconFusion.runIconMatchOnCardBand(
+      frame, band.width, band.height, band.x, band.y, width, height, augments
+    )
+    expect(pass.confidentCount).toBe(0)
+    expect(pass.matchedIds).toEqual([])
+    expect(pass.bestScore).toBeGreaterThanOrEqual(0.78)
+    expect(pass.hasCardEvidence).toBe(true)
+    expect(iconFusion.isFullIconOffer(pass)).toBe(false)
   })
 })

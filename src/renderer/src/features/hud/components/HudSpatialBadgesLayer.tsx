@@ -132,7 +132,12 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
   return (
     <>
       {isChampSelect && enableBenchBadges && benchList.length > 0 && (
-        <div className="absolute inset-0 pointer-events-none z-30">
+        <div
+          data-hud-bench-layer="1"
+          className={`absolute inset-0 pointer-events-none ${
+            hoveredBenchSlot?.sessionKey === champSelectSessionKey ? 'z-50' : 'z-30'
+          }`}
+        >
           {benchList.map((sug) => {
             const h = heroes[sug.heroId]
             if (!h) return null
@@ -165,7 +170,9 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
                   width: `${slot.badgeWidth}px`,
                   padding: `${Math.max(2, Math.round(3.5 * scaledSlotUi))}px ${Math.max(2, Math.round(4 * scaledSlotUi))}px`
                 }}
-                className={`absolute -translate-x-1/2 rounded border text-center shadow-xl ${resolveBenchBadgeSurface(
+                className={`absolute -translate-x-1/2 rounded border text-center shadow-xl ${
+                  isHovered ? 'z-50' : 'z-10'
+                } ${resolveBenchBadgeSurface(
                   opacityMode,
                   isHot
                 )} pointer-events-auto cursor-default`}

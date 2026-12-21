@@ -67,17 +67,27 @@ function normalizeExactAugmentTitle(input: string): string {
     .replace(/\s+/g, '')
     .replace(/！/g, '!')
     .replace(/？/g, '?')
+    .replace(/：/g, ':')
+    .replace(/，/g, ',')
+    .replace(/[—–−]/g, '-')
+}
+
+export interface AugmentOcrMatchOptions {
+  /** Single-card title crop recovery: permits bounded matching for 2-char names with minor OCR noise. */
+  singleSlotRecovery?: boolean
 }
 
 /**
- * Match noisy OCR Chinese text lines/segments against the ~250 official Hextech augment dictionary.
+ * Match noisy OCR Chinese text lines/segments against the ~260 official Hextech augment dictionary.
  * Handles 1-2 OCR misrecognized homophone/lookalike characters (e.g. "珠光护乎" -> "珠光护手").
  */
 export function matchAugmentsFromOcrText(
   ocrSegments: string[],
   augments: Record<string, AugmentMeta>,
-  maxResults = 3
+  maxResults = 3,
+  options?: AugmentOcrMatchOptions
 ): { matchedIds: string[]; confidence: number } {
+  const singleSlotRecovery = options?.singleSlotRecovery === true
   const catalog = Object.values(augments).map((aug) => ({
     id: aug.id,
     name: aug.name,
@@ -103,6 +113,18 @@ export function matchAugmentsFromOcrText(
       }
 
       const line = normalizeChineseText(rawLine)
+      if (line.length === 1) {
+        // Rescue 1-character stem augments such as "邦！" when OCR drops or garbles the trailing "！".
+        if (exactLine.length <= 3) {
+          for (const item of catalog) {
+            if (item.norm.length === 1 && line === item.norm) {
+              const prev = candidateScores.get(item.id) ?? 0
+              if (0.95 > prev) candidateScores.set(item.id, 0.95)
+            }
+          }
+        }
+        continue
+      }
       if (line.length < 2) continue
 
       for (const item of catalog) {
@@ -112,8 +134,19 @@ export function matchAugmentsFromOcrText(
         if (line === item.norm) {
           score = 1.0
         } else if (item.norm.length === 2) {
-          // Two-character titles occur frequently in combat/UI text; require a whole-line exact match.
-          continue
+          if (!singleSlotRecovery) {
+            // Two-character titles occur frequently in combat/UI text; require a whole-line exact match on wide strips.
+            continue
+          }
+          if (line.length <= 4 && line.includes(item.norm)) {
+            score = 0.9
+          } else if (line.length === 2 && levenshteinDistance(line, item.norm) === 1) {
+            const wPy = toPinyinIndex(line).full
+            if (wPy && item.py) {
+              const pySim = 1 - levenshteinDistance(wPy, item.py) / Math.max(wPy.length, item.py.length)
+              if (pySim >= 0.72) score = 0.82
+            }
+          }
         } else if (
           line.includes(item.norm) &&
           item.norm.length >= 3

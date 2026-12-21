@@ -41,9 +41,10 @@ let lastTextFallbackAt = -Infinity
 let combatFrameFirstAt: number | null = null
 let lastHotWindowKey = ''
 let lastIconShadowAt = -Infinity
-const HOT_WINDOW_TEXT_RETRY_MS = 1200
+const HOT_WINDOW_TEXT_RETRY_MS = 700
 const OFFER_OPEN_TEXT_RETRY_MS = 350
-const COLD_TEXT_RETRY_MS = 10_000
+const COLD_EVIDENCE_TEXT_RETRY_MS = 1_500
+const COLD_TEXT_RETRY_MS = 5_000
 const ICON_SHADOW_LOG_INTERVAL_MS = 10_000
 export function getLastOcrStatsSummary(): string { return lastOcrStatsSummary }
 export function resetAutoOcrVisualCache(resetSession = false): void {
@@ -246,10 +247,10 @@ export async function recognizeFromCardBandBgra(params: {
 
   let textRescueAttempted = false
   if (isAutoPoll && iconPass.matchedIds.length < expectedFull) {
-    // Card-like structure justifies the first title probe, then remains on the
-    // cold retry budget. A changed combat frame must not bypass that budget.
+    // Card-like structure (including shared-icon silhouettes) justifies a fast title probe
+    // on changed frames while non-card combat frames remain on the cold retry budget.
     const coldEvidenceDue = coldCombatProbe && iconPass.hasCardEvidence && visualChanged &&
-      elapsedSinceText >= COLD_TEXT_RETRY_MS
+      elapsedSinceText >= COLD_EVIDENCE_TEXT_RETRY_MS
     if (!textRetryDue && !coldEvidenceDue) {
       perfTelemetry.record('iconShortCircuitCount')
       const iconOnly = buildResultFromPass(mergeIconAndOcrPasses(iconPass, null), gameW, gameH, startMs,
@@ -309,8 +310,9 @@ export async function recognizeFromCardBandBgra(params: {
 
   let fused = mergeIconAndOcrPasses(iconPass, ocrPass)
   let iconFusionContributed = fused.iconFilledCount > 0
-  const shortNameOnly = isAutoPoll && fused.matchedIds.length > 0 && fused.matchedIds.length <= 2 &&
-    iconPass.matchedIds.length === 0 && fused.matchedIds.every(id => isTwoCharacterAugmentName(augments[id]?.name))
+  const shortNameOnly = isAutoPoll && fused.matchedIds.length === 1 &&
+    iconPass.matchedIds.length === 0 && iconPass.bestScore < 0.78 &&
+    fused.matchedIds.every(id => isTwoCharacterAugmentName(augments[id]?.name))
   if (shortNameOnly) return {
     success: false, visualChanged, matchedAugmentIds: [], cardSlots: [], rawTexts: [], confidence: 0,
     totalSlots: fused.totalSlots ?? 3, elapsedMs: Date.now() - startMs,

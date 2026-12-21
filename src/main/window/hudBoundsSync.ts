@@ -176,7 +176,7 @@ export function syncHudBoundsToLeagueWindow(forceRaiseTopmost = false, allowManu
   if (decision.action === 'hide' && (!runtime.userPinnedHudWhileDisconnected || modeStatus === 'unsupported')) {
     if (hud.isVisible()) { hud.hide(); stopHudCursorHitTestLoop() }
     perfTelemetry.setWindowMode('hidden')
-    lastAppliedTargetBounds = null
+    if (!combatAutoHide) lastAppliedTargetBounds = null
     return
   }
   if (!tracked) {

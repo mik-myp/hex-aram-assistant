@@ -111,7 +111,9 @@ describe('versioned extension contracts', () => {
     expect(bundle.augmentEffects?.['1319']?.anyOfItems).toEqual(['3068', '6664'])
     expect(pickedItemRequirements(bundle, ['1319'], new Set(), 0.6).required[0]?.itemId).toBe('6664')
     expect(pickedItemRequirements(bundle, ['1319'], new Set(), 0.54).required[0]?.itemId).toBe('3068')
-    const upgrades = Object.entries(bundle.augments).filter(([, augment]) => /^升级[：:]/.test(augment.name))
+    const standaloneUpgrades = new Set(['升级：冥火之拥', '升级：激发之匣', '升级：兹若特传送门'])
+    const upgrades = Object.entries(bundle.augments)
+      .filter(([, augment]) => /^升级[：:]/.test(augment.name) && !standaloneUpgrades.has(augment.name))
     expect(upgrades.length).toBeGreaterThan(5)
     expect(upgrades.filter(([id]) => !bundle.augmentEffects?.[id]?.requiredItems?.length &&
       !bundle.augmentEffects?.[id]?.anyOfItems?.length)).toEqual([])

@@ -11,7 +11,7 @@ export function resolveSeedOutputDir(scriptDir, pathApi = path) {
 const OUT_DIR = resolveSeedOutputDir(__dirname)
 
 /** Keep measured rows authoritative; supplement only the live recognition catalog. */
-export function mergeActiveKiwiAugmentRows(rawAugments, kiwiRows) {
+export function mergeActiveKiwiAugmentRows(rawAugments, kiwiRows, cdragonCherryRows = []) {
   const merged = Object.fromEntries(Object.entries(rawAugments)
     .filter(([, info]) => !/BlankName|^GoH_/i.test(info.name)))
   const rarities = { kPrismatic: 'prismatic', kGold: 'gold', kSilver: 'silver' }
@@ -21,6 +21,17 @@ export function mergeActiveKiwiAugmentRows(rawAugments, kiwiRows) {
     const name = typeof k.name_cn === 'string' ? k.name_cn.trim() : ''
     const rarity = rarities[k.level]
     if (!/^[1-9]\d{0,6}$/.test(id) || !name || /BlankName|^GoH_/i.test(name) || !rarity || merged[id]) continue
+    merged[id] = { name, rarity: RARITY_FIX[id] || rarity }
+  }
+  for (const c of Array.isArray(cdragonCherryRows) ? cdragonCherryRows : []) {
+    if (!c || typeof c !== 'object') continue
+    const numId = Number(c.id)
+    const id = String(c.id ?? '')
+    const iconPath = String(c.augmentLargeIconPath || c.augmentSmallIconPath || '')
+    if (!Number.isFinite(numId) || numId < 7000 || numId >= 10000 || !/\/UX\/Kiwi\//i.test(iconPath)) continue
+    const name = typeof c.nameTRA === 'string' ? c.nameTRA.trim() : ''
+    const rarity = rarities[c.rarity]
+    if (!/^[1-9]\d{0,6}$/.test(id) || !name || /BlankName|^GoH_|^ARAM_|Test|Placeholder/i.test(name) || !rarity || merged[id]) continue
     merged[id] = { name, rarity: RARITY_FIX[id] || rarity }
   }
   return merged
@@ -113,7 +124,7 @@ async function main() {
 
   const augments = {}
   let missingDescCount = 0
-  for (const [id, info] of Object.entries(mergeActiveKiwiAugmentRows(rawAugments, gtimgKiwiAugments))) {
+  for (const [id, info] of Object.entries(mergeActiveKiwiAugmentRows(rawAugments, gtimgKiwiAugments, cdragonCherry))) {
     const name = info.name
     const kiwi = kiwiById.get(id) || kiwiByName.get(name)
     const cherry = cherryById.get(id) || cherryByName.get(name)

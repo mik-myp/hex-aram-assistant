@@ -53,20 +53,45 @@ export function matchWordsAdaptiveColumns(
 ): ParsedOcrPass {
   const maxX = Math.max(stripWidthHint, ...words.map((w) => w.x1 || 0))
   const gapThreshold = Math.max(20, maxX * 0.055)
-  const clusters: Array<{ text: string; x0: number; x1: number }> = []
-  for (const row of wordRows(words.filter(w => Boolean(w.t?.trim()) &&
-    Number.isFinite(w.x0) && Number.isFinite(w.x1) && w.x1 > w.x0))) {
-    let prev: { text: string; x0: number; x1: number } | undefined
+  const clusters: Array<{ text: string; x0: number; x1: number; rowIndex: number }> = []
+  const rows = wordRows(words.filter(w => Boolean(w.t?.trim()) &&
+    Number.isFinite(w.x0) && Number.isFinite(w.x1) && w.x1 > w.x0))
+  rows.forEach((row, rowIndex) => {
+    let prev: { text: string; x0: number; x1: number; rowIndex: number } | undefined
     for (const wd of row.sort((a, b) => a.x0 - b.x0)) {
       if (!prev || wd.x0 - prev.x1 > gapThreshold) {
-        prev = { text: wd.t.trim(), x0: wd.x0, x1: wd.x1 }
+        prev = { text: wd.t.trim(), x0: wd.x0, x1: wd.x1, rowIndex }
         clusters.push(prev)
       } else { prev.text += wd.t.trim(); prev.x1 = Math.max(prev.x1, wd.x1) }
+    }
+  })
+
+  // Also test vertically adjacent clusters in the same card column for 2-line wrapped titles
+  // (e.g. "纯粹主义者 / - 术师", "鼓声暴起 / 低音轰鸣", "王中王， / 靴中靴").
+  const colAlignThreshold = Math.max(40, (geomHint?.gameH ?? maxX) * 0.14)
+  const candidateClusters: Array<{ text: string; x0: number; x1: number }> = [...clusters]
+  for (let i = 0; i < clusters.length; i++) {
+    const top = clusters[i]
+    const topCx = (top.x0 + top.x1) / 2
+    for (let j = i + 1; j < clusters.length; j++) {
+      const bottom = clusters[j]
+      if (bottom.rowIndex !== top.rowIndex + 1) continue
+      const bottomCx = (bottom.x0 + bottom.x1) / 2
+      const gameDelta = geomHint
+        ? Math.abs(topCx - bottomCx) / Math.max(0.01, geomHint.stripScale)
+        : Math.abs(topCx - bottomCx)
+      if (gameDelta <= colAlignThreshold) {
+        candidateClusters.push({
+          text: `${top.text}${bottom.text}`,
+          x0: Math.min(top.x0, bottom.x0),
+          x1: Math.max(top.x1, bottom.x1)
+        })
+      }
     }
   }
 
   const hits: Array<{ id: string; conf: number; gameCx: number }> = []
-  for (const cl of clusters) {
+  for (const cl of candidateClusters) {
     const m = matchAugmentsFromOcrText(
       [normalizeOcrAlias(cl.text, DEFAULT_OCR_ALIASES)], augments, 1
     )

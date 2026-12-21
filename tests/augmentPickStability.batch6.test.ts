@@ -240,7 +240,7 @@ describe('Batch 6 augment pick stability', () => {
     expect(mocks.broadcast).toHaveBeenCalled()
   })
 
-  it('detects an unclosed milestone at the 6-second cold interval and confirms pending opens after 250ms', async () => {
+  it('detects an unclosed milestone at the 3.5-second cold interval and confirms pending opens after 700ms', async () => {
     expect(hasPendingAugmentForLevel(3, 0)).toBe(true)
     expect(hasPendingAugmentForLevel(7, 1)).toBe(true)
     expect(hasPendingAugmentForLevel(11, 2)).toBe(true)
@@ -250,7 +250,7 @@ describe('Batch 6 augment pick stability', () => {
     vi.setSystemTime(100_000)
     setupPolling(7, ['1048'], 100_000)
     mocks.runtime.midGameRecovery.bootstrapUntil = 0
-    mocks.runtime.lastOcrScanAt = 94_001
+    mocks.runtime.lastOcrScanAt = 96_501
     await tickSpatialOfferRecognition()
     expect(mocks.capture).not.toHaveBeenCalled()
     vi.setSystemTime(100_001)
