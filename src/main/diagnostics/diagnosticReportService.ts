@@ -423,6 +423,11 @@ export class DiagnosticReportService {
 
   private shouldIgnoreStaleUncleanExit(marker: QueuedDiagnosticReport, markerUpdatedAt: number | null): boolean {
     if (marker.payload.category !== 'unclean-exit') return false
+    const markerPlatform = marker.payload.diagnostics.environment?.platform
+    if (typeof markerPlatform === 'string' && markerPlatform.length > 0 && markerPlatform !== 'win32') {
+      this.log(`已忽略非 Windows 开发环境残留退出标记（platform=${markerPlatform}），不作为闪退上报。`)
+      return true
+    }
     if (marker.payload.version !== this.currentVersion) {
       this.log(`已忽略跨版本残留退出标记（${marker.payload.version} -> ${this.currentVersion}），不作为闪退上报。`)
       return true

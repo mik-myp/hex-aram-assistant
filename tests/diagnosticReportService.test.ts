@@ -251,6 +251,23 @@ describe('DiagnosticReportService 授权与手动快照', () => {
     expect(afterReboot.fetcher).not.toHaveBeenCalled()
   })
 
+  it('忽略非 Windows 开发环境残留的 unclean-exit 标记，不作为生产故障上报', async () => {
+    const devMac = makeService()
+    devMac.state.diagnostics = {
+      environment: { platform: 'darwin', arch: 'arm64', memoryRssMb: 225 },
+      runtime: { connectionMode: 'simulator' },
+      recentLogs: ['2026-12-21T09:39:36.703Z [BOOT] ready']
+    }
+    await devMac.service.init()
+    expect(existsSync(join(devMac.directory, 'session.json'))).toBe(true)
+
+    const restarted = makeService({ directory: devMac.directory })
+    await restarted.service.init()
+    expect(restarted.service.status().automaticPendingCount).toBe(0)
+    await restarted.service.flush()
+    expect(restarted.fetcher).not.toHaveBeenCalled()
+  })
+
   it('系统休眠期间暂停退出标记，唤醒后恢复且不会在休眠期内被刷新重建', async () => {
     vi.useFakeTimers()
     const context = makeService()

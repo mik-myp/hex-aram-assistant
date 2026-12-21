@@ -25,7 +25,7 @@ import type {
 import { DataSyncService } from '../data/syncService'
 import { CnStatsCollector } from '../data/cnStatsCollector'
 import { DiagnosticReportService } from '../diagnostics/diagnosticReportService'
-import { isDiagnosticReportNetworkBlocked } from '../diagnostics/reportScheduling'
+import { isAutomaticDiagnosticReportingEligible, isDiagnosticReportNetworkBlocked } from '../diagnostics/reportScheduling'
 import { lcuReadOnlyGet } from '../game/lcuWatcher'
 import { hasActiveGameWindow } from '../game/windowTracker'
 import type { LcuChampSelectSnapshot, ReadOnlyLcuWatcher } from '../game/lcuWatcher'
@@ -130,7 +130,11 @@ export const cnStatsCollector = new CnStatsCollector({
 export const diagnosticReports = new DiagnosticReportService({
   directory: () => join(app.getPath('userData'), 'diagnostic-reports'),
   version: () => app.getVersion(),
-  automaticEnabled: () => runtime.currentPrefs.enableAutomaticDiagnostics === true,
+  automaticEnabled: () => isAutomaticDiagnosticReportingEligible({
+    enabled: runtime.currentPrefs.enableAutomaticDiagnostics === true,
+    isPackaged: app.isPackaged === true,
+    platform: process.platform
+  }),
   networkBlocked: () => isDiagnosticReportNetworkBlocked({ quitting: runtime.isQuitting,
     champSelect: runtime.latestLcu?.inChampSelect === true || isInActiveMatchOrChampSelect(),
     inGame: runtime.latestLive?.inGame === true,

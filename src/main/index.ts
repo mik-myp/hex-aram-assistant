@@ -68,7 +68,7 @@ function markCleanProcessExit(triggerQuit = false): void {
   if (triggerQuit) app.quit()
 }
 
-for (const signal of ['SIGINT', 'SIGTERM', 'SIGBREAK'] as const) {
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGBREAK', 'SIGHUP'] as const) {
   process.on(signal, () => markCleanProcessExit(true))
 }
 
