@@ -116,7 +116,7 @@ pnpm manifest:release           # 对最终安装包生成 release/latest.json �
 
 ## Windows 代码签名政策
 
-项目正在申请接入 SignPath Foundation 开源代码签名计划（当前工作流尚未对发布包签名）：**Free code signing provided by SignPath.io, certificate by SignPath Foundation**（pending approval；正式启用后仅对 GitHub-hosted `windows-latest` 上由版本标签触发并通过发布门禁的构件执行签名，并按 Committer、Reviewer、Approver 分离职责）。当前首次运行仍可能出现 Windows SmartScreen 未知发布者提示，完整漏洞上报、签名角色与隐私政策见 [SECURITY.md](./SECURITY.md)。
+当前 Windows 发布包尚未进行代码签名，首次运行仍可能出现 Windows SmartScreen 未知发布者提示；下载后建议对照官方发布清单核验 SHA-256。未来若启用代码签名，将仅对 GitHub-hosted `windows-latest` 上由版本标签触发并通过发布门禁的构件执行签名，并按 Committer、Reviewer、Approver 分离职责；完整漏洞上报、签名角色与隐私政策见 [SECURITY.md](./SECURITY.md)。
 
 ---
 

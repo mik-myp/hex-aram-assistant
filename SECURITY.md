@@ -6,9 +6,9 @@ Please report suspected vulnerabilities privately through GitHub's **Report a vu
 
 ## Windows code signing
 
-The project is preparing to use the SignPath Foundation open source signing program. The required attribution is: **Free code signing provided by SignPath.io, certificate by SignPath Foundation.** This statement describes the intended policy and does not claim that a particular build has been signed.
+Official Windows release builds are currently unsigned. Users should verify the SHA-256 checksums published in the official release manifest before running downloaded installers.
 
-When signing is enabled, only a release built from a version tag by this repository's GitHub-hosted `windows-latest` workflow may be submitted for signing. Signing requests must follow SignPath Foundation's current program and project policies. Repository roles are separated as follows: Committers propose reviewed source changes; Reviewers verify code and release provenance; Approvers authorize eligible signing requests. A person must not approve their own signing request. Signing secrets and service credentials belong only in protected GitHub Actions secrets and must never be stored in source or local release artifacts.
+If code signing is enabled in the future, only a release built from a version tag by this repository's GitHub-hosted `windows-latest` workflow may be submitted for signing. Repository roles are separated as follows: Committers propose reviewed source changes; Reviewers verify code and release provenance; Approvers authorize eligible signing requests. A person must not approve their own signing request. Signing secrets and service credentials belong only in protected GitHub Actions secrets and must never be stored in source or local release artifacts.
 
 ## Privacy
 

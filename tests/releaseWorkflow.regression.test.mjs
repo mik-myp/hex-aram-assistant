@@ -547,9 +547,8 @@ describe('release workflow safety contracts', () => {
       /header Content-Type application\/gzip \{\s+match status 200 206 304\s+\}/
     )
     const security = readFileSync(new URL('../SECURITY.md', import.meta.url), 'utf8')
-    expect(security).toContain(
-      'Free code signing provided by SignPath.io, certificate by SignPath Foundation.'
-    )
+    expect(security).toContain('Official Windows release builds are currently unsigned.')
+    expect(security).not.toContain('certificate by SignPath Foundation')
     expect(security).toContain('Approver')
   })
   it('keeps CN stats archive members relative and portable from a Windows checkout', () => {
