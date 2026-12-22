@@ -22,316 +22,362 @@
 <body>
   <a class="skip-link" href="#main">跳到主内容</a>
 
+  <div class="ambient-backdrop" aria-hidden="true">
+    <div class="ambient-grid"></div>
+    <div class="ambient-orb ambient-orb-teal"></div>
+    <div class="ambient-orb ambient-orb-gold"></div>
+  </div>
+
   <header class="topbar">
     <div class="shell topbar-inner">
       <a class="brand" href="#main" aria-label="HexBuddy 海斗军师首页">
-        <img class="brand-emblem" src="/favicon.png" alt="" width="28" height="28" />
+        <img class="brand-emblem" src="/favicon.png" alt="" width="30" height="30" />
         <span class="brand-name">HexBuddy</span>
         <span class="brand-sub">海斗军师</span>
       </a>
 
       <nav class="topnav" aria-label="页面导航">
         <a href="#moments">局内实拍</a>
-        <a href="#atlas">桌面图鉴</a>
+        <a href="#atlas">离线图鉴</a>
         <a href="#readonly">纯只读边界</a>
         <a href="#community">众包看板</a>
         <a href="#faq">常见问题</a>
       </nav>
 
-      <a class="nav-cta" href="#download">免费下载</a>
+      <div class="nav-actions">
+        <a class="nav-github" href="https://github.com/mik-myp/hex-aram-assistant" target="_blank" rel="noopener noreferrer" aria-label="前往 GitHub 开源仓库">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+            <path d="M8 0C3.58 0 0 3.58 0 8a8 8 0 0 0 5.47 7.59c.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.65 7.65 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
+          </svg>
+          <span>GitHub</span>
+        </a>
+        <a class="nav-cta" href="#download">免费下载</a>
+      </div>
     </div>
   </header>
 
   <main id="main">
     <section class="hero shell" aria-labelledby="hero-title">
-      <div class="hero-header">
-        <div class="hero-pill">
-          <span class="pill-dot" aria-hidden="true"></span>
-          <span>Windows 10 / 11 x64</span>
-          <span class="pill-sep" aria-hidden="true"></span>
-          <span>永久免费开源</span>
-          <span class="pill-sep" aria-hidden="true"></span>
-          <span>100% 纯只读</span>
-        </div>
-
-        <h1 id="hero-title">看一眼建议，继续打好这一局。</h1>
-        <p class="hero-lead">替补席选谁、三选一拿哪张、回泉水补哪件大件。把关键参考贴在游戏原位，团战与满装自动隐退，不挡视野、不拖帧率。</p>
-
-        <div id="download" class="download-bar" aria-label="Windows 镜像下载">
-          <div class="cta-row">
-            <a id="setup-link" class="btn btn-primary" href="#release-status">
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <path d="M8 2.5V10.5M8 10.5L4.75 7.25M8 10.5L11.25 7.25M2.75 13H13.25" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
-              <span id="setup-link-label">下载安装版（推荐）</span>
-            </a>
-            <a id="portable-link" class="btn btn-secondary" href="#release-status">
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <path d="M3 4.5C3 3.67 3.67 3 4.5 3H11.5C12.33 3 13 3.67 13 4.5V11.5C13 12.33 12.33 13 11.5 13H4.5C3.67 13 3 12.33 3 11.5V4.5Z" stroke="currentColor" stroke-width="1.4" />
-                <path d="M8 5.5V10.5M8 10.5L5.75 8.25M8 10.5L10.25 8.25" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
-              <span id="portable-link-label">下载便携版</span>
-            </a>
+      <div class="hero-grid">
+        <div class="hero-copy">
+          <div class="hero-status-pill">
+            <span class="pulse-dot" aria-hidden="true"></span>
+            <span>Windows 10 / 11 x64</span>
+            <span class="pill-divider" aria-hidden="true"></span>
+            <span>100% 纯只读</span>
+            <span class="pill-divider" aria-hidden="true"></span>
+            <span>永久免费开源</span>
           </div>
 
-          <p id="release-status" class="release-status" role="status">正在检查同源镜像版本…</p>
+          <h1 id="hero-title" class="hero-title">
+            海克斯大乱斗<br />
+            <span class="hero-title-accent">原位空间军师</span>
+          </h1>
 
-          <div class="release-meta-grid">
-            <div class="release-meta-item">
-              <p id="setup-meta">安装版：可选安装目录并创建快捷方式</p>
-              <details id="setup-checksum" class="checksum" hidden>
-                <summary>核对安装版 SHA-256</summary>
-                <code id="setup-sha"></code>
-              </details>
+          <p class="hero-lead">
+            选人 30 秒、选卡 3 秒、泉水 10 秒。胜率差、下件大件与敌方克制直接浮在游戏原位，团战与满装自动隐退，不挡视野不拖帧率。
+          </p>
+
+          <div id="download" class="download-panel" aria-label="Windows 镜像下载">
+            <div class="cta-row">
+              <a id="setup-link" class="btn btn-primary" href="#release-status">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M8 2.5V10.5M8 10.5L4.75 7.25M8 10.5L11.25 7.25M2.75 13H13.25" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span id="setup-link-label">下载安装版</span>
+              </a>
+              <a id="portable-link" class="btn btn-secondary" href="#release-status">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M3 4.5C3 3.67 3.67 3 4.5 3H11.5C12.33 3 13 3.67 13 4.5V11.5C13 12.33 12.33 13 11.5 13H4.5C3.67 13 3 12.33 3 11.5V4.5Z" stroke="currentColor" stroke-width="1.4" />
+                  <path d="M8 5.5V10.5M8 10.5L5.75 8.25M8 10.5L10.25 8.25" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span id="portable-link-label">下载便携版</span>
+              </a>
+              <a class="btn btn-ghost" href="https://github.com/mik-myp/hex-aram-assistant" target="_blank" rel="noopener noreferrer">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                  <path d="M8 .25a.75.75 0 0 1 .67.42l1.87 3.79 4.18.61a.75.75 0 0 1 .42 1.28l-3.03 2.95.72 4.16a.75.75 0 0 1-1.09.79L8 12.28l-3.74 1.97a.75.75 0 0 1-1.09-.79l.72-4.16L.86 6.35a.75.75 0 0 1 .42-1.28l4.18-.61L7.33.67A.75.75 0 0 1 8 .25Z" />
+                </svg>
+                <span>Star 源码</span>
+              </a>
             </div>
-            <div class="release-meta-item">
-              <p id="portable-meta">便携版：单个 EXE 文件，免安装直接运行</p>
-              <details id="portable-checksum" class="checksum" hidden>
-                <summary>核对便携版 SHA-256</summary>
-                <code id="portable-sha"></code>
-              </details>
+
+            <div class="release-strip">
+              <p id="release-status" class="release-status" role="status">正在检查同源镜像版本…</p>
+              <div class="release-checksums">
+                <div class="checksum-entry">
+                  <span id="setup-meta" class="release-meta">安装版：自动创建快捷方式与桌面更新</span>
+                  <details id="setup-checksum" class="checksum" hidden>
+                    <summary>安装版 SHA-256</summary>
+                    <code id="setup-sha"></code>
+                  </details>
+                </div>
+                <div class="checksum-entry">
+                  <span id="portable-meta" class="release-meta">便携版：单文件免安装双击即用</span>
+                  <details id="portable-checksum" class="checksum" hidden>
+                    <summary>便携版 SHA-256</summary>
+                    <code id="portable-sha"></code>
+                  </details>
+                </div>
+              </div>
+              <noscript>
+                <p class="noscript-tip">请启用 JavaScript 读取同源版本清单与下载链接，并在下载后核对 SHA-256。</p>
+              </noscript>
             </div>
           </div>
 
-          <noscript>
-            <p class="noscript-tip">请启用 JavaScript 读取同源版本清单与下载链接，并在下载后核对 SHA-256。</p>
-          </noscript>
+          <p class="hero-footnote">
+            默认开启纯匿名海斗统计，可在「数据与隐私」关闭贡献并预览脱敏 JSON。
+            <a href="#privacy" data-open-privacy="true">查看脱敏边界</a>
+          </p>
         </div>
 
-        <p class="hero-footnote">
-          默认开启纯匿名海斗统计，可在「数据与隐私」关闭贡献并预览脱敏 JSON。
-          <a href="#privacy" data-open-privacy="true">查看脱敏范围</a>
-        </p>
+        <figure class="hero-showcase" data-spotlight="true">
+          <div class="hex-frame">
+            <span class="hex-corner hex-corner-tl" aria-hidden="true"></span>
+            <span class="hex-corner hex-corner-tr" aria-hidden="true"></span>
+            <span class="hex-corner hex-corner-bl" aria-hidden="true"></span>
+            <span class="hex-corner hex-corner-br" aria-hidden="true"></span>
+            <div class="hex-sheen" aria-hidden="true"></div>
+
+            <a class="showcase-link" href="/screenshots/hud-3pick.png" data-lightbox-src="/screenshots/hud-3pick.png" data-lightbox-caption="局内三选一海克斯卡片旁的相对英雄胜率差、首选与避坑提示" aria-label="放大查看局内三选一原位 HUD 实拍图">
+              <img src="/screenshots/hud-3pick.png" alt="海克斯三选一界面中的原位 HUD 胜率差、首选与机制提示" width="1600" height="900" fetchpriority="high" />
+            </a>
+
+            <div class="showcase-hud-bar">
+              <span class="showcase-tag">
+                <span class="showcase-tag-dot" aria-hidden="true"></span>
+                <span>局内原位 HUD · 三选一实时贴标</span>
+              </span>
+              <button type="button" class="zoom-trigger" data-lightbox-src="/screenshots/hud-3pick.png" data-lightbox-caption="局内三选一海克斯卡片旁的相对英雄胜率差、首选与避坑提示" aria-label="查看原尺寸截图">
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M9.5 2.5H13.5V6.5M6.5 13.5H2.5V9.5M13.5 2.5L9.25 6.75M2.5 13.5L6.75 9.25" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span>原图</span>
+              </button>
+            </div>
+          </div>
+        </figure>
       </div>
-
-      <figure class="hero-frame">
-        <div class="frame-chrome">
-          <div class="frame-dots" aria-hidden="true"><span></span><span></span><span></span></div>
-          <span class="frame-title">局内原位空间 HUD · 三选一实时贴标</span>
-          <button type="button" class="frame-zoom" data-lightbox-src="/screenshots/hud-3pick.png" data-lightbox-caption="局内三选一海克斯卡片旁的相对英雄胜率差、首选与避坑提示" aria-label="放大查看三选一 HUD 实拍图">
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <path d="M9.5 2.5H13.5V6.5M6.5 13.5H2.5V9.5M13.5 2.5L9.25 6.75M2.5 13.5L6.75 9.25" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
-            <span>放大</span>
-          </button>
-        </div>
-        <a class="frame-link" href="/screenshots/hud-3pick.png" data-lightbox-src="/screenshots/hud-3pick.png" data-lightbox-caption="局内三选一海克斯卡片旁的相对英雄胜率差、首选与避坑提示" aria-label="查看三选一 HUD 原尺寸截图">
-          <img src="/screenshots/hud-3pick.png" alt="海克斯三选一界面中的原位 HUD 胜率差、首选与机制提示" width="1600" height="900" fetchpriority="high" />
-        </a>
-      </figure>
     </section>
 
-    <section id="moments" class="section shell" aria-labelledby="moments-title">
-      <div class="section-header section-header-split">
+    <section id="moments" class="section shell" data-reveal="true" aria-labelledby="moments-title">
+      <div class="section-head section-head-split">
         <div>
           <h2 id="moments-title">三大黄金时刻</h2>
-          <p class="section-lead">只在真正需要决策的瞬间安静浮出，选完即隐，把全部画面留给团战。</p>
+          <p class="section-lead">只在需要决策的瞬间安静浮出，选完即隐，把全部画面留给团战。</p>
         </div>
+
         <div class="moment-switcher" role="tablist" aria-label="切换局内实拍场景">
           <button type="button" role="tab" id="moment-tab-0" class="moment-tab is-active" aria-selected="true" aria-controls="moment-panel-0" data-moment-tab="0">
-            <span class="moment-num">01</span>
-            <span>选人 30 秒</span>
+            选人 30 秒
           </button>
           <button type="button" role="tab" id="moment-tab-1" class="moment-tab" aria-selected="false" aria-controls="moment-panel-1" data-moment-tab="1">
-            <span class="moment-num">02</span>
-            <span>选卡 3 秒</span>
+            选卡 3 秒
           </button>
           <button type="button" role="tab" id="moment-tab-2" class="moment-tab" aria-selected="false" aria-controls="moment-panel-2" data-moment-tab="2">
-            <span class="moment-num">03</span>
-            <span>泉水 10 秒</span>
+            泉水 10 秒
           </button>
         </div>
       </div>
 
-      <div class="moment-panels">
-        <article id="moment-panel-0" class="moment-card" role="tabpanel" aria-labelledby="moment-tab-0" data-moment-panel="0">
-          <div class="moment-media">
-            <a class="frame-link" href="/screenshots/hud-bench.png" data-lightbox-src="/screenshots/hud-bench.png" data-lightbox-caption="选人阶段的 10 槽替补席原位贴标、悬停预览与可折叠开局速览卡" aria-label="放大查看选人替补席实拍截图">
-              <img src="/screenshots/hud-bench.png" alt="选人阶段的 10 槽替补席原位贴标、悬停预览与可折叠开局速览卡" width="1600" height="900" loading="lazy" />
-            </a>
+      <div class="moment-viewport">
+        <article id="moment-panel-0" class="moment-layout" role="tabpanel" aria-labelledby="moment-tab-0" data-moment-panel="0">
+          <div class="moment-visual">
+            <div class="hex-frame hex-frame-subtle" data-spotlight="true">
+              <span class="hex-corner hex-corner-tl" aria-hidden="true"></span>
+              <span class="hex-corner hex-corner-br" aria-hidden="true"></span>
+              <div class="hex-sheen" aria-hidden="true"></div>
+              <a class="showcase-link" href="/screenshots/hud-bench.png" data-lightbox-src="/screenshots/hud-bench.png" data-lightbox-caption="选人阶段的 10 槽替补席原位贴标、悬停预览与可折叠开局速览卡" aria-label="放大查看选人替补席实拍截图">
+                <img src="/screenshots/hud-bench.png" alt="选人阶段的 10 槽替补席原位贴标、悬停预览与可折叠开局速览卡" width="1600" height="900" loading="lazy" />
+              </a>
+            </div>
           </div>
-          <div class="moment-copy">
-            <h3>选人 30 秒 · 替补席一眼看清</h3>
-            <p class="moment-summary">10 槽替补席原位贴标胜率差与阵容缺口，鼠标悬停即预览关键流派与核心海克斯，左侧速览卡可自由拖动或折叠。</p>
-            <ul class="moment-list">
-              <li>每个替补头像下方直标胜率差、定位缺口与本命高亮，严格保留客户端点击安全区</li>
-              <li>悬停替补英雄立即浮现核心海克斯与流派倾向，换人前不用切出游戏查攻略</li>
-              <li>左侧开局速览卡提供当前版本已核验模式修正、加点、召唤师技能与团队换人提示</li>
+          <div class="moment-detail">
+            <span class="moment-kicker">选人阶段 · 替补席与开局速览</span>
+            <h3>替补席 10 槽一眼看清</h3>
+            <p class="moment-summary">每个替补头像下方直标胜率差、定位缺口与本命高亮，悬停即看流派与核心海克斯，换人不用切出游戏。</p>
+            <ul class="moment-points">
+              <li>严格保留客户端点击安全区，不遮挡换人与锁人按钮</li>
+              <li>左侧开局速览卡支持自由拖拽与折叠，给出加点、技能与模式修正</li>
+              <li>结合全队 AD/AP/前排结构，输出一句话开黑换人建议</li>
             </ul>
           </div>
         </article>
 
-        <article id="moment-panel-1" class="moment-card" role="tabpanel" aria-labelledby="moment-tab-1" data-moment-panel="1" hidden>
-          <div class="moment-media">
-            <a class="frame-link" href="/screenshots/hud-3pick.png" data-lightbox-src="/screenshots/hud-3pick.png" data-lightbox-caption="局内三选一海克斯卡片旁的相对英雄胜率差、首选与避坑提示" aria-label="放大查看局内三选一实拍截图">
-              <img src="/screenshots/hud-3pick.png" alt="局内三选一海克斯卡片旁的相对英雄胜率差与首选避坑提示" width="1600" height="900" loading="lazy" />
-            </a>
+        <article id="moment-panel-1" class="moment-layout" role="tabpanel" aria-labelledby="moment-tab-1" data-moment-panel="1" hidden>
+          <div class="moment-visual">
+            <div class="hex-frame hex-frame-subtle" data-spotlight="true">
+              <span class="hex-corner hex-corner-tl" aria-hidden="true"></span>
+              <span class="hex-corner hex-corner-br" aria-hidden="true"></span>
+              <div class="hex-sheen" aria-hidden="true"></div>
+              <a class="showcase-link" href="/screenshots/hud-3pick.png" data-lightbox-src="/screenshots/hud-3pick.png" data-lightbox-caption="局内三选一海克斯卡片旁的相对英雄胜率差、首选与避坑提示" aria-label="放大查看局内三选一实拍截图">
+                <img src="/screenshots/hud-3pick.png" alt="局内三选一海克斯卡片旁的相对英雄胜率差与首选避坑提示" width="1600" height="900" loading="lazy" />
+              </a>
+            </div>
           </div>
-          <div class="moment-copy">
-            <h3>选卡 3 秒 · 相对胜率差直给结论</h3>
-            <p class="moment-summary">告别抽象打分，直接在卡面旁给出相对英雄基础胜率差与首选/避坑标签，后台静默追踪已选组合，彻底取消弹窗确认条。</p>
-            <ul class="moment-list">
-              <li>原生 C++/WinRT 常驻管道 + 260 项离线图标指纹双通道识卡，切屏回前台即时唤醒</li>
-              <li>青色高亮首选增幅、警示色标出冲突避坑（如回归基本功自动互斥大招类强化与装备）</li>
-              <li>内置 16 组黄金连招与同阶重随参考，已选海克斯后台静默联动后续出装</li>
+          <div class="moment-detail">
+            <span class="moment-kicker">局内选卡 · 相对胜率差直给</span>
+            <h3>告别纠结，3 秒锁最优卡</h3>
+            <p class="moment-summary">卡面旁直接给出相对英雄基础胜率差、首选高亮与冲突避坑，后台静默记录已选组合，零确认弹窗。</p>
+            <ul class="moment-points">
+              <li>原生 C++/WinRT + 260 项离线图标指纹双通道识卡，零 PowerShell</li>
+              <li>内置 16 组黄金连招与互斥护栏（如回归基本功自动避坑大招类装备）</li>
+              <li>切屏回前台即时唤醒识别，已选海克斯静默联动后续出装</li>
             </ul>
           </div>
         </article>
 
-        <article id="moment-panel-2" class="moment-card" role="tabpanel" aria-labelledby="moment-tab-2" data-moment-panel="2" hidden>
-          <div class="moment-media">
-            <a class="frame-link" href="/screenshots/hud-fountain.png" data-lightbox-src="/screenshots/hud-fountain.png" data-lightbox-caption="阵亡回泉水时的下件大件直给、敌方点名克制与属性铁砧推荐" aria-label="放大查看阵亡泉水出装实拍截图">
-              <img src="/screenshots/hud-fountain.png" alt="阵亡回泉水时的下件大件直给、敌方点名克制与属性铁砧推荐" width="1600" height="900" loading="lazy" />
-            </a>
+        <article id="moment-panel-2" class="moment-layout" role="tabpanel" aria-labelledby="moment-tab-2" data-moment-panel="2" hidden>
+          <div class="moment-visual">
+            <div class="hex-frame hex-frame-subtle" data-spotlight="true">
+              <span class="hex-corner hex-corner-tl" aria-hidden="true"></span>
+              <span class="hex-corner hex-corner-br" aria-hidden="true"></span>
+              <div class="hex-sheen" aria-hidden="true"></div>
+              <a class="showcase-link" href="/screenshots/hud-fountain.png" data-lightbox-src="/screenshots/hud-fountain.png" data-lightbox-caption="阵亡回泉水时的下件大件直给、敌方点名克制与属性铁砧推荐" aria-label="放大查看阵亡泉水出装实拍截图">
+                <img src="/screenshots/hud-fountain.png" alt="阵亡回泉水时的下件大件直给、敌方点名克制与属性铁砧推荐" width="1600" height="900" loading="lazy" />
+              </a>
+            </div>
           </div>
-          <div class="moment-copy">
-            <h3>泉水 10 秒 · 下件大件一步到位</h3>
-            <p class="moment-summary">阵亡及复活后 7 秒自动展开，直接高亮下一件核心大件与敌方威胁点名；六神满装且海克斯选完后自动退隐不再打扰。</p>
-            <ul class="moment-list">
-              <li>直接突出下一件核心大件图标与中文名，游戏商店双击大件即买齐散件，无冗余小件堆砌</li>
-              <li>实时扫描敌方英雄与出装，点名回复、护盾与坦克大爹动态调整重伤 / 破盾 / 穿透顺位</li>
-              <li>支持自由拖动浮窗并记住位置，局内随时按 Alt+H 呼出 12 秒，无交互自动收起</li>
+          <div class="moment-detail">
+            <span class="moment-kicker">泉水购物 · 动态克制与铁砧</span>
+            <h3>下件大件与克制一步到位</h3>
+            <p class="moment-summary">阵亡及复活后 7 秒自动展开，直给下一件核心大件与敌方威胁点名；满六神且海克斯选完后自动退隐。</p>
+            <ul class="moment-points">
+              <li>突出核心大件图标与中文名，商店双击合成不堆砌冗余散件</li>
+              <li>实时扫描敌方出装，点名回复、护盾与前排威胁动态调整重伤/穿透</li>
+              <li>浮窗可自由拖拽记忆位置，随时按 <code>Alt + H</code> 临时呼出 12 秒</li>
             </ul>
           </div>
         </article>
       </div>
     </section>
 
-    <section id="atlas" class="section shell" aria-labelledby="atlas-title">
-      <div class="section-header">
-        <h2 id="atlas-title">不止局内 HUD，也是一座离线海斗图鉴</h2>
-        <p class="section-lead">匹配间隙打开主窗口，查清每位英雄的棱彩 / 黄金 / 白银三列海克斯、流派变阵与特定首件。</p>
-      </div>
+    <section id="atlas" class="section shell" data-reveal="true" aria-labelledby="atlas-title">
+      <div class="atlas-grid">
+        <div class="atlas-copy">
+          <h2 id="atlas-title">匹配间隙的<br />离线海斗图鉴</h2>
+          <p class="section-lead">不用切网页查攻略，打开主窗口即可秒搜 173 位英雄与 260 项海克斯的适配梯队与流派变阵。</p>
 
-      <div class="bento-grid">
-        <figure class="bento-main">
-          <div class="frame-chrome">
-            <div class="frame-dots" aria-hidden="true"><span></span><span></span><span></span></div>
-            <span class="frame-title">HexBuddy 桌面主窗口 · 英雄攻略图鉴</span>
-            <button type="button" class="frame-zoom" data-lightbox-src="/screenshots/main-guide.png" data-lightbox-caption="桌面主窗口：全英雄梯队、三列海克斯强化分层、流派参考与底部零轮询环境自检条" aria-label="放大查看桌面主窗口实拍图">
-              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <path d="M9.5 2.5H13.5V6.5M6.5 13.5H2.5V9.5M13.5 2.5L9.25 6.75M2.5 13.5L6.75 9.25" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
-              <span>放大</span>
-            </button>
+          <ul class="editorial-list">
+            <li>
+              <h3>Ctrl + K 拼音首字母秒搜</h3>
+              <p>支持中文、英雄外号与拼音首字母速查，支持按任意海克斯反查 Top 10 天选适配与避坑英雄。</p>
+            </li>
+            <li>
+              <h3>高刷满帧休眠与多屏 DPI</h3>
+              <p>进局自动销毁主窗口渲染进程释放内存；支持 100%–225% 混合 DPI、21:9 带鱼屏与 4K 客户区追踪。</p>
+            </li>
+            <li>
+              <h3>零轮询环境自检条</h3>
+              <p>底部一眼确认客户端连接、权限对等、无边框画面模式与识屏引擎状态，无需外部账号或 API Key。</p>
+            </li>
+          </ul>
+        </div>
+
+        <figure class="atlas-visual">
+          <div class="hex-frame" data-spotlight="true">
+            <span class="hex-corner hex-corner-tl" aria-hidden="true"></span>
+            <span class="hex-corner hex-corner-tr" aria-hidden="true"></span>
+            <span class="hex-corner hex-corner-bl" aria-hidden="true"></span>
+            <span class="hex-corner hex-corner-br" aria-hidden="true"></span>
+            <div class="hex-sheen" aria-hidden="true"></div>
+
+            <a class="showcase-link" href="/screenshots/main-guide.png" data-lightbox-src="/screenshots/main-guide.png" data-lightbox-caption="桌面主窗口：全英雄梯队、三列海克斯强化分层、流派参考与底部零轮询环境自检条" aria-label="放大查看桌面主窗口实拍截图">
+              <img src="/screenshots/main-guide.png" alt="HexBuddy 桌面主窗口英雄攻略图鉴与棱彩黄金白银三列海克斯强化界面" width="1600" height="900" loading="lazy" />
+            </a>
+
+            <div class="showcase-hud-bar">
+              <span class="showcase-tag">
+                <span class="showcase-tag-dot" aria-hidden="true"></span>
+                <span>桌面主窗口 · 173 英雄与 260 海克斯图鉴</span>
+              </span>
+              <button type="button" class="zoom-trigger" data-lightbox-src="/screenshots/main-guide.png" data-lightbox-caption="桌面主窗口：全英雄梯队、三列海克斯强化分层、流派参考与底部零轮询环境自检条" aria-label="放大查看桌面主窗口原图">
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M9.5 2.5H13.5V6.5M6.5 13.5H2.5V9.5M13.5 2.5L9.25 6.75M2.5 13.5L6.75 9.25" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span>原图</span>
+              </button>
+            </div>
           </div>
-          <a class="frame-link" href="/screenshots/main-guide.png" data-lightbox-src="/screenshots/main-guide.png" data-lightbox-caption="桌面主窗口：全英雄梯队、三列海克斯强化分层、流派参考与底部零轮询环境自检条" aria-label="查看桌面主窗口原尺寸截图">
-            <img src="/screenshots/main-guide.png" alt="HexBuddy 桌面主窗口英雄攻略图鉴与棱彩黄金白银三列海克斯强化界面" width="1600" height="900" loading="lazy" />
-          </a>
         </figure>
-
-        <div class="bento-side">
-          <article class="bento-tile">
-            <div class="tile-icon" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
-                <circle cx="9" cy="9" r="5.5" stroke="currentColor" stroke-width="1.5" />
-                <path d="M13.2 13.2L17 17" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
-              </svg>
-            </div>
-            <h3>全英雄图鉴与 Ctrl+K 速查</h3>
-            <p>支持中文、外号、拼音首字母秒搜 173 位英雄与 260 项海克斯，反查任意强化的最佳适配英雄。</p>
-          </article>
-
-          <article class="bento-tile">
-            <div class="tile-icon" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
-                <rect x="3" y="4" width="14" height="12" rx="2.5" stroke="currentColor" stroke-width="1.5" />
-                <path d="M7 8.5H13M7 11.5H10.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
-              </svg>
-            </div>
-            <h3>高刷满帧隐退与自由拖拽</h3>
-            <p>对线团战与满配后自动隐藏，绝不抢焦点、不退化全屏画布；选人/局内浮窗均可拖到顺手位置并持久记忆。</p>
-          </article>
-
-          <article class="bento-tile">
-            <div class="tile-icon" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
-                <path d="M10 3L16 6V10.5C16 14.1 13.45 16.95 10 18C6.55 16.95 4 14.1 4 10.5V6L10 3Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
-                <path d="M7.5 10.2L9.2 11.9L12.8 8.3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
-            </div>
-            <h3>开箱即用 · 零外部账号</h3>
-            <p>内置离线补丁数据与本地环境自检条，进局自动释放主窗口内存，无需 API Key，不捆绑任何商业插件。</p>
-          </article>
-        </div>
       </div>
     </section>
 
-    <section id="readonly" class="section shell" aria-labelledby="readonly-title">
-      <div class="section-header section-header-split">
-        <div>
-          <h2 id="readonly-title">100% 纯只读架构</h2>
-          <p class="section-lead">零写 <code>game.cfg</code> · 零 PowerShell · 只读本机官方游戏接口与屏幕局部画面，所有识图均离线完成。</p>
-        </div>
+    <section id="readonly" class="section shell" data-reveal="true" aria-labelledby="readonly-title">
+      <div class="section-head">
+        <h2 id="readonly-title">100% 纯只读架构</h2>
+        <p class="section-lead">零写 <code>game.cfg</code> · 零 PowerShell · 只读本机官方游戏接口与屏幕局部画面，所有识图均离线完成。</p>
       </div>
 
-      <div class="trust-strip" aria-label="纯只读四项承诺">
-        <div class="trust-col">
-          <span class="trust-icon" aria-hidden="true">
-            <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
-              <path d="M10 2.5L16.5 6V11C16.5 14.5 13.7 17.2 10 18.2C6.3 17.2 3.5 14.5 3.5 11V6L10 2.5Z" stroke="currentColor" stroke-width="1.4" />
+      <div class="ledger-grid" aria-label="纯只读四项承诺">
+        <article class="ledger-item">
+          <span class="ledger-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+              <path d="M10 2.5L16.5 6V11C16.5 14.5 13.7 17.2 10 18.2C6.3 17.2 3.5 14.5 3.5 11V6L10 2.5Z" stroke="currentColor" stroke-width="1.5" />
             </svg>
           </span>
           <h3>零进程侵入</h3>
           <p>不注入 DLL，不附加调试器，不读取或扫描任何游戏进程内存地址。</p>
-        </div>
-        <div class="trust-col">
-          <span class="trust-icon" aria-hidden="true">
-            <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
-              <path d="M5 3.5H11.5L15.5 7.5V16.5H5V3.5Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" />
-              <path d="M11 3.5V8H15.5" stroke="currentColor" stroke-width="1.4" />
+        </article>
+        <article class="ledger-item">
+          <span class="ledger-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+              <path d="M5 3.5H11.5L15.5 7.5V16.5H5V3.5Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+              <path d="M11 3.5V8H15.5" stroke="currentColor" stroke-width="1.5" />
             </svg>
           </span>
           <h3>零文件篡改</h3>
           <p>不改写 <code>game.cfg</code> 或任何客户端配置，全程零 PowerShell 子进程调用。</p>
-        </div>
-        <div class="trust-col">
-          <span class="trust-icon" aria-hidden="true">
-            <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
-              <circle cx="10" cy="10" r="6.5" stroke="currentColor" stroke-width="1.4" />
-              <path d="M6 6L14 14" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+        </article>
+        <article class="ledger-item">
+          <span class="ledger-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+              <circle cx="10" cy="10" r="6.5" stroke="currentColor" stroke-width="1.5" />
+              <path d="M6 6L14 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
             </svg>
           </span>
           <h3>零自动操作</h3>
           <p>不代替玩家抢选、换人、点天赋、购买装备，不模拟任何键盘鼠标输入。</p>
-        </div>
-        <div class="trust-col">
-          <span class="trust-icon" aria-hidden="true">
-            <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
-              <rect x="3" y="4.5" width="14" height="11" rx="2" stroke="currentColor" stroke-width="1.4" />
-              <circle cx="10" cy="10" r="2.2" stroke="currentColor" stroke-width="1.4" />
+        </article>
+        <article class="ledger-item">
+          <span class="ledger-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+              <rect x="3" y="4.5" width="14" height="11" rx="2" stroke="currentColor" stroke-width="1.5" />
+              <circle cx="10" cy="10" r="2.2" stroke="currentColor" stroke-width="1.5" />
             </svg>
           </span>
           <h3>本机离线识图</h3>
           <p>原生 C++/WinRT 与离线图标指纹在本机完成识卡，屏幕截图绝不离机上传。</p>
-        </div>
+        </article>
       </div>
     </section>
 
-    <section id="community" class="section shell" aria-labelledby="community-title">
-      <div class="section-header section-header-split">
+    <section id="community" class="section shell" data-reveal="true" aria-labelledby="community-title">
+      <div class="section-head section-head-split">
         <div>
           <h2 id="community-title">国服海斗众包看板</h2>
-          <p class="section-lead">只展示达到样本门槛的聚合指标；离线或关闭贡献时仍可使用内置数据与只读聚合。</p>
+          <p class="section-lead">实时公开当前版本达标聚合指标；离线或关闭贡献时仍可使用内置数据与只读聚合。</p>
         </div>
         <button id="refresh-stats" type="button" class="refresh-btn">
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <path d="M13 8A5 5 0 1 1 11.4 4.35M13 3V6H10" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M13 8A5 5 0 1 1 11.4 4.35M13 3V6H10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
-          <span>刷新看板</span>
+          <span>刷新快照</span>
         </button>
       </div>
 
-      <dl class="telemetry-strip">
-        <div class="telemetry-cell"><dt>当前补丁</dt><dd id="stat-patch">—</dd></div>
-        <div class="telemetry-cell"><dt>有效对局</dt><dd id="stat-matches">—</dd></div>
-        <div class="telemetry-cell"><dt>覆盖英雄</dt><dd id="stat-heroes">—</dd></div>
-        <div class="telemetry-cell"><dt>装备组合指标</dt><dd id="stat-items">—</dd></div>
-        <div class="telemetry-cell"><dt>海克斯组合指标</dt><dd id="stat-combos">—</dd></div>
-      </dl>
-
-      <div class="telemetry-foot">
-        <p id="stats-status" role="status">正在读取聚合快照…</p>
+      <div class="telemetry-band">
+        <dl class="telemetry-grid">
+          <div class="telemetry-item telemetry-item-accent"><dt>当前补丁</dt><dd id="stat-patch">—</dd></div>
+          <div class="telemetry-item"><dt>有效对局</dt><dd id="stat-matches">—</dd></div>
+          <div class="telemetry-item"><dt>覆盖英雄</dt><dd id="stat-heroes">—</dd></div>
+          <div class="telemetry-item"><dt>装备组合指标</dt><dd id="stat-items">—</dd></div>
+          <div class="telemetry-item"><dt>海克斯组合指标</dt><dd id="stat-combos">—</dd></div>
+        </dl>
+        <div class="telemetry-meta">
+          <span class="pulse-dot pulse-dot-sm" aria-hidden="true"></span>
+          <p id="stats-status" role="status">正在读取聚合快照…</p>
+        </div>
       </div>
 
       <div id="privacy" class="privacy-wrap">
@@ -355,41 +401,50 @@
       </div>
     </section>
 
-    <section id="faq" class="section shell" aria-labelledby="faq-title">
-      <div class="section-header">
-        <h2 id="faq-title">常见问题</h2>
-        <p class="section-lead">开始使用之前，最常问到的五件事。</p>
-      </div>
+    <section id="faq" class="section shell" data-reveal="true" aria-labelledby="faq-title">
+      <div class="faq-layout">
+        <div class="faq-intro">
+          <h2 id="faq-title">常见问题</h2>
+          <p class="section-lead">开始使用之前，最常问到的五件事。</p>
+        </div>
 
-      <div class="faq-list">
-        <details class="faq-item">
-          <summary>支持哪些模式和系统？</summary>
-          <p>仅交付 Windows 10 / 11 x64 版本，面向端游海克斯大乱斗。请在已确认支持的模式使用，普通大乱斗或其他模式不会提供同样的 HUD 建议。</p>
-        </details>
-        <details class="faq-item">
-          <summary>会修改游戏或自动操作吗？</summary>
-          <p>不会。100% 纯只读，不修改 game.cfg，不执行 PowerShell，不注入或读写游戏内存，不自动购买或施法。非 Riot 官方产品，使用前请自行了解并遵守当期游戏规则；无法承诺反作弊政策永不变化。</p>
-        </details>
-        <details class="faq-item">
-          <summary>HUD 没出现、打团想看或位置偏差怎么办？</summary>
-          <p>请确认游戏视频设置为「无边框」或「窗口化」（独占全屏会屏蔽桌面覆盖层）。开启团战自动隐藏后，HUD 会在选人、选卡、阵亡及复活后 7 秒自动出现，战斗中或满装后随时按 Alt+H 呼出 12 秒。需要微调位置时可直接拖动浮窗手柄，或点击主窗口右上角「位置校准」；快捷键与显隐节奏均可在「助手设置」自定义。</p>
-        </details>
-        <details class="faq-item">
-          <summary>三选一卡片上的胜率差是什么意思？</summary>
-          <p>卡片显示的 +X.X% / -X.X% 表示该英雄持有该海克斯的平滑胜率与英雄自身基础胜率的差值，用于横向比较单卡表现，并非保证本局胜率。样本较少或刚更新补丁时请结合游戏内说明与实战阵容判断。</p>
-        </details>
-        <details class="faq-item">
-          <summary>下载后怎样核对文件完整性？</summary>
-          <p>展开对应下载按钮下的 SHA-256，在 Windows 文件工具或终端计算下载文件的 SHA-256 并逐字核对。校验值只能确认文件与镜像清单一致，不能代替可信发布来源或发布者身份认证。</p>
-        </details>
+        <div class="faq-list">
+          <details class="faq-item">
+            <summary>支持哪些模式和系统？</summary>
+            <p>仅交付 Windows 10 / 11 x64 版本，面向端游海克斯大乱斗。请在已确认支持的模式使用，普通大乱斗或其他模式不会提供同样的 HUD 建议。</p>
+          </details>
+          <details class="faq-item">
+            <summary>会修改游戏或自动操作吗？</summary>
+            <p>不会。100% 纯只读，不修改 game.cfg，不执行 PowerShell，不注入或读写游戏内存，不自动购买或施法。非 Riot 官方产品，使用前请自行了解并遵守当期游戏规则；无法承诺反作弊政策永不变化。</p>
+          </details>
+          <details class="faq-item">
+            <summary>HUD 没出现、打团想看或位置偏差怎么办？</summary>
+            <p>请确认游戏视频设置为「无边框」或「窗口化」（独占全屏会屏蔽桌面覆盖层）。开启团战自动隐藏后，HUD 会在选人、选卡、阵亡及复活后 7 秒自动出现，战斗中或满装后随时按 Alt+H 呼出 12 秒。需要微调位置时可直接拖动浮窗手柄，或点击主窗口右上角「位置校准」；快捷键与显隐节奏均可在「助手设置」自定义。</p>
+          </details>
+          <details class="faq-item">
+            <summary>三选一卡片上的胜率差是什么意思？</summary>
+            <p>卡片显示的 +X.X% / -X.X% 表示该英雄持有该海克斯的平滑胜率与英雄自身基础胜率的差值，用于横向比较单卡表现，并非保证本局胜率。样本较少或刚更新补丁时请结合游戏内说明与实战阵容判断。</p>
+          </details>
+          <details class="faq-item">
+            <summary>下载后怎样核对文件完整性？</summary>
+            <p>展开首屏下载区对应的 SHA-256，在 Windows 文件工具或终端计算下载文件的 SHA-256 并逐字核对。校验值只能确认文件与镜像清单一致，不能代替可信发布来源或发布者身份认证。</p>
+          </details>
+        </div>
       </div>
     </section>
 
-    <section class="closing shell" aria-label="底部下载入口">
-      <div class="closing-inner">
+    <section class="closing shell" data-reveal="true" aria-label="底部下载入口">
+      <div class="closing-banner">
+        <span class="hex-corner hex-corner-tl" aria-hidden="true"></span>
+        <span class="hex-corner hex-corner-tr" aria-hidden="true"></span>
+        <span class="hex-corner hex-corner-bl" aria-hidden="true"></span>
+        <span class="hex-corner hex-corner-br" aria-hidden="true"></span>
         <h2>少一次犹豫，多一局好手感。</h2>
-        <p>永久免费开源，100% 纯只读，下载即用。</p>
-        <a class="btn btn-primary" href="#download">前往下载 Windows 版</a>
+        <p>永久免费开源 · 100% 纯只读 · Windows 开箱即用</p>
+        <div class="closing-actions">
+          <a class="btn btn-primary" href="#download">前往下载 Windows 版</a>
+          <a class="btn btn-secondary" href="https://github.com/mik-myp/hex-aram-assistant" target="_blank" rel="noopener noreferrer">在 GitHub 查看源码</a>
+        </div>
       </div>
     </section>
   </main>
@@ -400,6 +455,8 @@
         <span class="footer-brand">HexBuddy 海斗军师</span>
         <span class="footer-sep" aria-hidden="true">·</span>
         <span>MIT License 开源</span>
+        <span class="footer-sep" aria-hidden="true">·</span>
+        <a href="https://github.com/mik-myp/hex-aram-assistant" target="_blank" rel="noopener noreferrer">GitHub 仓库</a>
       </div>
       <p class="footer-legal">上游统计数据源自 aramhex-data（CC BY-NC 4.0，仅限非商业使用）。游戏资产版权归 Riot Games 所有，本项目与 Riot Games / 腾讯无隶属或背书关系。当前 Windows 发布包尚未进行代码签名，下载后请对照官方清单核验 SHA-256。</p>
     </div>

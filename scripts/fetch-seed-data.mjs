@@ -92,6 +92,20 @@ async function main() {
     fetchJsonWithFallback(ARAMHEX_BASES.map((b) => `${b}/${patchPath}/${file}`))
 
   console.log('2/5 Fetching stats tables, Tencent kiwi_augments, items.js, and CDragon...')
+  // Fetch Tencent game.gtimg.cn endpoints sequentially to reuse keep-alive connections
+  // and avoid simultaneous overseas TCP handshakes hitting 1s-TTL bad edge IPs.
+  const fetchTencentAssets = async () => {
+    const heroList = await fetchJsonWithFallback([
+      'https://game.gtimg.cn/images/lol/act/img/js/heroList/hero_list.js'
+    ])
+    const kiwiAugments = await fetchJsonWithFallback([
+      'https://game.gtimg.cn/images/lol/act/img/js/kiwi/kiwi_augments.json'
+    ])
+    const itemsJs = await fetchJsonWithFallback([
+      'https://game.gtimg.cn/images/lol/act/img/js/items/items.js'
+    ])
+    return [heroList, kiwiAugments, itemsJs]
+  }
   const [
     rawHeroes,
     rawAugments,
@@ -101,9 +115,7 @@ async function main() {
     rawHeroAugmentItems,
     rawHeroSpells,
     rawItemMeta,
-    gtimgHeroList,
-    gtimgKiwiAugments,
-    gtimgItemsJs,
+    [gtimgHeroList, gtimgKiwiAugments, gtimgItemsJs],
     cdragonCherry,
     cdragonArenaZh
   ] = await Promise.all([
@@ -115,9 +127,7 @@ async function main() {
     fetchPatchFile('hero_augment_items.json'),
     fetchPatchFile('hero_spells.json'),
     fetchPatchFile('item_metadata.json'),
-    fetchJsonWithFallback(['https://game.gtimg.cn/images/lol/act/img/js/heroList/hero_list.js']),
-    fetchJsonWithFallback(['https://game.gtimg.cn/images/lol/act/img/js/kiwi/kiwi_augments.json']),
-    fetchJsonWithFallback(['https://game.gtimg.cn/images/lol/act/img/js/items/items.js']),
+    fetchTencentAssets(),
     fetchJsonWithFallback([
       'https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/zh_cn/v1/cherry-augments.json'
     ]),

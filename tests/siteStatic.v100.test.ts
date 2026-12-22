@@ -177,7 +177,7 @@ describe('standalone site security and contract rendering', () => {
       expect(lstatSync(join(directory, source.slice(1))).isFile()).toBe(true)
     }
     for (const [, target] of html.matchAll(/\b(?:href|src)="([^"]+)"/g)) {
-      expect(target).toMatch(/^(?:#|\/(?!\/))/)
+      expect(target).toMatch(/^(?:#|\/(?!\/)|https:\/\/github\.com\/mik-myp\/hex-aram-assistant$)/)
     }
     for (const entry of readdirSync(directory))
       expect(lstatSync(join(directory, entry)).isSymbolicLink()).toBe(false)

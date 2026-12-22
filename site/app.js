@@ -183,6 +183,53 @@
         if (event.target === dialog) dialog.close()
       })
     }
+
+    const reducedMotion = typeof window !== 'undefined' && typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+    if (!reducedMotion && typeof window !== 'undefined') {
+      for (const container of document.querySelectorAll('[data-spotlight]')) {
+        const frame = container.classList.contains('hex-frame') ? container : container.querySelector('.hex-frame')
+        if (!frame) continue
+        container.addEventListener('pointermove', event => {
+          const rect = frame.getBoundingClientRect()
+          if (!rect.width || !rect.height) return
+          const x = ((event.clientX - rect.left) / rect.width) * 100
+          const y = ((event.clientY - rect.top) / rect.height) * 100
+          const rx = ((y - 50) / 50) * -2.6
+          const ry = ((x - 50) / 50) * 3.2
+          frame.style.setProperty('--mx', `${x.toFixed(1)}%`)
+          frame.style.setProperty('--my', `${y.toFixed(1)}%`)
+          frame.style.setProperty('--rx', `${rx.toFixed(2)}deg`)
+          frame.style.setProperty('--ry', `${ry.toFixed(2)}deg`)
+        })
+        container.addEventListener('pointerleave', () => {
+          frame.style.setProperty('--rx', '0deg')
+          frame.style.setProperty('--ry', '0deg')
+        })
+      }
+
+      if (typeof IntersectionObserver === 'function') {
+        const revealNodes = [...document.querySelectorAll('[data-reveal]')]
+        const observer = new IntersectionObserver(entries => {
+          for (const entry of entries) {
+            if (!entry.isIntersecting) continue
+            entry.target.classList.remove('is-reveal-pending')
+            entry.target.classList.add('is-visible')
+            observer.unobserve(entry.target)
+          }
+        }, { threshold: 0.12, rootMargin: '0px 0px -40px 0px' })
+        for (const node of revealNodes) {
+          const rect = node.getBoundingClientRect()
+          if (rect.top < window.innerHeight * 0.92) {
+            node.classList.add('is-visible')
+          } else {
+            node.classList.add('is-reveal-pending')
+            observer.observe(node)
+          }
+        }
+      }
+    }
   }
 
   element('refresh-stats').addEventListener('click', () => { void loadStats() })

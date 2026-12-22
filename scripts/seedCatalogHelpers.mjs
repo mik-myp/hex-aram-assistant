@@ -11,16 +11,44 @@ export const RARITY_FIX = {
 
 const KEY_MAP = { 1: 'Q', 2: 'W', 3: 'E', 4: 'R' }
 
-export async function fetchJsonWithFallback(urls, headers = {}) {
+function isNonRetryableHttpError(err) {
+  const match = err instanceof Error ? err.message.match(/^HTTP (\d+)/) : null
+  if (!match) return false
+  const status = Number(match[1])
+  return status >= 400 && status < 500 && status !== 408 && status !== 429
+}
+
+export async function fetchJsonWithFallback(
+  urls,
+  headers = {},
+  {
+    attemptsPerUrl = 4,
+    timeoutMs = 25000,
+    retryDelayMs = (attempt) => attempt * 1500,
+    fetchImpl = fetch,
+    sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    warn = console.warn
+  } = {}
+) {
   let lastErr = null
-  for (const url of urls) {
-    try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(25000), headers })
-      if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`)
-      return await res.json()
-    } catch (err) {
-      lastErr = err
+  for (let attempt = 1; attempt <= attemptsPerUrl; attempt++) {
+    let allNonRetryable = urls.length > 0
+    for (const url of urls) {
+      try {
+        const res = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs), headers })
+        if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`)
+        return await res.json()
+      } catch (err) {
+        lastErr = err
+        if (!isNonRetryableHttpError(err)) allNonRetryable = false
+      }
     }
+    if (allNonRetryable || attempt >= attemptsPerUrl) break
+    const delay = typeof retryDelayMs === 'function' ? retryDelayMs(attempt) : retryDelayMs
+    warn(
+      `[fetch-seed] Attempt ${attempt}/${attemptsPerUrl} failed for ${urls[0]} (${lastErr instanceof Error ? lastErr.message : lastErr}); retrying in ${delay}ms...`
+    )
+    await sleep(delay)
   }
   throw lastErr
 }
