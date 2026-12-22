@@ -106,7 +106,7 @@ jobs:
           expected_patch="$(node -p "require('./server/cn-stats/data/item-catalog.json').patch")"
           ssh "${ssh_args[@]}" "$destination" "deploy $run_id $CN_STATS_DEPLOY_MODE"
           for attempt in $(seq 1 30); do
-            response="$(curl --fail --silent --show-error --max-time 5 https://hex.000328.xyz/api/v1/health 2>/dev/null || true)"
+            response="$(curl --fail --silent --show-error --max-time 5 https://hex.vectio.cc/api/v1/health 2>/dev/null || true)"
             if [[ -n "$response" ]] && node -e 'const health=JSON.parse(process.argv[1]);process.exit(health.ok===true&&health.catalogPatch===process.argv[2]?0:1)' "$response" "$expected_patch"; then
               printf 'CN stats deployment healthy; catalogPatch=%s.\n' "$expected_patch" >> "$GITHUB_STEP_SUMMARY"
               exit 0

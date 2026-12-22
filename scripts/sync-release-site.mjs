@@ -314,7 +314,7 @@ async function main() {
         if (originHash !== expectedHash)
           throw new Error('Origin website asset does not match release: ' + file)
       }
-      const url = 'https://hex.000328.xyz/' + file.split('/').map(encodeURIComponent).join('/')
+      const url = 'https://hex.vectio.cc/' + file.split('/').map(encodeURIComponent).join('/')
       run('curl', [
         '--fail',
         '--silent',

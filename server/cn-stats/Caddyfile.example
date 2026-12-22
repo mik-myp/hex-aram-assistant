@@ -3,7 +3,7 @@
     output discard
   }
 }
-hex.000328.xyz {
+hex.vectio.cc {
   # Discard access logs as well as the global runtime/error log above.
   log {
     output discard

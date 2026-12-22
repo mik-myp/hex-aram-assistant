@@ -327,7 +327,7 @@ async function main() {
         '--show-error',
         '--max-time',
         '20',
-        'https://hex.000328.xyz/downloads/' + manifestName,
+        'https://hex.vectio.cc/downloads/' + manifestName,
         '--output',
         downloadedManifest
       ])

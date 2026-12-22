@@ -17,7 +17,7 @@
 
 ## 📥 下载与开始使用（Windows 10 / 11 x64）
 
-前往 [**官网与国内镜像入口**](https://hex.000328.xyz/) 或 [**GitHub Releases**](https://github.com/mik-myp/hex-aram-assistant/releases/latest) 下载：
+前往 [**官网与国内镜像入口**](https://hex.vectio.cc/) 或 [**GitHub Releases**](https://github.com/mik-myp/hex-aram-assistant/releases/latest) 下载：
 
 - **安装版（推荐）** `HexBuddy-Setup-<ver>.exe`：支持自定义安装路径与桌面快捷方式。
 - **免安装便携版** `HexBuddy-Portable-<ver>.exe`：单文件双击即用，放在个人目录即可随身携带。
@@ -75,7 +75,7 @@
 
 - **纯只读游戏通信**：LCU 仅执行 `GET` 查询与只读事件订阅；对局状态仅读取拳头官方本地只读接口 `GET https://127.0.0.1:2999/liveclientdata/allgamedata`。**零 `POST / PUT / PATCH`**，不自动抢选、换人、改天赋或接受对局。
 - **零进程侵入与零画面外传**：绝不读写游戏进程内存、绝不注入 DLL、绝不修改游戏文件、绝不模拟键鼠；视觉识别 100% 在本机完成，绝不上传游戏截图。
-- **国服匿名众包统计（默认开启纯匿名统计 · 随时一键关闭）**：默认端点 [`https://hex.000328.xyz`](https://hex.000328.xyz/)，只读拉取静态聚合 JSON（支持同补丁全量融合、高分段高维补充与相邻小补丁保守过渡先验）。新安装及旧版配置升级均一次性开启纯匿名贡献，升级后手动关闭会持续保留；仅在局外上传脱敏统计，彻底剥离账号、昵称、QQ、Riot ID、PUUID、Account ID、原始对局 ID、精确时间与聊天记录，可在设置页随时预览脱敏 JSON 并一键关闭贡献（关闭贡献不会重置匿名安装标识）。关闭贡献或离线仍可只读使用静态聚合与本地种子；聚合进度公开展示于 [官网看板](https://hex.000328.xyz/#community) 与 `/api/v1/stats/summary.json`。
+- **国服匿名众包统计（默认开启纯匿名统计 · 随时一键关闭）**：默认端点 [`https://hex.vectio.cc`](https://hex.vectio.cc/)，只读拉取静态聚合 JSON（支持同补丁全量融合、高分段高维补充与相邻小补丁保守过渡先验）。新安装及旧版配置升级均一次性开启纯匿名贡献，升级后手动关闭会持续保留；仅在局外上传脱敏统计，彻底剥离账号、昵称、QQ、Riot ID、PUUID、Account ID、原始对局 ID、精确时间与聊天记录，可在设置页随时预览脱敏 JSON 并一键关闭贡献（关闭贡献不会重置匿名安装标识）。关闭贡献或离线仍可只读使用静态聚合与本地种子；聚合进度公开展示于 [官网看板](https://hex.vectio.cc/#community) 与 `/api/v1/stats/summary.json`。
 - **强校验国内镜像自更新**：优先从 GitHub Releases API 获取权威摘要（不可达时自动回退自有镜像清单与 GitHub HTML），下载顺序为自有域名镜像 → GitHub 官方 → 第三方镜像代理，**每条通道下载及安装前均强制执行文件名、精确字节大小与 SHA-256 三重校验**。便携版优先下载到当前文件所在目录，权限不足时回退到下载目录或临时目录；校验完成后打开新文件所在目录，关闭当前应用再手动替换。
 
 ---

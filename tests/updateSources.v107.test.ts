@@ -127,14 +127,14 @@ describe('update source selection', () => {
   it('names the official mirror consistently with normalized origins', () => {
     expect(
       updateDownloadSourceLabel(
-        'https://hex.000328.xyz/downloads/setup.exe',
-        'https://hex.000328.xyz/'
+        'https://hex.vectio.cc/downloads/setup.exe',
+        'https://hex.vectio.cc/'
       )
     ).toBe('官方镜像')
     expect(
-      updateDownloadSourceLabel('https://github.com/owner/repo/file.exe', 'https://hex.000328.xyz')
+      updateDownloadSourceLabel('https://github.com/owner/repo/file.exe', 'https://hex.vectio.cc')
     ).toBe('GitHub')
-    expect(updateDownloadSourceLabel('https://ghfast.top/file.exe', 'https://hex.000328.xyz')).toBe(
+    expect(updateDownloadSourceLabel('https://ghfast.top/file.exe', 'https://hex.vectio.cc')).toBe(
       'ghfast.top'
     )
   })
@@ -152,12 +152,10 @@ describe('update source selection', () => {
   )
 
   it.each(['', 'not-a-url'])('safely labels an invalid download URL %j', (url) => {
-    expect(updateDownloadSourceLabel(url, 'https://hex.000328.xyz')).toBe('下载源')
+    expect(updateDownloadSourceLabel(url, 'https://hex.vectio.cc')).toBe('下载源')
   })
 
   it('does not expose an empty source label for URLs without an HTTP host', () => {
-    expect(updateDownloadSourceLabel('javascript:alert(1)', 'https://hex.000328.xyz')).toBe(
-      '下载源'
-    )
+    expect(updateDownloadSourceLabel('javascript:alert(1)', 'https://hex.vectio.cc')).toBe('下载源')
   })
 })

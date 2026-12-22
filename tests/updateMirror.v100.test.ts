@@ -16,7 +16,7 @@ import {
 } from '../src/main/updater/updateMirror'
 import { AppUpdateService } from '../src/main/updater/updateService'
 
-const origin = 'https://hex.000328.xyz'
+const origin = 'https://hex.vectio.cc'
 const bytes = Buffer.from('signed-and-verified-windows-package')
 const sha256 = createHash('sha256').update(bytes).digest('hex')
 const name = 'HexBuddy-Setup-1.0.0.exe'

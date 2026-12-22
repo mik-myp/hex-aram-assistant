@@ -1,5 +1,5 @@
 // Operator-owned production endpoint; anonymous contribution defaults on and can be disabled in settings.
-export const DEFAULT_CN_STATS_ENDPOINT = 'https://hex.000328.xyz'
+export const DEFAULT_CN_STATS_ENDPOINT = 'https://hex.vectio.cc'
 
 export function parseCnStatsEndpoint(value: unknown, development = false): string | null {
   if (typeof value !== 'string' || value.length > 2048) return null

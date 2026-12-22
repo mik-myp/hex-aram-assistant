@@ -1,5 +1,6 @@
 import * as fs from 'node:fs/promises'
 import path from 'node:path'
+import { DEFAULT_CN_STATS_ENDPOINT } from '@shared/cnStatsEndpoint'
 import { setTesseractLangSource } from './ocrTelemetry'
 
 const LIMIT = 32 * 1024 * 1024
@@ -27,7 +28,7 @@ function mirrorOrigin(endpoint: string): string | null {
 
 async function prepare({
   cachePath,
-  mirrorEndpoint = 'https://hex.000328.xyz',
+  mirrorEndpoint = DEFAULT_CN_STATS_ENDPOINT,
   fetchImpl = fetch,
   fsApi = fs,
   pathApi = path,

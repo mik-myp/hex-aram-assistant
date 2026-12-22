@@ -97,7 +97,7 @@ describe('v1.0.6 diagnostics privacy and OCR mirror fallback', () => {
     }
     await expect(ensureTesseractLangData({ cachePath, fetchImpl })).resolves.toEqual({ gzip: true })
     expect(requested).toEqual([
-      'https://hex.000328.xyz/ocr-data/chi_sim.traineddata.gz',
+      'https://hex.vectio.cc/ocr-data/chi_sim.traineddata.gz',
       'https://cdn.jsdelivr.net/npm/@tesseract.js-data/chi_sim/4.0.0_best_int/chi_sim.traineddata.gz'
     ])
     expect(await readFile(join(cachePath, 'chi_sim.traineddata.gz'))).toEqual(

@@ -15,6 +15,10 @@ const VALID_OPACITY = new Set<OverlayOpacityMode>(['solid', 'glass', 'clear'])
 const VALID_DENSITY = new Set<HudDensityMode>(['detailed', 'compact'])
 const VALID_FONT_SCALE = new Set<UiFontScale>(['normal', 'comfortable', 'large'])
 const VALID_OCR_MODE = new Set<OcrEngineMode>(['auto', 'tesseract'])
+const LEGACY_CN_STATS_ENDPOINTS = new Set([
+  'https://cn-stats.hexbuddy.invalid',
+  'https://hex.000328.xyz'
+])
 
 export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   schemaVersion: CURRENT_CONFIG_SCHEMA_VERSION,
@@ -183,10 +187,10 @@ export function sanitizeUserPreferences(raw: unknown): UserPreferences {
         : asBool(src.enableCnStatsContribution, true),
     enableCnStatsOverlay: asBool(src.enableCnStatsOverlay, true),
     enableAutomaticDiagnostics: asBool(src.enableAutomaticDiagnostics, false),
-    cnStatsEndpoint:
-      src.cnStatsEndpoint === 'https://cn-stats.hexbuddy.invalid'
-        ? DEFAULT_CN_STATS_ENDPOINT
-        : (parseCnStatsEndpoint(src.cnStatsEndpoint, true) ?? DEFAULT_CN_STATS_ENDPOINT),
+    cnStatsEndpoint: (() => {
+      const parsed = parseCnStatsEndpoint(src.cnStatsEndpoint, true)
+      return parsed && !LEGACY_CN_STATS_ENDPOINTS.has(parsed) ? parsed : DEFAULT_CN_STATS_ENDPOINT
+    })(),
     ocrEngineMode,
     onboardingDismissed: asBool(
       src.onboardingDismissed,

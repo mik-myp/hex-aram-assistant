@@ -336,7 +336,7 @@ describe('release workflow safety contracts', () => {
     ).toThrow('Invalid SITE_SSH_HOST (must not include port)')
     expect(() =>
       validateDeployTargetEnv({
-        host: 'https://hex.000328.xyz',
+        host: 'https://hex.vectio.cc',
         user: 'deploy',
         deployPath: '/srv/hexbuddy/site',
         runId: '42',
@@ -345,7 +345,7 @@ describe('release workflow safety contracts', () => {
     ).toThrow('Invalid MIRROR_SSH_HOST (must not include URL scheme)')
     expect(() =>
       validateDeployTargetEnv({
-        host: 'hex.000328.xyz',
+        host: 'hex.vectio.cc',
         user: 'deploy',
         deployPath: '/srv/hexbuddy/site/',
         runId: '42',
@@ -355,7 +355,7 @@ describe('release workflow safety contracts', () => {
     ).toThrow('Invalid SITE_DEPLOY_PATH (must not end with /)')
     expect(() =>
       validateDeployTargetEnv({
-        host: 'hex.000328.xyz',
+        host: 'hex.vectio.cc',
         user: 'bad user',
         deployPath: '/srv/hexbuddy/downloads',
         runId: '42',
@@ -451,7 +451,7 @@ describe('release workflow safety contracts', () => {
     expect(siteScript).toContain('flock -x -w 120 /tmp/.hexbuddy-site-deploy.lock bash -c')
     expect(siteScript).toContain('Website deployment skipped')
     expect(siteScript).toContain("['index.html', 'styles.css', 'app.js', 'screenshots']")
-    expect(siteScript).toContain("'https://hex.000328.xyz/' + file.split")
+    expect(siteScript).toContain("'https://hex.vectio.cc/' + file.split")
     const manual = load(
       readFileSync(new URL('../.github/workflows/deploy-site.yml', import.meta.url), 'utf8')
     )

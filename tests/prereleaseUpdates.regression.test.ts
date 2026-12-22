@@ -4,7 +4,7 @@ import { DEFAULT_USER_PREFERENCES, sanitizeUserPreferences } from '../src/shared
 import { fetchLatestRelease } from '../src/main/updater/updateRelease'
 import { fetchMirrorLatestManifest } from '../src/main/updater/updateMirror'
 
-const origin = 'https://hex.000328.xyz'
+const origin = 'https://hex.vectio.cc'
 const release = (version: string, extra = {}) => ({ tag_name: `v${version}`, assets: [], ...extra })
 const manifest = (version: string) => ({
   schemaVersion: 1,

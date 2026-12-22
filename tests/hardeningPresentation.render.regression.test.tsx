@@ -38,7 +38,14 @@ describe('stable champ select and single-starter presentation', () => {
     expect(DEFAULT_USER_PREFERENCES.enableCnStatsContribution).toBe(true)
     expect(
       sanitizeUserPreferences({ cnStatsEndpoint: 'https://cn-stats.hexbuddy.invalid' })
-    ).toMatchObject({ cnStatsEndpoint: 'https://hex.000328.xyz', enableCnStatsContribution: true })
+    ).toMatchObject({ cnStatsEndpoint: 'https://hex.vectio.cc', enableCnStatsContribution: true })
+    expect(sanitizeUserPreferences({ cnStatsEndpoint: 'https://hex.000328.xyz' })).toMatchObject({
+      cnStatsEndpoint: 'https://hex.vectio.cc',
+      enableCnStatsContribution: true
+    })
+    expect(
+      sanitizeUserPreferences({ cnStatsEndpoint: 'https://hex.000328.xyz/' }).cnStatsEndpoint
+    ).toBe('https://hex.vectio.cc')
     expect(
       sanitizeUserPreferences({ enableCnStatsContribution: false }).enableCnStatsContribution
     ).toBe(false)

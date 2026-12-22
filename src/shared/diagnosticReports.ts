@@ -1,4 +1,4 @@
-export const DIAGNOSTIC_REPORT_ENDPOINT = 'https://hex.000328.xyz/api/v1/diagnostics/issues'
+export const DIAGNOSTIC_REPORT_ENDPOINT = 'https://hex.vectio.cc/api/v1/diagnostics/issues'
 export const DIAGNOSTIC_REPORT_MAX_JSON_BYTES = 96 * 1024
 export const DIAGNOSTIC_REPORT_QUEUE_LIMIT = 10
 export const DIAGNOSTIC_REPORT_TTL_MS = 7 * 24 * 60 * 60 * 1000
