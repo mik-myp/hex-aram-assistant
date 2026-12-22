@@ -89,7 +89,8 @@ function paintCardIcon(
   fp: Uint8Array,
   slot: number,
   haloStrength = 75,
-  iconScale = 0.72
+  iconScale = 0.72,
+  shiftOverride?: { dx: number; dy: number }
 ): void {
   const tint = [
     [180, 193, 230],
@@ -97,22 +98,37 @@ function paintCardIcon(
     [229, 167, 224],
     [137, 199, 222]
   ][slot]
-  const vShift = slot % 2 === 0 ? 0.057 : -0.053
-  const hShift = slot % 2 === 0 ? -0.051 : 0.058
-  for (let y = 0; y < rect.height; y++) {
-    for (let x = 0; x < rect.width; x++) {
+  const vShift = shiftOverride?.dy ?? (slot % 2 === 0 ? 0.057 : -0.053)
+  const hShift = shiftOverride?.dx ?? (slot % 2 === 0 ? -0.051 : 0.058)
+  const frameHeight = Math.floor(frame.length / (width * 4))
+  const padX = Math.max(
+    0,
+    Math.ceil((Math.max(1, iconScale) - 1) * rect.width * 0.6 + Math.abs(hShift) * rect.width)
+  )
+  const padY = Math.max(
+    0,
+    Math.ceil((Math.max(1, iconScale) - 1) * rect.height * 0.6 + Math.abs(vShift) * rect.height)
+  )
+  for (let y = -padY; y < rect.height + padY; y++) {
+    const py = rect.y + y
+    if (py < 0 || py >= frameHeight) continue
+    for (let x = -padX; x < rect.width + padX; x++) {
+      const px = rect.x + x
+      if (px < 0 || px >= width) continue
       const rx = (x + 0.5) / rect.width - 0.5
       const ry = (y + 0.5) / rect.height - 0.5
       const radius = Math.max(Math.abs(ry), (Math.abs(rx) * Math.sqrt(3) + Math.abs(ry)) / 2)
-      const halo = Math.max(0, 1 - Math.abs(radius - 0.435) / 0.03)
+      const halo =
+        shiftOverride === undefined ? Math.max(0, 1 - Math.abs(radius - 0.435) / 0.03) : 0
       const gx = Math.floor(((rx - hShift) / iconScale + 0.5) * ICON_FP_SIZE)
       const gy = Math.floor(((ry - vShift) / iconScale + 0.5) * ICON_FP_SIZE)
       const inGlyph = gx >= 0 && gx < ICON_FP_SIZE && gy >= 0 && gy < ICON_FP_SIZE
+      if (!inGlyph && (x < 0 || x >= rect.width || y < 0 || y >= rect.height)) continue
       const opacity = inGlyph ? fp[gy * ICON_FP_SIZE + gx] / 255 : 0
-      const background = 20 + 0.04 * x + 4 * Math.sin((x + y) / 8)
+      const background = 20 + 0.04 * px + 4 * Math.sin((px + py) / 8)
       const color = (base: number): number =>
         Math.min(255, background + (220 * opacity * base) / 255 + haloStrength * halo)
-      setPixel(frame, width, rect.x + x, rect.y + y, color(tint[0]), color(tint[1]), color(tint[2]))
+      setPixel(frame, width, px, py, color(tint[0]), color(tint[1]), color(tint[2]))
     }
   }
 }
@@ -307,7 +323,7 @@ describe('Tier 2 icon matching on synthetic game-size bands', () => {
     expect(scan.candidateTemplates.length).toBeLessThanOrEqual(24)
     expect(templates).toHaveLength(260)
     expect(scan.coarseDotProducts).toBeGreaterThan(0)
-    expect(scan.coarseDotProducts).toBeLessThanOrEqual(260 * 8)
+    expect(scan.coarseDotProducts).toBeLessThanOrEqual(260 * 10)
     const hit = matchIconSlotFromBuffer(
       frame,
       band.width,
@@ -321,7 +337,7 @@ describe('Tier 2 icon matching on synthetic game-size bands', () => {
       }
     )
     expect(hit?.candidateCount).toBeLessThanOrEqual(24)
-    expect(hit?.dotProducts).toBeLessThanOrEqual(24 * 12 * 2)
+    expect(hit?.dotProducts).toBeLessThanOrEqual(24 * 16 * 2)
   })
 
   it('sets hasCardEvidence for shared-icon cards without falsely fast-hitting an ambiguous ID', () => {
@@ -388,4 +404,57 @@ describe('Tier 2 icon matching on synthetic game-size bands', () => {
     expect(probe.scale).toBeLessThanOrEqual(0.62)
     expect(probe.contrast).toBeGreaterThanOrEqual(24)
   })
+
+  it.each([
+    [1.14, 0, -0.18],
+    [1.22, 0.02, -0.18]
+  ] as const)(
+    'fast-hits live-measured upper-large 1920x1440 icons at scale=%s dx=%s dy=%s',
+    (iconScale, dx, dy) => {
+      const width = 1920,
+        height = 1440
+      const band = computeOcrCardBandCropRect(width, height)
+      const frame = new Uint8Array(band.width * band.height * 4).fill(20)
+      const rects = localIconRects(width, height, 3, band)
+      rects.forEach((rect, slot) =>
+        paintCardIcon(
+          frame,
+          band.width,
+          rect,
+          decodeFingerprintBytesBase64(entries[ids[slot]]),
+          slot,
+          0,
+          iconScale,
+          { dx, dy }
+        )
+      )
+      const pass = iconFusion.runIconMatchOnCardBand(
+        frame,
+        band.width,
+        band.height,
+        band.x,
+        band.y,
+        width,
+        height,
+        augments
+      )
+      expect(pass.totalSlots).toBe(3)
+      expect(pass.matchedIds).toEqual(ids.slice(0, 3))
+      expect(pass.confidentCount).toBe(3)
+      expect(iconFusion.isFullIconOffer(pass)).toBe(true)
+
+      const knownTpl = templates.find((tpl) => tpl.augmentId === ids[0])!
+      const probe = probeKnownIconAlignment(
+        frame,
+        band.width,
+        band.height,
+        rects[0],
+        knownTpl,
+        true
+      )
+      expect(probe.bestScore).toBeGreaterThanOrEqual(0.85)
+      expect(probe.scale).toBeGreaterThanOrEqual(1.14)
+      expect(probe.dy).toBeCloseTo(-0.18, 2)
+    }
+  )
 })

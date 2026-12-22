@@ -59,6 +59,20 @@ export interface IconCoarseScan {
 const COARSE_FP_SIZE = 8
 const COARSE_FP_LEN = COARSE_FP_SIZE * COARSE_FP_SIZE
 const MIN_COARSE_CONTRAST = 14
+/**
+ * Calibrated from live 1920×1440 shadow probes (0.84–0.92 ZNCC at s=1.14, dx=0, dy=-0.18)
+ * where Riot's rendered augment glyph sits higher and slightly wider inside the card header.
+ */
+const UPPER_LARGE_COARSE_SAMPLES: ReadonlyArray<readonly [number, number, number]> = [
+  [1.14, 0, -0.18],
+  [1.24, 0, -0.18]
+]
+const UPPER_LARGE_FINE_PROBES: ReadonlyArray<{ scale: number; offset: [number, number] }> = [
+  { scale: 1.06, offset: [0, -0.16] },
+  { scale: 1.14, offset: [0, -0.18] },
+  { scale: 1.22, offset: [0, -0.18] },
+  { scale: 1.14, offset: [0, -0.22] }
+]
 const CENTER_WEIGHTS = Float32Array.from({ length: ICON_FP_LEN }, (_, index) => {
   const x = index % ICON_FP_SIZE
   const y = Math.floor(index / ICON_FP_SIZE)
@@ -337,12 +351,13 @@ export function scanIconSlotCandidates(
       COARSE_FP_SIZE
     )
   }
-  const baseSamples = [
+  const baseSamples: ReadonlyArray<readonly [number, number, number]> = [
     [0.58, 0, 0],
     [0.72, 0, 0],
     [0.84, 0, 0],
-    [0.98, 0, 0]
-  ] as const
+    [0.98, 0, 0],
+    ...UPPER_LARGE_COARSE_SAMPLES
+  ]
   const baseQueries: Float32Array[] = []
   let baseContrast = 0
   for (const [scale, offsetX, offsetY] of baseSamples) {
@@ -436,9 +451,13 @@ export function matchIconSlotFromBuffer(
           { scale: 0.76, offset: offsets[5] },
           { scale: 0.76, offset: offsets[6] },
           { scale: 0.76, offset: offsets[7] },
-          { scale: 0.76, offset: offsets[8] }
+          { scale: 0.76, offset: offsets[8] },
+          ...UPPER_LARGE_FINE_PROBES
         ]
-      : scales.flatMap((scale) => offsets.map((offset) => ({ scale, offset })))
+      : [
+          ...scales.flatMap((scale) => offsets.map((offset) => ({ scale, offset }))),
+          ...UPPER_LARGE_FINE_PROBES
+        ]
 
   for (const {
     scale: sc,
@@ -540,7 +559,7 @@ export function probeKnownIconAlignment(
   const cx = iconRect.x + iconRect.width / 2
   const cy = iconRect.y + iconRect.height / 2
   const baseSide = (iconRect.width + iconRect.height) / 2
-  const scales = [0.54, 0.66, 0.78, 0.9, 1.02, 1.14]
+  const scales = [0.54, 0.66, 0.78, 0.9, 1.02, 1.14, 1.26]
   const dxs = [-0.08, 0, 0.08]
   const dys = [-0.24, -0.18, -0.12, -0.06, 0, 0.06, 0.12]
   let bestScore = -1
