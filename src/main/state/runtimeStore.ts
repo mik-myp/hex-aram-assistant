@@ -141,6 +141,19 @@ export const cnStatsCollector = new CnStatsCollector({
   log: (message) => logDiag('CN-STATS', message)
 })
 
+let diagnosticsBundleBuilder: () => Promise<Record<string, unknown>> = async () => ({})
+let hudBoundsSyncTrigger: () => void = () => {}
+
+export function registerDiagnosticsBundleBuilder(
+  builder: () => Promise<Record<string, unknown>>
+): void {
+  diagnosticsBundleBuilder = builder
+}
+
+export function registerHudBoundsSyncTrigger(trigger: () => void): void {
+  hudBoundsSyncTrigger = trigger
+}
+
 export const diagnosticReports = new DiagnosticReportService({
   directory: () => join(app.getPath('userData'), 'diagnostic-reports'),
   version: () => app.getVersion(),
@@ -158,13 +171,7 @@ export const diagnosticReports = new DiagnosticReportService({
       gameWindowActive: process.platform === 'win32' && hasActiveGameWindow(),
       platform: process.platform
     }),
-  buildDiagnostics: async () => {
-    const [{ collectDiagnosticExtra }, { buildSanitizedDiagnosticBundle }] = await Promise.all([
-      import('../logger/runtimeDiagnosticContext'),
-      import('../logger/diagLogger')
-    ])
-    return buildSanitizedDiagnosticBundle(collectDiagnosticExtra())
-  },
+  buildDiagnostics: () => diagnosticsBundleBuilder(),
   systemBootAt: () => Date.now() - Math.floor(uptime() * 1000),
   log: (message) => logDiag('DIAGNOSTICS', message)
 })
@@ -327,8 +334,7 @@ async function persistPrefs(next: Partial<UserPreferences>): Promise<UserPrefere
     next.hudLiveTopBarPos !== undefined
   ) {
     perfTelemetry.updateEnvironment({ autoHideDuringCombat: prefs.autoHideDuringCombat })
-    const { syncHudBoundsToLeagueWindow } = await import('../window/hudBoundsSync')
-    syncHudBoundsToLeagueWindow()
+    hudBoundsSyncTrigger()
   }
   cnStatsCollector.preferencesChanged(previousPrefs)
   if (

@@ -41,7 +41,46 @@ const NAMED_KEY_CODES: Record<string, number> = {
   down: 0x28,
   insert: 0x2d,
   delete: 0x2e,
-  plus: 0xbb
+  num0: 0x60,
+  num1: 0x61,
+  num2: 0x62,
+  num3: 0x63,
+  num4: 0x64,
+  num5: 0x65,
+  num6: 0x66,
+  num7: 0x67,
+  num8: 0x68,
+  num9: 0x69,
+  nummult: 0x6a,
+  numadd: 0x6b,
+  numsub: 0x6d,
+  numdec: 0x6e,
+  numdiv: 0x6f,
+  ';': 0xba,
+  ':': 0xba,
+  plus: 0xbb,
+  '=': 0xbb,
+  equal: 0xbb,
+  ',': 0xbc,
+  '<': 0xbc,
+  '-': 0xbd,
+  _: 0xbd,
+  minus: 0xbd,
+  '.': 0xbe,
+  '>': 0xbe,
+  '/': 0xbf,
+  '?': 0xbf,
+  '`': 0xc0,
+  '~': 0xc0,
+  backquote: 0xc0,
+  '[': 0xdb,
+  '{': 0xdb,
+  '\\': 0xdc,
+  '|': 0xdc,
+  ']': 0xdd,
+  '}': 0xdd,
+  "'": 0xde,
+  '"': 0xde
 }
 
 let timer: NodeJS.Timeout | null = null
@@ -55,7 +94,7 @@ export function parseForegroundHotkey(accelerator: string): ParsedForegroundHotk
   const key = keys[0]
   let keyCode: number | undefined
   if (/^[a-z0-9]$/.test(key)) keyCode = key.toUpperCase().charCodeAt(0)
-  else if (/^f([1-9]|1[0-2])$/.test(key)) keyCode = 0x6f + Number(key.slice(1))
+  else if (/^f([1-9]|1\d|2[0-4])$/.test(key)) keyCode = 0x6f + Number(key.slice(1))
   else keyCode = NAMED_KEY_CODES[key]
   if (keyCode === undefined) return null
   return {

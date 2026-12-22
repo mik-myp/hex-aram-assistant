@@ -83,6 +83,7 @@ vi.mock('../src/main/game/windowTracker', () => ({
 vi.mock('../src/main/ipc/registerIpcHandlers', () => ({ registerIpcHandlers: vi.fn() }))
 vi.mock('../src/main/logger/diagLogger', () => ({
   logDiag: vi.fn(),
+  buildSanitizedDiagnosticBundle: vi.fn(),
   startPerfDisplayTracking: () => vi.fn()
 }))
 vi.mock('../src/main/ocr/augmentOcr', () => ({
@@ -110,6 +111,8 @@ vi.mock('../src/main/state/runtimeStore', () => ({
   },
   isInActiveMatchOrChampSelect: () => false,
   notifyDiagnosticsReadinessChanged: vi.fn(),
+  registerDiagnosticsBundleBuilder: vi.fn(),
+  registerHudBoundsSyncTrigger: vi.fn(),
   cnStatsCollector: { stop: vi.fn(), suspend: vi.fn(), onPhase: vi.fn(), canSync: () => false },
   syncService: { init: vi.fn(), suspendCnStats: vi.fn(), refreshCnStats: vi.fn() },
   updateService: { onStateChanged: vi.fn(), checkForUpdates: vi.fn() }
@@ -119,6 +122,7 @@ vi.mock('../src/main/window/windowManager', () => ({
   createMainWindow: vi.fn(),
   createSystemTray: vi.fn(),
   showMainWindow: vi.fn(),
+  syncHudBoundsToLeagueWindow: vi.fn(),
   toggleSpatialHud: mocks.toggle
 }))
 

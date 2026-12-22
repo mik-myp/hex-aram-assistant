@@ -28,6 +28,8 @@ import {
   cnStatsCollector,
   computeCacheStats,
   diagnosticReports,
+  registerDiagnosticsBundleBuilder,
+  registerHudBoundsSyncTrigger,
   runtime,
   savePrefsToDisk,
   saveSettingsToDisk,
@@ -40,15 +42,10 @@ import {
   setHudInteractiveRects,
   setHudRendererHover
 } from '../window/hudInteraction'
-import { handleCompactHudDrag } from '../window/hudBoundsSync'
+import { handleCompactHudDrag, syncHudBoundsToLeagueWindow } from '../window/hudBoundsSync'
 import { internalLiveState } from '../game/internalLiveState'
 import { hudMasksToClient } from '../window/hudWindowGeometry'
-import {
-  openSafeExternalUrl,
-  showMainWindow,
-  syncHudBoundsToLeagueWindow,
-  toggleSpatialHud
-} from '../window/windowManager'
+import { openSafeExternalUrl, showMainWindow, toggleSpatialHud } from '../window/windowManager'
 
 async function saveRestoredPrefs(
   next: Partial<UserPreferences>
@@ -66,6 +63,8 @@ async function saveRestoredPrefs(
 }
 
 export function registerSystemAndPrefsIpc(): void {
+  registerDiagnosticsBundleBuilder(() => buildSanitizedDiagnosticBundle(collectDiagnosticExtra()))
+  registerHudBoundsSyncTrigger(() => syncHudBoundsToLeagueWindow())
   const shortcutCallbacks = {
     onToggleHud: () => toggleSpatialHud(undefined, true),
     onManualOcr: () => triggerManualHudOcr()

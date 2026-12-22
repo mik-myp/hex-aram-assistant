@@ -10,7 +10,12 @@ import {
 } from './game/visionLoop'
 import { startLeagueWindowTracker, stopLeagueWindowTracker } from './game/windowTracker'
 import { registerIpcHandlers } from './ipc/registerIpcHandlers'
-import { logDiag, startPerfDisplayTracking } from './logger/diagLogger'
+import {
+  buildSanitizedDiagnosticBundle,
+  logDiag,
+  startPerfDisplayTracking
+} from './logger/diagLogger'
+import { collectDiagnosticExtra } from './logger/runtimeDiagnosticContext'
 import { perfTelemetry, setPerfReadinessListener } from './logger/perfTelemetry'
 import { setOcrReadinessListener } from './ocr/ocrTelemetry'
 import { releaseLcuAgent } from './game/lcuReadOnly'
@@ -27,6 +32,8 @@ import {
   isInActiveMatchOrChampSelect,
   loadSettingsAndPrefs,
   notifyDiagnosticsReadinessChanged,
+  registerDiagnosticsBundleBuilder,
+  registerHudBoundsSyncTrigger,
   runtime,
   syncService,
   updateService
@@ -36,6 +43,7 @@ import {
   createMainWindow,
   createSystemTray,
   showMainWindow,
+  syncHudBoundsToLeagueWindow,
   toggleSpatialHud
 } from './window/windowManager'
 
@@ -104,6 +112,8 @@ if (!gotSingleInstanceLock) {
       })
     }
 
+    registerDiagnosticsBundleBuilder(() => buildSanitizedDiagnosticBundle(collectDiagnosticExtra()))
+    registerHudBoundsSyncTrigger(() => syncHudBoundsToLeagueWindow())
     await loadSettingsAndPrefs()
     await initCnStats()
     await syncService.init()

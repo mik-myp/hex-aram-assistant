@@ -71,6 +71,44 @@ function press(...codes: number[]): void {
 }
 
 describe('read-only foreground hotkeys on Windows', () => {
+  it('parses backquote, punctuation, numpad and F13-F24 custom hotkeys', () => {
+    expect(parseForegroundHotkey('Alt+`')).toEqual({
+      keyCode: 0xc0,
+      alt: true,
+      control: false,
+      shift: false,
+      super: false
+    })
+    expect(parseForegroundHotkey('Ctrl+-')).toEqual({
+      keyCode: 0xbd,
+      alt: false,
+      control: true,
+      shift: false,
+      super: false
+    })
+    expect(parseForegroundHotkey('Alt+[')).toEqual({
+      keyCode: 0xdb,
+      alt: true,
+      control: false,
+      shift: false,
+      super: false
+    })
+    expect(parseForegroundHotkey('Alt+num0')).toEqual({
+      keyCode: 0x60,
+      alt: true,
+      control: false,
+      shift: false,
+      super: false
+    })
+    expect(parseForegroundHotkey('F13')).toEqual({
+      keyCode: 0x7c,
+      alt: false,
+      control: false,
+      shift: false,
+      super: false
+    })
+  })
+
   it.each([true, false])(
     'samples idle key state without querying the foreground when foreground=%s',
     (foreground) => {
@@ -158,7 +196,7 @@ describe('read-only foreground hotkeys on Windows', () => {
     expect(parseForegroundHotkey(binding)).toMatchObject({ keyCode, ...flags })
   })
 
-  it.each(['', 'Alt', 'Alt+F13', 'Alt+猫', 'Alt+H+J', 'Control+Ctrl+H'])(
+  it.each(['', 'Alt', 'Alt+F25', 'Alt+猫', 'Alt+H+J', 'Control+Ctrl+H'])(
     'rejects unsupported or malformed %s',
     (binding) => {
       expect(parseForegroundHotkey(binding)).toBeNull()

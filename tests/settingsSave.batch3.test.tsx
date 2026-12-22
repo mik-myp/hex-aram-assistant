@@ -29,7 +29,7 @@ vi.mock('../src/renderer/src/hooks/useWorkspaceBootstrap', () => ({
   useWorkspaceBootstrap: () => mocks.workspace
 }))
 import { renderToStaticMarkup } from 'react-dom/server'
-import { App } from '../src/renderer/src/App'
+import { MainWorkspace } from '../src/renderer/src/MainWorkspace'
 import { SimulatorBar } from '../src/renderer/src/components/SimulatorBar'
 import {
   SettingsCenter,
@@ -99,9 +99,7 @@ function button(
 }
 function appSettings(): SettingsCenterProps {
   const harness = newHarness()
-  const root = App({}) as React.ReactElement
-  const main = root.type as React.FC
-  const render = (): ReactNode => main({}) as ReactNode
+  const render = (): ReactNode => MainWorkspace({}) as ReactNode
   const initial = harness.render(render)
   byType<React.ComponentProps<typeof SimulatorBar>>(initial, SimulatorBar).props.onChangeMainView(
     'settings'

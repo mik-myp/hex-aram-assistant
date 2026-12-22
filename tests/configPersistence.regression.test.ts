@@ -41,6 +41,7 @@ vi.mock('../src/main/window/hudBoundsSync', () => ({ syncHudBoundsToLeagueWindow
 import {
   broadcastGameState,
   loadSettingsAndPrefs,
+  registerHudBoundsSyncTrigger,
   runtime,
   savePrefsToDisk,
   saveSettingsToDisk
@@ -55,6 +56,7 @@ function diskPrefs(raw: unknown): void {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  registerHudBoundsSyncTrigger(hudSync.sync)
   mocks.write.mockResolvedValue(undefined)
   mocks.rename.mockResolvedValue(undefined)
   mocks.exists.mockReturnValue(false)
