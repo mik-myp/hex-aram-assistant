@@ -14,6 +14,7 @@ vi.mock('node:fs', () => ({ existsSync: () => true }))
 vi.mock('node:fs/promises', () => ({
   mkdir: vi.fn(),
   open: vi.fn(),
+  readdir: vi.fn(async () => []),
   rename: vi.fn(),
   rm: vi.fn(),
   writeFile: mocks.write
@@ -26,7 +27,7 @@ vi.mock('../src/main/updater/updateIntegrity', () => ({
   isValidUpdateAsset: mocks.valid,
   publishedSha256: vi.fn()
 }))
-import { AppUpdateService } from '../src/main/updater/updateService'
+import { AppUpdateService, SETUP_INSTALLER_ARGS } from '../src/main/updater/updateService'
 
 let child: EventEmitter & { unref: ReturnType<typeof vi.fn>; kill: ReturnType<typeof vi.fn> }
 let updater: AppUpdateService
@@ -71,6 +72,11 @@ describe('setup installer startup acknowledgement', () => {
     })
     await flush()
     expect(mocks.spawn).toHaveBeenCalledOnce()
+    expect(mocks.spawn).toHaveBeenCalledWith(filePath, [...SETUP_INSTALLER_ARGS], {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true
+    })
     expect(settled).toBe(false)
     expect(child.unref).not.toHaveBeenCalled()
     expect(prepareQuit).not.toHaveBeenCalled()
@@ -136,6 +142,11 @@ describe('setup installer startup acknowledgement', () => {
     await flush()
     await expect(updater.installDownloadedUpdate(prepareQuit)).resolves.toMatchObject({ ok: false })
     expect(mocks.spawn).toHaveBeenCalledOnce()
+    expect(mocks.spawn).toHaveBeenCalledWith(filePath, [...SETUP_INSTALLER_ARGS], {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true
+    })
     child.emit('spawn')
     await first
   })
@@ -164,6 +175,11 @@ describe('setup installer startup acknowledgement', () => {
     const second = updater.installDownloadedUpdate(prepareQuit)
     await flush()
     expect(mocks.spawn).toHaveBeenCalledOnce()
+    expect(mocks.spawn).toHaveBeenCalledWith(filePath, [...SETUP_INSTALLER_ARGS], {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true
+    })
     await expect(second).resolves.toMatchObject({ ok: false })
     child.emit('spawn')
     await expect(first).resolves.toEqual({ ok: true })

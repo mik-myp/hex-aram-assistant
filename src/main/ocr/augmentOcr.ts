@@ -65,6 +65,7 @@ export interface ExtendedOcrResult extends OcrRecognizeResult {
     | 'low-contrast'
     | 'residual-too-high'
     | 'short-name-only-guard'
+    | 'non-augment-title-guard'
     | 'ocr-error'
     | 'capture-error'
     | 'timeout'

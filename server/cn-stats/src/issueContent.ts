@@ -1,9 +1,11 @@
 import { createHash } from 'node:crypto'
 import { isIP } from 'node:net'
 
-export const ISSUE_BODY_LIMIT = 20 * 1024
+export const ISSUE_BODY_LIMIT = 48 * 1024
 export const REPORT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 export const ISSUE_REPOSITORY = 'mik-myp/hex-aram-assistant'
+const MAX_ISSUE_LOG_LINES = 120
+const MAX_RETAINED_PERF_LOG_LINES = 2
 const VERSION = /^\d{1,3}\.\d{1,3}\.\d{1,3}(?:[-+][a-zA-Z0-9.-]{1,48})?$/
 const CATEGORIES = new Set([
   'unclean-exit',
@@ -15,9 +17,20 @@ const CATEGORIES = new Set([
 const TEXT_KEYS = new Set([
   'platform',
   'arch',
+  'distribution',
+  'displaysSummary',
   'connectionMode',
+  'trackedWindowSummary',
   'ocrEngineSummary',
-  'datasetSummary'
+  'datasetSummary',
+  'cnSkillTimelineSummary',
+  'tesseractLangSource',
+  'lastIconShadow'
+])
+const BOOL_KEYS = new Set([
+  'isSelfElevated',
+  'leagueElevatedMismatch',
+  'exclusiveFullscreenSuspected'
 ])
 const NUMBER_KEYS = new Set([
   'memoryRssMb',
@@ -32,15 +45,50 @@ const NUMBER_KEYS = new Set([
   'tesseractEmpty',
   'tesseractFailures',
   'tesseractTimeouts',
+  'elapsedSeconds',
   'gdiCaptureCount',
   'gdiAvgMs',
   'gdiP95Ms',
+  'gdiMaxMs',
+  'gdiBlackFrameCount',
+  'desktopFallbackCount',
+  'desktopFallbackAvgMs',
+  'iconPassCount',
+  'iconShortCircuitCount',
   'winrtOcrCount',
+  'winrtAvgMs',
+  'winrtP95Ms',
   'tesseractOcrCount',
+  'ocrSkippedUnchangedCount',
   'hudBroadcastSentCount',
   'hudBroadcastSuppressedCount',
-  'eventLoopLagP95Ms'
+  'topmostRaiseCount',
+  'hudBoundsResizeCount',
+  'livePollCount',
+  'livePollAvgMs',
+  'lcuModePollCount',
+  'lcuModeSkippedByLatchCount',
+  'eventLoopLagP50Ms',
+  'eventLoopLagP95Ms',
+  'eventLoopLagMaxMs'
 ])
+const ALLOWED_DISTRIBUTIONS = new Set(['portable', 'setup-or-development'])
+const ALLOWED_PREF_ENUMS: Record<string, ReadonlySet<string>> = {
+  uiFontScale: new Set(['compact', 'comfortable', 'large']),
+  overlayOpacity: new Set(['translucent', 'balanced', 'solid']),
+  hudDensity: new Set(['compact', 'detailed']),
+  ocrEngineMode: new Set(['auto', 'winrt', 'tesseract']),
+  badgePosition: new Set(['top', 'bottom'])
+}
+const ALLOWED_PREF_BOOLS = [
+  'enableBenchBadges',
+  'enableThreePickBadges',
+  'enableFountainStrip',
+  'autoOcrOnMilestone',
+  'minimizeToTray',
+  'autoHideWhenUnfocused',
+  'autoHideDuringCombat'
+]
 
 export interface IssueReport {
   reportId: string
@@ -127,6 +175,88 @@ function htmlText(value: string): string {
     .replace(/@/g, '&#64;')
 }
 
+function formatSafeDisplays(envValue: Record<string, unknown>): string | undefined {
+  if (!Array.isArray(envValue.displays) || envValue.displays.length === 0) return undefined
+  const parts: string[] = []
+  for (const item of envValue.displays.slice(0, 4)) {
+    const d = record(item)
+    if (!d) continue
+    const width = d.width
+    const height = d.height
+    const scale = d.scalePercent
+    const hz = d.displayFrequency
+    if (
+      typeof width === 'number' &&
+      Number.isFinite(width) &&
+      width > 0 &&
+      width <= 32768 &&
+      typeof height === 'number' &&
+      Number.isFinite(height) &&
+      height > 0 &&
+      height <= 32768
+    ) {
+      const scaleText =
+        typeof scale === 'number' && Number.isFinite(scale) && scale > 0 && scale <= 1000
+          ? ` ${Math.round(scale)}%`
+          : ''
+      const hzText =
+        typeof hz === 'number' && Number.isFinite(hz) && hz > 0 && hz <= 2000
+          ? ` ${Math.round(hz)}Hz`
+          : ''
+      parts.push(`${Math.round(width)}x${Math.round(height)}${scaleText}${hzText}`)
+    }
+  }
+  return parts.length ? parts.join(', ') : undefined
+}
+
+function formatSafePreferences(prefValue: unknown): string | undefined {
+  const prefs = record(prefValue)
+  if (!prefs) return undefined
+  const parts: string[] = []
+  for (const [key, allowed] of Object.entries(ALLOWED_PREF_ENUMS)) {
+    const item = prefs[key]
+    if (typeof item === 'string' && allowed.has(item)) parts.push(`${key}=${item}`)
+  }
+  const hudScale = prefs.hudScale
+  if (typeof hudScale === 'number' && Number.isFinite(hudScale) && hudScale >= 0.5 && hudScale <= 2)
+    parts.push(`hudScale=${Number(hudScale.toFixed(2))}`)
+  for (const key of ALLOWED_PREF_BOOLS) {
+    const item = prefs[key]
+    if (typeof item === 'boolean') parts.push(`${key}=${item}`)
+  }
+  return parts.length ? parts.join(' ') : undefined
+}
+
+function isPerfLogLine(line: string): boolean {
+  return /\[PERF\]\s/.test(line)
+}
+
+function compactPerfLogLine(line: string): string {
+  const match = /^(\S+\s+\[PERF\])\s+(\{[\s\S]*\})$/.exec(line)
+  if (!match) return line
+  try {
+    const parsed = record(JSON.parse(match[2]))
+    if (!parsed) return line
+    const num = (key: string): number | undefined => {
+      const v = parsed[key]
+      return typeof v === 'number' && Number.isFinite(v) ? v : undefined
+    }
+    const mode = typeof parsed.hudWindowMode === 'string' ? parsed.hudWindowMode : 'unknown'
+    const recent = record(parsed.recent60sCounts) ?? {}
+    const parts = [
+      `elapsed=${num('elapsedSeconds') ?? 0}s`,
+      `mode=${mode}`,
+      `gdi=${num('gdiCaptureCount') ?? 0}(avg${num('gdiAvgMs') ?? 0}/p95=${num('gdiP95Ms') ?? 0}/max=${num('gdiMaxMs') ?? 0}ms)`,
+      `ocr=${num('winrtOcrCount') ?? 0}(avg${num('winrtAvgMs') ?? 0}/p95=${num('winrtP95Ms') ?? 0}ms)`,
+      `lag=p95:${num('eventLoopLagP95Ms') ?? 0}/max:${num('eventLoopLagMaxMs') ?? 0}ms`,
+      `60s:gdi=${typeof recent.gdiCaptureCount === 'number' ? recent.gdiCaptureCount : 0},ocr=${typeof recent.winrtOcrCount === 'number' ? recent.winrtOcrCount : 0}`
+    ]
+    return `${match[1]} ${parts.join(' ')}`
+  } catch {
+    return line
+  }
+}
+
 function safeDiagnostics(value: unknown): {
   summary: Record<string, string | number>
   logs: string[]
@@ -135,12 +265,22 @@ function safeDiagnostics(value: unknown): {
   const source = record(value) ?? {}
   const summary: Record<string, string | number> = {}
   let truncated = source.logsTruncated === true
+  if (typeof source.distribution === 'string' && ALLOWED_DISTRIBUTIONS.has(source.distribution)) {
+    summary.distribution = source.distribution
+  }
+  const envRecord = record(source.environment) ?? {}
+  const formattedDisplays = formatSafeDisplays(envRecord)
+  if (formattedDisplays) summary.displaysSummary = formattedDisplays
   for (const section of ['environment', 'runtime', 'ocrTelemetry', 'perfTelemetry']) {
     for (const [key, item] of Object.entries(record(source[section]) ?? {})) {
-      if (TEXT_KEYS.has(key) && typeof item === 'string') {
+      if (key === 'distribution') {
+        if (typeof item === 'string' && ALLOWED_DISTRIBUTIONS.has(item)) summary[key] = item
+      } else if (TEXT_KEYS.has(key) && typeof item === 'string') {
         const clean = cleanIssueText(item)
         summary[key] = truncateUtf8(clean, 300)
         if (summary[key] !== clean) truncated = true
+      } else if (BOOL_KEYS.has(key) && typeof item === 'boolean') {
+        summary[key] = item ? 'true' : 'false'
       } else if (
         NUMBER_KEYS.has(key) &&
         typeof item === 'number' &&
@@ -151,10 +291,12 @@ function safeDiagnostics(value: unknown): {
       }
     }
   }
+  const safePrefs = formatSafePreferences(source.preferences)
+  if (safePrefs) summary.preferences = safePrefs
   const rawLogs = Array.isArray(source.recentLogs) ? source.recentLogs : []
-  if (rawLogs.length > 80) truncated = true
+  if (rawLogs.length > MAX_ISSUE_LOG_LINES) truncated = true
   const logs = rawLogs
-    .slice(-80)
+    .slice(-MAX_ISSUE_LOG_LINES)
     .filter((line): line is string => typeof line === 'string')
     .filter(
       (line) =>
@@ -163,12 +305,23 @@ function safeDiagnostics(value: unknown): {
         )
     )
     .map((line) => {
-      const clean = cleanIssueText(line)
+      const compacted = isPerfLogLine(line) ? compactPerfLogLine(line) : line
+      const clean = cleanIssueText(compacted)
       const tail = truncateUtf8(clean, 1600)
       if (tail !== clean) truncated = true
       return tail
     })
-  if (logs.length !== Math.min(rawLogs.length, 80)) truncated = true
+  if (logs.length !== Math.min(rawLogs.length, MAX_ISSUE_LOG_LINES)) truncated = true
+  const perfIndices: number[] = []
+  logs.forEach((line, index) => {
+    if (isPerfLogLine(line)) perfIndices.push(index)
+  })
+  if (perfIndices.length > MAX_RETAINED_PERF_LOG_LINES) {
+    const dropSet = new Set(perfIndices.slice(0, perfIndices.length - MAX_RETAINED_PERF_LOG_LINES))
+    const kept = logs.filter((_line, index) => !dropSet.has(index))
+    logs.splice(0, logs.length, ...kept)
+    truncated = true
+  }
   return { summary, logs, truncated }
 }
 

@@ -49,6 +49,7 @@ export const AboutDiagnosticsSection: React.FC<AboutDiagnosticsSectionProps> = (
   const copiedDiagTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const exportLock = useRef(false)
   const [exporting, setExporting] = useState(false)
+  const [installingUpdate, setInstallingUpdate] = useState(false)
 
   useEffect(
     () => () => {
@@ -281,21 +282,34 @@ export const AboutDiagnosticsSection: React.FC<AboutDiagnosticsSectionProps> = (
                     {updateState.phase === 'downloaded' ? (
                       <Button
                         variant="cyanSolid"
+                        disabled={installingUpdate}
                         onClick={async () => {
+                          if (installingUpdate) return
+                          setInstallingUpdate(true)
                           try {
                             const res = await window.hexbuddy.installUpdate()
                             if (res.message) onNotify?.(res.message)
+                            if (!res.ok || updateState.isPortable) {
+                              setInstallingUpdate(false)
+                            }
                           } catch {
+                            setInstallingUpdate(false)
                             onNotify?.('启动更新安装失败，请尝试前往发布页手动下载')
                           }
                         }}
                       >
-                        {updateState.isPortable ? (
+                        {installingUpdate ? (
+                          <Loader2 data-icon="inline-start" className="animate-spin" />
+                        ) : updateState.isPortable ? (
                           <FolderOpen data-icon="inline-start" />
                         ) : (
                           <Rocket data-icon="inline-start" />
                         )}
-                        {updateState.isPortable ? '打开新版本目录（手动替换）' : '立即重启并升级'}
+                        {installingUpdate
+                          ? '正在静默升级并重启...'
+                          : updateState.isPortable
+                            ? '打开新版本目录（手动替换）'
+                            : '立即重启并升级'}
                       </Button>
                     ) : updateState.hasVerifiedDigest === false ? (
                       <Button
@@ -336,6 +350,13 @@ export const AboutDiagnosticsSection: React.FC<AboutDiagnosticsSectionProps> = (
                     </p>
                   )}
 
+                  {updateState.phase === 'downloaded' && !updateState.isPortable && (
+                    <p className="text-2xs text-muted-foreground">
+                      SHA-256
+                      校验已通过。点击后将自动退出、静默覆盖安装并重新启动新版，无需手动点安装向导。
+                    </p>
+                  )}
+
                   {updateState.hasVerifiedDigest === false && (
                     <p className="text-2xs text-amber-200/90">
                       本次检查未获取到官方 SHA-256 摘要（可能受 GitHub API
@@ -358,9 +379,11 @@ export const AboutDiagnosticsSection: React.FC<AboutDiagnosticsSectionProps> = (
                             ? ` · 第 ${updateState.downloadAttempt} 次尝试`
                             : ''}
                           {updateState.downloadBytesPerSecond
-                            ? ` · ${(updateState.downloadBytesPerSecond / 1024).toFixed(0)} KB/s`
+                            ? updateState.downloadBytesPerSecond >= 1024 * 1024
+                              ? ` · ${(updateState.downloadBytesPerSecond / 1024 / 1024).toFixed(1)} MB/s`
+                              : ` · ${(updateState.downloadBytesPerSecond / 1024).toFixed(0)} KB/s`
                             : ''}
-                          {' · 低速自动切换 · SHA-256 校验'}
+                          {' · 多线程加速 · 低速自动切换 · SHA-256 校验'}
                         </span>
                         <span>
                           {(updateState.transferredBytes / 1024 / 1024).toFixed(1)} /{' '}

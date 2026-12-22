@@ -6,7 +6,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, it } from 'node:test'
-import { buildIssueContent, parseIssueReport, type IssueReport } from '../src/issueContent.ts'
+import {
+  buildIssueContent,
+  ISSUE_BODY_LIMIT,
+  parseIssueReport,
+  type IssueReport
+} from '../src/issueContent.ts'
 import { IssueReportError, IssueReportGateway } from '../src/issueReports.ts'
 import { loadConfig } from '../src/config.ts'
 import { createCnStatsServer } from '../src/server.ts'
@@ -51,16 +56,16 @@ describe('public diagnostic Issue content', () => {
         description: '中😀<&>'.repeat(1000),
         diagnostics: {
           recentLogs: Array.from(
-            { length: 81 },
+            { length: 121 },
             (_, index) => 'log-' + index + ' 中文😀<&>'.repeat(60)
           )
         }
       })
     )
-    assert(Buffer.byteLength(content.body) <= 20 * 1024)
+    assert(Buffer.byteLength(content.body) <= ISSUE_BODY_LIMIT)
     assert.equal(content.logsTruncated, true)
     assert.match(content.body, /已截断／省略/)
-    assert.match(content.body, /log-80/)
+    assert.match(content.body, /log-120/)
     assert.doesNotMatch(content.body, /log-0 /)
     assert.doesNotMatch(content.body, /�/)
     for (let budget = 350; budget < 3000; budget += 37) {
@@ -88,10 +93,83 @@ describe('public diagnostic Issue content', () => {
         }
       })
     )
-    assert(Buffer.byteLength(content.body) <= 20 * 1024)
+    assert(Buffer.byteLength(content.body) <= ISSUE_BODY_LIMIT)
     assert(content.body.includes('benchCount=2'))
     assert(content.body.includes('elements=0'))
     assert.equal(content.logsTruncated, true)
+  })
+
+  it('includes troubleshooting summary fields and compacts repetitive PERF blobs without leaking private preferences', () => {
+    const perfLine = (sec: number) =>
+      `2026-12-22T14:00:00.000Z [PERF] ${JSON.stringify({
+        elapsedSeconds: sec,
+        hudWindowMode: 'hidden',
+        gdiCaptureCount: sec,
+        gdiAvgMs: 10.3,
+        gdiP95Ms: 12,
+        gdiMaxMs: 195,
+        winrtOcrCount: sec,
+        winrtAvgMs: 18,
+        winrtP95Ms: 35,
+        eventLoopLagP95Ms: 21.2,
+        eventLoopLagMaxMs: 252.8,
+        recent60sCounts: { gdiCaptureCount: 4, winrtOcrCount: 4 }
+      })}`
+    const content = buildIssueContent(
+      report({
+        diagnostics: {
+          distribution: 'setup-or-development',
+          environment: {
+            platform: 'win32',
+            arch: 'x64',
+            memoryRssMb: 203,
+            displays: [{ width: 1920, height: 1440, scalePercent: 100, displayFrequency: 380 }]
+          },
+          runtime: {
+            isSelfElevated: true,
+            leagueElevatedMismatch: false,
+            exclusiveFullscreenSuspected: false,
+            connectionMode: 'live-in-game',
+            trackedWindowSummary: 'game 1920x1440 @(0,0)',
+            cnSkillTimelineSummary: 'status=no-skill-events'
+          },
+          ocrTelemetry: {
+            iconFastHit: 29,
+            lastIconShadow: 'matched=2/3 best=0.97 probe=0.97@s1.26,dx+0.00,dy-0.18 1920x1440',
+            tesseractLangSource: 'unused'
+          },
+          perfTelemetry: {
+            gdiMaxMs: 195,
+            eventLoopLagMaxMs: 252.8,
+            winrtP95Ms: 35
+          },
+          preferences: {
+            hudScale: 1,
+            hudDensity: 'detailed',
+            autoHideDuringCombat: true,
+            name: 'PRIVATE-PREF'
+          },
+          recentLogs: [
+            '2026-12-22T14:00:01.000Z [OCR] offer-detected slots=3/3 elapsed=33ms iconHits=3 conf=0.934',
+            ...Array.from({ length: 15 }, (_, idx) => perfLine((idx + 1) * 60))
+          ]
+        }
+      })
+    )
+    assert(content.body.includes('displaysSummary: 1920x1440 100% 380Hz'))
+    assert(content.body.includes('distribution: setup-or-development'))
+    assert(content.body.includes('isSelfElevated: true'))
+    assert(content.body.includes('trackedWindowSummary: game 1920x1440'))
+    assert(content.body.includes('gdiMaxMs: 195'))
+    assert(content.body.includes('eventLoopLagMaxMs: 252.8'))
+    assert(content.body.includes('lastIconShadow: matched=2/3'))
+    assert(content.body.includes('cnSkillTimelineSummary: status=no-skill-events'))
+    assert(
+      content.body.includes('preferences: hudDensity=detailed hudScale=1 autoHideDuringCombat=true')
+    )
+    assert(content.body.includes('offer-detected slots=3/3'))
+    assert(content.body.includes('elapsed=900s'))
+    assert(!content.body.includes('PRIVATE-PREF'))
   })
 
   it('marks per-line and client-side truncation and safely renders hostile descriptions and logs', () => {

@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdir, open, rename, rm } from 'node:fs/promises'
+import { mkdir, open, readdir, rename, rm } from 'node:fs/promises'
 import { join, posix, win32 as pathWin } from 'node:path'
 import { app, shell } from 'electron'
 import type { AppUpdateState, UpdateChannel } from '@shared/types'
@@ -8,7 +8,7 @@ import { isValidUpdateAsset, publishedSha256 } from './updateIntegrity'
 import { downloadVerifiedFile } from './updateDownload'
 import { DEFAULT_CN_STATS_ENDPOINT } from '@shared/cnStatsEndpoint'
 import { buildMirrorDownloadUrls } from './updateMirror'
-import { orderUpdateDownloadUrls, updateDownloadSourceLabel } from './updateSources'
+import { orderUpdateDownloadSources, updateDownloadSourceLabel } from './updateSources'
 import { fetchLatestRelease, RELEASES_PAGE_URL } from './updateRelease'
 import {
   compareSemver,
@@ -20,6 +20,9 @@ import {
 } from './changelogFallback'
 
 export { compareSemver, normalizeVersion, selectMatchingReleaseAsset }
+
+/** NSIS flags for unattended in-place upgrade that gracefully closes, installs, and relaunches. */
+export const SETUP_INSTALLER_ARGS = ['--updated', '/S', '--force-run'] as const
 
 function updatePathApi(value: string): typeof pathWin {
   return pathWin.isAbsolute(value) && !posix.isAbsolute(value) ? pathWin : posix
@@ -198,6 +201,21 @@ export class AppUpdateService {
     return snapshot
   }
 
+  private async pruneStaleTempInstallers(keepPath?: string | null): Promise<void> {
+    if (typeof readdir !== 'function') return
+    const tempDir = join(app.getPath('temp'), 'hexbuddy-updates')
+    const keepNormalized = keepPath ? normalizedUpdatePath(keepPath) : null
+    try {
+      const entries = await readdir(tempDir)
+      for (const name of entries) {
+        if (!/^HexBuddy-(?:Setup|Portable)-.+\.exe(?:\.part)?$/i.test(name)) continue
+        const fullPath = join(tempDir, name)
+        if (keepNormalized && normalizedUpdatePath(fullPath) === keepNormalized) continue
+        await rm(fullPath, { force: true }).catch(() => {})
+      }
+    } catch {}
+  }
+
   private updateAssetPaths(assetName: string): string[] {
     const portableTarget = this.state.isPortable ? process.env.PORTABLE_EXECUTABLE_FILE : undefined
     const directories: string[] = []
@@ -258,6 +276,9 @@ export class AppUpdateService {
       }
       if (generation !== this.generation) return this.getState()
       this.selectedAsset = matchedAsset
+      if (!hasUpdate) {
+        void this.pruneStaleTempInstallers(null)
+      }
 
       return this.updateState({
         phase: existingVerifiedPath ? 'downloaded' : hasUpdate ? 'available' : 'up-to-date',
@@ -386,7 +407,7 @@ export class AppUpdateService {
         })
       }
       const endpoint = this.getMirrorEndpoint()
-      const urls = await orderUpdateDownloadUrls(
+      const sources = await orderUpdateDownloadSources(
         buildMirrorDownloadUrls(asset, asset.browser_download_url, endpoint),
         {
           expectedSize: asset.size,
@@ -395,7 +416,7 @@ export class AppUpdateService {
         }
       )
       let lastError: unknown = new Error('没有可用的下载节点')
-      for (const [index, targetUrl] of urls.entries()) {
+      for (const [index, source] of sources.entries()) {
         controller.signal.throwIfAborted()
         try {
           await rm(partPath, { force: true })
@@ -404,21 +425,23 @@ export class AppUpdateService {
             phase: 'downloading',
             downloadPercent: 0,
             transferredBytes: 0,
-            downloadSource: updateDownloadSourceLabel(targetUrl, endpoint),
+            downloadSource: updateDownloadSourceLabel(source.url, endpoint),
             downloadBytesPerSecond: 0,
             downloadAttempt: index + 1,
             errorMessage: undefined
           })
           await this.streamAndVerifyFile(
-            targetUrl,
+            source.url,
             partPath,
             asset.size,
             expectedSha256,
             controller.signal,
-            index < urls.length - 1
+            index < sources.length - 1,
+            source.supportsRange
           )
           controller.signal.throwIfAborted()
           await rename(partPath, finalPath)
+          void this.pruneStaleTempInstallers(finalPath)
           if (generation !== this.generation) return this.getState()
           return this.updateState({
             phase: 'downloaded',
@@ -453,10 +476,11 @@ export class AppUpdateService {
     expectedSize: number,
     expectedSha256: string,
     signal: AbortSignal,
-    allowSlowFallback = false
+    allowSlowFallback = false,
+    supportsRange?: boolean
   ): Promise<void> {
-    let lastEmitAt = Date.now()
-    let lastTransferred = 0
+    const samples: Array<{ at: number; bytes: number }> = [{ at: Date.now(), bytes: 0 }]
+    let lastEmitAt = samples[0].at
     await downloadVerifiedFile({
       url,
       destination: destPartPath,
@@ -464,16 +488,21 @@ export class AppUpdateService {
       expectedSha256,
       signal,
       allowSlowFallback,
+      supportsRange,
       userAgent: `HexBuddy/${this.state.currentVersion}`,
       onProgress: (transferred, total) => {
         if (signal.aborted) return
         const now = Date.now()
         if (now - lastEmitAt >= 180 || transferred === total) {
+          samples.push({ at: now, bytes: transferred })
+          while (samples.length > 2 && now - samples[0].at > 2000) {
+            samples.shift()
+          }
+          const anchor = samples[0]
           const bytesPerSecond = Math.round(
-            ((transferred - lastTransferred) * 1000) / Math.max(1, now - lastEmitAt)
+            ((transferred - anchor.bytes) * 1000) / Math.max(1, now - anchor.at)
           )
           lastEmitAt = now
-          lastTransferred = transferred
           this.updateState({
             phase: 'downloading',
             transferredBytes: transferred,
@@ -528,7 +557,11 @@ export class AppUpdateService {
           message: '新版本便携包已校验就绪并打开所在目录，请关闭当前 HexBuddy 后直接替换旧版文件。'
         }
       }
-      installerChild = spawn(filePath, [], { detached: true, stdio: 'ignore' })
+      installerChild = spawn(filePath, [...SETUP_INSTALLER_ARGS], {
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: true
+      })
       installerAbort = new AbortController()
       this.installerChild = installerChild
       this.installerAbort = installerAbort

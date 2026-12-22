@@ -44,10 +44,10 @@ describe('selected champion-select diagnostic retention', () => {
     }
   })
 
-  it('exports retained selection evidence through the real logger after 100 unrelated live records', async () => {
+  it('exports retained selection evidence through the real logger after 130 unrelated live records', async () => {
     logDiag('LCU', 'ChampSelect roster benchEnabled=true benchField=array benchCount=2')
     logDiag('HUD-CHAMP', 'render elements=0 summonerName=PRIVATE accountId=PRIVATE')
-    for (let index = 0; index < 100; index++) logDiag('PERF', `in-game sample=${index}`)
+    for (let index = 0; index < 130; index++) logDiag('PERF', `in-game sample=${index}`)
     const bundle = await buildSanitizedDiagnosticBundle({
       isSelfElevated: false,
       leagueElevatedMismatch: false,
@@ -57,10 +57,10 @@ describe('selected champion-select diagnostic retention', () => {
       datasetSummary: 'local'
     })
     const logs = bundle.recentLogs as string[]
-    expect(logs).toHaveLength(80)
+    expect(logs).toHaveLength(120)
     expect(logs.some((item) => item.includes('benchCount=2'))).toBe(true)
     expect(logs.some((item) => item.includes('render elements=0'))).toBe(true)
-    expect(logs.some((item) => item.includes('sample=99'))).toBe(true)
+    expect(logs.some((item) => item.includes('sample=129'))).toBe(true)
     expect(JSON.stringify(bundle)).not.toContain('PRIVATE')
     expect(bundle.logsTruncated).toBe(true)
   })

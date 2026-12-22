@@ -81,7 +81,7 @@ export async function fetchLatestRelease(
   signal?.throwIfAborted()
   try {
     let selected: LatestRelease | null = null
-    const requestSignal = AbortSignal.any([AbortSignal.timeout(10000), ...(signal ? [signal] : [])])
+    const requestSignal = AbortSignal.any([AbortSignal.timeout(4500), ...(signal ? [signal] : [])])
     for (let page = 1; page <= 10; page++) {
       const url =
         channel === 'stable'

@@ -65,13 +65,13 @@ const MIN_COARSE_CONTRAST = 14
  */
 const UPPER_LARGE_COARSE_SAMPLES: ReadonlyArray<readonly [number, number, number]> = [
   [1.14, 0, -0.18],
-  [1.24, 0, -0.18]
+  [1.26, 0, -0.18]
 ]
 const UPPER_LARGE_FINE_PROBES: ReadonlyArray<{ scale: number; offset: [number, number] }> = [
-  { scale: 1.06, offset: [0, -0.16] },
   { scale: 1.14, offset: [0, -0.18] },
   { scale: 1.22, offset: [0, -0.18] },
-  { scale: 1.14, offset: [0, -0.22] }
+  { scale: 1.26, offset: [0, -0.18] },
+  { scale: 1.26, offset: [0, -0.24] }
 ]
 const CENTER_WEIGHTS = Float32Array.from({ length: ICON_FP_LEN }, (_, index) => {
   const x = index % ICON_FP_SIZE

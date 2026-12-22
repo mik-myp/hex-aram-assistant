@@ -20,10 +20,16 @@ export type DiagnosticReportCategory =
 export interface DiagnosticReportEnvironment {
   platform?: string
   arch?: string
+  distribution?: string
+  displaysSummary?: string
   memoryRssMb?: number
 }
 export interface DiagnosticReportRuntime {
+  isSelfElevated?: boolean
+  leagueElevatedMismatch?: boolean
+  exclusiveFullscreenSuspected?: boolean
   connectionMode?: string
+  trackedWindowSummary?: string
   ocrEngineSummary?: string
   datasetSummary?: string
   cnSkillTimelineSummary?: string
@@ -37,6 +43,7 @@ export interface DiagnosticReportDiagnostics {
   summary: DiagnosticReportSummary
   ocrTelemetry: Record<string, number | string>
   perfTelemetry: Record<string, number>
+  preferences?: Record<string, string | number | boolean>
   recentLogs: string[]
   logsTruncated?: boolean
 }
@@ -195,6 +202,25 @@ const PERF_NUMBERS = [
   'eventLoopLagMaxMs'
 ]
 const FINGERPRINT_PATTERN = /^[a-f0-9]{64}$/i
+const MAX_REPORT_LOG_LINES = 120
+const MAX_RETAINED_PERF_LOG_LINES = 2
+const ALLOWED_DISTRIBUTIONS = new Set(['portable', 'setup-or-development'])
+const ALLOWED_PREF_ENUMS: Record<string, ReadonlySet<string>> = {
+  uiFontScale: new Set(['compact', 'comfortable', 'large']),
+  overlayOpacity: new Set(['translucent', 'balanced', 'solid']),
+  hudDensity: new Set(['compact', 'detailed']),
+  ocrEngineMode: new Set(['auto', 'winrt', 'tesseract']),
+  badgePosition: new Set(['top', 'bottom'])
+}
+const ALLOWED_PREF_BOOLS = [
+  'enableBenchBadges',
+  'enableThreePickBadges',
+  'enableFountainStrip',
+  'autoOcrOnMilestone',
+  'minimizeToTray',
+  'autoHideWhenUnfocused',
+  'autoHideDuringCombat'
+]
 
 function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -213,6 +239,16 @@ function selectedNumbers(sourceValue: unknown, keys: string[]): Record<string, n
   return result
 }
 
+function selectedBooleans(sourceValue: unknown, keys: string[]): Record<string, boolean> {
+  const source = asRecord(sourceValue)
+  const result: Record<string, boolean> = {}
+  for (const key of keys) {
+    const value = source[key]
+    if (typeof value === 'boolean') result[key] = value
+  }
+  return result
+}
+
 function selectedText(sourceValue: unknown, keys: string[]): Record<string, string> {
   const source = asRecord(sourceValue)
   const result: Record<string, string> = {}
@@ -223,18 +259,121 @@ function selectedText(sourceValue: unknown, keys: string[]): Record<string, stri
   return result
 }
 
+function formatSanitizedDisplays(envValue: unknown): string | undefined {
+  const env = asRecord(envValue)
+  if (typeof env.displaysSummary === 'string' && env.displaysSummary.trim()) {
+    return sanitizeDiagnosticReportText(env.displaysSummary.trim(), 200)
+  }
+  if (!Array.isArray(env.displays) || env.displays.length === 0) return undefined
+  const parts: string[] = []
+  for (const item of env.displays.slice(0, 4)) {
+    const d = asRecord(item)
+    const width = d.width
+    const height = d.height
+    const scale = d.scalePercent
+    const hz = d.displayFrequency
+    if (
+      typeof width === 'number' &&
+      Number.isFinite(width) &&
+      width > 0 &&
+      width <= 32768 &&
+      typeof height === 'number' &&
+      Number.isFinite(height) &&
+      height > 0 &&
+      height <= 32768
+    ) {
+      const scaleText =
+        typeof scale === 'number' && Number.isFinite(scale) && scale > 0 && scale <= 1000
+          ? ` ${Math.round(scale)}%`
+          : ''
+      const hzText =
+        typeof hz === 'number' && Number.isFinite(hz) && hz > 0 && hz <= 2000
+          ? ` ${Math.round(hz)}Hz`
+          : ''
+      parts.push(`${Math.round(width)}x${Math.round(height)}${scaleText}${hzText}`)
+    }
+  }
+  return parts.length ? parts.join(', ') : undefined
+}
+
+function sanitizeSafePreferences(
+  value: unknown
+): Record<string, string | number | boolean> | undefined {
+  const source = asRecord(value)
+  const result: Record<string, string | number | boolean> = {}
+  for (const [key, allowed] of Object.entries(ALLOWED_PREF_ENUMS)) {
+    const item = source[key]
+    if (typeof item === 'string' && allowed.has(item)) result[key] = item
+  }
+  const hudScale = source.hudScale
+  if (typeof hudScale === 'number' && Number.isFinite(hudScale) && hudScale >= 0.5 && hudScale <= 2)
+    result.hudScale = Number(hudScale.toFixed(2))
+  for (const key of ALLOWED_PREF_BOOLS) {
+    const item = source[key]
+    if (typeof item === 'boolean') result[key] = item
+  }
+  return Object.keys(result).length ? result : undefined
+}
+
+function isPerfLogLine(line: string): boolean {
+  return /\[PERF\]\s/.test(line)
+}
+
+function compactPerfLogLine(line: string): string {
+  const match = /^(\S+\s+\[PERF\])\s+(\{[\s\S]*\})$/.exec(line)
+  if (!match) return line
+  try {
+    const parsed = asRecord(JSON.parse(match[2]))
+    const num = (key: string): number | undefined => {
+      const v = parsed[key]
+      return typeof v === 'number' && Number.isFinite(v) ? v : undefined
+    }
+    const mode = typeof parsed.hudWindowMode === 'string' ? parsed.hudWindowMode : 'unknown'
+    const recent = asRecord(parsed.recent60sCounts)
+    const parts = [
+      `elapsed=${num('elapsedSeconds') ?? 0}s`,
+      `mode=${mode}`,
+      `gdi=${num('gdiCaptureCount') ?? 0}(avg${num('gdiAvgMs') ?? 0}/p95=${num('gdiP95Ms') ?? 0}/max=${num('gdiMaxMs') ?? 0}ms)`,
+      `ocr=${num('winrtOcrCount') ?? 0}(avg${num('winrtAvgMs') ?? 0}/p95=${num('winrtP95Ms') ?? 0}ms)`,
+      `lag=p95:${num('eventLoopLagP95Ms') ?? 0}/max:${num('eventLoopLagMaxMs') ?? 0}ms`,
+      `60s:gdi=${typeof recent.gdiCaptureCount === 'number' ? recent.gdiCaptureCount : 0},ocr=${typeof recent.winrtOcrCount === 'number' ? recent.winrtOcrCount : 0}`
+    ]
+    return `${match[1]} ${parts.join(' ')}`
+  } catch {
+    return line
+  }
+}
+
 export function sanitizeDiagnosticReportDiagnostics(value: unknown): DiagnosticReportDiagnostics {
   const source = asRecord(value)
-  const environment = {
+  const rawEnv = asRecord(source.environment)
+  const rawDist =
+    typeof rawEnv.distribution === 'string'
+      ? rawEnv.distribution
+      : typeof source.distribution === 'string'
+        ? source.distribution
+        : undefined
+  const displaysSummary = formatSanitizedDisplays(source.environment)
+  const environment: DiagnosticReportEnvironment = {
     ...selectedText(source.environment, ['platform', 'arch']),
+    ...(rawDist && ALLOWED_DISTRIBUTIONS.has(rawDist) ? { distribution: rawDist } : {}),
+    ...(displaysSummary ? { displaysSummary } : {}),
     ...selectedNumbers(source.environment, ['memoryRssMb'])
   }
-  const runtime = selectedText(source.runtime, [
-    'connectionMode',
-    'ocrEngineSummary',
-    'datasetSummary',
-    'cnSkillTimelineSummary'
-  ])
+  const runtime: DiagnosticReportRuntime = {
+    ...selectedBooleans(source.runtime, [
+      'isSelfElevated',
+      'leagueElevatedMismatch',
+      'exclusiveFullscreenSuspected'
+    ]),
+    ...selectedText(source.runtime, [
+      'connectionMode',
+      'trackedWindowSummary',
+      'ocrEngineSummary',
+      'datasetSummary',
+      'cnSkillTimelineSummary'
+    ])
+  }
   const fingerprint = asRecord(source.summary).fingerprint
   const summary =
     typeof fingerprint === 'string' && FINGERPRINT_PATTERN.test(fingerprint)
@@ -245,10 +384,11 @@ export function sanitizeDiagnosticReportDiagnostics(value: unknown): DiagnosticR
     ...selectedText(source.ocrTelemetry, ['tesseractLangSource', 'lastIconShadow'])
   }
   const perfTelemetry = selectedNumbers(source.perfTelemetry, PERF_NUMBERS)
+  const preferences = sanitizeSafePreferences(source.preferences)
   const rawLogs = Array.isArray(source.recentLogs) ? source.recentLogs : []
-  let truncated = source.logsTruncated === true || rawLogs.length > 80
+  let truncated = source.logsTruncated === true || rawLogs.length > MAX_REPORT_LOG_LINES
   const recentLogs: string[] = []
-  for (const line of rawLogs.slice(-80)) {
+  for (const line of rawLogs.slice(-MAX_REPORT_LOG_LINES)) {
     if (
       typeof line !== 'string' ||
       /raw[\s_-]*(?:ocr|text)|ocr[\s_-]*(?:raw|text|result)|screenshot|image[\s_-]*base64|data:image|识别原文|OCR原文/i.test(
@@ -258,10 +398,21 @@ export function sanitizeDiagnosticReportDiagnostics(value: unknown): DiagnosticR
       truncated = true
       continue
     }
-    const clean = sanitizeDiagnosticReportText(line, Number.MAX_SAFE_INTEGER)
+    const compacted = isPerfLogLine(line) ? compactPerfLogLine(line) : line
+    const clean = sanitizeDiagnosticReportText(compacted, Number.MAX_SAFE_INTEGER)
     const limited = truncateDiagnosticReportText(clean, 1600)
     if (limited !== clean) truncated = true
     if (limited) recentLogs.push(limited)
+  }
+  const perfIndices: number[] = []
+  recentLogs.forEach((line, index) => {
+    if (isPerfLogLine(line)) perfIndices.push(index)
+  })
+  if (perfIndices.length > MAX_RETAINED_PERF_LOG_LINES) {
+    const dropSet = new Set(perfIndices.slice(0, perfIndices.length - MAX_RETAINED_PERF_LOG_LINES))
+    const filtered = recentLogs.filter((_line, index) => !dropSet.has(index))
+    recentLogs.splice(0, recentLogs.length, ...filtered)
+    truncated = true
   }
   const isChampSelectLog = (line: string): boolean =>
     /\[HUD-CHAMP\]|\[LCU\] ChampSelect\b/.test(line)
@@ -273,6 +424,7 @@ export function sanitizeDiagnosticReportDiagnostics(value: unknown): DiagnosticR
     summary,
     ocrTelemetry,
     perfTelemetry,
+    ...(preferences ? { preferences } : {}),
     recentLogs: [...champSelectLogs, ...ordinaryLogs]
   }
   if (truncated) result.logsTruncated = true

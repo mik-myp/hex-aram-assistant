@@ -1,8 +1,14 @@
 export const UPDATE_PROBE = {
-  bytes: 64 * 1024,
+  bytes: 128 * 1024,
   timeoutMs: 4000,
+  settleGraceMs: 600,
   minimumAssetSize: 1024 * 1024
 } as const
+
+export interface OrderedUpdateSource {
+  url: string
+  supportsRange: boolean
+}
 
 interface SourceOptions {
   expectedSize: number
@@ -56,24 +62,50 @@ async function probeSource(url: string, options: SourceOptions): Promise<number 
   }
 }
 
+/**
+ * Probes candidate sources in parallel and cuts off slow/blocked stragglers shortly after the
+ * first healthy Range source responds, avoiding 4s stalls when GitHub is unreachable.
+ */
+export async function orderUpdateDownloadSources(
+  urls: readonly string[],
+  options: SourceOptions
+): Promise<OrderedUpdateSource[]> {
+  options.signal.throwIfAborted()
+  const candidates = [...new Set(urls)]
+  if (options.expectedSize < UPDATE_PROBE.minimumAssetSize || candidates.length < 2) {
+    return candidates.map((url) => ({ url, supportsRange: true }))
+  }
+  const raceCutoff = new AbortController()
+  const probeSignal = AbortSignal.any([options.signal, raceCutoff.signal])
+  let settleTimer: ReturnType<typeof setTimeout> | undefined
+  try {
+    const probes = await Promise.all(
+      candidates.map(async (url, index) => {
+        const elapsed = await probeSource(url, { ...options, signal: probeSignal })
+        if (elapsed !== null && settleTimer === undefined && !raceCutoff.signal.aborted) {
+          settleTimer = setTimeout(() => raceCutoff.abort(), UPDATE_PROBE.settleGraceMs)
+        }
+        return { url, index, elapsed }
+      })
+    )
+    options.signal.throwIfAborted()
+    return probes
+      .sort(
+        (left, right) =>
+          (left.elapsed ?? Infinity) - (right.elapsed ?? Infinity) || left.index - right.index
+      )
+      .map((probe) => ({ url: probe.url, supportsRange: probe.elapsed !== null }))
+  } finally {
+    clearTimeout(settleTimer)
+    raceCutoff.abort()
+  }
+}
+
 export async function orderUpdateDownloadUrls(
   urls: readonly string[],
   options: SourceOptions
 ): Promise<string[]> {
-  options.signal.throwIfAborted()
-  const candidates = [...new Set(urls)]
-  if (options.expectedSize < UPDATE_PROBE.minimumAssetSize || candidates.length < 2)
-    return candidates
-  const probes = await Promise.all(
-    candidates.map(async (url, index) => ({ url, index, elapsed: await probeSource(url, options) }))
-  )
-  options.signal.throwIfAborted()
-  return probes
-    .sort(
-      (left, right) =>
-        (left.elapsed ?? Infinity) - (right.elapsed ?? Infinity) || left.index - right.index
-    )
-    .map((probe) => probe.url)
+  return (await orderUpdateDownloadSources(urls, options)).map((source) => source.url)
 }
 
 export function updateDownloadSourceLabel(url: string, mirrorEndpoint: string): string {

@@ -178,4 +178,64 @@ describe('verified update transfer lifecycle', () => {
       expect(vi.getTimerCount()).toBe(0)
     }
   )
+
+  it('downloads large assets via parallel Range chunks, tolerates out-of-order arrival and retries one failed chunk', async () => {
+    const payload = Buffer.alloc(10 * 1024)
+    for (let i = 0; i < payload.length; i++) payload[i] = (i * 31 + 17) & 255
+    const digest = createHash('sha256').update(payload).digest('hex')
+    let failedSecondChunkOnce = false
+    const requestedRanges: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        const range = (init?.headers as Record<string, string>)?.Range ?? ''
+        requestedRanges.push(range)
+        const match = /^bytes=(\d+)-(\d+)$/.exec(range)
+        if (!match) return new Response(payload)
+        const start = Number(match[1])
+        const end = Number(match[2])
+        if (start === 2048 && !failedSecondChunkOnce) {
+          failedSecondChunkOnce = true
+          return new Response(null, { status: 502 })
+        }
+        // Delay earlier chunks slightly so later chunks finish out of order.
+        await new Promise((resolve) => setTimeout(resolve, start === 0 ? 15 : 2))
+        return new Response(payload.subarray(start, end + 1), {
+          status: 206,
+          headers: { 'content-range': `bytes ${start}-${end}/${payload.length}` }
+        })
+      })
+    )
+    const progress: number[] = []
+    const request = options({
+      expectedSize: payload.length,
+      expectedSha256: digest,
+      supportsRange: true,
+      parallel: { minFileSize: 4096, chunkSize: 2048, concurrency: 3, maxChunkRetries: 1 },
+      onProgress: (transferred) => progress.push(transferred)
+    })
+    await downloadVerifiedFile(request)
+    expect(await readFile(request.destination)).toEqual(payload)
+    expect(requestedRanges.length).toBe(6) // 5 chunks + 1 retry for chunk #2
+    expect(progress[progress.length - 1]).toBe(payload.length)
+    for (let i = 1; i < progress.length; i++) {
+      expect(progress[i]).toBeGreaterThanOrEqual(progress[i - 1])
+    }
+  })
+
+  it('falls back cleanly to single-stream download when a server ignores Range and returns 200', async () => {
+    const payload = Buffer.alloc(6 * 1024, 0x5a)
+    const digest = createHash('sha256').update(payload).digest('hex')
+    const fetchMock = vi.fn(async () => new Response(payload, { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const request = options({
+      expectedSize: payload.length,
+      expectedSha256: digest,
+      supportsRange: true,
+      parallel: { minFileSize: 4096, chunkSize: 2048, concurrency: 2 }
+    })
+    await downloadVerifiedFile(request)
+    expect(await readFile(request.destination)).toEqual(payload)
+    expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(2)
+  })
 })

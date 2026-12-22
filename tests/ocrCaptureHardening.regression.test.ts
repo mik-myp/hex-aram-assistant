@@ -197,6 +197,80 @@ describe('Win32 GDI manual and automatic fallback pipeline', () => {
     expect(mocks.ocr).toHaveBeenCalledOnce()
     expect(mocks.ocr.mock.calls[0][5]).toBe(false)
   })
+  it('blocks a 3-card Prismatic Stat Anvil whose icons match augments when title OCR finds zero augment names', async () => {
+    mocks.icons.mockReturnValue({
+      totalSlots: 3,
+      confidentCount: 3,
+      matchedIds: ['a', 'b', 'c'],
+      avgScore: 0.94,
+      bestScore: 0.96,
+      hasCardEvidence: true,
+      elapsedMs: 3,
+      slotMatches: new Map(
+        [0, 1, 2].map((slot, i) => [
+          slot as 0 | 1 | 2,
+          { augmentId: ['a', 'b', 'c'][i], score: 0.94, confident: true, margin: 0.35 }
+        ])
+      )
+    })
+    mocks.ocr.mockResolvedValue({
+      ...empty(),
+      rawLines: ['棱彩属性锻造器', '+45% 攻击速度', '+40 技能急速']
+    })
+    const result = await recognizeFromCardBandBgra({
+      bandBgra: Buffer.alloc(1920 * 1080 * 4, 140),
+      bandRect: { x: 0, y: 0, width: 1920, height: 1080 },
+      gameW: 1920,
+      gameH: 1080,
+      augments: {},
+      engineMode: 'auto',
+      isAutoPoll: true,
+      skipIfUnchanged: false,
+      startMs: Date.now(),
+      sourceTag: 'stat-anvil',
+      offerCurrentlyOpen: false
+    })
+    expect(mocks.ocr).toHaveBeenCalledOnce()
+    expect(result.success).toBe(false)
+    expect(result.matchedAugmentIds).toEqual([])
+    expect(result.diagnosticReason).toBe('non-augment-title-guard')
+    expect(result.cardEvidence).toBe(false)
+    expect(getOcrTelemetryStats().iconFastHit).toBe(0)
+  })
+  it('still uses 3ms iconFastHit while a real augment offer is already verified open', async () => {
+    mocks.icons.mockReturnValue({
+      totalSlots: 3,
+      confidentCount: 3,
+      matchedIds: ['a', 'b', 'c'],
+      avgScore: 0.94,
+      bestScore: 0.96,
+      hasCardEvidence: true,
+      elapsedMs: 3,
+      slotMatches: new Map(
+        [0, 1, 2].map((slot, i) => [
+          slot as 0 | 1 | 2,
+          { augmentId: ['a', 'b', 'c'][i], score: 0.94, confident: true, margin: 0.35 }
+        ])
+      )
+    })
+    const result = await recognizeFromCardBandBgra({
+      bandBgra: Buffer.alloc(1920 * 1080 * 4, 140),
+      bandRect: { x: 0, y: 0, width: 1920, height: 1080 },
+      gameW: 1920,
+      gameH: 1080,
+      augments: {},
+      engineMode: 'auto',
+      isAutoPoll: true,
+      skipIfUnchanged: false,
+      startMs: Date.now(),
+      sourceTag: 'open-offer',
+      offerCurrentlyOpen: true
+    })
+    expect(mocks.ocr).not.toHaveBeenCalled()
+    expect(result.success).toBe(true)
+    expect(result.matchedAugmentIds).toEqual(['a', 'b', 'c'])
+    expect(getOcrTelemetryStats().iconFastHit).toBe(1)
+  })
   it('executes WinRT titles with zero icons on a changed automatic frame', async () => {
     expect(await recognize('auto-poll')).toMatchObject({ textOcrDeferred: true })
     expect(mocks.ocr).not.toHaveBeenCalled()

@@ -130,6 +130,85 @@ describe('诊断报告脱敏白名单', () => {
     )
   })
 
+  it('retains sanitized display/elevation/window/pref diagnostics and compacts repetitive PERF blobs to preserve event logs', () => {
+    const perfLine = (sec: number) =>
+      `2026-12-22T14:00:00.000Z [PERF] ${JSON.stringify({
+        elapsedSeconds: sec,
+        hudWindowMode: 'compact-bar',
+        gdiCaptureCount: sec,
+        gdiAvgMs: 10.4,
+        gdiP95Ms: 12,
+        gdiMaxMs: 19,
+        winrtOcrCount: sec,
+        winrtAvgMs: 18,
+        winrtP95Ms: 32,
+        eventLoopLagP95Ms: 21.2,
+        eventLoopLagMaxMs: 142.3,
+        recent60sCounts: { gdiCaptureCount: 8, winrtOcrCount: 8 }
+      })}`
+    const diagnostics = sanitizeDiagnosticReportDiagnostics({
+      distribution: 'setup-or-development',
+      environment: {
+        platform: 'win32',
+        arch: 'x64',
+        memoryRssMb: 210,
+        displays: [{ width: 1920, height: 1440, scalePercent: 100, displayFrequency: 380 }]
+      },
+      runtime: {
+        isSelfElevated: true,
+        leagueElevatedMismatch: false,
+        exclusiveFullscreenSuspected: false,
+        connectionMode: 'live-in-game',
+        trackedWindowSummary: 'game 1920x1440 @(0,0)',
+        ocrEngineSummary: 'GDI + WinRT',
+        datasetSummary: '16.24',
+        cnSkillTimelineSummary: 'status=no-skill-events'
+      },
+      ocrTelemetry: {
+        iconFastHit: 29,
+        lastIconShadow: 'matched=2/3 best=0.97 probe=0.97@s1.26,dx+0.00,dy-0.18 1920x1440'
+      },
+      perfTelemetry: { gdiMaxMs: 19, eventLoopLagMaxMs: 142.3 },
+      preferences: {
+        hudScale: 1,
+        hudDensity: 'detailed',
+        badgePosition: 'top',
+        ocrEngineMode: 'auto',
+        autoHideDuringCombat: true,
+        unknownSecret: 'PRIVATE-PREF'
+      },
+      recentLogs: [
+        '2026-12-22T14:00:01.000Z [OCR] offer-detected slots=3/3 elapsed=33ms iconHits=3 conf=0.934',
+        ...Array.from({ length: 12 }, (_, idx) => perfLine((idx + 1) * 60)),
+        '2026-12-22T14:15:00.000Z [HUD] shown -> hidden reason=combat-auto-hide'
+      ]
+    })
+    expect(diagnostics.environment).toMatchObject({
+      distribution: 'setup-or-development',
+      displaysSummary: '1920x1440 100% 380Hz',
+      memoryRssMb: 210
+    })
+    expect(diagnostics.runtime).toMatchObject({
+      isSelfElevated: true,
+      leagueElevatedMismatch: false,
+      exclusiveFullscreenSuspected: false,
+      trackedWindowSummary: 'game 1920x1440 @(0,0)',
+      cnSkillTimelineSummary: 'status=no-skill-events'
+    })
+    expect(diagnostics.preferences).toEqual({
+      hudScale: 1,
+      hudDensity: 'detailed',
+      badgePosition: 'top',
+      ocrEngineMode: 'auto',
+      autoHideDuringCombat: true
+    })
+    expect(JSON.stringify(diagnostics)).not.toContain('PRIVATE-PREF')
+    expect(diagnostics.recentLogs.filter((l) => l.includes('[PERF]'))).toHaveLength(2)
+    expect(diagnostics.recentLogs.some((l) => l.includes('offer-detected'))).toBe(true)
+    expect(diagnostics.recentLogs.some((l) => l.includes('combat-auto-hide'))).toBe(true)
+    expect(diagnostics.recentLogs.some((l) => l.includes('elapsed=720s'))).toBe(true)
+  })
+
   it('完整隐藏路径、凭据、账号、安装标识和 URL', () => {
     const secret = [
       'C:\\Users\\alice\\AppData\\secret.log',

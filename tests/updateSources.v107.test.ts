@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  orderUpdateDownloadSources,
   orderUpdateDownloadUrls,
   UPDATE_PROBE,
   updateDownloadSourceLabel
@@ -92,6 +93,45 @@ describe('update source selection', () => {
     const pending = orderUpdateDownloadUrls(urls, options())
     await vi.advanceTimersByTimeAsync(UPDATE_PROBE.timeoutMs + 1)
     expect(await pending).toEqual(urls)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('cuts off blocked stragglers after settleGraceMs once a fast Range mirror succeeds', async () => {
+    vi.useFakeTimers()
+    const stalledAborted = vi.fn()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, request: RequestInit) => {
+        if (url.includes('fast')) {
+          await new Promise((resolve) => setTimeout(resolve, 40))
+          return new Response(new Uint8Array(UPDATE_PROBE.bytes), {
+            status: 206,
+            headers: rangeHeaders
+          })
+        }
+        return new Promise<Response>((_resolve, reject) => {
+          request.signal?.addEventListener(
+            'abort',
+            () => {
+              stalledAborted()
+              reject(new DOMException('Aborted', 'AbortError'))
+            },
+            { once: true }
+          )
+        })
+      })
+    )
+    const pending = orderUpdateDownloadSources(
+      ['https://blocked.test/file', 'https://fast.test/file'],
+      options()
+    )
+    // Should finish well before full timeoutMs (4000ms): 40ms + settleGraceMs (600ms)
+    await vi.advanceTimersByTimeAsync(40 + UPDATE_PROBE.settleGraceMs + 10)
+    expect(await pending).toEqual([
+      { url: 'https://fast.test/file', supportsRange: true },
+      { url: 'https://blocked.test/file', supportsRange: false }
+    ])
+    expect(stalledAborted).toHaveBeenCalledOnce()
     expect(vi.getTimerCount()).toBe(0)
   })
 

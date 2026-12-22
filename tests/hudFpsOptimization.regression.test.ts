@@ -43,6 +43,7 @@ vi.mock('../src/main/updater/updateIntegrity', () => ({
 }))
 vi.mock('../src/main/updater/updateMirror', () => ({ buildMirrorDownloadUrls: vi.fn() }))
 vi.mock('../src/main/updater/updateSources', () => ({
+  orderUpdateDownloadSources: vi.fn(),
   orderUpdateDownloadUrls: vi.fn(),
   updateDownloadSourceLabel: vi.fn()
 }))

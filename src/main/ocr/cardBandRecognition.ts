@@ -277,7 +277,9 @@ export async function recognizeFromCardBandBgra(params: {
       )
     )
   }
-  if (isAutoPoll && isFullIconOffer(iconPass)) {
+  // Fast exit ONLY when an augment offer is already title-verified open, so 3-card Stat Anvils
+  // (属性锻造器) that reuse Riot augment icons cannot open a false augment offer without title OCR.
+  if (isAutoPoll && offerCurrentlyOpen && isFullIconOffer(iconPass)) {
     recordOcrTelemetry('iconFastHit')
     const fused = mergeIconAndOcrPasses(iconPass, null)
     return commitCompletedResult({
@@ -376,6 +378,35 @@ export async function recognizeFromCardBandBgra(params: {
   ) {
     lastTextFallbackAt = Date.now()
     lastHotWindowKey = preOfferHotWindow ? hotWindowKey : ''
+  }
+
+  // Stat Anvils / Prismatic Item Anvils share the same 3-card geometry and reuse some augment
+  // icons, but their card titles never match Hextech Augment names. When OCR runs cleanly and
+  // finds zero augment titles, block icon-only promotion into a false augment offer.
+  if (
+    ocrPass !== null &&
+    ocrPass.diagnosticReason !== 'timeout' &&
+    ocrPass.diagnosticReason !== 'ocr-error' &&
+    ocrPass.matchedIds.length === 0 &&
+    iconPass.matchedIds.length > 0 &&
+    (ocrPass.rawLines.length > 0 || (isAutoPoll && !offerCurrentlyOpen))
+  ) {
+    if (isAutoPoll) lastTextFallbackAt = Date.now()
+    return commitCompletedResult({
+      success: false,
+      visualChanged,
+      matchedAugmentIds: [],
+      cardSlots: [],
+      rawTexts: ocrPass.rawLines,
+      confidence: 0,
+      totalSlots: iconPass.totalSlots ?? 3,
+      elapsedMs: Date.now() - startMs,
+      error: '标题 OCR 未命中海克斯强化，已拦截属性锻造器等非强化界面图标误判',
+      diagnosticReason: 'non-augment-title-guard',
+      iconMatchCount: iconPass.matchedIds.length,
+      iconConfidence,
+      cardEvidence: false
+    })
   }
 
   let fused = mergeIconAndOcrPasses(iconPass, ocrPass)

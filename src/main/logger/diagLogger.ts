@@ -12,9 +12,9 @@ import { isChampSelectDiagnosticLine, selectDiagnosticLogLines } from './diagnos
 
 const MAX_LOG_BYTES = 1024 * 1024 // 1 MB hard cap with automatic rotation
 const recentMemLines: string[] = []
-const MAX_MEM_LINES = 80
+const MAX_MEM_LINES = 120
 const champSelectLines: string[] = []
-const MAX_CHAMP_SELECT_LINES = 32
+const MAX_CHAMP_SELECT_LINES = 48
 
 let logWriteChain: Promise<void> = Promise.resolve()
 setPerfTelemetryWriter((snapshot) =>
@@ -251,6 +251,6 @@ export async function buildSanitizedDiagnosticBundle(
     preferences: safePrefs,
     logDirectory: summary.logDirPath,
     logsTruncated: true,
-    recentLogs: lines.slice(-80).map((line) => sanitizeDiagnosticText(line))
+    recentLogs: lines.slice(-MAX_MEM_LINES).map((line) => sanitizeDiagnosticText(line))
   }
 }
