@@ -58,7 +58,7 @@
     if (!manifest) {
       for (const kind of ['setup', 'portable']) {
         element(`${kind}-link`).href = '#release-status'
-        text(`${kind}-link`, kind === 'setup' ? '安装版暂不可用' : '便携版暂不可用')
+        text(`${kind}-link-label`, kind === 'setup' ? '安装版暂不可用' : '便携版暂不可用')
       }
       text('release-status', '镜像清单暂不可用，请稍后刷新页面重试。')
       return
@@ -67,7 +67,7 @@
       const { kind, name, size, sha256 } = asset
       // Always derive same-origin links; never use a URL supplied by the manifest.
       element(`${kind}-link`).href = `/downloads/${encodeURIComponent(name)}`
-      text(`${kind}-link`, kind === 'setup' ? '下载安装版' : '下载便携版')
+      text(`${kind}-link-label`, kind === 'setup' ? '下载安装版' : '下载便携版')
       text(`${kind}-meta`, `${name} · ${(size / 1024 / 1024).toFixed(1)} MB`)
       text(`${kind}-sha`, sha256)
       element(`${kind}-checksum`).hidden = false
@@ -130,7 +130,63 @@
         : '聚合服务连接中 / 可离线使用内置种子')
     } finally { button.disabled = false }
   }
+
+  function wireInteractiveUi() {
+    if (typeof document.querySelectorAll !== 'function') return
+
+    const tabs = [...document.querySelectorAll('[data-moment-tab]')]
+    const panels = [...document.querySelectorAll('[data-moment-panel]')]
+    const selectMoment = activeIndex => {
+      for (const tab of tabs) {
+        const active = tab.dataset.momentTab === activeIndex
+        tab.classList.toggle('is-active', active)
+        tab.setAttribute('aria-selected', active ? 'true' : 'false')
+      }
+      for (const panel of panels) {
+        panel.hidden = panel.dataset.momentPanel !== activeIndex
+      }
+    }
+    for (const tab of tabs) {
+      tab.addEventListener('click', () => selectMoment(tab.dataset.momentTab))
+    }
+
+    const privacyDrawer = element('privacy-drawer')
+    if (privacyDrawer) {
+      for (const trigger of document.querySelectorAll('[data-open-privacy]')) {
+        trigger.addEventListener('click', () => { privacyDrawer.open = true })
+      }
+      if (typeof window !== 'undefined' && window.location?.hash === '#privacy') {
+        privacyDrawer.open = true
+      }
+    }
+
+    const dialog = element('lightbox')
+    const lightboxImg = element('lightbox-img')
+    const lightboxCaption = element('lightbox-caption')
+    const lightboxClose = element('lightbox-close')
+    if (dialog && typeof dialog.showModal === 'function' && lightboxImg && lightboxCaption && lightboxClose) {
+      const openLightbox = (src, caption) => {
+        if (!/^\/screenshots\/[a-z0-9-]+\.png$/.test(src)) return
+        lightboxImg.src = src
+        lightboxImg.alt = caption || ''
+        lightboxCaption.textContent = caption || ''
+        dialog.showModal()
+      }
+      for (const trigger of document.querySelectorAll('[data-lightbox-src]')) {
+        trigger.addEventListener('click', event => {
+          event.preventDefault()
+          openLightbox(trigger.dataset.lightboxSrc || '', trigger.dataset.lightboxCaption || '')
+        })
+      }
+      lightboxClose.addEventListener('click', () => dialog.close())
+      dialog.addEventListener('click', event => {
+        if (event.target === dialog) dialog.close()
+      })
+    }
+  }
+
   element('refresh-stats').addEventListener('click', () => { void loadStats() })
+  wireInteractiveUi()
   void loadDownloads()
   void loadStats()
 })()

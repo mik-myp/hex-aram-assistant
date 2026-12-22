@@ -155,7 +155,8 @@ describe('standalone site security and contract rendering', () => {
     expect(readdirSync(screenshots).sort()).toEqual([
       'hud-3pick.png',
       'hud-bench.png',
-      'hud-fountain.png'
+      'hud-fountain.png',
+      'main-guide.png'
     ])
     for (const name of readdirSync(screenshots)) {
       expect(name).toMatch(/\.png$/)
@@ -165,7 +166,7 @@ describe('standalone site security and contract rendering', () => {
       expect([...readFileSync(file).subarray(0, 8)]).toEqual([137, 80, 78, 71, 13, 10, 26, 10])
     }
     const images = [...html.matchAll(/<img\b[^>]*\bsrc="([^"]+)"/g)]
-    expect(images.length).toBeGreaterThanOrEqual(3)
+    expect(images.length).toBeGreaterThanOrEqual(4)
     for (const [, source] of images) {
       expect(source).toMatch(/^\/screenshots\/[a-z0-9-]+\.png$/)
       expect(lstatSync(join(directory, source.slice(1))).isFile()).toBe(true)
@@ -185,7 +186,9 @@ describe('standalone site security and contract rendering', () => {
     )
     await view.settled()
     expect(view.node('setup-link').href).toBe('/downloads/HexBuddy-Setup-0.9.4.exe')
+    expect(view.node('setup-link-label').textContent).toBe('下载安装版')
     expect(view.node('portable-link').href).toBe('/downloads/HexBuddy-Portable-0.9.4.exe')
+    expect(view.node('portable-link-label').textContent).toBe('下载便携版')
     expect(view.node('setup-sha').textContent).toBe(sha256)
     expect(view.node('setup-checksum').hidden).toBe(false)
     expect(view.node('release-status').textContent).toContain('v0.9.4')
@@ -216,7 +219,9 @@ describe('standalone site security and contract rendering', () => {
       })
       await view.settled()
       expect(view.node('setup-link').href).toBe(unavailableDownload)
+      expect(view.node('setup-link-label').textContent).toBe('安装版暂不可用')
       expect(view.node('portable-link').href).toBe(unavailableDownload)
+      expect(view.node('portable-link-label').textContent).toBe('便携版暂不可用')
       expect(view.node('setup-checksum').hidden).toBe(true)
       expect(view.node('release-status').textContent).toContain('镜像清单暂不可用')
       expect(view.node('release-status').textContent).toContain('刷新页面')
