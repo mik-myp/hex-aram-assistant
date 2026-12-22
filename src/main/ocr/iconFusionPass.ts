@@ -1,9 +1,11 @@
 import {
   matchIconSlotFromBuffer,
+  probeKnownIconAlignment,
   scanIconSlotCandidates,
   type CompiledIconTemplate,
   type IconCoarseScan,
-  type IconSlotMatchResult
+  type IconSlotMatchResult,
+  type KnownIconAlignmentProbe
 } from '@shared/iconMatcher'
 import { computeGameAugmentCardBoxesForCount } from '@shared/layoutGeometry'
 import type { AugmentMeta, AugmentOfferSlotIndex, AugmentRarity } from '@shared/types'
@@ -460,6 +462,39 @@ export function rerunIconMatchForCardCount(
     recoverySlots
   )
   return copyWithElapsed(pass, startedAt)
+}
+
+/**
+ * Probes one OCR-identified slot against its own compiled icon template across a wider
+ * scale/offset grid so sanitized shadow logs can pinpoint real-game alignment drift.
+ */
+export function probeOcrMatchedSlotIcon(
+  bgra: Uint8Array,
+  bandW: number,
+  bandH: number,
+  bandOffsetX: number,
+  bandOffsetY: number,
+  gameW: number,
+  gameH: number,
+  cardCount: 3 | 4,
+  slotIndex: AugmentOfferSlotIndex,
+  augmentId: string,
+  augments: Record<string, AugmentMeta>,
+  isBgra = true
+): KnownIconAlignmentProbe | null {
+  const template = getCompiledIconTemplates(augments).find((item) => item.augmentId === augmentId)
+  if (!template) return null
+  const local = makeLocalRects(
+    bandW,
+    bandH,
+    bandOffsetX,
+    bandOffsetY,
+    gameW,
+    gameH,
+    cardCount
+  ).find((entry) => entry.slotIndex === slotIndex)
+  if (!local) return null
+  return probeKnownIconAlignment(bgra, bandW, bandH, local.rect, template, isBgra)
 }
 
 /** OCR titles have first claim to a slot. Unique confident icons fill the remaining positions. */

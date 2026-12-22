@@ -270,6 +270,7 @@ export interface OcrTelemetryStats {
   tesseractFailures: number
   tesseractTimeouts: number
   tesseractLangSource: 'unused' | 'local-cache' | 'mirror' | 'jsdelivr' | 'failed'
+  lastIconShadow?: string
 }
 
 export interface DiagnosticSummary {
@@ -285,6 +286,7 @@ export interface DiagnosticSummary {
   trackedWindowSummary: string
   ocrEngineSummary: string
   datasetSummary: string
+  cnSkillTimelineSummary?: string
   memoryRssMb: number
   logDirPath: string
   formattedReport: string

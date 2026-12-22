@@ -403,4 +403,44 @@ describe('history delays, bounded retries and manual scan', () => {
     await s.collector.triggerManualFlush()
     expect(s.read).toHaveBeenCalledTimes(count)
   })
+  it('records sanitized skill-timeline diagnostics when CN game-timelines return empty or non-NORMAL events', async () => {
+    const s = await setup(true)
+    s.fetcher.mockImplementation(async (url) =>
+      String(url).endsWith('/health')
+        ? Response.json({ ok: true, ingestFeatures: ['skillOrder'] })
+        : Response.json({ ok: true, deduplicated: false })
+    )
+    s.read.mockImplementation(async (_credentials, path) => {
+      if (path.includes('current-summoner')) {
+        return { games: { games: [{ gameId: 987654321, queueId: 2400 }] } }
+      }
+      if (path.includes('game-timelines')) {
+        return {
+          frames: [
+            {
+              events: [
+                {
+                  type: 'SKILL_LEVEL_UP',
+                  levelUpType: 'AUTO',
+                  participantId: 1,
+                  skillSlot: 1,
+                  timestamp: 1000
+                }
+              ]
+            }
+          ]
+        }
+      }
+      return rawCnMatch()
+    })
+    s.collector.onPhase('Lobby', credentials)
+    await s.collector.flush()
+    expect(s.collector.getSkillTimelineDiagnostic()).toBe(
+      'status=no-skill-events frames=1 events=1 skillEvents=1 matched=0/10 lut=AUTO types=SKILL_LEVEL_UP'
+    )
+    expect(s.log).toHaveBeenCalledWith(
+      'skill-timeline status=no-skill-events frames=1 events=1 skillEvents=1 matched=0/10 lut=AUTO types=SKILL_LEVEL_UP'
+    )
+    expect(JSON.stringify(s.log.mock.calls)).not.toMatch(/987654321|PRIVATE|12345/)
+  })
 })

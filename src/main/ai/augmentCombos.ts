@@ -104,7 +104,7 @@ const GOLDEN_COMBO_RULES: ComboArchetypeRule[] = [
     comboName: '无限法力引擎',
     bonusPoints: 2.7,
     desc: '高蓝量与蓝耗转化互相放大，法强护盾伤害滚雪球',
-    groupA: /溢流|大法师|没法力，没问题/,
+    groupA: /溢流|大法师/,
     groupB: /蓝色屏障|由心及物|注魔|翻倍时间|超强大脑|巫妖大脑|尤里卡/,
     specificity: 1
   },
@@ -297,6 +297,36 @@ export function evaluateSpecialConflicts(
       penaltyPoints: -20,
       tag: '⚠️ 攻速转化冲突',
       reason: '纯粹主义者 - 术师将攻速转为技能急速，与攻速特效普攻核心冲突'
+    }
+  }
+
+  const hasAdToAp = pickedMetas.some((m) => m.id === '1205' || m.name.includes('物理转魔法'))
+  const hasApToAd = pickedMetas.some((m) => m.id === '1206' || m.name.includes('魔法转物理'))
+  const isCandidateAdToAp = candidateMeta.id === '1205' || candidateMeta.name.includes('物理转魔法')
+  const isCandidateApToAd = candidateMeta.id === '1206' || candidateMeta.name.includes('魔法转物理')
+  if ((hasAdToAp && isCandidateApToAd) || (hasApToAd && isCandidateAdToAp)) {
+    return {
+      hardConflict: true,
+      penaltyPoints: -20,
+      tag: '⚠️ 属性转换冲突',
+      reason: '物理转魔法与魔法转物理方向相反，同时拿取会严重浪费属性与强化位'
+    }
+  }
+
+  const hasNoManaNoProblem = pickedMetas.some(
+    (m) => m.id === '3059' || m.name.includes('没法力，没问题')
+  )
+  const hasMindToMatter = pickedMetas.some((m) => m.id === '1056' || m.name.includes('由心及物'))
+  const isCandidateNoMana =
+    candidateMeta.id === '3059' || candidateMeta.name.includes('没法力，没问题')
+  const isCandidateMindToMatter =
+    candidateMeta.id === '1056' || candidateMeta.name.includes('由心及物')
+  if ((hasNoManaNoProblem && isCandidateMindToMatter) || (hasMindToMatter && isCandidateNoMana)) {
+    return {
+      hardConflict: false,
+      penaltyPoints: -5,
+      tag: '⚠️ 装备法力转化冲突',
+      reason: '没法力，没问题会把装备法力转为法强，削弱由心及物的最大法力转血收益'
     }
   }
 

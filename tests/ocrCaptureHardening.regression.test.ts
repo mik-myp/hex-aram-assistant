@@ -36,6 +36,7 @@ vi.mock('../src/main/ocr/ocrEngineRouter', () => ({
   runBestAvailableOcrOnBgra: mocks.ocr
 }))
 vi.mock('../src/main/ocr/iconFingerprintStore', () => ({
+  getCompiledIconTemplates: () => [],
   getIconFingerprintCount: () => mocks.fingerprintCount,
   hasCompiledIconFingerprint: () => false
 }))
@@ -534,8 +535,9 @@ describe('Win32 GDI manual and automatic fallback pipeline', () => {
     })
     expect(mocks.logDiag).toHaveBeenCalledWith(
       'OCR',
-      expect.stringMatching(/^iconShadow matched=0\/3 best=0\.31 slots=-$/)
+      expect.stringMatching(/^iconShadow matched=0\/3 best=0\.31 slots=- 1920x1080$/)
     )
+    expect(getOcrTelemetryStats().lastIconShadow).toBe('matched=0/3 best=0.31 slots=- 1920x1080')
     expect(JSON.stringify(mocks.logDiag.mock.calls)).not.toMatch(
       /rawText|augmentId|summoner|puuid/i
     )

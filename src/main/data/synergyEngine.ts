@@ -176,12 +176,21 @@ export function buildHeroDetailGuide(bundle: SeedBundle, heroId: string): HeroDe
       .split(/[+_]/)
       .map((id) => id.trim())
       .filter(Boolean)
+    const normalizedKey =
+      ids.length === 2 && ids.every((part) => /^[1-9]\d{0,6}$/.test(part))
+        ? [...ids].sort((a, b) => Number(a) - Number(b)).join('+')
+        : combo
     const label = ids.map((id) => SPELL_NAMES[id] || `技能${id}`).join(' + ')
+    const calibratedWr = cnRate(
+      bundle,
+      `spell:${heroId}:${normalizedKey}`,
+      wins / Math.max(1, games)
+    )
     return {
       spellIds: ids,
       label,
       games,
-      winRate: Number((wins / Math.max(1, games)).toFixed(4))
+      winRate: Number(calibratedWr.toFixed(4))
     }
   })
 

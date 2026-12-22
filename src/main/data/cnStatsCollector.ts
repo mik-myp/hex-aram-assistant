@@ -4,7 +4,11 @@ import type { CnStatsFlushResult } from '@shared/cnStatsTypes'
 import type { UserPreferences } from '@shared/types'
 import type { LcuCredentials } from '../game/lcuCredentials'
 import { CnStatsState } from './cnStatsState'
-import { extractLcuSkillOrders, sanitizeLcuMatchDetail } from './cnStatsSanitizer'
+import {
+  formatSkillTimelineDiagnostic,
+  inspectLcuSkillOrderTimeline,
+  sanitizeLcuMatchDetail
+} from './cnStatsSanitizer'
 import { classifyNetworkError } from './networkError'
 
 interface CollectorDependencies {
@@ -39,9 +43,13 @@ export class CnStatsCollector {
   private retryCount = 0
   private needsFollowup = false
   private lastReason = ''
+  private lastSkillTimelineSummary = '尚未尝试读取加点时间线'
   private ingestCapabilities = new Map<string, { expiresAt: number; features: string[] }>()
   constructor(private deps: CollectorDependencies) {
     this.state = new CnStatsState(deps.statePath)
+  }
+  getSkillTimelineDiagnostic(): string {
+    return this.lastSkillTimelineSummary
   }
   async init(): Promise<void> {
     await this.state.load()
@@ -199,7 +207,8 @@ export class CnStatsCollector {
     if (!cnRecord(history) || !cnRecord(history.games) || !Array.isArray(history.games.games))
       throw new ScanFailure('history-null')
     let uploaded = 0,
-      features: string[] | null = null
+      features: string[] | null = null,
+      loggedSkillTimelineThisScan = false
     for (const game of history.games.games.slice(0, limit)) {
       if (!allowed()) return uploaded
       if (!cnRecord(game) || game.queueId !== 2400 || !/^[1-9]\d{0,19}$/.test(String(game.gameId)))
@@ -213,14 +222,32 @@ export class CnStatsCollector {
         features ??= await this.getIngestFeatures(endpoint)
         if (!allowed()) return uploaded
         if (features.includes('skillOrder')) {
+          let timelineReadFailed = false
           const timeline = await this.deps
             .read(credentials, `/lol-match-history/v1/game-timelines/${game.gameId}`)
-            .catch(() => null)
+            .catch(() => {
+              timelineReadFailed = true
+              return null
+            })
           if (!allowed()) return uploaded
-          const orders = extractLcuSkillOrders(timeline, raw)
-          for (const player of match.participants) {
-            const order = orders[`${player.teamId}:${player.championId}`]
-            if (order) player.skillOrder = order
+          if (timelineReadFailed) {
+            this.lastSkillTimelineSummary =
+              'status=read-error frames=0 events=0 skillEvents=0 matched=0/10'
+            if (!loggedSkillTimelineThisScan) {
+              loggedSkillTimelineThisScan = true
+              this.deps.log(`skill-timeline ${this.lastSkillTimelineSummary}`)
+            }
+          } else {
+            const { orders, diagnostic } = inspectLcuSkillOrderTimeline(timeline, raw)
+            this.lastSkillTimelineSummary = formatSkillTimelineDiagnostic(diagnostic)
+            if (diagnostic.matched === 0 && !loggedSkillTimelineThisScan) {
+              loggedSkillTimelineThisScan = true
+              this.deps.log(`skill-timeline ${this.lastSkillTimelineSummary}`)
+            }
+            for (const player of match.participants) {
+              const order = orders[`${player.teamId}:${player.championId}`]
+              if (order) player.skillOrder = order
+            }
           }
         }
       }

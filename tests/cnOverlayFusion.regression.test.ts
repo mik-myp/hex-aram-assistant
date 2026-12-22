@@ -134,6 +134,55 @@ describe('CN empirical Bayes fusion and recommendation consumers', () => {
       observed: true
     })
   })
+  it('blends single-boot CN observations with prior second boot and smooths win rates', () => {
+    const base = readSeedBundle(),
+      overlay = cnOverlay()
+    base.heroes['22'] = {
+      ...base.heroes['22'],
+      games: 1_000_000,
+      wins: 500_000,
+      topShoes: [
+        { itemId: '3006', pickRate: 0.65, winRate: 0.51 },
+        { itemId: '3158', pickRate: 0.25, winRate: 0.5 }
+      ]
+    }
+    overlay.heroes = { '22': [80, 44] }
+    overlay.heroBoots = {
+      '22': [
+        ['3006', 32, 24],
+        ['3158', 18, 10]
+      ]
+    }
+    const bundle = mergeCnOverlayIntoBundle(base, overlay)
+    expect(bundle.heroes['22'].topShoes?.map((row) => row.itemId)).toEqual(['3006', '3158'])
+    // Smoothed rather than raw 24/32 = 0.75
+    expect(bundle.heroes['22'].topShoes?.[0].winRate).toBeGreaterThan(0.51)
+    expect(bundle.heroes['22'].topShoes?.[0].winRate).toBeLessThan(0.6)
+  })
+  it('calibrates coreBuilds and heroSpells with CN prior cap against million-game baselines', () => {
+    const base = readSeedBundle(),
+      overlay = cnOverlay()
+    base.heroes['22'] = { ...base.heroes['22'], games: 2_000_000, wins: 1_000_000 }
+    base.coreBuilds['22'] = [
+      {
+        items: ['3031', '3085', '3072'],
+        ordered: false,
+        games: 500_000,
+        winRate: 0.5,
+        pickRate: 0.25
+      }
+    ]
+    base.heroSpells['22'] = [['4+32', 1_500_000, 750_000]]
+    overlay.heroes = { '22': [300, 180] }
+    overlay.coreBuilds = { '22': [{ items: ['3031', '3085', '3072'], games: 200, wins: 160 }] }
+    overlay.heroSpells = { '22': [['4_32', 200, 160]] }
+    const fused = mergeCnOverlayIntoBundle(base, overlay)
+    const core = fused.coreBuilds['22'].find((row) => row.items.join() === '3031,3085,3072')!
+    expect(core.winRate).toBeGreaterThan(0.58)
+    expect(fused.cnCalibratedWinRates?.['spell:22:4+32']).toBeGreaterThan(0.58)
+    const guide = buildHeroDetailGuide(fused, '22')!
+    expect(guide.bestSpells[0].winRate).toBeGreaterThan(0.58)
+  })
   it('uses the adjacent CN hero sample count as the shoe pick-rate denominator', () => {
     const base = readSeedBundle()
     base.heroes['22'] = { ...base.heroes['22'], topShoes: [] }

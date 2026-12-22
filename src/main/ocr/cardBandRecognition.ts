@@ -12,10 +12,11 @@ import type {
   OcrEngineMode,
   WindowBoundsRect
 } from '@shared/types'
-import { recordOcrTelemetry } from './ocrTelemetry'
+import { recordOcrTelemetry, setLastIconShadow } from './ocrTelemetry'
 import type { ParsedOcrPass } from './ocrColumnMatcher'
 import {
   mergeIconAndOcrPasses,
+  probeOcrMatchedSlotIcon,
   rerunIconMatchForCardCount,
   runIconMatchOnCardBand,
   type IconBandMatchPass
@@ -449,11 +450,34 @@ export async function recognizeFromCardBandBgra(params: {
     Date.now() - lastIconShadowAt >= ICON_SHADOW_LOG_INTERVAL_MS
   ) {
     lastIconShadowAt = Date.now()
-    logDiag(
-      'OCR',
-      `iconShadow matched=${iconPass.matchedIds.length}/${iconPass.totalSlots} ` +
-        `best=${iconPass.bestScore.toFixed(2)} slots=${[...iconPass.slotMatches.keys()].join(',') || '-'}`
-    )
+    const sampleEntry = [...ocrPass.slotMap.entries()][0]
+    const probeCount: 3 | 4 = ocrPass.totalSlots === 4 ? 4 : 3
+    const probe = sampleEntry
+      ? probeOcrMatchedSlotIcon(
+          bandBgra,
+          bandRect.width,
+          bandRect.height,
+          bandRect.x,
+          bandRect.y,
+          gameW,
+          gameH,
+          probeCount,
+          sampleEntry[0],
+          sampleEntry[1],
+          augments,
+          true
+        )
+      : null
+    const signed = (v: number): string => `${v >= 0 ? '+' : ''}${v.toFixed(2)}`
+    const probeSuffix = probe
+      ? ` probe=${probe.bestScore.toFixed(2)}@s${probe.scale.toFixed(2)},dx${signed(probe.dx)},dy${signed(probe.dy)} c=${probe.contrast}`
+      : ''
+    const summary =
+      `matched=${iconPass.matchedIds.length}/${iconPass.totalSlots} ` +
+      `best=${iconPass.bestScore.toFixed(2)} slots=${[...iconPass.slotMatches.keys()].join(',') || '-'}` +
+      `${probeSuffix} ${gameW}x${gameH}`
+    setLastIconShadow(summary)
+    logDiag('OCR', `iconShadow ${summary}`)
   }
   const tag =
     iconPass.confidentCount > 0 && (ocrPass?.matchedIds.length ?? 0) > 0

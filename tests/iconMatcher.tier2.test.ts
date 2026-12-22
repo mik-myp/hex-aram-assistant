@@ -6,6 +6,7 @@ import {
   decodeFingerprintBytesBase64,
   ICON_FP_SIZE,
   matchIconSlotFromBuffer,
+  probeKnownIconAlignment,
   scanIconSlotCandidates,
   type SerializedIconFingerprintMap
 } from '../src/shared/iconMatcher'
@@ -348,5 +349,43 @@ describe('Tier 2 icon matching on synthetic game-size bands', () => {
     expect(pass.bestScore).toBeGreaterThanOrEqual(0.78)
     expect(pass.hasCardEvidence).toBe(true)
     expect(iconFusion.isFullIconOffer(pass)).toBe(false)
+  })
+
+  it('matches smaller 0.58-scale icons under bright hex halos and probes vertically shifted alignment', () => {
+    const width = 1920,
+      height = 1440
+    const band = computeOcrCardBandCropRect(width, height)
+    const frame = new Uint8Array(band.width * band.height * 4).fill(20)
+    const rects = localIconRects(width, height, 3, band)
+    rects.forEach((rect, slot) =>
+      paintCardIcon(
+        frame,
+        band.width,
+        rect,
+        decodeFingerprintBytesBase64(entries[ids[slot]]),
+        slot,
+        180,
+        0.58
+      )
+    )
+    const pass = iconFusion.runIconMatchOnCardBand(
+      frame,
+      band.width,
+      band.height,
+      band.x,
+      band.y,
+      width,
+      height,
+      augments
+    )
+    expect(pass.matchedIds).toEqual(ids.slice(0, 3))
+    expect(iconFusion.isFullIconOffer(pass)).toBe(true)
+
+    const knownTpl = templates.find((tpl) => tpl.augmentId === ids[1])!
+    const probe = probeKnownIconAlignment(frame, band.width, band.height, rects[1], knownTpl, true)
+    expect(probe.bestScore).toBeGreaterThanOrEqual(0.8)
+    expect(probe.scale).toBeGreaterThanOrEqual(0.54)
+    expect(probe.scale).toBeLessThanOrEqual(0.62)
+    expect(probe.contrast).toBeGreaterThanOrEqual(24)
   })
 })

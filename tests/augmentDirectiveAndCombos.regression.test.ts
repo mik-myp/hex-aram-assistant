@@ -129,6 +129,30 @@ describe('Patch 16.23 augment combos and action directives', () => {
       false
     )
     expect(range).toMatchObject({ hardConflict: true, penaltyPoints: -20 })
+
+    const adaptConflict = evaluateSpecialConflicts(
+      [augment('物理转魔法')],
+      augment('魔法转物理'),
+      hero,
+      false
+    )
+    expect(adaptConflict).toMatchObject({
+      hardConflict: true,
+      penaltyPoints: -20,
+      tag: '⚠️ 属性转换冲突'
+    })
+    const manaConvertConflict = evaluateSpecialConflicts(
+      [augment('没法力，没问题')],
+      augment('由心及物'),
+      hero,
+      false
+    )
+    expect(manaConvertConflict).toMatchObject({
+      hardConflict: false,
+      penaltyPoints: -5,
+      tag: '⚠️ 装备法力转化冲突'
+    })
+    expect(findGoldenAugmentCombo([augment('没法力，没问题')], augment('由心及物'))).toBeNull()
   })
 
   it('confirms the Dance with Death spell replacement from the read-only live API signal', () => {

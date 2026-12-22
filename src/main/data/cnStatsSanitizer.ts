@@ -57,24 +57,94 @@ function participant(raw: unknown): SanitizedParticipant | null {
   }
 }
 
-export function extractLcuSkillOrders(
+export type SkillTimelineDiagStatus =
+  | 'ok'
+  | 'null'
+  | 'not-object'
+  | 'no-frames'
+  | 'empty-frames'
+  | 'no-events'
+  | 'no-skill-events'
+  | 'bad-participants'
+  | 'incomplete-slots'
+
+export interface SkillTimelineDiagnostic {
+  status: SkillTimelineDiagStatus
+  frames: number
+  events: number
+  skillEvents: number
+  matched: number
+  levelUpTypes: string[]
+  eventTypes: string[]
+}
+
+const SAFE_ENUM_TOKEN = /^[A-Z0-9_]{2,32}$/
+
+function collectSafeTokens(values: unknown[], limit: number): string[] {
+  const seen = new Set<string>()
+  for (const value of values) {
+    if (typeof value === 'string' && SAFE_ENUM_TOKEN.test(value)) {
+      seen.add(value)
+      if (seen.size >= limit) break
+    }
+  }
+  return [...seen]
+}
+
+export function formatSkillTimelineDiagnostic(diag: SkillTimelineDiagnostic): string {
+  const lut = diag.levelUpTypes.length ? diag.levelUpTypes.join(',') : '-'
+  const ev = diag.eventTypes.length ? diag.eventTypes.join(',') : '-'
+  return `status=${diag.status} frames=${diag.frames} events=${diag.events} skillEvents=${diag.skillEvents} matched=${diag.matched}/10 lut=${lut} types=${ev}`
+}
+
+export function inspectLcuSkillOrderTimeline(
   timeline: unknown,
   detail: unknown
-): Record<string, SkillOrder> {
-  if (
-    !cnRecord(timeline) ||
-    !Array.isArray(timeline.frames) ||
-    !cnRecord(detail) ||
-    !Array.isArray(detail.participants) ||
-    detail.participants.length !== 10
-  )
-    return {}
-  const events = timeline.frames
+): { orders: Record<string, SkillOrder>; diagnostic: SkillTimelineDiagnostic } {
+  const emptyDiag = (
+    status: SkillTimelineDiagStatus,
+    partial: Partial<SkillTimelineDiagnostic> = {}
+  ): { orders: Record<string, SkillOrder>; diagnostic: SkillTimelineDiagnostic } => ({
+    orders: {},
+    diagnostic: {
+      status,
+      frames: 0,
+      events: 0,
+      skillEvents: 0,
+      matched: 0,
+      levelUpTypes: [],
+      eventTypes: [],
+      ...partial
+    }
+  })
+
+  if (timeline === null || timeline === undefined) return emptyDiag('null')
+  if (!cnRecord(timeline)) return emptyDiag('not-object')
+  if (!Array.isArray(timeline.frames)) return emptyDiag('no-frames')
+  if (timeline.frames.length === 0) return emptyDiag('empty-frames')
+  if (!cnRecord(detail) || !Array.isArray(detail.participants) || detail.participants.length !== 10)
+    return emptyDiag('bad-participants', { frames: timeline.frames.length })
+
+  const rawEvents = timeline.frames
     .flatMap((frame) => (cnRecord(frame) && Array.isArray(frame.events) ? frame.events : []))
     .filter(cnRecord)
+  if (rawEvents.length === 0) {
+    return emptyDiag('no-events', { frames: timeline.frames.length })
+  }
+
+  const allSkillEvents = rawEvents.filter((event) => event.type === 'SKILL_LEVEL_UP')
+  const levelUpTypes = collectSafeTokens(
+    allSkillEvents.map((event) => event.levelUpType),
+    4
+  )
+  const eventTypes = collectSafeTokens(
+    rawEvents.map((event) => event.type),
+    4
+  )
+
+  const events = allSkillEvents
     .filter(
       (event) =>
-        event.type === 'SKILL_LEVEL_UP' &&
         event.levelUpType === 'NORMAL' &&
         Number.isInteger(event.participantId) &&
         Number.isInteger(event.skillSlot) &&
@@ -84,6 +154,17 @@ export function extractLcuSkillOrders(
         Number.isFinite(event.timestamp)
     )
     .sort((left, right) => Number(left.timestamp) - Number(right.timestamp))
+
+  if (events.length === 0) {
+    return emptyDiag('no-skill-events', {
+      frames: timeline.frames.length,
+      events: rawEvents.length,
+      skillEvents: allSkillEvents.length,
+      levelUpTypes,
+      eventTypes
+    })
+  }
+
   const result: Record<string, SkillOrder> = {}
   const participantIds = detail.participants.filter(cnRecord).map((player) => player.participantId)
   if (
@@ -91,8 +172,16 @@ export function extractLcuSkillOrders(
     participantIds.some(
       (value) => !Number.isInteger(value) || Number(value) < 1 || Number(value) > 10
     )
-  )
-    return result
+  ) {
+    return emptyDiag('bad-participants', {
+      frames: timeline.frames.length,
+      events: rawEvents.length,
+      skillEvents: allSkillEvents.length,
+      levelUpTypes,
+      eventTypes
+    })
+  }
+
   for (const player of detail.participants) {
     if (!cnRecord(player) || (player.teamId !== 100 && player.teamId !== 200)) continue
     const heroId = positiveId(player.championId)
@@ -109,7 +198,26 @@ export function extractLcuSkillOrders(
       .map((row) => 'QWE'[row.slot - 1])
       .join('') as SkillOrder
   }
-  return result
+  const matched = Object.keys(result).length
+  return {
+    orders: result,
+    diagnostic: {
+      status: matched > 0 ? 'ok' : 'incomplete-slots',
+      frames: timeline.frames.length,
+      events: rawEvents.length,
+      skillEvents: allSkillEvents.length,
+      matched,
+      levelUpTypes,
+      eventTypes
+    }
+  }
+}
+
+export function extractLcuSkillOrders(
+  timeline: unknown,
+  detail: unknown
+): Record<string, SkillOrder> {
+  return inspectLcuSkillOrderTimeline(timeline, detail).orders
 }
 
 /** Whitelist construction only: neither gameId nor identity fields ever enter the result or hash. */

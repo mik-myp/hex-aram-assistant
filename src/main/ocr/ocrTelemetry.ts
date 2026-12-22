@@ -22,7 +22,7 @@ export function setOcrReadinessListener(listener: () => void): void {
 }
 
 export function recordOcrTelemetry(
-  key: Exclude<keyof OcrTelemetryStats, 'tesseractLangSource'>
+  key: Exclude<keyof OcrTelemetryStats, 'tesseractLangSource' | 'lastIconShadow'>
 ): void {
   const wasWinrtVerified = stats.winrtHits + stats.winrtEmpty > 0
   const wasTesseractVerified = stats.tesseractHits + stats.tesseractEmpty > 0
@@ -38,6 +38,9 @@ export function recordOcrTelemetry(
 }
 export function setTesseractLangSource(source: OcrTelemetryStats['tesseractLangSource']): void {
   stats.tesseractLangSource = source
+}
+export function setLastIconShadow(summary: string): void {
+  stats.lastIconShadow = summary
 }
 export function getOcrTelemetryStats(): OcrTelemetryStats {
   return { ...stats }

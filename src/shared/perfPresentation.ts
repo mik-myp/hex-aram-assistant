@@ -59,11 +59,11 @@ export function buildPerformancePresentation(snapshot: PerfTelemetrySnapshot | u
       {
         label: '主进程事件循环延迟',
         value: `P95 ${snapshot.eventLoopLagP95Ms} ms`,
-        detail: `P50 ${snapshot.eventLoopLagP50Ms} ms · 最大 ${snapshot.eventLoopLagMaxMs} ms`
+        detail: `P50 ${snapshot.eventLoopLagP50Ms} ms · 最大 ${snapshot.eventLoopLagMaxMs} ms（含 Windows 15.6/31.2ms 计时粒度基线）`
       }
     ],
     notices,
     limitation:
-      'P95 表示约 95% 的已采样耗时不超过该值。这里是助手内部耗时，不是游戏 FPS，也不能单凭它判断游戏是否掉帧。'
+      'P95 表示约 95% 的已采样耗时不超过该值；Windows 默认 15.6ms 计时粒度下 P50≈31.2ms 属正常基线。这里是助手内部耗时，不是游戏 FPS，也不能单凭它判断游戏是否掉帧。'
   }
 }

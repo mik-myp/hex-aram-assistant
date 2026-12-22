@@ -26,6 +26,7 @@ export interface DiagnosticReportRuntime {
   connectionMode?: string
   ocrEngineSummary?: string
   datasetSummary?: string
+  cnSkillTimelineSummary?: string
 }
 export interface DiagnosticReportSummary {
   fingerprint?: string
@@ -231,7 +232,8 @@ export function sanitizeDiagnosticReportDiagnostics(value: unknown): DiagnosticR
   const runtime = selectedText(source.runtime, [
     'connectionMode',
     'ocrEngineSummary',
-    'datasetSummary'
+    'datasetSummary',
+    'cnSkillTimelineSummary'
   ])
   const fingerprint = asRecord(source.summary).fingerprint
   const summary =
@@ -240,7 +242,7 @@ export function sanitizeDiagnosticReportDiagnostics(value: unknown): DiagnosticR
       : {}
   const ocrTelemetry = {
     ...selectedNumbers(source.ocrTelemetry, OCR_NUMBERS),
-    ...selectedText(source.ocrTelemetry, ['tesseractLangSource'])
+    ...selectedText(source.ocrTelemetry, ['tesseractLangSource', 'lastIconShadow'])
   }
   const perfTelemetry = selectedNumbers(source.perfTelemetry, PERF_NUMBERS)
   const rawLogs = Array.isArray(source.recentLogs) ? source.recentLogs : []

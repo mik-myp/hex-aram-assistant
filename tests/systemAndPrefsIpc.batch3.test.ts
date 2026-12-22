@@ -54,6 +54,7 @@ vi.mock('../src/main/data/syncService', () => ({
 vi.mock('../src/main/data/cnStatsCollector', () => ({
   CnStatsCollector: class {
     preferencesChanged = vi.fn()
+    getSkillTimelineDiagnostic = () => '尚未尝试读取加点时间线'
   }
 }))
 vi.mock('../src/main/updater/updateService', () => ({

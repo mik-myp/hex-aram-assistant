@@ -50,7 +50,9 @@ function normalizeSpellCombo(combo: string): string {
 function mergeSpellRows(
   base: CnCountRow[],
   cn: CnCountRow[],
-  weight = CN_SAMPLE_WEIGHT
+  weight = CN_SAMPLE_WEIGHT,
+  rates?: Record<string, number>,
+  prefix = ''
 ): CnCountRow[] {
   const rows = new Map<string, CnCountRow>()
   for (const [combo, games, wins] of base) {
@@ -62,6 +64,16 @@ function mergeSpellRows(
     if (games <= 0) continue
     const key = normalizeSpellCombo(combo)
     const prior = rows.get(key)
+    if (rates && prefix) {
+      rates[`${prefix}:${key}`] = fuseWithPriorCap(
+        prior?.[1] ?? 0,
+        prior?.[2] ?? 0,
+        games,
+        wins,
+        CN_PRIOR_CAP,
+        weight
+      ).smoothedWinRate
+    }
     rows.set(key, [key, ...fuseCnCounts(prior?.[1] ?? 0, prior?.[2] ?? 0, games, wins, weight)])
   }
   return [...rows.values()].sort((a, b) => b[1] - a[1])
@@ -360,15 +372,27 @@ function mergeSingleOverlay(
     next.heroSpells[heroId] = mergeSpellRows(
       base.heroSpells[heroId] ?? [],
       overlay.heroSpells[heroId] ?? [],
-      policy.weight
+      policy.weight,
+      next.cnCalibratedWinRates,
+      `spell:${heroId}`
     )
     const boots = (overlay.heroBoots[heroId] ?? [])
       .filter(([id, games]) => hasItem(id) && isFinishedBoot(id, base) && games >= 30)
       .sort((left, right) => right[1] - left[1] || right[2] / right[1] - left[2] / left[1])
       .slice(0, 2)
     if (boots.length) {
-      hero.topShoes = toObservedShoes(boots, observedHero?.[0] ?? overlay.playerSamples, overlay)
-      for (const path of next.heroBuildPaths![heroId] ?? []) path.boots = boots.map((row) => row[0])
+      const fusedShoes = fuseObservedShoes(
+        prior.topShoes ?? [],
+        prior.games,
+        boots,
+        observedHero?.[0] ?? overlay.playerSamples,
+        policy.weight,
+        base
+      )
+      hero.topShoes = fusedShoes
+      for (const path of next.heroBuildPaths![heroId] ?? []) {
+        path.boots = fusedShoes.map((row) => row.itemId)
+      }
       next.componentSources![`cn-boots:${heroId}`] = provenance
     }
     const builds = new Map(
@@ -377,6 +401,14 @@ function mergeSingleOverlay(
         { ...build }
       ])
     )
+    const boundedHeroGames = Math.min(prior.games, CN_PRIOR_CAP)
+    const cnHeroEffective = (observedHero?.[0] ?? 0) * policy.weight
+    const boundedDenominator = Math.max(1, boundedHeroGames + cnHeroEffective)
+    const buildEffectiveShare = new Map<string, number>()
+    for (const [key, build] of builds) {
+      const boundedPriorBuild = Math.min(build.games, CN_PRIOR_CAP)
+      buildEffectiveShare.set(key, boundedPriorBuild / boundedDenominator)
+    }
     for (const row of overlay.coreBuilds[heroId] ?? []) {
       if (
         row.games < 30 ||
@@ -385,21 +417,37 @@ function mergeSingleOverlay(
         continue
       const key = [...row.items].sort().join('_'),
         old = builds.get(key)
-      const [games, wins] = fuseCnCounts(
-        old?.games ?? 0,
-        Math.round((old?.games ?? 0) * (old?.winRate ?? 0)),
+      const oldGames = old?.games ?? 0
+      const oldWins = Math.round(oldGames * (old?.winRate ?? 0))
+      const [games, wins] = fuseCnCounts(oldGames, oldWins, row.games, row.wins, policy.weight)
+      const calibrated = fuseWithPriorCap(
+        oldGames,
+        oldWins,
         row.games,
-        row.wins
+        row.wins,
+        CN_PRIOR_CAP,
+        policy.weight
       )
+      const boundedPickNum = Math.min(oldGames, CN_PRIOR_CAP) + row.games * policy.weight
+      const boundedPickRate = Math.min(
+        1,
+        boundedPickNum / Math.max(boundedPickNum, boundedDenominator)
+      )
+      buildEffectiveShare.set(key, boundedPickRate)
       builds.set(key, {
         items: [...row.items],
         ordered: false,
         games,
-        winRate: wins / games,
-        pickRate: Math.min(1, games / Math.max(games, hero.games))
+        winRate: Number(calibrated.smoothedWinRate.toFixed(4)),
+        pickRate: Number(boundedPickRate.toFixed(4))
       })
+      next.cnCalibratedWinRates![`core:${heroId}:${key}`] = calibrated.smoothedWinRate
     }
-    next.coreBuilds[heroId] = [...builds.values()].sort((a, b) => b.games - a.games)
+    next.coreBuilds[heroId] = [...builds.values()].sort((a, b) => {
+      const shareA = buildEffectiveShare.get([...a.items].sort().join('_')) ?? a.pickRate
+      const shareB = buildEffectiveShare.get([...b.items].sort().join('_')) ?? b.pickRate
+      return shareB - shareA || b.games - a.games
+    })
   }
   if (!policy.full && !highDimensionsChanged) return base
   next.extensionSources = [
@@ -428,6 +476,44 @@ function toObservedShoes(boots: CnCountRow[], heroGames: number, overlay: CnStat
     pickRate: Math.min(1, games / Math.max(games, heroGames || overlay.playerSamples)),
     winRate: wins / games
   }))
+}
+
+function fuseObservedShoes(
+  priorShoes: NonNullable<SeedBundle['heroes'][string]['topShoes']>,
+  priorHeroGames: number,
+  cnBoots: CnCountRow[],
+  cnHeroGames: number,
+  weight: number,
+  base: Pick<SeedBundle, 'items'>
+): NonNullable<SeedBundle['heroes'][string]['topShoes']> {
+  const priorById = new Map(priorShoes.map((shoe) => [shoe.itemId, shoe] as const))
+  const boundedPriorHero = Math.min(Math.max(0, priorHeroGames), CN_PRIOR_CAP)
+  const cnDenom = Math.max(1, cnHeroGames)
+  const totalDenom = Math.max(1, boundedPriorHero + cnDenom * weight)
+  const fused = cnBoots.map(([itemId, games, wins]) => {
+    const prior = priorById.get(itemId)
+    const priorGames = prior ? Math.round(Math.max(0, priorHeroGames) * prior.pickRate) : 0
+    const priorWins = prior ? Math.round(priorGames * prior.winRate) : 0
+    const calibrated = fuseWithPriorCap(priorGames, priorWins, games, wins, CN_PRIOR_CAP, weight)
+    const blendedPick = prior
+      ? (boundedPriorHero * prior.pickRate + games * weight) / totalDenom
+      : games / Math.max(games, cnDenom)
+    return {
+      itemId,
+      pickRate: Number(Math.min(1, blendedPick).toFixed(4)),
+      winRate: Number(calibrated.smoothedWinRate.toFixed(4))
+    }
+  })
+  if (fused.length < 2) {
+    const seen = new Set(fused.map((row) => row.itemId))
+    for (const fallback of priorShoes) {
+      if (fused.length >= 2) break
+      if (seen.has(fallback.itemId) || !isFinishedBoot(fallback.itemId, base)) continue
+      fused.push({ ...fallback })
+      seen.add(fallback.itemId)
+    }
+  }
+  return fused
 }
 
 /** Recover the unfused base on every call; a previous result can never compound observations. */

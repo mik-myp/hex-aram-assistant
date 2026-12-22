@@ -2,7 +2,7 @@ import { checkWindowsElevationParity } from '../game/windowTracker'
 import { getOcrDiagnosticStatus } from '../ocr/augmentOcr'
 import { getWinrtOcrBackend } from '../ocr/winrtOcrAdapter'
 import { isExclusiveFullscreenSuspected } from '../ocr/win32ScreenCapture'
-import { runtime, syncService } from '../state/runtimeStore'
+import { cnStatsCollector, runtime, syncService } from '../state/runtimeStore'
 import type { DiagnosticExtra } from './diagLogger'
 
 export function collectDiagnosticExtra(): DiagnosticExtra {
@@ -20,6 +20,7 @@ export function collectDiagnosticExtra(): DiagnosticExtra {
     ocrEngineSummary: getOcrDiagnosticStatus(runtime.currentPrefs.ocrEngineMode),
     winrtOcrBackend: getWinrtOcrBackend(),
     datasetSummary: `${meta.patch} (${meta.modeLabel} · seq#${meta.seq} · ${meta.fromSource})`,
+    cnSkillTimelineSummary: cnStatsCollector.getSkillTimelineDiagnostic(),
     prefs: runtime.currentPrefs
   }
 }
