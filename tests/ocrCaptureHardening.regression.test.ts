@@ -78,6 +78,7 @@ vi.mock('../src/main/ocr/tesseractOcrAdapter', () => ({
   terminateTesseractWorker: vi.fn().mockResolvedValue(undefined)
 }))
 import {
+  handleCurrentOffer,
   resetVisionOfferPollingState,
   tickSpatialOfferRecognition
 } from '../src/main/game/visionOfferLoop'
@@ -270,6 +271,300 @@ describe('Win32 GDI manual and automatic fallback pipeline', () => {
     expect(result.success).toBe(true)
     expect(result.matchedAugmentIds).toEqual(['a', 'b', 'c'])
     expect(getOcrTelemetryStats().iconFastHit).toBe(1)
+  })
+  it('keeps an already-open Prismatic offer alive when WinRT misses a shimmering frame while icons remain visible', async () => {
+    mocks.icons.mockReturnValue({
+      totalSlots: 3,
+      confidentCount: 2,
+      matchedIds: ['a', 'b'],
+      avgScore: 0.94,
+      bestScore: 0.95,
+      hasCardEvidence: true,
+      elapsedMs: 3,
+      slotMatches: new Map([
+        [0, { augmentId: 'a', score: 0.95, confident: true, margin: 0.32 }],
+        [1, { augmentId: 'b', score: 0.93, confident: true, margin: 0.28 }]
+      ])
+    })
+    mocks.ocr.mockResolvedValue({
+      ...empty(),
+      rawLines: ['一一', '·']
+    })
+    const result = await recognizeFromCardBandBgra({
+      bandBgra: Buffer.alloc(1920 * 1080 * 4, 140),
+      bandRect: { x: 0, y: 0, width: 1920, height: 1080 },
+      gameW: 1920,
+      gameH: 1080,
+      augments: {},
+      engineMode: 'auto',
+      isAutoPoll: true,
+      skipIfUnchanged: false,
+      startMs: Date.now(),
+      sourceTag: 'open-prismatic-shimmer',
+      offerCurrentlyOpen: true
+    })
+    expect(result.diagnosticReason).not.toBe('non-augment-title-guard')
+    expect(result.success).toBe(true)
+    expect(result.matchedAugmentIds).toEqual(['a', 'b'])
+  })
+  it('still blocks an explicit Stat Anvil screen even if an older augment offer was open', async () => {
+    mocks.icons.mockReturnValue({
+      totalSlots: 3,
+      confidentCount: 2,
+      matchedIds: ['a', 'b'],
+      avgScore: 0.94,
+      bestScore: 0.95,
+      hasCardEvidence: true,
+      elapsedMs: 3,
+      slotMatches: new Map([
+        [0, { augmentId: 'a', score: 0.95, confident: true, margin: 0.32 }],
+        [1, { augmentId: 'b', score: 0.93, confident: true, margin: 0.28 }]
+      ])
+    })
+    mocks.ocr.mockResolvedValue({
+      ...empty(),
+      rawLines: ['棱彩属性锻造器', '+45% 攻击速度']
+    })
+    const result = await recognizeFromCardBandBgra({
+      bandBgra: Buffer.alloc(1920 * 1080 * 4, 140),
+      bandRect: { x: 0, y: 0, width: 1920, height: 1080 },
+      gameW: 1920,
+      gameH: 1080,
+      augments: {},
+      engineMode: 'auto',
+      isAutoPoll: true,
+      skipIfUnchanged: false,
+      startMs: Date.now(),
+      sourceTag: 'open-to-anvil',
+      offerCurrentlyOpen: true
+    })
+    expect(result.success).toBe(false)
+    expect(result.matchedAugmentIds).toEqual([])
+    expect(result.diagnosticReason).toBe('non-augment-title-guard')
+  })
+  it('rescues shimmering Prismatic augment titles via Tesseract during auto-poll without letting Stat Anvils bypass', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(50_000)
+    const actual = await vi.importActual<typeof import('../src/main/ocr/ocrEngineRouter')>(
+      '../src/main/ocr/ocrEngineRouter'
+    )
+    mocks.ocr.mockImplementation(actual.runBestAvailableOcrOnBgra)
+    mocks.icons.mockReturnValue({
+      totalSlots: 3,
+      confidentCount: 2,
+      matchedIds: ['a', 'b'],
+      avgScore: 0.94,
+      bestScore: 0.95,
+      hasCardEvidence: true,
+      elapsedMs: 3,
+      slotMatches: new Map([
+        [0, { augmentId: 'a', score: 0.95, confident: true, margin: 0.32 }],
+        [1, { augmentId: 'b', score: 0.93, confident: true, margin: 0.28 }]
+      ])
+    })
+
+    // 1) Explicit Stat Anvil text from WinRT blocks immediately without calling Tesseract.
+    mocks.nativeOcr.mockResolvedValueOnce({
+      status: 'ok',
+      pass: { ...empty(), rawLines: ['棱彩属性锻造器', '+40 技能急速'] }
+    })
+    const anvilResult = await recognizeFromCardBandBgra({
+      bandBgra: Buffer.alloc(1920 * 1080 * 4, 140),
+      bandRect: { x: 0, y: 0, width: 1920, height: 1080 },
+      gameW: 1920,
+      gameH: 1080,
+      augments: {},
+      engineMode: 'auto',
+      isAutoPoll: true,
+      skipIfUnchanged: false,
+      startMs: Date.now(),
+      sourceTag: 'anvil-fast-block',
+      offerCurrentlyOpen: false
+    })
+    expect(anvilResult.diagnosticReason).toBe('non-augment-title-guard')
+    expect(mocks.tesseract).not.toHaveBeenCalled()
+
+    // 2) Shimmering Prismatic Augment: WinRT returns garbled non-stat noise -> Tesseract rescues!
+    mocks.nativeOcr.mockResolvedValueOnce({
+      status: 'ok',
+      pass: { ...empty(), rawLines: ['·'] }
+    })
+    mocks.tesseract.mockResolvedValueOnce({
+      ...empty(),
+      matchedIds: ['c'],
+      slotMap: new Map([[2, 'c']]),
+      totalSlots: 3,
+      rawLines: ['棱彩强卡'],
+      avgConf: 0.92
+    })
+    const rescued = await recognizeFromCardBandBgra({
+      bandBgra: Buffer.alloc(1920 * 1080 * 4, 140),
+      bandRect: { x: 0, y: 0, width: 1920, height: 1080 },
+      gameW: 1920,
+      gameH: 1080,
+      augments: {},
+      engineMode: 'auto',
+      isAutoPoll: true,
+      skipIfUnchanged: false,
+      startMs: Date.now(),
+      sourceTag: 'prismatic-rescue',
+      offerCurrentlyOpen: false,
+      hotWindowKey: 'progress:3'
+    })
+    expect(mocks.tesseract).toHaveBeenCalledTimes(1)
+    expect(rescued.success).toBe(true)
+    expect(rescued.matchedAugmentIds).toEqual(['a', 'b', 'c'])
+
+    // 3) Pending confirmation frame 700ms later is also rescued if WinRT shimmers again.
+    vi.advanceTimersByTime(700)
+    mocks.nativeOcr.mockResolvedValueOnce({ status: 'ok', pass: empty() })
+    mocks.tesseract.mockResolvedValueOnce({
+      ...empty(),
+      matchedIds: ['c'],
+      slotMap: new Map([[2, 'c']]),
+      totalSlots: 3,
+      rawLines: ['棱彩强卡'],
+      avgConf: 0.92
+    })
+    const confirmed = await recognizeFromCardBandBgra({
+      bandBgra: Buffer.alloc(1920 * 1080 * 4, 140),
+      bandRect: { x: 0, y: 0, width: 1920, height: 1080 },
+      gameW: 1920,
+      gameH: 1080,
+      augments: {},
+      engineMode: 'auto',
+      isAutoPoll: true,
+      skipIfUnchanged: false,
+      startMs: Date.now(),
+      sourceTag: 'prismatic-confirm',
+      offerCurrentlyOpen: false,
+      hotWindowKey: 'confirm:3'
+    })
+    expect(mocks.tesseract).toHaveBeenCalledTimes(2)
+    expect(confirmed.success).toBe(true)
+    expect(confirmed.matchedAugmentIds).toEqual(['a', 'b', 'c'])
+
+    // 4) Non-augment screen with empty WinRT AND empty Tesseract is still blocked & cooldown-throttled.
+    vi.advanceTimersByTime(2_100)
+    mocks.nativeOcr.mockResolvedValue({ status: 'ok', pass: empty() })
+    mocks.tesseract.mockResolvedValue(empty())
+    const blocked = await recognizeFromCardBandBgra({
+      bandBgra: Buffer.alloc(1920 * 1080 * 4, 140),
+      bandRect: { x: 0, y: 0, width: 1920, height: 1080 },
+      gameW: 1920,
+      gameH: 1080,
+      augments: {},
+      engineMode: 'auto',
+      isAutoPoll: true,
+      skipIfUnchanged: false,
+      startMs: Date.now(),
+      sourceTag: 'anvil-empty-block',
+      offerCurrentlyOpen: false,
+      hotWindowKey: 'progress:7'
+    })
+    expect(blocked.diagnosticReason).toBe('non-augment-title-guard')
+    expect(mocks.tesseract).toHaveBeenCalledTimes(3)
+
+    // Within 2s cooldown, non-confirm frames do not spam Tesseract again.
+    vi.advanceTimersByTime(800)
+    const throttled = await recognizeFromCardBandBgra({
+      bandBgra: Buffer.alloc(1920 * 1080 * 4, 140),
+      bandRect: { x: 0, y: 0, width: 1920, height: 1080 },
+      gameW: 1920,
+      gameH: 1080,
+      augments: {},
+      engineMode: 'auto',
+      isAutoPoll: true,
+      skipIfUnchanged: false,
+      startMs: Date.now(),
+      sourceTag: 'anvil-cooldown',
+      offerCurrentlyOpen: false,
+      hotWindowKey: 'progress:7'
+    })
+    expect(throttled.diagnosticReason).toBe('non-augment-title-guard')
+    expect(mocks.tesseract).toHaveBeenCalledTimes(3)
+  })
+  it('resets emptyOfferScans when a partial frame of the open offer arrives between empty frames', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(50_000)
+    resetVisionOfferPollingState()
+    const initialIds = ['1048', '1006', '1001'] as const
+    const initialSlots = initialIds.map((augmentId, slotIndex) => ({
+      slotIndex: slotIndex as 0 | 1 | 2,
+      totalSlots: 3 as const,
+      augmentId,
+      xRatio: 0.25 + slotIndex * 0.25,
+      yRatio: 0.208
+    }))
+    const now = Date.now()
+    Object.assign(mocks.runtime, {
+      gameState: makeGameState({
+        connectionMode: 'live-in-game',
+        currentLevel: 3,
+        candidateAugmentIds: [...initialIds],
+        cardSlots: initialSlots,
+        offerTotalSlots: 3
+      }),
+      latestLive: {
+        ...makeGameState({ connectionMode: 'live-in-game', currentLevel: 3 }),
+        inGame: true,
+        gameTimeSec: 30
+      },
+      currentPrefs: { ...DEFAULT_USER_PREFERENCES, autoOcrOnMilestone: true },
+      midGameRecovery: {
+        ...createMidGameRecoveryState(now, 3),
+        lastCompleteOfferAt: now - 5_000
+      },
+      pickTracker: createPickTracker(),
+      closedOfferMilestones: new Set<number>(),
+      closedOfferAt: new Map<number, number>(),
+      emptyOfferScans: 0
+    })
+    mocks.getBundle.mockReturnValue(readSeedBundle())
+
+    handleCurrentOffer(
+      {
+        success: false,
+        matchedAugmentIds: [],
+        cardSlots: [],
+        rawTexts: [],
+        confidence: 0,
+        elapsedMs: 12
+      },
+      now
+    )
+    expect(mocks.runtime.emptyOfferScans).toBe(1)
+
+    // Partial 2/3 icon frame of the SAME open offer must reset emptyOfferScans back to 0.
+    handleCurrentOffer(
+      {
+        success: true,
+        matchedAugmentIds: [initialIds[0], initialIds[1]],
+        cardSlots: initialSlots.slice(0, 2),
+        totalSlots: 3,
+        rawTexts: [],
+        confidence: 0.94,
+        elapsedMs: 12
+      },
+      now + 700
+    )
+    expect(mocks.runtime.emptyOfferScans).toBe(0)
+    expect(mocks.runtime.gameState.candidateAugmentIds).toEqual([...initialIds])
+
+    // One subsequent empty frame must NOT dismiss the offer.
+    handleCurrentOffer(
+      {
+        success: false,
+        matchedAugmentIds: [],
+        cardSlots: [],
+        rawTexts: [],
+        confidence: 0,
+        elapsedMs: 12
+      },
+      now + 1_400
+    )
+    expect(mocks.runtime.emptyOfferScans).toBe(1)
+    expect(mocks.runtime.gameState.candidateAugmentIds).toEqual([...initialIds])
   })
   it('executes WinRT titles with zero icons on a changed automatic frame', async () => {
     expect(await recognize('auto-poll')).toMatchObject({ textOcrDeferred: true })

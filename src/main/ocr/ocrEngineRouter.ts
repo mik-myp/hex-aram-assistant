@@ -15,6 +15,12 @@ import {
 } from './winrtOcrAdapter'
 import { recordOcrTelemetry } from './ocrTelemetry'
 import { perfTelemetry } from '../logger/perfTelemetry'
+import { isExplicitStatAnvilText } from './statAnvilTextGuard'
+
+export interface AutoTesseractRescueOptions {
+  allow: boolean
+  onTriggered?: () => void
+}
 
 async function safeTesseract(
   png: Buffer,
@@ -39,7 +45,9 @@ async function safeTesseract(
       })
     ])
     recordOcrTelemetry(pass.matchedIds.length ? 'tesseractHits' : 'tesseractEmpty')
-    return pass.matchedIds.length > prior.matchedIds.length ? pass : prior
+    if (pass.matchedIds.length > prior.matchedIds.length) return pass
+    if (prior.matchedIds.length === 0 && pass.rawLines.length > prior.rawLines.length) return pass
+    return prior
   } catch {
     recordOcrTelemetry(timedOut ? 'tesseractTimeouts' : 'tesseractFailures')
     return prior.matchedIds.length > 0
@@ -68,7 +76,8 @@ export async function runBestAvailableOcrOnBgra(
   augments: Record<string, AugmentMeta>,
   engineMode: OcrEngineMode,
   isAutoPoll: boolean,
-  geomHint?: { stripOriginX: number; stripScale: number; gameW: number; gameH: number }
+  geomHint?: { stripOriginX: number; stripScale: number; gameW: number; gameH: number },
+  autoTesseractRescue?: AutoTesseractRescueOptions
 ): Promise<ParsedOcrPass> {
   let bitmap = bgra
   let targetWidth = width
@@ -101,7 +110,8 @@ export async function runBestAvailableOcrOnBgra(
     targetWidth,
     augments,
     isAutoPoll,
-    geometry
+    geometry,
+    autoTesseractRescue
   )
 }
 
@@ -161,7 +171,8 @@ async function routeOcrWithFallback(
   width: number,
   augments: Record<string, AugmentMeta>,
   isAutoPoll: boolean,
-  adjustedGeometry?: { stripOriginX: number; stripScale: number; gameW: number; gameH: number }
+  adjustedGeometry?: { stripOriginX: number; stripScale: number; gameW: number; gameH: number },
+  autoTesseractRescue?: AutoTesseractRescueOptions
 ): Promise<ParsedOcrPass> {
   recordOcrTelemetry('winrtAttempts')
   const winOutcome = await recognize()
@@ -173,7 +184,18 @@ async function routeOcrWithFallback(
       : 'winrtErrors'
   )
   if (winOutcome.status === 'ok' && winOutcome.pass) {
-    if (isAutoPoll || winOutcome.pass.matchedIds.length >= 2) return winOutcome.pass
+    if (winOutcome.pass.matchedIds.length >= 2) return winOutcome.pass
+    if (isAutoPoll) {
+      if (
+        autoTesseractRescue?.allow &&
+        winOutcome.pass.matchedIds.length === 0 &&
+        !isExplicitStatAnvilText(winOutcome.pass.rawLines)
+      ) {
+        autoTesseractRescue.onTriggered?.()
+        return safeTesseract(png(), width, augments, adjustedGeometry, winOutcome.pass)
+      }
+      return winOutcome.pass
+    }
     return safeTesseract(png(), width, augments, adjustedGeometry, winOutcome.pass)
   }
 

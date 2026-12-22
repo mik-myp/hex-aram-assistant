@@ -48,6 +48,7 @@ export async function triggerManualHudOcr(): Promise<ExtendedOcrResult> {
       runtime.currentPrefs.ocrEngineMode,
       {
         mode: 'manual',
+        offerCurrentlyOpen: hasHudOffer(runtime.gameState),
         trackedPhysicalBounds: runtime.lastTrackedPhysicalBounds,
         hudCaptureMaskRects: hasHudOffer(runtime.gameState) ? runtime.hudCaptureMaskRects : []
       }
@@ -57,6 +58,7 @@ export async function triggerManualHudOcr(): Promise<ExtendedOcrResult> {
     }
     if (result.matchedAugmentIds.length > 0 && token === selectionToken(runtime.gameState)) {
       runtime.emptyOfferScans = 0
+      runtime.lastOcrScanAt = Date.now()
       resetVisionOfferPollingState()
       const totalSlots = resolveOfferSlotCount(
         result.totalSlots,

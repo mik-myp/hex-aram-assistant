@@ -227,6 +227,7 @@ export function handleCurrentOffer(
     return
   runtime.pickTracker = trackResidual(runtime.pickTracker, result.matchedAugmentIds)
   if (result.matchedAugmentIds.length > 0) {
+    runtime.emptyOfferScans = 0
     runtime.pickTracker = clearFirstMissingFrame(runtime.pickTracker)
     const totalSlots = resolveOfferSlotCount(
       result.totalSlots,

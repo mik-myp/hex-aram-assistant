@@ -30,10 +30,12 @@ import { isTwoCharacterAugmentName } from '@shared/pinyin'
 import { perfTelemetry } from '../logger/perfTelemetry'
 import { logDiag } from '../logger/diagLogger'
 import { isFullIconOffer } from './iconFusionPass'
+import { isExplicitStatAnvilText } from './statAnvilTextGuard'
 
 let lastOcrStatsSummary = '尚未触发选卡识屏'
 let lastAutoStripSig: Uint8Array | null = null
 let lastTextFallbackAt = -Infinity
+let lastAutoTesseractRescueAt = -Infinity
 let combatFrameFirstAt: number | null = null
 let lastHotWindowKey = ''
 let lastIconShadowAt = -Infinity
@@ -41,6 +43,8 @@ const HOT_WINDOW_TEXT_RETRY_MS = 700
 const OFFER_OPEN_TEXT_RETRY_MS = 350
 const COLD_EVIDENCE_TEXT_RETRY_MS = 1_500
 const COLD_TEXT_RETRY_MS = 5_000
+const AUTO_TESSERACT_RESCUE_COOLDOWN_MS = 2_000
+const AUTO_TESSERACT_CONFIRM_COOLDOWN_MS = 650
 const ICON_SHADOW_LOG_INTERVAL_MS = 10_000
 export function getLastOcrStatsSummary(): string {
   return lastOcrStatsSummary
@@ -49,6 +53,7 @@ export function resetAutoOcrVisualCache(resetSession = false): void {
   lastAutoStripSig = null
   if (resetSession) {
     lastTextFallbackAt = -Infinity
+    lastAutoTesseractRescueAt = -Infinity
     lastHotWindowKey = ''
     combatFrameFirstAt = null
     lastIconShadowAt = -Infinity
@@ -360,6 +365,19 @@ export async function recognizeFromCardBandBgra(params: {
       stripBitmap = resized.toBitmap()
       stripHeight = resized.getSize().height
     }
+    const strongIconEvidence =
+      iconPass.matchedIds.length >= 1 || (iconPass.hasCardEvidence && iconPass.bestScore >= 0.84)
+    const rescueCooldownMs = hotWindowKey.startsWith('confirm:')
+      ? AUTO_TESSERACT_CONFIRM_COOLDOWN_MS
+      : AUTO_TESSERACT_RESCUE_COOLDOWN_MS
+    const needsOpenOfferTextRescue =
+      offerCurrentlyOpen && (prioritizeOpenOfferTextOcr || iconPass.matchedIds.length === 0)
+    const allowAutoTesseractRescue =
+      isAutoPoll &&
+      engineMode === 'auto' &&
+      strongIconEvidence &&
+      (!offerCurrentlyOpen || needsOpenOfferTextRescue) &&
+      Date.now() - lastAutoTesseractRescueAt >= rescueCooldownMs
     ocrPass = await runBestAvailableOcrOnBgra(
       stripBitmap,
       stripWidth,
@@ -367,7 +385,15 @@ export async function recognizeFromCardBandBgra(params: {
       augments,
       engineMode,
       isAutoPoll,
-      { stripOriginX: titleRect.x, stripScale, gameW, gameH }
+      { stripOriginX: titleRect.x, stripScale, gameW, gameH },
+      allowAutoTesseractRescue
+        ? {
+            allow: true,
+            onTriggered: () => {
+              lastAutoTesseractRescueAt = Date.now()
+            }
+          }
+        : undefined
     )
   }
   if (
@@ -381,15 +407,17 @@ export async function recognizeFromCardBandBgra(params: {
   }
 
   // Stat Anvils / Prismatic Item Anvils share the same 3-card geometry and reuse some augment
-  // icons, but their card titles never match Hextech Augment names. When OCR runs cleanly and
-  // finds zero augment titles, block icon-only promotion into a false augment offer.
+  // icons, but their card titles never match Hextech Augment names. Block unverified icon-only
+  // promotion into a false augment offer, while keeping an already-verified open augment offer
+  // alive across shimmering Prismatic frames unless explicit Stat Anvil text appears.
+  const explicitStatAnvil = ocrPass !== null && isExplicitStatAnvilText(ocrPass.rawLines)
   if (
     ocrPass !== null &&
     ocrPass.diagnosticReason !== 'timeout' &&
     ocrPass.diagnosticReason !== 'ocr-error' &&
     ocrPass.matchedIds.length === 0 &&
     iconPass.matchedIds.length > 0 &&
-    (ocrPass.rawLines.length > 0 || (isAutoPoll && !offerCurrentlyOpen))
+    (explicitStatAnvil || (!offerCurrentlyOpen && (ocrPass.rawLines.length > 0 || isAutoPoll)))
   ) {
     if (isAutoPoll) lastTextFallbackAt = Date.now()
     return commitCompletedResult({
