@@ -423,14 +423,20 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
   let returnedToForeground = false
   if ((runtime.lastLeagueForegroundAt ?? 0) > lastHandledForegroundAt) {
     lastHandledForegroundAt = runtime.lastLeagueForegroundAt
-    returnedToForeground = true
-    runtime.lastOcrScanAt = 0
     const pendingForForeground = hasPendingAugmentForLevel(
       runtime.latestLive.currentLevel,
       runtime.gameState.pickedAugmentIds.length
     )
-    if (!offerCurrentlyOpen && (pendingForForeground || runtime.latestLive.isDead)) {
-      runtime.midGameRecovery = beginForegroundReturnRecovery(runtime.midGameRecovery, now)
+    const milestoneClosedForForeground = runtime.closedOfferMilestones.has(milestone)
+    const shouldWakeForForeground =
+      offerCurrentlyOpen ||
+      (!runtime.liveProgressionComplete && pendingForForeground && !milestoneClosedForForeground)
+    if (shouldWakeForForeground) {
+      returnedToForeground = true
+      runtime.lastOcrScanAt = 0
+      if (!offerCurrentlyOpen) {
+        runtime.midGameRecovery = beginForegroundReturnRecovery(runtime.midGameRecovery, now)
+      }
     }
   }
   const token = selectionToken(runtime.gameState)
@@ -501,11 +507,14 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
   const milestoneUnresolved = !lastClosedAt || now - lastClosedAt >= 700
   const pickedCount = runtime.gameState.pickedAugmentIds.length
   const pendingMilestone = hasPendingAugmentForLevel(runtime.latestLive.currentLevel, pickedCount)
+  const milestoneClosed = runtime.closedOfferMilestones.has(milestone)
+  const pendingUnclosed = pendingMilestone && !milestoneClosed
+  const progressionComplete = runtime.liveProgressionComplete === true
   const recentRespawn =
     runtime.lastRespawnedAt > 0 &&
     now >= runtime.lastRespawnedAt &&
     now - runtime.lastRespawnedAt < DEATH_RECENT_RESPAWN_MS
-  if (pendingMilestone && (runtime.latestLive.isDead || recentRespawn)) {
+  if (!progressionComplete && pendingUnclosed && (runtime.latestLive.isDead || recentRespawn)) {
     runtime.midGameRecovery = beginDeathOfferRecovery(runtime.midGameRecovery, milestone, now)
   }
   const recovery = runtime.midGameRecovery
@@ -530,7 +539,8 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
     isDead: runtime.latestLive.isDead,
     recentlyRespawned: recentRespawn,
     pendingMilestone,
-    milestoneClosed: runtime.closedOfferMilestones.has(milestone)
+    milestoneClosed,
+    progressionComplete
   })
   const hotWindowKey =
     now < Math.max(recovery.bootstrapUntil, recovery.progressHotUntil)
@@ -545,11 +555,11 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
               ? `confirm:${milestone}`
               : ''
   const textRetryIntervalMs =
-    runtime.latestLive.isDead || recentRespawn
-      ? 1_300
-      : pendingMilestone && !runtime.closedOfferMilestones.has(milestone)
-        ? 3_400
-        : undefined
+    !progressionComplete && pendingUnclosed
+      ? runtime.latestLive.isDead || recentRespawn
+        ? 1_300
+        : 3_400
+      : undefined
   if (!milestoneUnresolved || now - runtime.lastOcrScanAt < pollIntervalMs) return
 
   runtime.ocrBusy = true

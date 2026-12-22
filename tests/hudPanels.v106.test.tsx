@@ -373,7 +373,7 @@ describe('v1.0.6 HUD champion-select brief card', () => {
     }
   ]
   it.each(['frontline', 'damage-balance', 'power-upgrade', 'balanced', 'waveclear-range'] as const)(
-    'shows %s callout as one truncated line with pointer transparency',
+    'shows %s callout wrapped without ellipsis and with pointer transparency',
     (kind) => {
       const callout = {
         kind,
@@ -397,7 +397,8 @@ describe('v1.0.6 HUD champion-select brief card', () => {
         card,
         (node) => node.props['data-hud-role'] === 'team-swap-callout'
       )
-      expect(calloutNode.props.className).toContain('truncate')
+      expect(calloutNode.props.className).toContain('break-words')
+      expect(calloutNode.props.className).not.toContain('truncate')
       expect(treeText(calloutNode)).toContain('缺手长清线')
       expect(card.props.className).toContain('pointer-events-none')
       const controls = treeElements(card).filter(

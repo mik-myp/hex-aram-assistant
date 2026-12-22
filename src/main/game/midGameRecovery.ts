@@ -195,11 +195,13 @@ export function resolveVisionPollIntervalMs(input: {
   recentlyRespawned: boolean
   pendingMilestone: boolean
   milestoneClosed: boolean
+  progressionComplete?: boolean
 }): number {
   if (input.offerOpen || input.pendingCandidate || input.recoveryHot)
     return HOT_OFFER_POLL_INTERVAL_MS
-  if (input.isDead || input.recentlyRespawned) return 1400
+  if (input.progressionComplete) return 15_000
   if (!input.pendingMilestone || input.milestoneClosed) return 7000
+  if (input.isDead || input.recentlyRespawned) return 1400
   return 3500
 }
 

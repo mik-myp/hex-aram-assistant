@@ -540,9 +540,9 @@ export function probeKnownIconAlignment(
   const cx = iconRect.x + iconRect.width / 2
   const cy = iconRect.y + iconRect.height / 2
   const baseSide = (iconRect.width + iconRect.height) / 2
-  const scales = [0.46, 0.54, 0.62, 0.7, 0.78, 0.88, 0.98]
+  const scales = [0.54, 0.66, 0.78, 0.9, 1.02, 1.14]
   const dxs = [-0.08, 0, 0.08]
-  const dys = [-0.14, -0.07, 0, 0.07, 0.14]
+  const dys = [-0.24, -0.18, -0.12, -0.06, 0, 0.06, 0.12]
   let bestScore = -1
   let bestScale = 0.7
   let bestDx = 0

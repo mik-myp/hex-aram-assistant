@@ -542,6 +542,12 @@ describe('bounded automatic scan scheduling', () => {
     expect(resolve()).toBe(3500)
     expect(resolve({ pendingMilestone: false })).toBe(7000)
     expect(resolve({ milestoneClosed: true })).toBe(7000)
+    // Do not hammer 1.4s GDI captures on death/respawn when no augment is pending or progression is complete
+    expect(resolve({ isDead: true, pendingMilestone: false })).toBe(7000)
+    expect(resolve({ isDead: true, milestoneClosed: true })).toBe(7000)
+    expect(resolve({ recentlyRespawned: true, milestoneClosed: true })).toBe(7000)
+    expect(resolve({ isDead: true, progressionComplete: true })).toBe(15_000)
+    expect(resolve({ progressionComplete: true })).toBe(15_000)
   })
 
   it('runs a 20-minute automatic polling replay through four milestones and ten death cycles', async () => {
@@ -683,7 +689,7 @@ describe('bounded automatic scan scheduling', () => {
     }
 
     const captureCount = mocks.capture.mock.calls.length
-    expect(captureCount).toBe(242)
+    expect(captureCount).toBe(178)
     expect(captureCount, 'scheduled capture count in the 20-minute replay').toBeLessThan(350)
     expect(mocks.runtime.closedOfferMilestones).toEqual(new Set([3, 7, 11, 15]))
     expect([...mocks.runtime.closedOfferAt.keys()].sort((left, right) => left - right)).toEqual([
@@ -996,6 +1002,26 @@ describe('bounded automatic scan scheduling', () => {
     await tickSpatialOfferRecognition()
     expect(mocks.capture).toHaveBeenCalledOnce()
     expect(mocks.capture.mock.calls[0][3].textRetryIntervalMs).toBeUndefined()
+
+    // Dead after the current milestone is already closed (or full build + 4 augments complete)
+    // must NOT drop back to aggressive 1.3s/1.4s OCR cadence.
+    mocks.capture.mockClear()
+    mocks.runtime.latestLive.isDead = true
+    vi.setSystemTime(95_000)
+    await tickSpatialOfferRecognition()
+    expect(mocks.capture).not.toHaveBeenCalled()
+
+    vi.setSystemTime(100_000)
+    await tickSpatialOfferRecognition()
+    expect(mocks.capture).toHaveBeenCalledOnce()
+    expect(mocks.capture.mock.calls[0][3].textRetryIntervalMs).toBeUndefined()
+
+    mocks.capture.mockClear()
+    mocks.runtime.liveProgressionComplete = true
+    mocks.runtime.lastLeagueForegroundAt = 105_000
+    vi.setSystemTime(106_000)
+    await tickSpatialOfferRecognition()
+    expect(mocks.capture).not.toHaveBeenCalled()
   })
 })
 

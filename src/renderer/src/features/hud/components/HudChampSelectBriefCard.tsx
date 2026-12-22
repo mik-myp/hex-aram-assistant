@@ -149,7 +149,7 @@ export const HudChampSelectBriefCard: React.FC<HudChampSelectBriefCardProps> = (
           </button>
         </div>
         {!collapsed && (
-          <div className="truncate text-[12px] text-[#5CF2E5]">
+          <div className="break-words text-[12px] leading-snug text-[#5CF2E5]">
             {brief?.primaryStyleLabel ?? '流派载入中'}
             {brief?.secondaryStyleLabel ? ` / 副：${brief.secondaryStyleLabel}` : ''}
           </div>
@@ -172,15 +172,15 @@ export const HudChampSelectBriefCard: React.FC<HudChampSelectBriefCardProps> = (
           </section>
           <section className="space-y-0.5 border-b border-white/10 pb-1">
             {(Object.keys(RARITY) as Array<keyof typeof RARITY>).map((rarity) => (
-              <div key={rarity} className="flex min-h-[20px] items-center gap-1 text-[11.5px]">
-                <span className={`w-8 shrink-0 font-bold ${RARITY[rarity].color}`}>
+              <div key={rarity} className="flex min-h-[20px] items-start gap-1 text-[11.5px]">
+                <span className={`w-8 shrink-0 pt-0.5 font-bold ${RARITY[rarity].color}`}>
                   {RARITY[rarity].label}
                 </span>
-                <div className="flex min-w-0 gap-1 overflow-hidden">
+                <div className="flex min-w-0 flex-1 flex-wrap gap-1">
                   {(brief?.chaseAugments[rarity] ?? []).map((pick) => (
                     <span
                       key={pick.augmentId}
-                      className="inline-flex min-w-0 items-center gap-0.5 rounded bg-white/8 px-1"
+                      className="inline-flex min-w-0 max-w-full items-center gap-0.5 rounded bg-white/8 px-1 py-0.5"
                     >
                       {pick.iconUrl ? (
                         <img
@@ -196,7 +196,7 @@ export const HudChampSelectBriefCard: React.FC<HudChampSelectBriefCardProps> = (
                           {pick.name.slice(0, 1)}
                         </span>
                       )}
-                      <span className="max-w-[100px] truncate">{pick.name}</span>
+                      <span className="break-words">{pick.name}</span>
                       <b className="shrink-0 text-[#5CF2E5]">
                         +{(pick.deltaWinRate * 100).toFixed(1)}%
                       </b>
@@ -216,19 +216,19 @@ export const HudChampSelectBriefCard: React.FC<HudChampSelectBriefCardProps> = (
               <span className="text-emerald-200">坦 {brief?.compSummary.tankCount ?? 0}</span>
             </div>
             {brief?.compSummary.warning && (
-              <div className="truncate text-amber-200">⚠ {brief.compSummary.warning}</div>
+              <div className="break-words text-amber-200">⚠ {brief.compSummary.warning}</div>
             )}
             {swapHero &&
               bestSwap &&
               !brief?.teamCallout?.candidateHeroIds.includes(swapHero.id) && (
-                <div className="truncate font-semibold text-[#5CF2E5]">
+                <div className="break-words font-semibold text-[#5CF2E5]">
                   最值得换【{swapHero.name}】· {bestSwap.primaryStyleLabel} · {bestSwap.reason}
                 </div>
               )}
             {brief?.teamCallout && (
               <div
                 data-hud-role="team-swap-callout"
-                className="min-w-0 truncate text-[11px] font-semibold text-[#E2C992]"
+                className="min-w-0 break-words text-[11px] font-semibold leading-snug text-[#E2C992]"
               >
                 {brief.teamCallout.headline}
               </div>

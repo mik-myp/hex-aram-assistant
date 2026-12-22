@@ -772,12 +772,74 @@ describe('HUD spatial badge positioning', () => {
       )
       expect(markup).toContain('pointer-events-none')
       expect(markup).toContain('overflow-hidden')
-      expect(markup).toContain(`data-hud-role="team-swap-callout" class="min-w-0 truncate`)
+      expect(markup).toContain(`data-hud-role="team-swap-callout" class="min-w-0 break-words`)
       expect(markup.match(/data-hud-role="team-swap-callout"/g) ?? []).toHaveLength(1)
       expect(markup.includes('最值得换【阿木木】')).toBe(!duplicate)
       expect(markup.match(/<button/g) ?? []).toHaveLength(1)
       expect(markup).toContain('aria-label="收起选人速览"')
       expect(markup).not.toContain('<input')
     }
+
+    // Long explanations in champ select brief card must wrap instead of truncating with ellipsis
+    const verboseBrief: ChampSelectBrief = {
+      ...brief,
+      primaryStyleLabel: '高爆发特效流（双穿混伤）',
+      secondaryStyleLabel: '拉扯poke持续消耗流',
+      chaseAugments: {
+        prismatic: [
+          {
+            augmentId: '1',
+            name: '最终形态（超长测试海克斯名）',
+            rarity: 'prismatic',
+            iconUrl: '',
+            deltaWinRate: 0.052,
+            games: 500
+          },
+          {
+            augmentId: '2',
+            name: '回归基本功与技能急速联动',
+            rarity: 'prismatic',
+            iconUrl: '',
+            deltaWinRate: 0.041,
+            games: 420
+          }
+        ],
+        gold: [],
+        silver: []
+      },
+      compSummary: {
+        adCount: 4,
+        apCount: 0,
+        tankCount: 0,
+        warning: '全队缺少魔法伤害与前排开团手段，建议优先从替补席补充 AP 法师或坦克前排'
+      },
+      teamCallout: {
+        kind: 'frontline',
+        headline: '缺前排开团与 AP 输出：建议队友优先将低胜率 AD 换成替补席【阿木木 / 诺提勒斯】',
+        candidateHeroIds: ['111']
+      }
+    }
+    const verboseMarkup = renderToStaticMarkup(
+      <HudChampSelectBriefCard
+        brief={verboseBrief}
+        hero={hero}
+        benchList={[
+          {
+            ...bestSwap,
+            primaryStyleLabel: '纯肉开团控制坦克',
+            reason: '高胜率前排开团且能补足阵容前排缺口与稳定团控'
+          }
+        ]}
+        heroes={{ '22': hero, '32': swapHero }}
+        clientEffective={{ x: 0, y: 0, width: 1600, height: 900 }}
+        hudUiScale={1}
+      />
+    )
+    expect(verboseMarkup).not.toContain('max-w-[100px] truncate')
+    expect(verboseMarkup).not.toContain('truncate text-[#5CF2E5]')
+    expect(verboseMarkup).not.toContain('truncate text-amber-200')
+    expect(verboseMarkup).not.toContain('truncate font-semibold text-[#5CF2E5]')
+    expect(verboseMarkup).not.toContain('min-w-0 truncate text-[11px]')
+    expect(verboseMarkup).toContain('flex-wrap')
   })
 })
