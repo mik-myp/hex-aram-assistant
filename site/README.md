@@ -1,6 +1,6 @@
 # HexBuddy 独立静态官网
 
-`index.html`、`styles.css`、`app.js` 与 `screenshots/` 中的四个实体 PNG 是完整运行文件；本说明只供维护者阅读。零构建步骤、零 npm 依赖、零第三方脚本/字体/图片，不导入客户端或统计服务源码。将三个运行文件与 `screenshots/` 目录完整复制到 HTTPS 站点根目录即可；不要以 `file://` 打开，资源与接口均为根路径。
+`index.html`、`styles.css`、`app.js`、`favicon.png` 与 `screenshots/` 中的四个实体 PNG 是完整运行文件；本说明只供维护者阅读。零构建步骤、零 npm 依赖、零第三方脚本/字体/图片，不导入客户端或统计服务源码。将三个运行文件与 `screenshots/` 目录完整复制到 HTTPS 站点根目录即可；不要以 `file://` 打开，资源与接口均为根路径。
 
 页面遵循深曜石与海克斯暗金风格，使用操作系统已有字体。窄屏自动折叠排版，提供跳转主内容、可见键盘焦点、三大黄金时刻实拍切换、原图灯箱预览与原生 FAQ/隐私折叠；不使用自动动画。首屏、三大黄金时刻与桌面图鉴均使用仓库内的真实截图；所有链接、图片与接口均保持同源。
 
@@ -35,7 +35,7 @@
 
 ```text
 /srv/hexbuddy/
-  site/          index.html / styles.css / app.js
+  site/          index.html / styles.css / app.js / favicon.png
     screenshots/ hud-3pick.png / hud-bench.png / hud-fountain.png / main-guide.png
   downloads/     latest.json / HexBuddy-Setup-<ver>.exe / HexBuddy-Portable-<ver>.exe
 ```

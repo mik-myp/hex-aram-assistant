@@ -124,13 +124,18 @@ describe('standalone site security and contract rendering', () => {
     expect(readdirSync(directory).sort()).toEqual([
       'README.md',
       'app.js',
+      'favicon.png',
       'index.html',
       'screenshots',
       'styles.css'
     ])
     expect(
       [...html.matchAll(/<(?:script|link)\b[^>]*(?:src|href)="([^"]+)"/g)].map((match) => match[1])
-    ).toEqual(['/styles.css', '/app.js'])
+    ).toEqual(['/favicon.png', '/favicon.png', '/styles.css', '/app.js'])
+    const favicon = join(directory, 'favicon.png')
+    expect(lstatSync(favicon).isFile()).toBe(true)
+    expect(lstatSync(favicon).isSymbolicLink()).toBe(false)
+    expect([...readFileSync(favicon).subarray(0, 8)]).toEqual([137, 80, 78, 71, 13, 10, 26, 10])
     expect(html).not.toMatch(/\bon\w+\s*=|<iframe\b/i)
     expect(
       [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].every((match) => !match[1].trim())
@@ -168,7 +173,7 @@ describe('standalone site security and contract rendering', () => {
     const images = [...html.matchAll(/<img\b[^>]*\bsrc="([^"]+)"/g)]
     expect(images.length).toBeGreaterThanOrEqual(4)
     for (const [, source] of images) {
-      expect(source).toMatch(/^\/screenshots\/[a-z0-9-]+\.png$/)
+      expect(source).toMatch(/^\/(?:favicon\.png|screenshots\/[a-z0-9-]+\.png)$/)
       expect(lstatSync(join(directory, source.slice(1))).isFile()).toBe(true)
     }
     for (const [, target] of html.matchAll(/\b(?:href|src)="([^"]+)"/g)) {

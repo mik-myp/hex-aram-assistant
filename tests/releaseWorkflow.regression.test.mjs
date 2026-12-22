@@ -46,6 +46,7 @@ describe('release workflow safety contracts', () => {
       'index.html',
       'styles.css',
       'app.js',
+      'favicon.png',
       'screenshots'
     ])
     expect(
@@ -450,7 +451,9 @@ describe('release workflow safety contracts', () => {
     expect(siteScript).toContain('SITE_DEPLOY_PATH')
     expect(siteScript).toContain('flock -x -w 120 /tmp/.hexbuddy-site-deploy.lock bash -c')
     expect(siteScript).toContain('Website deployment skipped')
-    expect(siteScript).toContain("['index.html', 'styles.css', 'app.js', 'screenshots']")
+    expect(siteScript).toContain(
+      "['index.html', 'styles.css', 'app.js', 'favicon.png', 'screenshots']"
+    )
     expect(siteScript).toContain("'https://hex.vectio.cc/' + file.split")
     const manual = load(
       readFileSync(new URL('../.github/workflows/deploy-site.yml', import.meta.url), 'utf8')
@@ -531,6 +534,7 @@ describe('release workflow safety contracts', () => {
     )
     expect(dispatcher).toContain('sudo -n /usr/bin/systemctl restart hexbuddy-cn-stats')
     expect(dispatcher).toContain('exec 8</tmp/.hexbuddy-site-deploy.lock')
+    expect(dispatcher).toContain("'site/favicon.png'")
     for (const png of readdirSync(new URL('../site/screenshots', import.meta.url)).filter((name) =>
       name.endsWith('.png')
     )) {

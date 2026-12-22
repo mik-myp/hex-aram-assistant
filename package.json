@@ -5,6 +5,14 @@
   "main": "./out/main/index.js",
   "author": "mik-myp",
   "license": "MIT",
+  "homepage": "https://hex.vectio.cc",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mik-myp/hex-aram-assistant.git"
+  },
+  "bugs": {
+    "url": "https://github.com/mik-myp/hex-aram-assistant/issues"
+  },
   "packageManager": "pnpm@11.15.1",
   "engines": {
     "node": "^22.12.0 || ^24.0.0 || >=26.0.0"

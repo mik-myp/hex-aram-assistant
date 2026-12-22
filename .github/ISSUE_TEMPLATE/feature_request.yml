@@ -1,0 +1,28 @@
+name: 功能建议与数据反馈
+description: 提出新功能想法、交互优化或英雄/海克斯/出装攻略纠错
+title: 'HexBuddy 功能建议 / 数据反馈'
+body:
+  - type: dropdown
+    id: category
+    attributes:
+      label: 反馈类型
+      options:
+        - 新功能 / 交互体验优化
+        - 英雄 / 海克斯 / 出装推荐纠错
+        - 文档 / 官网改进
+    validations:
+      required: true
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 使用场景或痛点
+      description: 简述你在什么对局阶段遇到不便，或哪位英雄/海克斯的推荐不够准确。
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望方案或建议
+      description: 描述你期望的效果、交互方式或参考思路（请确保符合 100% 纯只读安全边界）。
+    validations:
+      required: true

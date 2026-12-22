@@ -19,7 +19,7 @@ const SITE_SECRETS = [
   'SITE_DEPLOY_PATH',
   'MIRROR_DEPLOY_PATH'
 ]
-const SITE_FILES = ['index.html', 'styles.css', 'app.js', 'screenshots']
+const SITE_FILES = ['index.html', 'styles.css', 'app.js', 'favicon.png', 'screenshots']
 const CLOUDFLARE_CHALLENGE_SCRIPT =
   /<script\b[^>]*>(?:(?!<\/script>)[\s\S])*?(?:window\.__CF\$cv\$params=|\/cdn-cgi\/challenge-platform\/)(?:(?!<\/script>)[\s\S])*?<\/script>/gi
 const safeRemotePath = (value) =>
@@ -146,7 +146,12 @@ export function buildSiteDeployCommand(stagePath, sitePath, runId) {
   const cleanup = [
     'rm -rf -- ' + stage,
     'rm -f -- ' +
-      [htmlTemporaryPath, sitePath + '/styles.css.tmp.' + runId, sitePath + '/app.js.tmp.' + runId]
+      [
+        htmlTemporaryPath,
+        sitePath + '/styles.css.tmp.' + runId,
+        sitePath + '/app.js.tmp.' + runId,
+        sitePath + '/favicon.png.tmp.' + runId
+      ]
         .map(remoteQuote)
         .join(' '),
     'rm -f -- ' + remoteQuote(sitePath + '/screenshots') + '/*.png.tmp.' + runId
@@ -159,6 +164,7 @@ export function buildSiteDeployCommand(stagePath, sitePath, runId) {
     'test -f "$stage/index.html" && test ! -L "$stage/index.html"',
     'test -f "$stage/styles.css" && test ! -L "$stage/styles.css"',
     'test -f "$stage/app.js" && test ! -L "$stage/app.js"',
+    'test -f "$stage/favicon.png" && test ! -L "$stage/favicon.png"',
     'test -d "$stage/screenshots" && test ! -L "$stage/screenshots"',
     'if find "$stage" -type l -print -quit | grep -q .; then echo "Refusing symlinked website assets" >&2; exit 1; fi',
     'if [ -L ' +
@@ -167,7 +173,7 @@ export function buildSiteDeployCommand(stagePath, sitePath, runId) {
       screenshots +
       ' ]; then echo "Refusing symlinked website destination" >&2; exit 1; fi',
     'mkdir -p -- ' + site + ' ' + screenshots,
-    'for name in styles.css app.js; do install -m 0644 "$stage/$name" ' +
+    'for name in styles.css app.js favicon.png; do install -m 0644 "$stage/$name" ' +
       site +
       '/"$name.tmp.' +
       runId +
@@ -179,7 +185,7 @@ export function buildSiteDeployCommand(stagePath, sitePath, runId) {
       '{image##*/}.tmp.' +
       runId +
       '"; done',
-    'for name in styles.css app.js; do mv -fT -- ' +
+    'for name in styles.css app.js favicon.png; do mv -fT -- ' +
       site +
       '/"$name.tmp.' +
       runId +
@@ -294,6 +300,7 @@ async function main() {
       'index.html',
       'styles.css',
       'app.js',
+      'favicon.png',
       ...screenshots
         .filter((name) => name.endsWith('.png'))
         .map((name) => path.posix.join('screenshots', name))

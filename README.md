@@ -1,71 +1,104 @@
-# HexBuddy（海斗军师）
+<div align="center">
+
+<img src="./resources/icon.png" alt="HexBuddy Logo" width="96" height="96" />
+
+# HexBuddy · 海斗军师
+
+**面向《英雄联盟》端游海克斯大乱斗（ARAM: Mayhem）的免费开源、100% 纯只读桌面助手**
+
+选人 30 秒 · 选卡 3 秒 · 泉水 10 秒 — 把胜率差、下件大件与敌方克制直接贴在游戏原位，团战自动隐退不挡视野
 
 <p>
-  <a href="https://github.com/mik-myp/hex-aram-assistant/releases/latest"><img src="./docs/badges/release.svg" alt="HexBuddy Releases" /></a>
-  <img src="./docs/badges/safety.svg" alt="100% Read-Only" />
-  <img src="./docs/badges/platform.svg" alt="Windows 10/11" />
-  <img src="./docs/badges/license.svg" alt="统计数据 CC BY-NC 4.0；源代码 MIT" />
+  <a href="https://github.com/mik-myp/hex-aram-assistant/releases/latest"><img src="https://img.shields.io/github/v/release/mik-myp/hex-aram-assistant?label=Release&color=c8aa6e&style=flat-square" alt="Latest Release" /></a>
+  <a href="https://github.com/mik-myp/hex-aram-assistant/releases"><img src="https://img.shields.io/github/downloads/mik-myp/hex-aram-assistant/total?label=Downloads&color=0ea5e9&style=flat-square" alt="Total Downloads" /></a>
+  <a href="https://github.com/mik-myp/hex-aram-assistant/stargazers"><img src="https://img.shields.io/github/stars/mik-myp/hex-aram-assistant?label=Stars&color=eab308&style=flat-square" alt="GitHub Stars" /></a>
+  <img src="https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-0078d4?style=flat-square" alt="Windows 10/11 x64" />
+  <img src="https://img.shields.io/badge/Mode-100%25%20Read--Only-16a34a?style=flat-square" alt="100% Read-Only" />
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT%20%7C%20Data%20CC%20BY--NC%204.0-64748b?style=flat-square" alt="License" /></a>
 </p>
 
-**面向《英雄联盟》端游海克斯大乱斗（ARAM: Mayhem）的免费开源、100% 纯只读桌面军师。**
+<p>
+  <a href="https://hex.vectio.cc/"><strong>🌐 官网与国内高速镜像下载</strong></a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/mik-myp/hex-aram-assistant/releases/latest"><strong>📦 GitHub Releases</strong></a>
+  &nbsp;·&nbsp;
+  <a href="https://hex.vectio.cc/#community"><strong>📊 国服众包看板</strong></a>
+  &nbsp;·&nbsp;
+  <a href="./CHANGELOG.md"><strong>📝 更新日志</strong></a>
+  &nbsp;·&nbsp;
+  <a href="#faq"><strong>❓ 常见问题</strong></a>
+</p>
 
-围绕**选人 30 秒**、**选卡 3 秒**与**泉水 10 秒**，HexBuddy 通过全透明鼠标穿透的原位空间 HUD，把替补席换人建议与悬停预览、三/四选一相对英雄胜率差与首选/避坑指令、下件大件直给与敌方点名克制、满装属性铁砧排序直接贴在游戏原位；团战期间自动收起保帧率，主窗口提供高密度攻略图鉴、海克斯百科反查与环境就绪状态条。全程本机运行，零外部 AI 账号依赖。
+<img src="./docs/screenshots/hud-3pick.png" alt="局内三选一原位空间 HUD：相对英雄胜率差、首选与避坑连招提示" width="900" />
 
-> HexBuddy 聚焦原生 C++/WinRT + 图标指纹双通道识卡、海克斯机制索引、动态出装、属性铁砧排序与开黑换人指令。攻略统一参考当前版本全量统计，版本变更详见 [CHANGELOG.md](./CHANGELOG.md)。
-
----
-
-## 📥 下载与开始使用（Windows 10 / 11 x64）
-
-前往 [**官网与国内镜像入口**](https://hex.vectio.cc/) 或 [**GitHub Releases**](https://github.com/mik-myp/hex-aram-assistant/releases/latest) 下载：
-
-- **安装版（推荐）** `HexBuddy-Setup-<ver>.exe`：支持自定义安装路径与桌面快捷方式。
-- **免安装便携版** `HexBuddy-Portable-<ver>.exe`：单文件双击即用，放在个人目录即可随身携带。
-
-> **画面模式提示**：为使透明原位 HUD 稳定叠加在游戏画面上方，请保持英雄联盟默认的 **无边框（Borderless）** 或 **窗口化（Windowed）** 模式（传统独占全屏会屏蔽桌面合成层）。
->
-> **安全校验与 SmartScreen 说明**：下载后建议对照官方发布清单核验 SHA-256，并确认文件来自 GitHub Release 或你信任的镜像。摘要匹配只能确认文件与清单一致，不能证明发布者身份；首次运行仍可能出现 Windows SmartScreen 未知发布者提示。详见[代码签名政策](./SECURITY.md)与 [CHANGELOG.md](./CHANGELOG.md)。
+</div>
 
 ---
 
-## ✨ 三大黄金时刻：全链路原位护航
+## ✨ 为什么选择 HexBuddy？
 
-| 黄金时刻 | 核心能力 |
+- **原位贴标，不用切屏**：全透明鼠标穿透 HUD 直接浮在游戏对应区域，三选一卡片旁直接标出**相对英雄胜率差（`+X.X%` / `-X.X%`）**、首选/避坑标签与 16 组黄金连招，后台静默记录已选海克斯，零确认弹窗。
+- **双通道本地识卡，告别杀软误报**：内置零第三方依赖的原生 C++/WinRT 识别进程 + 260 项离线图标指纹，全程内存直传、零 PowerShell、零临时文件、零画面外传。
+- **高刷满帧无扰显隐**：存活交战期间及 4 海克斯 + 满六神装后自动彻底隐藏释放帧率；支持 `100% ~ 225%` 混合多屏 DPI、`16:9` / `21:9` 带鱼屏与 `4K`，浮窗支持自由拖拽并记忆位置。
+- **100% 纯只读，永久免费开源**：零内存读写、零 DLL 注入、零改 `game.cfg`、零键鼠模拟、零外部账号依赖；代码开源、功能与服务永久免费。
+
+> [!NOTE]
+> **口径诚信说明**：三选一卡片展示的 `+X.X%` / `-X.X%` 是该英雄持有该海克斯的平滑胜率相对英雄基础胜率的差值，用于横向比较单卡表现，并非本局胜率保证；界面会同步展示样本量与低样本提示。
+
+---
+
+## 🎯 核心场景预览
+
+### 1. 选人 30 秒 · 替补席一眼看清
+
+- **10 槽替补席原位贴标**：在替补头像下方安全区直标胜率差、定位缺口与本命高亮；鼠标悬停替补英雄即可预览流派倾向与核心海克斯。
+- **开局速览卡 + 开黑换人指令**：左侧可拖拽/折叠卡片一屏展示主副流派、召唤师技能、加点顺序、模式平衡修正与全队换人建议。
+
+<p align="center">
+  <img src="./docs/screenshots/hud-bench.png" alt="选人阶段 10 槽替补席原位贴标与可折叠开局速览卡" width="880" />
+</p>
+
+### 2. 泉水 10 秒 · 下件大件一步到位
+
+- **下件核心大件高亮直给**：阵亡及复活后 7 秒泉水缓冲期自动展开，直接高亮下一件核心大件图标与中文名，商店双击合成无需凑小件。
+- **敌方核心威胁点名克制 + 属性铁砧排序**：实时结合敌方阵容与出装点名回复/护盾/前排威胁（动态推荐重伤、破盾、穿透）；拿到「属性！」或满装时给出 14 词条铁砧首选与避坑。
+
+<p align="center">
+  <img src="./docs/screenshots/hud-fountain.png" alt="阵亡泉水动态出装、敌方核心威胁点名克制与属性铁砧排序" width="880" />
+</p>
+
+### 3. 主窗口 · 离线海斗攻略图鉴
+
+- **全英雄与海克斯秒查**：支持中文、外号、拼音首字母速搜 173 位英雄与 260 项海克斯，支持按单张海克斯反查 Top 10 天选适配与避坑英雄。
+- **轻量休眠与环境自检**：底部常驻零轮询环境就绪状态条（客户端连接、权限对等、画面模式、识屏引擎一目了然）；进局自动释放主窗口内存。
+
+<p align="center">
+  <img src="./docs/screenshots/main-guide.png" alt="HexBuddy 桌面主窗口英雄攻略图鉴与棱彩黄金白银三列海克斯榜单" width="880" />
+</p>
+
+---
+
+## 🚀 3 步快速上手（Windows 10 / 11 x64）
+
+1. **下载程序**：前往 [**官网国内高速镜像**](https://hex.vectio.cc/) 或 [**GitHub Releases**](https://github.com/mik-myp/hex-aram-assistant/releases/latest) 下载：
+   - **安装版（推荐）** `HexBuddy-Setup-<ver>.exe`：支持自定义安装目录、桌面快捷方式与软件内自动更新。
+   - **免安装便携版** `HexBuddy-Portable-<ver>.exe`：单文件双击即用，适合放在个人目录随身携带。
+2. **确认游戏画面模式**：保持英雄联盟默认的 **无边框（Borderless）** 或 **窗口化（Windowed）** 模式。
+3. **启动并进入海克斯大乱斗**：打开 HexBuddy 后自动连接本机客户端，选人、选卡与回泉水时 HUD 会安静浮出，无需手动配置任何账号或 API Key。
+
+> [!TIP]
+> **画面模式提示**：传统「独占全屏」模式会屏蔽 Windows 桌面合成层，导致透明 HUD 无法显示在游戏上方；切回 **无边框** 即可正常叠加且不影响高刷帧率。
+
+> [!IMPORTANT]
+> **SmartScreen 与 SHA-256 校验**：当前 Windows 发布包尚未进行代码签名，首次运行可能出现 Windows SmartScreen「未知发布者」提示。下载后请对照官网或 GitHub Release 发布的清单核对 SHA-256，完整安全与签名说明见 [SECURITY.md](./SECURITY.md)。
+
+### 默认快捷键
+
+均可在主窗口「设置中心」自由修改、停用或重置：
+
+| 快捷键 | 功能说明 |
 | :--- | :--- |
-| **选人 30 秒**<br>*开局定基调* | • **10 槽替补席原位贴标 + 悬停预览**：在客户端顶部替补席头像下方安全距离处标注胜率差、流派定位、阵容缺口与本命高亮；悬停替补英雄即刻弹出流派与核心海克斯预览，换人更有把握<br>• **可自由拖拽并折叠的左侧开局速览卡**：一键看懂主/副流派、召唤师技能、加点顺序、当前版本已核验模式修正与三阶必追海克斯 Top 2，支持拖动并记忆位置，避免遮挡客户端<br>• **开黑一句话团队换人指令**：结合全队 AD/AP/前排结构与替补席强度，直接输出可语音报点的换人建议 |
-| **选卡 3 秒**<br>*拒绝选择困难* | • **原生 C++/WinRT + 260 项图标指纹双通道识卡**：生产包内置零第三方依赖的原生 C++/WinRT Helper（内存直传 BGRA、零临时文件、**彻底告别 PowerShell 杀软告警**），配合中心加权粗筛 + 精匹配图标指纹、切屏回前台即时唤醒与按里程碑分级节流巡检，大幅降低局内空载抓屏开销<br>• **相对英雄胜率差 + 原位首选/避坑**：直接标注相对英雄基础胜率差（`+X.X%` / `-X.X%`）、首选/备选/避坑冲突（含回归基本功自动互斥大招装与大招强化）、16 组黄金连招与同阶重随参考<br>• **后台静默已选追踪（零局内弹窗）**：结合 Live API 属性差分、专属召唤师技能、免费赠装与卡片点击落点后台静默记录已选海克斯，彻底取消局内顶部已选条与人工确认弹窗 |
-| **泉水 10 秒**<br>*每一分钱花在刀刃上* | • **下件大件高亮直给 + 紧凑路线**：阵亡及**复活后 7 秒泉水缓冲**期间自动展开，直接以图标和中文名高亮下一件核心大件，配合简洁后续路线，在商店双击合成一步到位；4 海克斯与满六神装齐全后自动退隐不再打扰（随时可按 `Alt + H` 呼出）<br>• **敌方核心威胁点名克制**：综合英雄路径、已选海克斯联动、队友重伤/破盾去重与敌方实时出装，直接点名敌方回复、护盾或前排威胁英雄（如“针对蒙多医生/赛恩前排，优先补穿透”）动态变阵<br>• **属性铁砧 14 词条专项排序**：结合流派、敌方硬控/双抗与暴击溢出避坑，拿到「属性！」海克斯或六神满装时主动露出铁砧首选与避选 |
-
-> **口径诚信声明**：三选一卡片展示的 `+X.X%` / `-X.X%` 是该英雄持有该海克斯的平滑胜率相对英雄基础胜率的差值，用于横向比较单卡表现，并非本局胜率保证；界面同时展示样本量与低样本提示。
-
----
-
-## 🖼️ 界面预览
-
-### 1. 局内三选一原位贴标（相对英雄胜率差 + 首选/避坑与连招提示）
-![局内三选一原位空间 HUD](./docs/screenshots/hud-3pick.png)
-
-### 2. 选人 10 槽替补席原位贴标 + 可折叠开局速览卡
-![选人替补席 10 槽原位贴标](./docs/screenshots/hud-bench.png)
-
-### 3. 泉水动态出装（下件大件高亮直给 + 敌方威胁点名克制）
-![泉水动态出装与敌方点名克制](./docs/screenshots/hud-fountain.png)
-
-### 4. 主窗口攻略图鉴（英雄战术档案 + 流派参考 + 三阶海克斯榜单）
-![主窗口静态攻略图鉴](./docs/screenshots/main-guide.png)
-
----
-
-## 🎛️ 攻略词典、高刷无扰显隐与快捷键
-
-- **主窗口攻略图鉴与海克斯百科**：173 位英雄单屏速查（中文/外号/拼音首字母秒搜）、260 项海克斯反查 Top 10 天选适配与避坑英雄，底部附零轮询**环境就绪状态条**（一眼确认客户端连接、管理员权限对等、显示模式与识屏引擎状态）。
-- **高刷满帧无扰显隐节奏与自由拖拽**：默认开启团战自动隐藏 HUD，存活交战期间及 4 海克斯 + 满六神装后彻底隐藏透明窗口释放帧率；选人、选卡、阵亡及复活后 7 秒自动浮出，战斗中随时按 `Alt + H` 临时呼出 12 秒（鼠标悬停或展开抽屉自动续期），再按一次立即收起；选人速览卡与局内顶部条均支持自由拖拽并持久记忆位置。
-- **全比例与混合 DPI 客户区追踪**：Win32 剥离标题栏与隐形阴影边框，支持 `100% ~ 225%` 混合多屏 DPI、`16:9` / `16:10` / `21:9` 超宽带鱼屏与 `4K`，切屏自动隐藏、切回瞬间恢复；点击主窗口右上角「位置校准」即可进入多分辨率与真实截图叠底校准。
-- **轻量内存休眠**：关闭主窗口或进入对局后真销毁主窗口渲染进程，对局结束自动休眠 HUD 与 OCR Helper。
-
-| 默认快捷键 | 功能说明（均可在设置中心修改、停用或重置） |
-| :--- | :--- |
-| `Alt + H` | 显示 / 隐藏局内原位空间 HUD（含 Win32 只读前台兜底，团战呼出 12 秒并支持悬停续期） |
+| `Alt + H` | 随时显示 / 隐藏局内 HUD（团战中呼出 12 秒，鼠标悬停或展开抽屉自动续期） |
 | `Alt + S` | 手动触发一次当前屏幕海克斯识别 |
 | `Ctrl + K` | 主窗口内全局拼音速查英雄、海克斯、装备与设置 |
 
@@ -73,56 +106,126 @@
 
 ## 🛡️ 100% 纯只读安全与隐私边界
 
-- **纯只读游戏通信**：LCU 仅执行 `GET` 查询与只读事件订阅；对局状态仅读取拳头官方本地只读接口 `GET https://127.0.0.1:2999/liveclientdata/allgamedata`。**零 `POST / PUT / PATCH`**，不自动抢选、换人、改天赋或接受对局。
-- **零进程侵入与零画面外传**：绝不读写游戏进程内存、绝不注入 DLL、绝不修改游戏文件、绝不模拟键鼠；视觉识别 100% 在本机完成，绝不上传游戏截图。
-- **国服匿名众包统计（默认开启纯匿名统计 · 随时一键关闭）**：默认端点 [`https://hex.vectio.cc`](https://hex.vectio.cc/)，只读拉取静态聚合 JSON（支持同补丁全量融合、高分段高维补充与相邻小补丁保守过渡先验）。新安装及旧版配置升级均一次性开启纯匿名贡献，升级后手动关闭会持续保留；仅在局外上传脱敏统计，彻底剥离账号、昵称、QQ、Riot ID、PUUID、Account ID、原始对局 ID、精确时间与聊天记录，可在设置页随时预览脱敏 JSON 并一键关闭贡献（关闭贡献不会重置匿名安装标识）。关闭贡献或离线仍可只读使用静态聚合与本地种子；聚合进度公开展示于 [官网看板](https://hex.vectio.cc/#community) 与 `/api/v1/stats/summary.json`。
-- **强校验国内镜像自更新**：优先从 GitHub Releases API 获取权威摘要（不可达时自动回退自有镜像清单与 GitHub HTML），下载顺序为自有域名镜像 → GitHub 官方 → 第三方镜像代理，**每条通道下载及安装前均强制执行文件名、精确字节大小与 SHA-256 三重校验**。便携版优先下载到当前文件所在目录，权限不足时回退到下载目录或临时目录；校验完成后打开新文件所在目录，关闭当前应用再手动替换。
+| 维度 | HexBuddy 的硬红线 |
+| :--- | :--- |
+| **游戏通信** | LCU 仅执行 `GET` 查询与只读事件订阅；局内仅读拳头官方本地只读接口 `https://127.0.0.1:2999/liveclientdata/allgamedata`，**零 `POST / PUT / PATCH`** |
+| **进程与文件** | **绝不**读写游戏进程内存、**绝不**注入 DLL、**绝不**修改 `game.cfg` 等游戏文件、**绝不**模拟键鼠操作 |
+| **视觉识别** | 100% 在本机完成，**绝不**上传游戏截图或原始识别文本 |
+| **国服众包统计** | 默认开启纯匿名统计，局外上传脱敏对局数据至 [`https://hex.vectio.cc`](https://hex.vectio.cc/)，**彻底剥离账号、昵称、QQ、Riot ID、PUUID、Account ID、原始对局 ID、精确时间与聊天记录**；设置页可随时预览脱敏 JSON 并一键关闭（关闭或离线仍可只读使用聚合数据与本地种子） |
+| **更新完整性** | 优先通过 GitHub Releases API 校验摘要，下载按「自有镜像 → GitHub 官方 → 第三方代理」回退，安装前强制校验**文件名、精确字节大小与 SHA-256** |
 
 ---
 
-## 🛠️ 本地开发、架构门禁与 CI/CD
+<a id="faq"></a>
 
-本项目仅面向 **Windows x64** 交付安装版与便携版。技术栈为 Electron + React 19 + TypeScript + Tailwind CSS v4 + Base UI (`shadcn/ui`) + 零依赖 C++/WinRT OCR Helper；独立统计服务端（`server/cn-stats/`）与独立静态官网（`site/`）零第三方运行依赖，与桌面客户端源码严格隔离。
+## ❓ 常见问题（FAQ）
+
+<details>
+<summary><strong>Q1：使用 HexBuddy 会不会被封号？</strong></summary>
+
+HexBuddy 严格坚持 **100% 纯只读**边界：仅读取英雄联盟客户端与本机官方只读接口，绝不读写内存、不注入 DLL、不改写任何游戏配置文件、不自动抢选/换人/点符文、不模拟任何键鼠输入。所有代码完全公开，可随时审查源码。
+
+</details>
+
+<details>
+<summary><strong>Q2：为什么启动时需要 Windows 管理员权限？</strong></summary>
+
+国服 WeGame 启动的英雄联盟客户端通常以管理员权限运行。受 Windows UIPI 安全机制限制，普通权限进程无法向管理员权限游戏窗口叠加原位 HUD 或完成前台快捷键兜底。HexBuddy 申请同级权限仅用于只读窗口追踪与透明 HUD 叠层，绝不修改游戏或系统文件。
+
+</details>
+
+<details>
+<summary><strong>Q3：下载运行提示 Windows SmartScreen「未知发布者」怎么办？</strong></summary>
+
+本项目永久免费开源，当前尚未接入商业代码签名证书，因此新版本安装包在 Windows 上可能触发 SmartScreen 提醒。请确保仅从 [官网](https://hex.vectio.cc/) 或 [GitHub Releases](https://github.com/mik-myp/hex-aram-assistant/releases/latest) 下载，并核对页面展示的 SHA-256 摘要；确认一致后点击「更多信息 → 仍要运行」即可。
+
+</details>
+
+<details>
+<summary><strong>Q4：开启 HUD 会拖慢游戏帧率或挡住视野吗？</strong></summary>
+
+不会。默认开启团战自动隐藏：存活对线/团战期间及 4 海克斯 + 满六神装后，透明窗口会彻底隐藏；进局后自动销毁主窗口渲染进程释放内存；识卡采用按对局里程碑节流的本地轻量检测，不持续录屏。
+
+</details>
+
+<details>
+<summary><strong>Q5：匿名统计和诊断上报会收集哪些数据？可以关闭吗？</strong></summary>
+
+- **国服众包统计**：仅记录 10 人英雄、海克斯、装备、技能、胜负与补丁/时长等纯数值统计，不关联任何个人身份或硬件信息；在「设置 → 数据与隐私」中可随时预览最近一条脱敏 JSON 并一键关闭贡献。统计进度公开展示于 [官网看板](https://hex.vectio.cc/#community)。
+- **诊断公开反馈**：默认关闭。仅当你主动开启自动严重故障报告，或在预览脱敏内容后手动确认发送时，才会提交脱敏遥测摘要以创建公开 GitHub Issue（玩家无需 GitHub 账号）。详见 [SECURITY.md](./SECURITY.md)。
+
+</details>
+
+---
+
+## 🛠️ 本地开发与架构
+
+本项目仅面向 **Windows x64** 交付安装版与便携版。技术栈为 **Electron + React 19 + TypeScript + Tailwind CSS v4 + Base UI (`shadcn/ui`) + 零依赖 C++/WinRT OCR Helper**；独立统计服务端（`server/cn-stats/`）与独立静态官网（`site/`）零第三方运行依赖，与桌面端源码严格隔离。
 
 ```sh
-pnpm install                    # 安装锁定依赖并激活 .githooks/pre-commit
-pnpm fetch-seed                 # 刷新国服种子、图标指纹与服务端装备目录
-pnpm dev                        # 启动开发环境
-pnpm check:win                  # 架构门禁 → 补丁规则 → Oxlint/Oxfmt → 双端 TS → Win32 模拟全量测试 → 生产构建
-pnpm eval:replay                # 离线回放脱敏选卡与 HUD 图像种子用例
-pnpm eval:replay --json         # 输出可供自动化采集的回放指标
-pnpm --dir server/cn-stats test # 独立国服统计服务端测试
+pnpm install     # 安装锁定依赖并激活 .githooks/pre-commit
+pnpm dev         # 启动本地开发环境
+pnpm check:win   # 提交前强制门禁：架构隔离 → 补丁规则 → Oxlint/Oxfmt → TS → Win32 全量测试 → 构建
+```
+
+<details>
+<summary><strong>展开更多开发、打包、服务端与 CI/CD 命令</strong></summary>
+
+```sh
+# 数据种子与离线感知回放
+pnpm fetch-seed                           # 刷新国服种子、图标指纹与服务端装备目录
+pnpm eval:replay                          # 离线回放脱敏选卡与 HUD 图像种子用例
+
+# 独立国服统计服务端（零外部 npm 运行依赖）
+pnpm --dir server/cn-stats test
 node server/cn-stats/scripts/build.mjs
 node scripts/sync-cn-stats-item-catalog.mjs --check
+
+# Windows 完整原生编译、打包与安装验收
+pnpm build:ocr-native                     # MSVC 编译零依赖 C++/WinRT OCR Helper
+pnpm audit:deps                           # 全依赖（含 Electron 运行时）安全审计
+pnpm build && pnpm test:native            # 生产构建与真实 Electron 冒烟
+pnpm dist:win && pnpm test:package        # 打包 NSIS/Portable 并校验产物
+pnpm manifest:release                     # 生成 release/latest.json 镜像校验清单
 ```
 
-Windows 完整打包与原生验收：
+- **开发与发布规范**：[AGENTS.md](./AGENTS.md) · [CONTRIBUTING.md](./CONTRIBUTING.md)
+- **Windows 自动化 QA 说明**：[docs/windows-qa.md](./docs/windows-qa.md)
+- **独立官网与统计服务部署**：[site/README.md](./site/README.md) · [server/cn-stats/README.md](./server/cn-stats/README.md)
+- **Windows-only CI**：[Verify Windows desktop](.github/workflows/verify-desktop.yml) · [Build Windows (.exe)](.github/workflows/build-windows.yml) · [Sync seed data](.github/workflows/sync-seed-data.yml)
 
-```sh
-pnpm build:ocr-native           # Windows 下通过 MSVC 编译零依赖 C++/WinRT OCR Helper
-pnpm audit:deps                 # 全依赖（含 Electron 运行时）安全审计
-pnpm build && pnpm test:native  # 生产构建与真实 Electron 冒烟
-pnpm dist:win && pnpm test:package
-pnpm manifest:release           # 对最终安装包生成 release/latest.json 镜像校验清单
-```
-
-- **强制工程规范**：贡献前请阅读 [AGENTS.md](./AGENTS.md) 与 [CONTRIBUTING.md](./CONTRIBUTING.md)。每次提交自动触发 `pnpm check:win`（零显式 `any`、分层与服务隔离、`path.win32` 跨平台校验）。
-- **诊断公开反馈（自动报告默认关闭）**：设置中心「诊断与更新」可独立选择自动报告严重故障，或预览脱敏诊断后单独确认发送；项目服务器使用维护者的服务器侧凭据创建公开 GitHub Issue，玩家无需 GitHub 账号。局内暂缓、失败保留队列并退避重试、闪退可下次启动补报、重复故障归并；公开正文采用应用侧 20 KiB UTF-8 预算并标记截断。导出本地诊断包不会暗中上传；关闭自动报告不撤回已公开内容。部署凭据、接口与限制见 [服务部署说明](./server/cn-stats/README.md)。
-- **Windows-only CI 与两步发版**：[Verify Windows desktop (no release)](.github/workflows/verify-desktop.yml) 仅在 `windows-latest` 执行全量编译（含 C++/WinRT Helper 编译与 `--self-test`）、打包、原生校验与 NSIS/Portable 安装测试；[Build Windows (.exe)](.github/workflows/build-windows.yml) 仅在 `main` 全绿后推送 `v*` 标签触发正式发布；[sync-seed-data.yml](.github/workflows/sync-seed-data.yml) 每周定时巡检新补丁并自动提审草稿 PR。
-- **Windows 稳定性验收**：以 [自动化 QA 与实机问题处理说明](./docs/windows-qa.md) 中的 Windows CI、原生冒烟和离线回放为常规验收；不要求玩家填写测试表或手工记录 FPS，自动化结果与可选的维护者实机抽测分别说明。
-- **运维与官网部署**：独立官网见 [site/README.md](./site/README.md)，统计服务与同域名零日志反代部署见 [server/cn-stats/README.md](./server/cn-stats/README.md)。
+</details>
 
 ---
 
-## Windows 代码签名政策
+## 🤝 参与贡献与反馈
 
-当前 Windows 发布包尚未进行代码签名，首次运行仍可能出现 Windows SmartScreen 未知发布者提示；下载后建议对照官方发布清单核验 SHA-256。未来若启用代码签名，将仅对 GitHub-hosted `windows-latest` 上由版本标签触发并通过发布门禁的构件执行签名，并按 Committer、Reviewer、Approver 分离职责；完整漏洞上报、签名角色与隐私政策见 [SECURITY.md](./SECURITY.md)。
+欢迎任何形式的反馈、Bug 报告与 Pull Request！
+
+- **使用中遇到问题**：可直接在软件内「设置 → 诊断与更新」预览脱敏诊断并一键提交（无需 GitHub 账号），或前往 [GitHub Issues](https://github.com/mik-myp/hex-aram-assistant/issues) 反馈。
+- **提交代码**：请先阅读 [CONTRIBUTING.md](./CONTRIBUTING.md) 与 [AGENTS.md](./AGENTS.md)，确保本地完整通过 `pnpm check:win`。
+- **安全漏洞上报**：请遵循 [SECURITY.md](./SECURITY.md) 通过 GitHub 私密漏洞通道提交，勿公开敏感复现信息。
+
+如果 HexBuddy 帮你在海克斯大乱斗里少踩了坑、多爽了几把，欢迎点一个 **Star ⭐** 支持持续维护！
 
 ---
 
-## 📜 数据来源与开源协议
+<a id="license"></a>
 
-- **源代码协议**：基于 [MIT License](./LICENSE) 开源。
-- **项目长期承诺**：HexBuddy 永久保持免费开源；项目官方发行、功能与服务不收费、不商业化。源代码许可证与数据许可证分别适用于各自内容。
-- **统计数据署名**：国服海克斯大乱斗基础统计数据源自 [czgreat/aramhex-data](https://github.com/czgreat/aramhex-data)，遵循 [**CC BY-NC 4.0（署名-非商业性使用 4.0 国际）**](https://creativecommons.org/licenses/by-nc/4.0/deed.zh-hans) 协议。该数据及其衍生内容不得用于商业用途。
-- **游戏资产版权**：英雄、装备、海克斯中文描述与图标源自腾讯官方公开图鉴接口与 CommunityDragon，版权归 Riot Games 所有。本项目与 Riot Games / 腾讯无任何隶属、授权或背书关系。
+## 📜 开源协议与致谢
+
+- **源代码协议**：基于 [MIT License](./LICENSE) 开源；HexBuddy 永久保持免费开源，官方发行、功能与服务均不收费、不商业化。
+- **统计数据署名**：国服海克斯大乱斗基础统计数据源自 [czgreat/aramhex-data](https://github.com/czgreat/aramhex-data)，遵循 [**CC BY-NC 4.0（署名-非商业性使用 4.0 国际）**](https://creativecommons.org/licenses/by-nc/4.0/deed.zh-hans) 协议，仅限非商业使用。
+- **游戏资产版权**：英雄、装备、海克斯中文描述与图标源自腾讯官方公开图鉴接口与 CommunityDragon，版权归 Riot Games 所有；本项目与 Riot Games / 腾讯无任何隶属、授权或背书关系。
+
+---
+
+## 📈 Star History
+
+<a href="https://www.star-history.com/#mik-myp/hex-aram-assistant&Date">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=mik-myp/hex-aram-assistant&type=Date&theme=dark" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=mik-myp/hex-aram-assistant&type=Date" />
+   <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=mik-myp/hex-aram-assistant&type=Date" />
+ </picture>
+</a>

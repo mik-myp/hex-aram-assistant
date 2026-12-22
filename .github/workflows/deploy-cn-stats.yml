@@ -100,7 +100,7 @@ jobs:
           chmod 600 "$key_path" "$known_hosts_path"
           ssh_args=(-o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$known_hosts_path" -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o IdentitiesOnly=yes -T -i "$key_path")
           destination="$CN_STATS_SSH_USER@$CN_STATS_SSH_HOST"
-          tar -czf "$archive_path" server/cn-stats/scripts/build.mjs server/cn-stats/src server/cn-stats/data/item-catalog.json site/index.html site/styles.css site/app.js site/screenshots
+          tar -czf "$archive_path" server/cn-stats/scripts/build.mjs server/cn-stats/src server/cn-stats/data/item-catalog.json site/index.html site/styles.css site/app.js site/favicon.png site/screenshots
           ssh "${ssh_args[@]}" "$destination" "prepare $run_id"
           ssh "${ssh_args[@]}" "$destination" "upload $run_id" < "$archive_path"
           expected_patch="$(node -p "require('./server/cn-stats/data/item-catalog.json').patch")"

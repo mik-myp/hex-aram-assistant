@@ -76,6 +76,7 @@ allowed_files = {
     'site/index.html',
     'site/styles.css',
     'site/app.js',
+    'site/favicon.png',
     'site/screenshots/hud-fountain.png',
     'site/screenshots/hud-3pick.png',
     'site/screenshots/hud-bench.png',
@@ -200,7 +201,7 @@ for name in compiled_files:
     install_file(os.path.join(compiled_directory, name), os.path.join('/opt/hexbuddy-cn-stats/dist', name))
 
 website = os.path.join(extraction_root, 'site')
-for name in ('styles.css', 'app.js'):
+for name in ('styles.css', 'app.js', 'favicon.png'):
     install_file(os.path.join(website, name), os.path.join('/srv/hexbuddy/site', name))
 screenshots = os.path.join(website, 'screenshots')
 for name in os.listdir(screenshots):

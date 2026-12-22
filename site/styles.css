@@ -167,7 +167,9 @@ code {
 }
 
 .brand-emblem {
-  color: var(--gold);
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
   flex-shrink: 0;
 }
 
