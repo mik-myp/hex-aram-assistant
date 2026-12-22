@@ -7,45 +7,82 @@ import { latestPatches, MIN_RETAINED_MATCHES } from './db.ts'
 import { isValidPatch } from './validator.ts'
 import type { BuildStyle, OverlaySummary, Participant, Row } from './types.ts'
 import { StyleAugmentItemCounts } from './styleAugmentItems.ts'
-import { publishLatest, writeIndex, writeOverlay, type OverlayData, type OverlayMetadata } from './overlayWriter.ts'
+import {
+  publishLatest,
+  writeIndex,
+  writeOverlay,
+  type OverlayData,
+  type OverlayMetadata
+} from './overlayWriter.ts'
 
 export const MIN_LATEST_MATCHES = MIN_RETAINED_MATCHES
 /** Numeric patch order also supplies the tie break when every patch is still small. */
 export function selectActivePatch<T extends { patch: string; matchesCount: number }>(
-  summaries: readonly T[], minimum = MIN_LATEST_MATCHES): T | null {
-  const ordered = summaries.filter(row => isValidPatch(row.patch)).sort((a, b) => {
-    const av = a.patch.split('.').map(Number), bv = b.patch.split('.').map(Number)
-    return bv[0] - av[0] || bv[1] - av[1]
-  })
-  return ordered.find(row => row.matchesCount >= minimum) ??
-    ordered.reduce<T | null>((best, row) => !best || row.matchesCount > best.matchesCount ? row : best, null)
+  summaries: readonly T[],
+  minimum = MIN_LATEST_MATCHES
+): T | null {
+  const ordered = summaries
+    .filter((row) => isValidPatch(row.patch))
+    .sort((a, b) => {
+      const av = a.patch.split('.').map(Number),
+        bv = b.patch.split('.').map(Number)
+      return bv[0] - av[0] || bv[1] - av[1]
+    })
+  return (
+    ordered.find((row) => row.matchesCount >= minimum) ??
+    ordered.reduce<T | null>(
+      (best, row) => (!best || row.matchesCount > best.matchesCount ? row : best),
+      null
+    )
+  )
 }
 
-interface ItemCatalog { patch: string; boots: string[]; completedItems: string[]; itemStyles?: Record<string, BuildStyle> }
-const catalog: ItemCatalog = JSON.parse(readFileSync(new URL('../data/item-catalog.json', import.meta.url), 'utf8'))
+interface ItemCatalog {
+  patch: string
+  boots: string[]
+  completedItems: string[]
+  itemStyles?: Record<string, BuildStyle>
+}
+const catalog: ItemCatalog = JSON.parse(
+  readFileSync(new URL('../data/item-catalog.json', import.meta.url), 'utf8')
+)
 export { CATALOG_PATCH } from './validator.ts'
 let catalogMismatchWarned = false
 type Counts = Map<string, [number, number]>
 function add(table: Counts, key: string, win: boolean): void {
   const value = table.get(key) ?? [0, 0]
-  value[0]++; value[1] += Number(win)
+  value[0]++
+  value[1] += Number(win)
   table.set(key, value)
 }
 function combinations(values: string[], size: number): string[][] {
   const output: string[][] = []
   const visit = (start: number, chosen: string[]) => {
-    if (chosen.length === size) { output.push(chosen); return }
+    if (chosen.length === size) {
+      output.push(chosen)
+      return
+    }
     for (let i = start; i < values.length; i++) visit(i + 1, [...chosen, values[i]])
   }
   visit(0, [])
   return output
 }
-const triples = (table: Counts): Row[] => [...table].sort(([a], [b]) => a.localeCompare(b)).map(([id, [g, w]]) => [id, g, w])
-async function* aggregateHeroes(db: DatabaseSync, patch: string, cancelled: () => boolean): AsyncGenerator<OverlayData> {
+const triples = (table: Counts): Row[] =>
+  [...table].sort(([a], [b]) => a.localeCompare(b)).map(([id, [g, w]]) => [id, g, w])
+async function* aggregateHeroes(
+  db: DatabaseSync,
+  patch: string,
+  cancelled: () => boolean
+): AsyncGenerator<OverlayData> {
   const styleItems = new StyleAugmentItemCounts()
   const augmentItems: Counts = new Map()
-  const augments: Counts = new Map(), stages: Counts = new Map(), pairs: Counts = new Map()
-  const boots: Counts = new Map(), items: Counts = new Map(), spells: Counts = new Map(), cores: Counts = new Map()
+  const augments: Counts = new Map(),
+    stages: Counts = new Map(),
+    pairs: Counts = new Map()
+  const boots: Counts = new Map(),
+    items: Counts = new Map(),
+    spells: Counts = new Map(),
+    cores: Counts = new Map()
   const skills: Counts = new Map()
   const bootIds = new Set(catalog.boots)
   const itemIds = new Set(catalog.completedItems)
@@ -53,10 +90,21 @@ async function* aggregateHeroes(db: DatabaseSync, patch: string, cancelled: () =
     console.warn('[cn-stats] Item catalog patch differs from match data; update item-catalog.json')
     catalogMismatchWarned = true
   }
-  let hero = '', games = 0, wins = 0, samples = 0
+  let hero = '',
+    games = 0,
+    wins = 0,
+    samples = 0
   const flushHero = (): OverlayData => {
-    const overlay: OverlayData = { heroes: {}, heroAugments: {}, heroAugmentStages: {}, heroAugmentCombos: {},
-      heroBoots: {}, heroItems: {}, heroSpells: {}, coreBuilds: {} }
+    const overlay: OverlayData = {
+      heroes: {},
+      heroAugments: {},
+      heroAugmentStages: {},
+      heroAugmentCombos: {},
+      heroBoots: {},
+      heroItems: {},
+      heroSpells: {},
+      coreBuilds: {}
+    }
     overlay.heroes[hero] = [games, wins]
     overlay.heroAugments[hero] = triples(augments)
     overlay.heroBoots[hero] = triples(boots)
@@ -65,11 +113,20 @@ async function* aggregateHeroes(db: DatabaseSync, patch: string, cancelled: () =
     overlay.heroSpells[hero] = triples(spells)
     for (const [key, [g, w]] of stages) {
       const [stage, id] = key.split(':')
-      ;((overlay.heroAugmentStages[hero] ??= {})[stage as '1' | '2' | '3' | '4'] ??= []).push([id, g, w])
+      ;((overlay.heroAugmentStages[hero] ??= {})[stage as '1' | '2' | '3' | '4'] ??= []).push([
+        id,
+        g,
+        w
+      ])
     }
-    for (const [pair, [g, w]] of pairs) if (g >= 5) {
-      ;(overlay.heroAugmentCombos[hero] ??= []).push({ augmentIds: pair.split('_') as [string, string], games: g, wins: w })
-    }
+    for (const [pair, [g, w]] of pairs)
+      if (g >= 5) {
+        ;(overlay.heroAugmentCombos[hero] ??= []).push({
+          augmentIds: pair.split('_') as [string, string],
+          games: g,
+          wins: w
+        })
+      }
     for (const [key, [g, w]] of augmentItems) {
       if (g < 5) continue
       const [augmentId, itemId] = key.split(':')
@@ -79,8 +136,20 @@ async function* aggregateHeroes(db: DatabaseSync, patch: string, cancelled: () =
       if (g < 5) continue
       ;(overlay.coreBuilds[hero] ??= []).push({ items: core.split('_'), games: g, wins: w })
     }
-    for (const table of [augmentItems, augments, stages, pairs, boots, items, spells, cores, skills]) table.clear()
-    games = 0; wins = 0
+    for (const table of [
+      augmentItems,
+      augments,
+      stages,
+      pairs,
+      boots,
+      items,
+      spells,
+      cores,
+      skills
+    ])
+      table.clear()
+    games = 0
+    wins = 0
     return overlay
   }
   // SQLite sorts on disk with a bounded page cache; only one hero's intermediate maps stay live.
@@ -89,52 +158,93 @@ async function* aggregateHeroes(db: DatabaseSync, patch: string, cancelled: () =
     ORDER BY CAST(json_extract(p.value, '$.championId') AS INTEGER)`)
   for (const row of players.iterate(patch)) {
     if (cancelled()) throw new Error('Aggregation cancelled')
-    const p = JSON.parse(String(row.player_json)) as Participant, win = p.win
+    const p = JSON.parse(String(row.player_json)) as Participant,
+      win = p.win
     if (p.championId !== hero) {
       if (hero) yield flushHero()
       hero = p.championId
     }
-    games++; wins += Number(win)
+    games++
+    wins += Number(win)
     if (p.skillOrder) add(skills, p.skillOrder, win)
     for (const id of new Set(p.augments)) add(augments, id, win)
-    for (let i = 0; i < Math.min(4, p.augments.length); i++) add(stages, `${i + 1}:${p.augments[i]}`, win)
-    for (const ids of combinations([...new Set(p.augments)].sort(), 2)) add(pairs, ids.join('_'), win)
+    for (let i = 0; i < Math.min(4, p.augments.length); i++)
+      add(stages, `${i + 1}:${p.augments[i]}`, win)
+    for (const ids of combinations([...new Set(p.augments)].sort(), 2))
+      add(pairs, ids.join('_'), win)
     const uniqueItems = [...new Set(p.items)]
-    for (const id of uniqueItems.filter(id => bootIds.has(id))) add(boots, id, win)
-    const complete = uniqueItems.filter(id => itemIds.has(id) && !bootIds.has(id)).sort()
+    for (const id of uniqueItems.filter((id) => bootIds.has(id))) add(boots, id, win)
+    const complete = uniqueItems.filter((id) => itemIds.has(id) && !bootIds.has(id)).sort()
     styleItems.add(p, complete, catalog.itemStyles ?? {})
     for (const id of complete) add(items, id, win)
-    for (const augmentId of new Set(p.augments)) for (const itemId of complete) add(augmentItems, `${augmentId}:${itemId}`, win)
+    for (const augmentId of new Set(p.augments))
+      for (const itemId of complete) add(augmentItems, `${augmentId}:${itemId}`, win)
     // Final inventories provide unordered co-occurrence evidence, never a purchase sequence.
     for (const ids of combinations(complete, 3)) add(cores, ids.join('_'), win)
     add(spells, [...p.spells].sort((a, b) => Number(a) - Number(b)).join('_'), win)
     if (++samples % 1000 === 0) await setImmediate()
   }
   if (hero) yield flushHero()
-  yield { heroes: {}, heroAugments: {}, heroAugmentStages: {}, heroAugmentCombos: {}, heroBoots: {},
-    heroItems: {}, heroSpells: {}, coreBuilds: {}, styleAugmentItems: styleItems.rows() }
+  yield {
+    heroes: {},
+    heroAugments: {},
+    heroAugmentStages: {},
+    heroAugmentCombos: {},
+    heroBoots: {},
+    heroItems: {},
+    heroSpells: {},
+    coreBuilds: {},
+    styleAugmentItems: styleItems.rows()
+  }
 }
-export async function aggregate(db: DatabaseSync, outDir: string, cancelled: () => boolean = () => false,
-  minimum = MIN_LATEST_MATCHES, referencePatch?: string): Promise<OverlayMetadata | null> {
+export async function aggregate(
+  db: DatabaseSync,
+  outDir: string,
+  cancelled: () => boolean = () => false,
+  minimum = MIN_LATEST_MATCHES,
+  referencePatch?: string
+): Promise<OverlayMetadata | null> {
   await mkdir(outDir, { recursive: true, mode: 0o700 })
   const patches = latestPatches(db, referencePatch, minimum)
   const summaries: OverlaySummary[] = []
   for (const patch of patches) {
-    const matchesCount = Number(db.prepare('SELECT count(*) n FROM matches WHERE patch=?').get(patch)?.n ?? 0)
-    const meta: OverlayMetadata = { schemaVersion: 1, patch, generatedAt: new Date().toISOString(), matchesCount,
-      playerSamples: matchesCount * 10 }
+    const matchesCount = Number(
+      db.prepare('SELECT count(*) n FROM matches WHERE patch=?').get(patch)?.n ?? 0
+    )
+    const meta: OverlayMetadata = {
+      schemaVersion: 1,
+      patch,
+      generatedAt: new Date().toISOString(),
+      matchesCount,
+      playerSamples: matchesCount * 10
+    }
     await mkdir(join(outDir, patch), { recursive: true })
-    summaries.push(await writeOverlay(join(outDir, patch, 'cn-overlay.json'), meta, aggregateHeroes(db, patch, cancelled), cancelled))
+    summaries.push(
+      await writeOverlay(
+        join(outDir, patch, 'cn-overlay.json'),
+        meta,
+        aggregateHeroes(db, patch, cancelled),
+        cancelled
+      )
+    )
   }
   if (cancelled()) throw new Error('Aggregation cancelled')
   const latest = selectActivePatch(summaries, minimum)
   if (latest) {
     await publishLatest(join(outDir, latest.patch, 'cn-overlay.json'), join(outDir, 'latest.json'))
     await publishLatest(join(outDir, latest.patch, 'summary.json'), join(outDir, 'summary.json'))
-    await writeIndex(join(outDir, 'index.json'), { schemaVersion: 1, generatedAt: summaries[0].generatedAt,
-      activePatch: latest.patch, latestPatch: patches[0],
-      totalMatchesCount: summaries.reduce((total, row) => total + row.matchesCount, 0),
-      patches: summaries.map(({ schemaVersion: _schema, ...summary }) => summary) }, cancelled)
+    await writeIndex(
+      join(outDir, 'index.json'),
+      {
+        schemaVersion: 1,
+        generatedAt: summaries[0].generatedAt,
+        activePatch: latest.patch,
+        latestPatch: patches[0],
+        totalMatchesCount: summaries.reduce((total, row) => total + row.matchesCount, 0),
+        patches: summaries.map(({ schemaVersion: _schema, ...summary }) => summary)
+      },
+      cancelled
+    )
   }
   for (const entry of await readdir(outDir, { withFileTypes: true })) {
     if (entry.isDirectory() && isValidPatch(entry.name) && !patches.includes(entry.name)) {

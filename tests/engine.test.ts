@@ -37,10 +37,7 @@ import { computeLocalTacticalAdvice } from '../src/main/ai/tacticalEngine'
 import { normalizeIntegerBounds } from '../src/main/window/windowManager'
 import { isPointInsideInteractiveRects } from '../src/main/window/hudInteraction'
 import { buildDiagnosticSummary, logDiag } from '../src/main/logger/diagLogger'
-import {
-  compareSemver,
-  selectMatchingReleaseAsset
-} from '../src/main/updater/updateService'
+import { compareSemver, selectMatchingReleaseAsset } from '../src/main/updater/updateService'
 import {
   buildConfigBackupJson,
   CURRENT_CONFIG_SCHEMA_VERSION,
@@ -48,10 +45,7 @@ import {
   sanitizeAppSettings,
   sanitizeUserPreferences
 } from '../src/shared/configSchema'
-import {
-  extractChangelogSection,
-  parseReleaseNotesMarkdown
-} from '../src/shared/changelogParser'
+import { extractChangelogSection, parseReleaseNotesMarkdown } from '../src/shared/changelogParser'
 import type { AugmentMeta, GameLiveState, SeedBundle } from '../src/shared/types'
 
 import { createMockBundle } from './helpers/engineFixtures'
@@ -61,7 +55,8 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
   it('evaluates Malphite globally with gold affordability, team tank needs, and fed-boss counter items', () => {
     const bundle = createMockBundle()
     const baseState: GameLiveState = {
-      connectionMode: 'live-in-game', modeSupport: verifiedMayhemMode(),
+      connectionMode: 'live-in-game',
+      modeSupport: verifiedMayhemMode(),
       myHeroId: '54',
       allyHeroIds: ['54', '10', '238', '10'], // 0 other tanks!
       benchHeroIds: [],
@@ -92,8 +87,10 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
     expect(advice.dynamicBuildPlan[0].itemId).toBe('3084')
     expect(advice.dynamicBuildPlan[0].affordableNow).toBe(false)
     expect(advice.dynamicBuildPlan[0].goldRemaining).toBe(100)
-    expect(advice.dynamicBuildPlan.find(row => row.itemId === '3075')).toMatchObject({
-      sourceTag: '防秒抗性', goldRemaining: 0, affordableNow: false
+    expect(advice.dynamicBuildPlan.find((row) => row.itemId === '3075')).toMatchObject({
+      sourceTag: '防秒抗性',
+      goldRemaining: 0,
+      affordableNow: false
     })
 
     // 2. Once Malphite owns 1 item against 12-kill AD assassin Zed, Randuin's ('3143') triggers as anti-boss counter!
@@ -102,13 +99,18 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
       { ...baseState, currentItemIds: ['3084'] },
       '54'
     )
-    expect(midGameAdvice.dynamicBuildPlan.some((s) => s.itemId === '3075' && s.reason.includes('12 杀') && s.reason.includes('物理爆发'))).toBe(true)
+    expect(
+      midGameAdvice.dynamicBuildPlan.some(
+        (s) => s.itemId === '3075' && s.reason.includes('12 杀') && s.reason.includes('物理爆发')
+      )
+    ).toBe(true)
   })
 
   it('flags hard mechanic conflicts (e.g. Back to Basics sealing R vs Ultimate Awakening)', () => {
     const bundle = createMockBundle()
     const state: GameLiveState = {
-      connectionMode: 'live-in-game', modeSupport: verifiedMayhemMode(),
+      connectionMode: 'live-in-game',
+      modeSupport: verifiedMayhemMode(),
       myHeroId: '10',
       allyHeroIds: ['10'],
       benchHeroIds: [],
@@ -150,9 +152,7 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
     expect(Object.keys(realBundle.heroes).length).toBeGreaterThanOrEqual(170)
     expect(smoothWinRate(50, 100, 0.5, 300)).toBe(0.5)
     expect(classifyAugmentVerdict(-0.05, 500, 10).verdict).toBe('TRAP')
-    expect(
-      matchAugmentsFromOcrText(['珠光护乎'], realBundle.augments, 1).matchedIds.length
-    ).toBe(1)
+    expect(matchAugmentsFromOcrText(['珠光护乎'], realBundle.augments, 1).matchedIds.length).toBe(1)
     expect(buildHeroDetailGuide(realBundle, '1')).not.toBeNull()
     expect(buildAugmentReverseDetail(realBundle, '1001')?.bestHeroes.length).toBe(10)
   })
@@ -286,9 +286,12 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
   })
 
   it('normalizes fractional DPI bounds safely, rejects degenerate rects, and hit-tests HUD interactive rects', () => {
-    expect(
-      normalizeIntegerBounds({ x: 10.6, y: 20.4, width: 1066.6667, height: 600.25 })
-    ).toEqual({ x: 11, y: 20, width: 1067, height: 600 })
+    expect(normalizeIntegerBounds({ x: 10.6, y: 20.4, width: 1066.6667, height: 600.25 })).toEqual({
+      x: 11,
+      y: 20,
+      width: 1067,
+      height: 600
+    })
     expect(normalizeIntegerBounds({ x: 0, y: 0, width: 100, height: 100 })).toBeNull()
     expect(normalizeIntegerBounds({ x: Number.NaN, y: 0, width: 1280, height: 720 })).toBeNull()
 

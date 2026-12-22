@@ -35,7 +35,9 @@ export function computeBgraVisualSignature(
     for (let gridX = 0; gridX < gridWidth; gridX++) {
       const pixelX = Math.min(imgW - 1, Math.floor((gridX + 0.5) * stepX))
       const index = (pixelY * imgW + pixelX) * 4
-      const luma = Math.round((bgra[index] * 114 + bgra[index + 1] * 587 + bgra[index + 2] * 299) / 1000)
+      const luma = Math.round(
+        (bgra[index] * 114 + bgra[index + 1] * 587 + bgra[index + 2] * 299) / 1000
+      )
       sig[gridY * gridWidth + gridX] = luma
       if (luma < minLuma) minLuma = luma
       if (luma > maxLuma) maxLuma = luma

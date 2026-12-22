@@ -20,16 +20,23 @@ const legacySettings = {
 describe('settings after removing the model feature', () => {
   it('keeps existing shortcut bindings and discards all obsolete model settings', () => {
     expect(sanitizeSettings(legacySettings)).toEqual({
-      shortcutOverlay: 'Ctrl+Shift+H', shortcutOcr: 'Ctrl+Shift+S', shortcutCommand: 'CommandOrControl+K'
+      shortcutOverlay: 'Ctrl+Shift+H',
+      shortcutOcr: 'Ctrl+Shift+S',
+      shortcutCommand: 'CommandOrControl+K'
     })
   })
 
   it('imports old backups without restoring credentials or model configuration', () => {
-    const imported = parseConfigBackupJson(JSON.stringify({
-      prefs: { ...DEFAULT_USER_PREFERENCES, hudScale: 1.2 }, settings: legacySettings
-    }))
+    const imported = parseConfigBackupJson(
+      JSON.stringify({
+        prefs: { ...DEFAULT_USER_PREFERENCES, hudScale: 1.2 },
+        settings: legacySettings
+      })
+    )
     expect(imported.settings).toEqual({
-      shortcutOverlay: 'Ctrl+Shift+H', shortcutOcr: 'Ctrl+Shift+S', shortcutCommand: 'CommandOrControl+K'
+      shortcutOverlay: 'Ctrl+Shift+H',
+      shortcutOcr: 'Ctrl+Shift+S',
+      shortcutCommand: 'CommandOrControl+K'
     })
     expect(imported.prefs.hudScale).toBe(1.2)
     expect(buildConfigBackupJson(imported.prefs, imported.settings)).not.toMatch(

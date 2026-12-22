@@ -1,8 +1,4 @@
-import type {
-  AugmentOfferSlotIndex,
-  AugmentVerdict,
-  GameLiveState
-} from './types'
+import type { AugmentOfferSlotIndex, AugmentVerdict, GameLiveState } from './types'
 import type { BuildRouteDecision, ShoppingAvailability } from './buildTypes'
 
 export interface ThreatRadar {
@@ -160,7 +156,15 @@ export interface SituationalAugmentEval {
   referenceOnly?: boolean
   rarityRank?: { rank: number; total: number; label: string }
   baselineScore?: number
-  adjustmentBuckets?: { combo: number; route: number; team: number; timing: number; conflict: number; fun?: number; cap?: number }
+  adjustmentBuckets?: {
+    combo: number
+    route: number
+    team: number
+    timing: number
+    conflict: number
+    fun?: number
+    cap?: number
+  }
   hasConflict: boolean
   statistics: {
     games: number
@@ -181,7 +185,13 @@ export interface SituationalAugmentEval {
   rerollAction?: RerollAction
   rerollReason?: string
   situationReasons: string[]
-  routePreview?: { title: string; itemIds: string[]; reason: string; warning: string | null; style?: import('./buildTypes').EffectiveBuildStyle }
+  routePreview?: {
+    title: string
+    itemIds: string[]
+    reason: string
+    warning: string | null
+    style?: import('./buildTypes').EffectiveBuildStyle
+  }
   actionDirective?: string
   pivotItem?: {
     itemId: string

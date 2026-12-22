@@ -33,7 +33,8 @@ export const HotkeysOcrSection: React.FC<HotkeysOcrSectionProps> = ({
       <div>
         <h1 className="text-base font-bold text-foreground">快捷键与自动识屏</h1>
         <p className="text-xs text-muted-foreground mt-0.5">
-          点击键位框修改绑定，× 删除并停用，回转箭头恢复该项默认值；全局键会自动检测系统占用并附带前台只读兜底。
+          点击键位框修改绑定，×
+          删除并停用，回转箭头恢复该项默认值；全局键会自动检测系统占用并附带前台只读兜底。
         </p>
       </div>
 
@@ -42,7 +43,8 @@ export const HotkeysOcrSection: React.FC<HotkeysOcrSectionProps> = ({
           <div>
             <CardTitle>快捷键绑定（支持按键直录与冲突检测）</CardTitle>
             <CardDescription>
-              录制时请按下包含 Ctrl / Alt / Shift / Cmd（Win）的组合键或 F1~F24 功能键，按 Esc 取消录制。
+              录制时请按下包含 Ctrl / Alt / Shift / Cmd（Win）的组合键或 F1~F24 功能键，按 Esc
+              取消录制。
             </CardDescription>
           </div>
         </CardHeader>
@@ -80,7 +82,8 @@ export const HotkeysOcrSection: React.FC<HotkeysOcrSectionProps> = ({
           <div>
             <CardTitle>自动识屏与当前识卡通道</CardTitle>
             <CardDescription>
-              识屏进程在空闲后自动释放，下次选卡按需唤醒；Windows 端默认优先使用原生 WinRT + 离线图标指纹，不可用时自动切入 Tesseract 兜底。
+              识屏进程在空闲后自动释放，下次选卡按需唤醒；Windows 端默认优先使用原生 WinRT +
+              离线图标指纹，不可用时自动切入 Tesseract 兜底。
             </CardDescription>
           </div>
         </CardHeader>
@@ -105,10 +108,15 @@ export const HotkeysOcrSection: React.FC<HotkeysOcrSectionProps> = ({
               <CheckCircle2 className="size-4 text-emerald-400 shrink-0 mt-0.5" />
               <div className="space-y-1 min-w-0">
                 <div className="font-semibold text-foreground">当前识屏通道运行状态</div>
-                <p className="text-2xs text-muted-foreground leading-relaxed">{diag.ocrEngineSummary}</p>
+                <p className="text-2xs text-muted-foreground leading-relaxed">
+                  {diag.ocrEngineSummary}
+                </p>
                 {diag.ocrTelemetry && (
                   <p className="text-2xs text-muted-foreground tabular-nums">
-                    本会话统计：图标直出 {diag.ocrTelemetry.iconFastHit} · 图标融合补全 {diag.ocrTelemetry.iconFusionHit} · WinRT 命中 {diag.ocrTelemetry.winrtHits} · Tesseract 命中 / 触发 {diag.ocrTelemetry.tesseractHits} / {diag.ocrTelemetry.tesseractTriggers}
+                    本会话统计：图标直出 {diag.ocrTelemetry.iconFastHit} · 图标融合补全{' '}
+                    {diag.ocrTelemetry.iconFusionHit} · WinRT 命中 {diag.ocrTelemetry.winrtHits} ·
+                    Tesseract 命中 / 触发 {diag.ocrTelemetry.tesseractHits} /{' '}
+                    {diag.ocrTelemetry.tesseractTriggers}
                   </p>
                 )}
               </div>

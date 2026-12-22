@@ -29,7 +29,11 @@ function normalizedUpdatePath(value: string): string {
   return updatePathApi(value).resolve(value).replace(/\\/g, '/').toLowerCase()
 }
 
-function resolveUpdateAssetPath(updateDir: string, assetName: string, portableTarget?: string): string | null {
+function resolveUpdateAssetPath(
+  updateDir: string,
+  assetName: string,
+  portableTarget?: string
+): string | null {
   if (!isSafeReleaseAssetName(assetName)) return null
   const pathApi = updatePathApi(updateDir)
   const base = pathApi.resolve(updateDir)
@@ -60,14 +64,18 @@ function waitForInstallerSpawn(child: ChildProcess, signal: AbortSignal): Promis
       if (settled) return
       settled = true
       cleanup()
-      try { child.kill() } catch {}
+      try {
+        child.kill()
+      } catch {}
       reject(signal.reason)
     }
     const timer = setTimeout(() => {
       if (settled) return
       settled = true
       cleanup()
-      try { child.kill() } catch {}
+      try {
+        child.kill()
+      } catch {}
       reject(new Error('Installer startup timed out'))
     }, 5000)
     child.once('spawn', onSpawn)
@@ -83,14 +91,20 @@ function waitForInstallerSpawn(child: ChildProcess, signal: AbortSignal): Promis
   })
 }
 
-async function waitUnlessAborted<Result>(task: Promise<Result>, signal: AbortSignal): Promise<Result> {
+async function waitUnlessAborted<Result>(
+  task: Promise<Result>,
+  signal: AbortSignal
+): Promise<Result> {
   signal.throwIfAborted()
   let onAbort: (() => void) | undefined
   try {
-    return await Promise.race([task, new Promise<never>((_resolve, reject) => {
-      onAbort = () => reject(signal.reason)
-      signal.addEventListener('abort', onAbort, { once: true })
-    })])
+    return await Promise.race([
+      task,
+      new Promise<never>((_resolve, reject) => {
+        onAbort = () => reject(signal.reason)
+        signal.addEventListener('abort', onAbort, { once: true })
+      })
+    ])
   } finally {
     if (onAbort) signal.removeEventListener('abort', onAbort)
   }
@@ -140,16 +154,32 @@ export class AppUpdateService {
     this.activeCheckAbort?.abort()
     this.installerAbort?.abort()
     if (!this.installerAbort && this.installerChild) {
-      try { this.installerChild?.kill() } catch {}
+      try {
+        this.installerChild?.kill()
+      } catch {}
       this.installerChild = null
       this.installing = false
     }
     this.selectedAsset = null
-    this.updateState({ phase: 'idle', latestVersion: null, hasUpdate: false, releaseNotes: '',
-      publishedAt: null, releasePageUrl: RELEASES_PAGE_URL, assetName: null, assetSize: 0,
-      hasVerifiedDigest: false, downloadPercent: 0, transferredBytes: 0, downloadSource: undefined,
-      downloadBytesPerSecond: 0, downloadAttempt: 0, downloadedFilePath: null,
-      errorMessage: undefined, checkedAt: null })
+    this.updateState({
+      phase: 'idle',
+      latestVersion: null,
+      hasUpdate: false,
+      releaseNotes: '',
+      publishedAt: null,
+      releasePageUrl: RELEASES_PAGE_URL,
+      assetName: null,
+      assetSize: 0,
+      hasVerifiedDigest: false,
+      downloadPercent: 0,
+      transferredBytes: 0,
+      downloadSource: undefined,
+      downloadBytesPerSecond: 0,
+      downloadAttempt: 0,
+      downloadedFilePath: null,
+      errorMessage: undefined,
+      checkedAt: null
+    })
     await this.activeDownload
     return generation === this.generation && recheck ? this.checkForUpdates() : this.getState()
   }
@@ -173,11 +203,18 @@ export class AppUpdateService {
     const directories: string[] = []
     if (portableTarget) {
       directories.push(updatePathApi(portableTarget).dirname(portableTarget))
-      try { directories.push(app.getPath('downloads')) } catch {}
+      try {
+        directories.push(app.getPath('downloads'))
+      } catch {}
     }
     directories.push(join(app.getPath('temp'), 'hexbuddy-updates'))
-    return [...new Set(directories.map(directory => resolveUpdateAssetPath(directory, assetName, portableTarget))
-      .filter((candidate): candidate is string => candidate !== null))]
+    return [
+      ...new Set(
+        directories
+          .map((directory) => resolveUpdateAssetPath(directory, assetName, portableTarget))
+          .filter((candidate): candidate is string => candidate !== null)
+      )
+    ]
   }
 
   async checkForUpdates(): Promise<AppUpdateState> {
@@ -194,8 +231,12 @@ export class AppUpdateService {
     })
 
     try {
-      const data = await fetchLatestRelease(this.getMirrorEndpoint(), `HexBuddy/${this.state.currentVersion}`,
-        this.channel, controller.signal)
+      const data = await fetchLatestRelease(
+        this.getMirrorEndpoint(),
+        `HexBuddy/${this.state.currentVersion}`,
+        this.channel,
+        controller.signal
+      )
       if (generation !== this.generation) return this.getState()
 
       const latestVer = normalizeVersion(data.tag_name || '')
@@ -260,14 +301,18 @@ export class AppUpdateService {
     this.activeAbort = controller
     const task = this.performDownload(this.generation, controller)
     this.activeDownload = task
-    try { return await task }
-    finally {
+    try {
+      return await task
+    } finally {
       if (this.activeDownload === task) this.activeDownload = null
       if (this.activeAbort === controller) this.activeAbort = null
     }
   }
 
-  private async performDownload(generation: number, controller: AbortController): Promise<AppUpdateState> {
+  private async performDownload(
+    generation: number,
+    controller: AbortController
+  ): Promise<AppUpdateState> {
     if (this.state.phase === 'checking' || this.state.phase === 'downloading') {
       return this.getState()
     }
@@ -286,19 +331,31 @@ export class AppUpdateService {
     }
 
     if (process.platform !== 'win32') {
-      void Promise.resolve(shell.openExternal(sanitizeReleasePageUrl(this.state.releasePageUrl, RELEASES_PAGE_URL))).catch(() => {})
+      void Promise.resolve(
+        shell.openExternal(sanitizeReleasePageUrl(this.state.releasePageUrl, RELEASES_PAGE_URL))
+      ).catch(() => {})
       return this.getState()
     }
 
     const expectedSha256 = publishedSha256(asset.digest)
     if (!expectedSha256) {
-      return this.updateState({ phase: 'error', downloadedFilePath: null,
-        errorMessage: '更新包缺少可信 SHA-256 摘要，已停用自动安装，请前往 GitHub 发布页手动下载' })
+      return this.updateState({
+        phase: 'error',
+        downloadedFilePath: null,
+        errorMessage: '更新包缺少可信 SHA-256 摘要，已停用自动安装，请前往 GitHub 发布页手动下载'
+      })
     }
     // Set the lock before filesystem awaits so simultaneous IPC calls cannot share a .part file.
-    this.updateState({ phase: 'downloading', downloadPercent: 0, transferredBytes: 0,
-      downloadedFilePath: null, downloadSource: '正在选择下载节点', downloadBytesPerSecond: 0,
-      downloadAttempt: 0, errorMessage: undefined })
+    this.updateState({
+      phase: 'downloading',
+      downloadPercent: 0,
+      transferredBytes: 0,
+      downloadedFilePath: null,
+      downloadSource: '正在选择下载节点',
+      downloadBytesPerSecond: 0,
+      downloadAttempt: 0,
+      errorMessage: undefined
+    })
 
     let partPath: string | null = null
     try {
@@ -323,27 +380,54 @@ export class AppUpdateService {
       }
       controller.signal.throwIfAborted()
       if (!finalPath || !partPath) {
-        return this.updateState({ phase: 'error', errorMessage: '无法创建更新目录，请检查磁盘空间及权限后重试' })
+        return this.updateState({
+          phase: 'error',
+          errorMessage: '无法创建更新目录，请检查磁盘空间及权限后重试'
+        })
       }
       const endpoint = this.getMirrorEndpoint()
-      const urls = await orderUpdateDownloadUrls(buildMirrorDownloadUrls(asset, asset.browser_download_url, endpoint), {
-        expectedSize: asset.size, userAgent: `HexBuddy/${this.state.currentVersion}`, signal: controller.signal
-      })
+      const urls = await orderUpdateDownloadUrls(
+        buildMirrorDownloadUrls(asset, asset.browser_download_url, endpoint),
+        {
+          expectedSize: asset.size,
+          userAgent: `HexBuddy/${this.state.currentVersion}`,
+          signal: controller.signal
+        }
+      )
       let lastError: unknown = new Error('没有可用的下载节点')
       for (const [index, targetUrl] of urls.entries()) {
         controller.signal.throwIfAborted()
         try {
           await rm(partPath, { force: true })
           controller.signal.throwIfAborted()
-          this.updateState({ phase: 'downloading', downloadPercent: 0, transferredBytes: 0,
-            downloadSource: updateDownloadSourceLabel(targetUrl, endpoint), downloadBytesPerSecond: 0,
-            downloadAttempt: index + 1, errorMessage: undefined })
-          await this.streamAndVerifyFile(targetUrl, partPath, asset.size, expectedSha256, controller.signal, index < urls.length - 1)
+          this.updateState({
+            phase: 'downloading',
+            downloadPercent: 0,
+            transferredBytes: 0,
+            downloadSource: updateDownloadSourceLabel(targetUrl, endpoint),
+            downloadBytesPerSecond: 0,
+            downloadAttempt: index + 1,
+            errorMessage: undefined
+          })
+          await this.streamAndVerifyFile(
+            targetUrl,
+            partPath,
+            asset.size,
+            expectedSha256,
+            controller.signal,
+            index < urls.length - 1
+          )
           controller.signal.throwIfAborted()
           await rename(partPath, finalPath)
           if (generation !== this.generation) return this.getState()
-          return this.updateState({ phase: 'downloaded', downloadPercent: 100, transferredBytes: asset.size,
-            downloadedFilePath: finalPath, downloadBytesPerSecond: 0, errorMessage: undefined })
+          return this.updateState({
+            phase: 'downloaded',
+            downloadPercent: 100,
+            transferredBytes: asset.size,
+            downloadedFilePath: finalPath,
+            downloadBytesPerSecond: 0,
+            errorMessage: undefined
+          })
         } catch (error) {
           controller.signal.throwIfAborted()
           lastError = error
@@ -353,8 +437,11 @@ export class AppUpdateService {
     } catch (error) {
       if (generation !== this.generation) return this.getState()
       const message = error instanceof Error ? error.message : String(error)
-      return this.updateState({ phase: 'error', downloadBytesPerSecond: 0,
-        errorMessage: `更新包下载失败（${message}），可前往 GitHub 手动下载或重试` })
+      return this.updateState({
+        phase: 'error',
+        downloadBytesPerSecond: 0,
+        errorMessage: `更新包下载失败（${message}），可前往 GitHub 手动下载或重试`
+      })
     } finally {
       if (partPath) await rm(partPath, { force: true }).catch(() => {})
     }
@@ -370,18 +457,29 @@ export class AppUpdateService {
   ): Promise<void> {
     let lastEmitAt = Date.now()
     let lastTransferred = 0
-    await downloadVerifiedFile({ url, destination: destPartPath, expectedSize, expectedSha256,
-      signal, allowSlowFallback, userAgent: `HexBuddy/${this.state.currentVersion}`,
+    await downloadVerifiedFile({
+      url,
+      destination: destPartPath,
+      expectedSize,
+      expectedSha256,
+      signal,
+      allowSlowFallback,
+      userAgent: `HexBuddy/${this.state.currentVersion}`,
       onProgress: (transferred, total) => {
         if (signal.aborted) return
         const now = Date.now()
         if (now - lastEmitAt >= 180 || transferred === total) {
-          const bytesPerSecond = Math.round((transferred - lastTransferred) * 1000 / Math.max(1, now - lastEmitAt))
+          const bytesPerSecond = Math.round(
+            ((transferred - lastTransferred) * 1000) / Math.max(1, now - lastEmitAt)
+          )
           lastEmitAt = now
           lastTransferred = transferred
-          this.updateState({ phase: 'downloading', transferredBytes: transferred,
+          this.updateState({
+            phase: 'downloading',
+            transferredBytes: transferred,
             downloadBytesPerSecond: bytesPerSecond,
-            downloadPercent: total > 0 ? Math.min(99, Math.round(transferred / total * 100)) : 0 })
+            downloadPercent: total > 0 ? Math.min(99, Math.round((transferred / total) * 100)) : 0
+          })
         }
       }
     })
@@ -400,10 +498,15 @@ export class AppUpdateService {
     let installerChild: ChildProcess | null = null
     let installerAbort: AbortController | null = null
     try {
-      if (!this.selectedAsset || !await isValidUpdateAsset(filePath, this.selectedAsset)) {
+      if (!this.selectedAsset || !(await isValidUpdateAsset(filePath, this.selectedAsset))) {
         this.installing = false
-        if (generation !== this.generation) return { ok: false, message: '更新渠道已变更，请重新检查更新' }
-        this.updateState({ phase: 'error', downloadedFilePath: null, errorMessage: '更新包校验失败，请重新下载' })
+        if (generation !== this.generation)
+          return { ok: false, message: '更新渠道已变更，请重新检查更新' }
+        this.updateState({
+          phase: 'error',
+          downloadedFilePath: null,
+          errorMessage: '更新包校验失败，请重新下载'
+        })
         return { ok: false, message: '更新包校验失败，请重新下载' }
       }
       if (generation !== this.generation) {
@@ -411,14 +514,19 @@ export class AppUpdateService {
         return { ok: false, message: '更新渠道已变更，请重新检查更新' }
       }
       if (process.platform !== 'win32') {
-        void Promise.resolve(shell.openExternal(sanitizeReleasePageUrl(this.state.releasePageUrl, RELEASES_PAGE_URL))).catch(() => {})
+        void Promise.resolve(
+          shell.openExternal(sanitizeReleasePageUrl(this.state.releasePageUrl, RELEASES_PAGE_URL))
+        ).catch(() => {})
         this.installing = false
         return { ok: true }
       }
       if (this.state.isPortable) {
         shell.showItemInFolder(filePath)
         this.installing = false
-        return { ok: true, message: '新版本便携包已校验就绪并打开所在目录，请关闭当前 HexBuddy 后直接替换旧版文件。' }
+        return {
+          ok: true,
+          message: '新版本便携包已校验就绪并打开所在目录，请关闭当前 HexBuddy 后直接替换旧版文件。'
+        }
       }
       installerChild = spawn(filePath, [], { detached: true, stdio: 'ignore' })
       installerAbort = new AbortController()
@@ -427,7 +535,9 @@ export class AppUpdateService {
       await waitForInstallerSpawn(installerChild, installerAbort.signal)
       installerChild.unref()
       if (generation !== this.generation) {
-        try { installerChild.kill() } catch {}
+        try {
+          installerChild.kill()
+        } catch {}
         this.installing = false
         return { ok: false, message: '更新渠道已变更，请重新检查更新' }
       }

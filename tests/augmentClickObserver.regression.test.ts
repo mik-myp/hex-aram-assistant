@@ -2,8 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildAugmentClickRegions, containsPoint } from '../src/main/game/augmentClickGeometry'
 import type { CardSlotAnchor } from '../src/shared/types'
 
-const slot: CardSlotAnchor = { slotIndex: 0, totalSlots: 4, augmentId: '1048',
-  xRatio: 0.18, yRatio: 0.4, cardWidthRatio: 0.16 }
+const slot: CardSlotAnchor = {
+  slotIndex: 0,
+  totalSlots: 4,
+  augmentId: '1048',
+  xRatio: 0.18,
+  yRatio: 0.4,
+  cardWidthRatio: 0.16
+}
 
 describe('measured passive click geometry', () => {
   it('uses the observed compact-card center and width, and excludes the expanded reroll region', () => {
@@ -25,39 +31,68 @@ describe('measured passive click geometry', () => {
     [1920, [468, 960, 1452], [222, 714, 1206, 1698]],
     [2560, [788, 1280, 1772], [542, 1034, 1526, 2018]],
     [3360, [1188, 1680, 2172], [942, 1434, 1926, 2418]]
-  ] as const)('covers the pick button and separates reroll at %i×1440', (width, threeCenters, fourCenters) => {
-    for (const [count, centers] of [[3, threeCenters], [4, fourCenters]] as const) {
-      const anchors = centers.map((_, slotIndex): CardSlotAnchor => ({
-        ...slot, slotIndex: slotIndex as CardSlotAnchor['slotIndex'], totalSlots: count, xRatio: 0, cardWidthRatio: undefined
-      }))
-      const regions = buildAugmentClickRegions(width, 1440, anchors, count)
-      for (const [index, centerX] of centers.entries()) {
-        expect(regions.filter(region => containsPoint(region.card, centerX, 943)).map(region => region.slotIndex))
-          .toEqual([index]) // bottom of the pick button (0.6549H)
-        expect(regions.some(region => containsPoint(region.reroll, centerX, 943))).toBe(false)
-        expect(regions.some(region => containsPoint(region.card, centerX, 951) ||
-          containsPoint(region.reroll, centerX, 951))).toBe(false) // isolation gap
-        for (const y of [958, 1044]) {
-          expect(regions.filter(region => containsPoint(region.reroll, centerX, y)).map(region => region.slotIndex))
-            .toEqual([index])
-          expect(regions.some(region => containsPoint(region.card, centerX, y))).toBe(false)
+  ] as const)(
+    'covers the pick button and separates reroll at %i×1440',
+    (width, threeCenters, fourCenters) => {
+      for (const [count, centers] of [
+        [3, threeCenters],
+        [4, fourCenters]
+      ] as const) {
+        const anchors = centers.map((_, slotIndex): CardSlotAnchor => ({
+          ...slot,
+          slotIndex: slotIndex as CardSlotAnchor['slotIndex'],
+          totalSlots: count,
+          xRatio: 0,
+          cardWidthRatio: undefined
+        }))
+        const regions = buildAugmentClickRegions(width, 1440, anchors, count)
+        for (const [index, centerX] of centers.entries()) {
+          expect(
+            regions
+              .filter((region) => containsPoint(region.card, centerX, 943))
+              .map((region) => region.slotIndex)
+          ).toEqual([index]) // bottom of the pick button (0.6549H)
+          expect(regions.some((region) => containsPoint(region.reroll, centerX, 943))).toBe(false)
+          expect(
+            regions.some(
+              (region) =>
+                containsPoint(region.card, centerX, 951) ||
+                containsPoint(region.reroll, centerX, 951)
+            )
+          ).toBe(false) // isolation gap
+          for (const y of [958, 1044]) {
+            expect(
+              regions
+                .filter((region) => containsPoint(region.reroll, centerX, y))
+                .map((region) => region.slotIndex)
+            ).toEqual([index])
+            expect(regions.some((region) => containsPoint(region.card, centerX, y))).toBe(false)
+          }
         }
       }
     }
-  })
+  )
 })
 
 const mocks = vi.hoisted(() => ({
   runtime: {} as typeof import('../src/main/state/runtimeStore').runtime,
-  keyStates: [] as number[], point: { x: 0, y: 0 }
+  keyStates: [] as number[],
+  point: { x: 0, y: 0 }
 }))
-vi.mock('../src/main/game/win32Native', () => ({ getWin32: () => ({
-  GetAsyncKeyState: () => mocks.keyStates.shift() ?? 0,
-  GetCursorPos: (point: { x: number; y: number }) => { point.x = mocks.point.x; point.y = mocks.point.y; return 1 }
-}) }))
+vi.mock('../src/main/game/win32Native', () => ({
+  getWin32: () => ({
+    GetAsyncKeyState: () => mocks.keyStates.shift() ?? 0,
+    GetCursorPos: (point: { x: number; y: number }) => {
+      point.x = mocks.point.x
+      point.y = mocks.point.y
+      return 1
+    }
+  })
+}))
 vi.mock('../src/main/state/runtimeStore', () => ({ runtime: mocks.runtime }))
 vi.mock('../src/main/game/windowTracker', () => ({
-  getActiveLeagueWindow: () => ({ isForeground: true }), raiseWindowTopmostNoActivate: vi.fn()
+  getActiveLeagueWindow: () => ({ isForeground: true }),
+  raiseWindowTopmostNoActivate: vi.fn()
 }))
 import { syncAugmentClickObserver } from '../src/main/game/augmentClickObserver'
 
@@ -67,11 +102,18 @@ describe('25ms key-state edge observer', () => {
     vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
     mocks.keyStates = []
     mocks.point = { x: 0, y: 0 }
-    Object.assign(mocks.runtime, { gameState: { cardSlots: [slot], offerTotalSlots: 4 },
+    Object.assign(mocks.runtime, {
+      gameState: { cardSlots: [slot], offerTotalSlots: 4 },
       lastTrackedPhysicalBounds: { x: 100, y: 50, width: 1920, height: 1080 },
-      pickTracker: { offerId: 'offer', lastRerollClickAt: 0, click: undefined } })
+      pickTracker: { offerId: 'offer', lastRerollClickAt: 0, click: undefined }
+    })
   })
-  afterEach(() => { mocks.runtime.gameState.cardSlots = []; syncAugmentClickObserver(); vi.restoreAllMocks(); vi.useRealTimers() })
+  afterEach(() => {
+    mocks.runtime.gameState.cardSlots = []
+    syncAugmentClickObserver()
+    vi.restoreAllMocks()
+    vi.useRealTimers()
+  })
 
   it('clears the startup edge, records a later quick press and clears it when reroll is clicked', async () => {
     mocks.point = { x: 100 + 0.18 * 1920, y: 50 + 0.4 * 1080 }
@@ -93,11 +135,17 @@ describe('25ms key-state edge observer', () => {
   })
   it('treats the widened reroll edge as reroll and blocks a stale card 900ms later', async () => {
     const [region] = buildAugmentClickRegions(1920, 1080, [slot], 4)
-    mocks.point = { x: 100 + region.reroll.x + 1, y: 50 + region.reroll.y + region.reroll.height / 2 }
+    mocks.point = {
+      x: 100 + region.reroll.x + 1,
+      y: 50 + region.reroll.y + region.reroll.height / 2
+    }
     mocks.keyStates = [0, 1]
     syncAugmentClickObserver()
     await vi.advanceTimersByTimeAsync(50)
-    expect(mocks.runtime.pickTracker.rerolledSlots?.[0]).toMatchObject({ oldAugmentId: '1048', at: Date.now() })
+    expect(mocks.runtime.pickTracker.rerolledSlots?.[0]).toMatchObject({
+      oldAugmentId: '1048',
+      at: Date.now()
+    })
     mocks.point = { x: 100 + slot.xRatio * 1920, y: 50 + 0.4 * 1080 }
     await vi.advanceTimersByTimeAsync(850)
     mocks.keyStates = [0, 1]
@@ -146,7 +194,10 @@ describe('25ms key-state edge observer', () => {
   it('schedules a reroll scan but not a stale card click scan', async () => {
     const rescan = vi.fn().mockResolvedValue(undefined)
     const [region] = buildAugmentClickRegions(1920, 1080, [slot], 4)
-    mocks.point = { x: 100 + region.reroll.x + 1, y: 50 + region.reroll.y + region.reroll.height / 2 }
+    mocks.point = {
+      x: 100 + region.reroll.x + 1,
+      y: 50 + region.reroll.y + region.reroll.height / 2
+    }
     mocks.keyStates = [0, 1]
     syncAugmentClickObserver(rescan)
     await vi.advanceTimersByTimeAsync(50)
@@ -161,7 +212,10 @@ describe('25ms key-state edge observer', () => {
   it('requests one scan 189/190ms after a reroll when evidence and the offer remain unchanged', async () => {
     const rescan = vi.fn().mockResolvedValue(undefined)
     const [region] = buildAugmentClickRegions(1920, 1080, [slot], 4)
-    mocks.point = { x: 100 + region.reroll.x + 1, y: 50 + region.reroll.y + region.reroll.height / 2 }
+    mocks.point = {
+      x: 100 + region.reroll.x + 1,
+      y: 50 + region.reroll.y + region.reroll.height / 2
+    }
     mocks.keyStates = [0, 1]
     syncAugmentClickObserver(rescan)
     await vi.advanceTimersByTimeAsync(50)
@@ -174,16 +228,25 @@ describe('25ms key-state edge observer', () => {
   })
 
   it.each([
-    ['offer changes', (testMocks: typeof mocks, now: number) => {
-      testMocks.runtime.pickTracker.offerId = `offer-${now}`
-    }],
-    ['reroll evidence is replaced', (testMocks: typeof mocks) => {
-      testMocks.runtime.pickTracker.rerolledSlots = {}
-    }]
+    [
+      'offer changes',
+      (testMocks: typeof mocks, now: number) => {
+        testMocks.runtime.pickTracker.offerId = `offer-${now}`
+      }
+    ],
+    [
+      'reroll evidence is replaced',
+      (testMocks: typeof mocks) => {
+        testMocks.runtime.pickTracker.rerolledSlots = {}
+      }
+    ]
   ])('does not scan a reroll after $title', async (_title, invalidate) => {
     const rescan = vi.fn().mockResolvedValue(undefined)
     const [region] = buildAugmentClickRegions(1920, 1080, [slot], 4)
-    mocks.point = { x: 100 + region.reroll.x + 1, y: 50 + region.reroll.y + region.reroll.height / 2 }
+    mocks.point = {
+      x: 100 + region.reroll.x + 1,
+      y: 50 + region.reroll.y + region.reroll.height / 2
+    }
     mocks.keyStates = [0, 1]
     syncAugmentClickObserver(rescan)
     await vi.advanceTimersByTimeAsync(50)
@@ -195,11 +258,17 @@ describe('25ms key-state edge observer', () => {
   it('does not scan a reroll whose offer closed before the delayed callback', async () => {
     const rescan = vi.fn().mockResolvedValue(undefined)
     const [region] = buildAugmentClickRegions(1920, 1080, [slot], 4)
-    mocks.point = { x: 100 + region.reroll.x + 1, y: 50 + region.reroll.y + region.reroll.height / 2 }
+    mocks.point = {
+      x: 100 + region.reroll.x + 1,
+      y: 50 + region.reroll.y + region.reroll.height / 2
+    }
     mocks.keyStates = [0, 1]
     syncAugmentClickObserver(rescan)
     await vi.advanceTimersByTimeAsync(50)
-    mocks.point = { x: 100 + region.reroll.x + 1, y: 50 + region.reroll.y + region.reroll.height / 2 }
+    mocks.point = {
+      x: 100 + region.reroll.x + 1,
+      y: 50 + region.reroll.y + region.reroll.height / 2
+    }
     mocks.keyStates = [0, 1]
     await vi.advanceTimersByTimeAsync(50)
     mocks.runtime.gameState.cardSlots = []
@@ -211,7 +280,10 @@ describe('25ms key-state edge observer', () => {
   it('does not scan a reroll whose cards close before the delayed callback', async () => {
     const rescan = vi.fn().mockResolvedValue(undefined)
     const [region] = buildAugmentClickRegions(1920, 1080, [slot], 4)
-    mocks.point = { x: 100 + region.reroll.x + 1, y: 50 + region.reroll.y + region.reroll.height / 2 }
+    mocks.point = {
+      x: 100 + region.reroll.x + 1,
+      y: 50 + region.reroll.y + region.reroll.height / 2
+    }
     mocks.keyStates = [0, 1]
     syncAugmentClickObserver(rescan)
     await vi.advanceTimersByTimeAsync(50)

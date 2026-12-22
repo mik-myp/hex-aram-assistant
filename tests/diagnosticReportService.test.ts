@@ -2,58 +2,101 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { diagnosticReportFingerprint, DiagnosticReportService } from '../src/main/diagnostics/diagnosticReportService'
-import { DIAGNOSTIC_REPORT_ENDPOINT, DIAGNOSTIC_REPORT_FLUSH_INTERVAL_MS, sanitizeDiagnosticReportDiagnostics, sanitizeDiagnosticReportText } from '../src/shared/diagnosticReports'
+import {
+  diagnosticReportFingerprint,
+  DiagnosticReportService
+} from '../src/main/diagnostics/diagnosticReportService'
+import {
+  DIAGNOSTIC_REPORT_ENDPOINT,
+  DIAGNOSTIC_REPORT_FLUSH_INTERVAL_MS,
+  sanitizeDiagnosticReportDiagnostics,
+  sanitizeDiagnosticReportText
+} from '../src/shared/diagnosticReports'
 
 const directories: string[] = []
 const services: DiagnosticReportService[] = []
 const issueUrl = 'https://github.com/mik-myp/hex-aram-assistant/issues/42'
 
 afterEach(() => {
-  services.splice(0).forEach(service => service.stop())
-  directories.splice(0).forEach(directory => rmSync(directory, { recursive: true, force: true }))
+  services.splice(0).forEach((service) => service.stop())
+  directories.splice(0).forEach((directory) => rmSync(directory, { recursive: true, force: true }))
   vi.useRealTimers()
 })
 
-function makeService(options: {
-  directory?: string
-  enabled?: boolean
-  blocked?: boolean
-  version?: string
-  now?: number
-  systemBootAt?: () => number | null
-} = {}) {
+function makeService(
+  options: {
+    directory?: string
+    enabled?: boolean
+    blocked?: boolean
+    version?: string
+    now?: number
+    systemBootAt?: () => number | null
+  } = {}
+) {
   const directory = options.directory ?? mkdtempSync(join(tmpdir(), 'hexbuddy-reports-'))
   if (!directories.includes(directory)) directories.push(directory)
-  const state = { enabled: options.enabled ?? true, blocked: options.blocked ?? false, now: options.now ?? 1_800_000_000_000,
-    version: options.version ?? '1.0.7', diagnostics: { environment: { platform: 'win32', arch: 'x64', memoryRssMb: 123 },
-      runtime: { connectionMode: 'lcu', ocrEngineSummary: 'WinRT 就绪', datasetSummary: '旧会话数据集' },
-      recentLogs: ['旧会话日志'] } as Record<string, unknown> }
+  const state = {
+    enabled: options.enabled ?? true,
+    blocked: options.blocked ?? false,
+    now: options.now ?? 1_800_000_000_000,
+    version: options.version ?? '1.0.7',
+    diagnostics: {
+      environment: { platform: 'win32', arch: 'x64', memoryRssMb: 123 },
+      runtime: {
+        connectionMode: 'lcu',
+        ocrEngineSummary: 'WinRT 就绪',
+        datasetSummary: '旧会话数据集'
+      },
+      recentLogs: ['旧会话日志']
+    } as Record<string, unknown>
+  }
   const fetcher = vi.fn<typeof fetch>(async (_input, init) => {
     const payload = JSON.parse(String(init?.body)) as { reportId: string }
-    return Response.json({ ok: true, reportId: payload.reportId, issueUrl, duplicate: false, logsTruncated: false })
+    return Response.json({
+      ok: true,
+      reportId: payload.reportId,
+      issueUrl,
+      duplicate: false,
+      logsTruncated: false
+    })
   })
   const log = vi.fn<(message: string) => void>()
   const buildDiagnostics = vi.fn(async () => state.diagnostics)
-  const service = new DiagnosticReportService({ directory: () => directory, version: () => state.version,
-    automaticEnabled: () => state.enabled, networkBlocked: () => state.blocked,
-    buildDiagnostics, log, fetcher, now: () => state.now,
-    ...(options.systemBootAt ? { systemBootAt: options.systemBootAt } : {}) })
+  const service = new DiagnosticReportService({
+    directory: () => directory,
+    version: () => state.version,
+    automaticEnabled: () => state.enabled,
+    networkBlocked: () => state.blocked,
+    buildDiagnostics,
+    log,
+    fetcher,
+    now: () => state.now,
+    ...(options.systemBootAt ? { systemBootAt: options.systemBootAt } : {})
+  })
   services.push(service)
   return { service, state, fetcher, log, buildDiagnostics, directory }
 }
 
-function requestBody(fetcher: ReturnType<typeof makeService>['fetcher'], index = 0): Record<string, unknown> {
+function requestBody(
+  fetcher: ReturnType<typeof makeService>['fetcher'],
+  index = 0
+): Record<string, unknown> {
   return JSON.parse(String(fetcher.mock.calls[index][1]?.body)) as Record<string, unknown>
 }
 
 describe('诊断报告脱敏白名单', () => {
   it('preserves selection evidence when log byte budgets trim an oversized live tail', () => {
-    const diagnostics = sanitizeDiagnosticReportDiagnostics({ recentLogs: [
-      '2026-12-19T10:00:00.000Z [LCU] ChampSelect roster benchEnabled=true benchCount=2',
-      '2026-12-19T10:01:00.000Z [HUD-CHAMP] render mode=supported elements=0 onscreen=0',
-      ...Array.from({ length: 70 }, (_, index) => `2026-12-19T10:02:00.000Z [PERF] ${index} ${'large live diagnostic'.repeat(100)}`)
-    ] })
+    const diagnostics = sanitizeDiagnosticReportDiagnostics({
+      recentLogs: [
+        '2026-12-19T10:00:00.000Z [LCU] ChampSelect roster benchEnabled=true benchCount=2',
+        '2026-12-19T10:01:00.000Z [HUD-CHAMP] render mode=supported elements=0 onscreen=0',
+        ...Array.from(
+          { length: 70 },
+          (_, index) =>
+            `2026-12-19T10:02:00.000Z [PERF] ${index} ${'large live diagnostic'.repeat(100)}`
+        )
+      ]
+    })
     expect(diagnostics.recentLogs[0]).toContain('benchCount=2')
     expect(diagnostics.recentLogs[1]).toContain('elements=0')
     expect(diagnostics.recentLogs.length).toBeLessThan(72)
@@ -62,30 +105,50 @@ describe('诊断报告脱敏白名单', () => {
   it('仅保留已知摘要和有限数值，去除截图、OCR 原文与任意账号字段', () => {
     const diagnostics = sanitizeDiagnosticReportDiagnostics({
       environment: { platform: 'win32', arch: 'x64', memoryRssMb: 125, username: 'alice' },
-      runtime: { connectionMode: 'lcu', ocrEngineSummary: '正常', datasetSummary: '可用', puuid: 'private' },
+      runtime: {
+        connectionMode: 'lcu',
+        ocrEngineSummary: '正常',
+        datasetSummary: '可用',
+        puuid: 'private'
+      },
       summary: { fingerprint: 'a'.repeat(64), accountId: 123 },
       ocrTelemetry: { winrtHits: 3, winrtAttempts: Infinity, text: 'OCR_SECRET' },
       perfTelemetry: { gdiCaptureCount: 2, eventLoopLagP95Ms: -1, secret: 'TOKEN' },
-      screenshot: 'IMAGE_SECRET', ocrText: 'OCR_SECRET',
-      recentLogs: ['启动正常', 'ocrText=OCR_SECRET', 'screenshot=data:image/png;base64,IMAGE_SECRET']
+      screenshot: 'IMAGE_SECRET',
+      ocrText: 'OCR_SECRET',
+      recentLogs: [
+        '启动正常',
+        'ocrText=OCR_SECRET',
+        'screenshot=data:image/png;base64,IMAGE_SECRET'
+      ]
     })
     expect(diagnostics.ocrTelemetry).toEqual({ winrtHits: 3 })
     expect(diagnostics.perfTelemetry).toEqual({ gdiCaptureCount: 2 })
     expect(diagnostics.recentLogs).toEqual(['启动正常'])
-    expect(JSON.stringify(diagnostics)).not.toMatch(/alice|private|OCR_SECRET|IMAGE_SECRET|TOKEN|accountId/)
+    expect(JSON.stringify(diagnostics)).not.toMatch(
+      /alice|private|OCR_SECRET|IMAGE_SECRET|TOKEN|accountId/
+    )
   })
 
   it('完整隐藏路径、凭据、账号、安装标识和 URL', () => {
     const secret = [
-      'C:\\Users\\alice\\AppData\\secret.log', 'D:/Games/Private/client.log',
-      '\\\\nas\\alice\\log.txt', '/Users/alice/Library/secret.log', '/tmp/private/log.txt',
-      'https://example.com/private?token=hidden', 'Bearer secret-token', 'Basic c2VjcmV0',
+      'C:\\Users\\alice\\AppData\\secret.log',
+      'D:/Games/Private/client.log',
+      '\\\\nas\\alice\\log.txt',
+      '/Users/alice/Library/secret.log',
+      '/tmp/private/log.txt',
+      'https://example.com/private?token=hidden',
+      'Bearer secret-token',
+      'Basic c2VjcmV0',
       'username=alice accountId=123 puuid=player riotId=Alice#123',
       'cookie=session=private authorization=hidden token=secret',
-      'alice@example.com', '550e8400-e29b-41d4-a716-446655440000'
+      'alice@example.com',
+      '550e8400-e29b-41d4-a716-446655440000'
     ].join('\n')
     const clean = sanitizeDiagnosticReportText(secret, 8000)
-    expect(clean).not.toMatch(/alice|secret|private|hidden|example|c2VjcmV0|player|550e8400|D:\/|C:|nas/i)
+    expect(clean).not.toMatch(
+      /alice|secret|private|hidden|example|c2VjcmV0|player|550e8400|D:\/|C:|nas/i
+    )
   })
 })
 
@@ -150,7 +213,10 @@ describe('DiagnosticReportService 授权与手动快照', () => {
     const previous = makeService({ blocked: true })
     await previous.service.init()
     previous.service.capture('renderer-crash', 'offline-renderer-failure')
-    previous.state.diagnostics = { runtime: { datasetSummary: '恢复后的运行摘要' }, recentLogs: ['恢复后的常规日志'] }
+    previous.state.diagnostics = {
+      runtime: { datasetSummary: '恢复后的运行摘要' },
+      recentLogs: ['恢复后的常规日志']
+    }
     await vi.advanceTimersByTimeAsync(DIAGNOSTIC_REPORT_FLUSH_INTERVAL_MS)
     previous.service.capture('renderer-crash', 'offline-renderer-failure')
     expect(previous.service.status().automaticPendingCount).toBe(1)
@@ -159,7 +225,9 @@ describe('DiagnosticReportService 授权与手动快照', () => {
     const payload = requestBody(previous.fetcher)
     expect(payload.category).toBe('renderer-crash')
     expect(payload.diagnostics).toMatchObject({
-      summary: { fingerprint: diagnosticReportFingerprint('renderer-crash', 'offline-renderer-failure') },
+      summary: {
+        fingerprint: diagnosticReportFingerprint('renderer-crash', 'offline-renderer-failure')
+      },
       recentLogs: ['旧会话日志', 'renderer-crash: offline-renderer-failure']
     })
     expect(JSON.stringify(payload.diagnostics)).not.toContain('恢复后')
@@ -172,7 +240,9 @@ describe('DiagnosticReportService 授权与手动快照', () => {
     await context.service.preferencesChanged()
     context.service.capture('renderer-crash', 'crash fixture')
     const preview = await context.service.preview('手动确认的故障')
-    expect(await context.service.submitManual({ reportId: preview.reportId, consent: true })).toMatchObject({ ok: false, queued: true })
+    expect(
+      await context.service.submitManual({ reportId: preview.reportId, consent: true })
+    ).toMatchObject({ ok: false, queued: true })
     expect(context.service.status()).toMatchObject({ pendingCount: 2, automaticPendingCount: 1 })
     context.state.enabled = false
     await context.service.preferencesChanged()
@@ -191,20 +261,46 @@ describe('DiagnosticReportService 授权与手动快照', () => {
     expect(Object.isFrozen(preview.diagnostics)).toBe(true)
     expect(context.service.status().pendingCount).toBe(0)
     expect(context.fetcher).not.toHaveBeenCalled()
-    expect(readdirSync(context.directory).map(name => readFileSync(join(context.directory, name), 'utf8')).join('')).not.toContain('画面异常')
+    expect(
+      readdirSync(context.directory)
+        .map((name) => readFileSync(join(context.directory, name), 'utf8'))
+        .join('')
+    ).not.toContain('画面异常')
     context.state.diagnostics = { recentLogs: ['新日志不能混进预览'] }
-    expect(await context.service.submitManual({ reportId: preview.reportId, consent: false } as unknown as { reportId: string; consent: true })).toMatchObject({ ok: false })
+    expect(
+      await context.service.submitManual({
+        reportId: preview.reportId,
+        consent: false
+      } as unknown as { reportId: string; consent: true })
+    ).toMatchObject({ ok: false })
     const result = await context.service.submitManual({ reportId: preview.reportId, consent: true })
     expect(result).toMatchObject({ ok: true, issueUrl })
     const body = requestBody(context.fetcher)
-    expect(body).toMatchObject({ reportId: preview.reportId, kind: 'manual', category: 'user-report', description: '画面异常' })
+    expect(body).toMatchObject({
+      reportId: preview.reportId,
+      kind: 'manual',
+      category: 'user-report',
+      description: '画面异常'
+    })
     expect(JSON.stringify(body.diagnostics)).toContain('旧会话日志')
     expect(JSON.stringify(body.diagnostics)).not.toContain('新日志')
-    expect(body.installationId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
-    expect(JSON.stringify({ preview, status: context.service.status(), logs: context.log.mock.calls })).not.toContain(body.installationId)
-    expect(context.fetcher.mock.calls[0]).toMatchObject([DIAGNOSTIC_REPORT_ENDPOINT, { method: 'POST', redirect: 'error', credentials: 'omit' }])
+    expect(body.installationId).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+    )
+    expect(
+      JSON.stringify({ preview, status: context.service.status(), logs: context.log.mock.calls })
+    ).not.toContain(body.installationId)
+    expect(context.fetcher.mock.calls[0]).toMatchObject([
+      DIAGNOSTIC_REPORT_ENDPOINT,
+      { method: 'POST', redirect: 'error', credentials: 'omit' }
+    ])
     expect(new Headers(context.fetcher.mock.calls[0][1]?.headers).has('Authorization')).toBe(false)
-    expect(context.service.status()).toMatchObject({ pendingCount: 0, lastIssueUrl: issueUrl, lastSubmittedAt: context.state.now, isSending: false })
+    expect(context.service.status()).toMatchObject({
+      pendingCount: 0,
+      lastIssueUrl: issueUrl,
+      lastSubmittedAt: context.state.now,
+      isSending: false
+    })
   })
 
   it('跨版本升级替换旧进程时忽略旧版 unclean-exit 标记，但保留已捕获的真实崩溃', async () => {
@@ -226,7 +322,10 @@ describe('DiagnosticReportService 授权与手动快照', () => {
     expect(afterUpgrade.service.status().automaticPendingCount).toBe(1)
     await afterUpgrade.service.flush()
     expect(afterUpgrade.fetcher).toHaveBeenCalledOnce()
-    expect(requestBody(afterUpgrade.fetcher)).toMatchObject({ category: 'renderer-crash', version: '1.0.8' })
+    expect(requestBody(afterUpgrade.fetcher)).toMatchObject({
+      category: 'renderer-crash',
+      version: '1.0.8'
+    })
   })
 
   it('系统关机重启前的残留 unclean-exit 标记不再误报，同一次开机内的异常退出仍正常上报', async () => {
@@ -235,7 +334,11 @@ describe('DiagnosticReportService 授权与手动快照', () => {
     await previous.service.init()
 
     // Same Windows boot: marker updatedAt (firstBoot + 60s) >= systemBootAt (firstBoot) => genuine crash.
-    const sameBoot = makeService({ directory: previous.directory, now: firstBoot + 120_000, systemBootAt: () => firstBoot })
+    const sameBoot = makeService({
+      directory: previous.directory,
+      now: firstBoot + 120_000,
+      systemBootAt: () => firstBoot
+    })
     await sameBoot.service.init()
     expect(sameBoot.service.status().automaticPendingCount).toBe(1)
     await sameBoot.service.flush()
@@ -244,7 +347,11 @@ describe('DiagnosticReportService 授权与手动快照', () => {
 
     // After a Windows reboot: new systemBootAt is strictly after the previous marker's updatedAt => ignore.
     const nextBoot = firstBoot + 300_000
-    const afterReboot = makeService({ directory: previous.directory, now: nextBoot + 30_000, systemBootAt: () => nextBoot })
+    const afterReboot = makeService({
+      directory: previous.directory,
+      now: nextBoot + 30_000,
+      systemBootAt: () => nextBoot
+    })
     await afterReboot.service.init()
     expect(afterReboot.service.status().automaticPendingCount).toBe(0)
     await afterReboot.service.flush()

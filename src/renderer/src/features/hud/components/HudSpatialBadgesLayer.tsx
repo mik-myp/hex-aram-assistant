@@ -1,9 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Dices, ShieldCheck } from 'lucide-react'
-import {
-  computeClientBenchSlotLayout,
-  type GameAugmentCardBox
-} from '@shared/layoutGeometry'
+import { computeClientBenchSlotLayout, type GameAugmentCardBox } from '@shared/layoutGeometry'
 import type {
   AugmentMeta,
   BenchSuggestion,
@@ -89,18 +86,21 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
   enterInteractive,
   leaveInteractive
 }) => {
-  const evalByAugId = new Map(
-    (advice?.situationalCandidates || []).map((ev) => [ev.augmentId, ev])
-  )
-  const champSelectSessionKey = `${isChampSelect ? 'champ-select' : 'other'}:${gameState.connectionMode}:` +
+  const evalByAugId = new Map((advice?.situationalCandidates || []).map((ev) => [ev.augmentId, ev]))
+  const champSelectSessionKey =
+    `${isChampSelect ? 'champ-select' : 'other'}:${gameState.connectionMode}:` +
     (gameState.modeSupport?.gameId ?? gameState.simulatorScene ?? '')
   const [hoveredBenchSlot, setHoveredBenchSlot] = useState<{
     heroId: string
     benchIndex: number
     sessionKey: string
   } | null>(null)
-  const [briefCollapseState, setBriefCollapseState] = useState({ sessionKey: champSelectSessionKey, collapsed: false })
-  const briefCollapsed = briefCollapseState.sessionKey === champSelectSessionKey && briefCollapseState.collapsed
+  const [briefCollapseState, setBriefCollapseState] = useState({
+    sessionKey: champSelectSessionKey,
+    collapsed: false
+  })
+  const briefCollapsed =
+    briefCollapseState.sessionKey === champSelectSessionKey && briefCollapseState.collapsed
   const interaction = useRef({ active: false, leave: leaveInteractive })
   interaction.current.leave = leaveInteractive
   const enterChampSelectInteractive = (): void => {
@@ -122,15 +122,31 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
     }
   }, [isChampSelect, champSelectSessionKey])
   useEffect(() => {
-    if (hoveredBenchSlot && (hoveredBenchSlot.sessionKey !== champSelectSessionKey ||
-      !enableBenchBadges || !isChampSelect ||
-      !benchList.some(row => row.heroId === hoveredBenchSlot.heroId &&
-        row.benchIndex === hoveredBenchSlot.benchIndex && heroes[row.heroId]))) {
+    if (
+      hoveredBenchSlot &&
+      (hoveredBenchSlot.sessionKey !== champSelectSessionKey ||
+        !enableBenchBadges ||
+        !isChampSelect ||
+        !benchList.some(
+          (row) =>
+            row.heroId === hoveredBenchSlot.heroId &&
+            row.benchIndex === hoveredBenchSlot.benchIndex &&
+            heroes[row.heroId]
+        ))
+    ) {
       setHoveredBenchSlot(null)
       interaction.current.active = false
       leaveInteractive()
     }
-  }, [hoveredBenchSlot, champSelectSessionKey, enableBenchBadges, isChampSelect, benchList, heroes, leaveInteractive])
+  }, [
+    hoveredBenchSlot,
+    champSelectSessionKey,
+    enableBenchBadges,
+    isChampSelect,
+    benchList,
+    heroes,
+    leaveInteractive
+  ])
 
   const badgeBoxes = cardBoxes.map((box) => {
     const slot = gameState.cardSlots.find((slot) => slot.slotIndex === box.slotIndex)
@@ -158,16 +174,27 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
               offsetX,
               offsetY
             )
-            const isHot = sug.isFavorite || Boolean(sug.matchedGap) || sug.deltaVsCurrent >= 0.02 || sug.tier === 'T0'
+            const isHot =
+              sug.isFavorite ||
+              Boolean(sug.matchedGap) ||
+              sug.deltaVsCurrent >= 0.02 ||
+              sug.tier === 'T0'
             const scaledSlotUi = slot.uiScale * userHudScale
             const tagFontPx = Math.max(9.5, Math.round(11 * scaledSlotUi))
             const wrFontPx = Math.max(10.5, Math.round(12 * scaledSlotUi))
-            const badgeTopY = Math.max(Math.round(slot.badgeTopY),
-              slot.portrait.y + slot.portrait.height + 5)
-            const isHovered = hoveredBenchSlot?.sessionKey === champSelectSessionKey &&
-              hoveredBenchSlot.heroId === sug.heroId && hoveredBenchSlot.benchIndex === sug.benchIndex
+            const badgeTopY = Math.max(
+              Math.round(slot.badgeTopY),
+              slot.portrait.y + slot.portrait.height + 5
+            )
+            const isHovered =
+              hoveredBenchSlot?.sessionKey === champSelectSessionKey &&
+              hoveredBenchSlot.heroId === sug.heroId &&
+              hoveredBenchSlot.benchIndex === sug.benchIndex
             const previewWidth = Math.min(232, Math.max(0, viewportW - 16))
-            const previewLeft = Math.max(8, Math.min(slot.centerX - previewWidth / 2, viewportW - previewWidth - 8))
+            const previewLeft = Math.max(
+              8,
+              Math.min(slot.centerX - previewWidth / 2, viewportW - previewWidth - 8)
+            )
 
             return (
               <div
@@ -187,11 +214,19 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
                   isHot
                 )} pointer-events-auto cursor-default`}
                 onMouseEnter={() => {
-                  setHoveredBenchSlot({ heroId: sug.heroId, benchIndex: sug.benchIndex, sessionKey: champSelectSessionKey })
+                  setHoveredBenchSlot({
+                    heroId: sug.heroId,
+                    benchIndex: sug.benchIndex,
+                    sessionKey: champSelectSessionKey
+                  })
                   enterChampSelectInteractive()
                 }}
                 onMouseLeave={() => {
-                  setHoveredBenchSlot(current => current?.heroId === sug.heroId && current.benchIndex === sug.benchIndex ? null : current)
+                  setHoveredBenchSlot((current) =>
+                    current?.heroId === sug.heroId && current.benchIndex === sug.benchIndex
+                      ? null
+                      : current
+                  )
                   leaveChampSelectInteractive()
                 }}
               >
@@ -220,24 +255,43 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
                     {(sug.deltaVsCurrent * 100).toFixed(1)}pp
                   </div>
                 )}
-                {isHovered && <div data-hud-bench-preview="1"
-                  style={{ left: `${previewLeft - slot.centerX + slot.badgeWidth / 2}px`, top: 'calc(100% + 4px)', width: `${previewWidth}px` }}
-                  className="pointer-events-none absolute z-50 rounded-md border border-[#C8AA6E]/55 bg-[#09101D]/98 p-2 text-left text-[#F0E6D2] shadow-xl">
-                  <div className="flex items-center gap-1.5 text-[12px] font-bold">
-                    <span className="truncate">{h.name}</span>
-                    <span className="shrink-0 rounded bg-amber-500/15 px-1 text-amber-200">{sug.tier}</span>
-                    {sug.primaryStyleLabel && <span className="ml-auto shrink-0 text-[#5CF2E5]">{sug.primaryStyleLabel}</span>}
+                {isHovered && (
+                  <div
+                    data-hud-bench-preview="1"
+                    style={{
+                      left: `${previewLeft - slot.centerX + slot.badgeWidth / 2}px`,
+                      top: 'calc(100% + 4px)',
+                      width: `${previewWidth}px`
+                    }}
+                    className="pointer-events-none absolute z-50 rounded-md border border-[#C8AA6E]/55 bg-[#09101D]/98 p-2 text-left text-[#F0E6D2] shadow-xl"
+                  >
+                    <div className="flex items-center gap-1.5 text-[12px] font-bold">
+                      <span className="truncate">{h.name}</span>
+                      <span className="shrink-0 rounded bg-amber-500/15 px-1 text-amber-200">
+                        {sug.tier}
+                      </span>
+                      {sug.primaryStyleLabel && (
+                        <span className="ml-auto shrink-0 text-[#5CF2E5]">
+                          {sug.primaryStyleLabel}
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-1 text-[11px] tabular-nums text-slate-200">
+                      胜率 {(sug.winRate * 100).toFixed(1)}% · 当前英雄差{' '}
+                      {sug.deltaVsCurrent >= 0 ? '+' : ''}
+                      {(sug.deltaVsCurrent * 100).toFixed(1)}pp
+                    </div>
+                    <div className="mt-1 text-[11px] leading-snug text-slate-300">{sug.reason}</div>
+                    {sug.matchedGap && (
+                      <div className="mt-0.5 text-[11px] text-amber-200">
+                        阵容补位：{TEAM_GAP_LABELS[sug.matchedGap]}
+                      </div>
+                    )}
                   </div>
-                  <div className="mt-1 text-[11px] tabular-nums text-slate-200">
-                    胜率 {(sug.winRate * 100).toFixed(1)}% · 当前英雄差 {sug.deltaVsCurrent >= 0 ? '+' : ''}{(sug.deltaVsCurrent * 100).toFixed(1)}pp
-                  </div>
-                  <div className="mt-1 text-[11px] leading-snug text-slate-300">{sug.reason}</div>
-                  {sug.matchedGap && <div className="mt-0.5 text-[11px] text-amber-200">阵容补位：{TEAM_GAP_LABELS[sug.matchedGap]}</div>}
-                </div>}
+                )}
               </div>
             )
           })}
-
         </div>
       )}
 
@@ -250,10 +304,12 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
           clientEffective={clientEffective}
           hudUiScale={hudUiScale}
           collapsed={briefCollapsed}
-          onToggleCollapsed={() => setBriefCollapseState(current => ({
-            sessionKey: champSelectSessionKey,
-            collapsed: current.sessionKey === champSelectSessionKey ? !current.collapsed : true
-          }))}
+          onToggleCollapsed={() =>
+            setBriefCollapseState((current) => ({
+              sessionKey: champSelectSessionKey,
+              collapsed: current.sessionKey === champSelectSessionKey ? !current.collapsed : true
+            }))
+          }
           customPosition={champBriefPos}
           dragOffset={champBriefDragOffset}
           dragHandleProps={champBriefDragHandleProps}
@@ -273,7 +329,9 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
                 top: `${
                   badgeAtBottom
                     ? Math.max(54, cardBoxes[0].cardFrame.y - Math.round(42 * hudUiScale))
-                    : cardBoxes[0].rerollRect.y + cardBoxes[0].rerollRect.height + Math.round(12 * hudUiScale)
+                    : cardBoxes[0].rerollRect.y +
+                      cardBoxes[0].rerollRect.height +
+                      Math.round(12 * hudUiScale)
                 }px`,
                 maxWidth: `${Math.max(240, (viewportW - 32) / Math.max(0.5, hudUiScale))}px`,
                 transform: `translateX(-50%) scale(${hudUiScale})`,
@@ -305,7 +363,12 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
             const isTrap = ev.verdict === 'TRAP' || ev.hasConflict
             const anchorY = badgeAtBottom ? box.badgeBottomModeTopY : box.badgeTopModeBottomY
             const finalBadgeScale = box.uiScale * userHudScale
-            const badgeCssWidth = cardBadgeCssWidth(badgeBoxes, slot.slotIndex, viewportW, userHudScale)
+            const badgeCssWidth = cardBadgeCssWidth(
+              badgeBoxes,
+              slot.slotIndex,
+              viewportW,
+              userHudScale
+            )
 
             return (
               <div

@@ -106,9 +106,11 @@ export const TierRadar: React.FC<TierRadarProps> = ({
               }`}
             >
               <div className="flex items-center gap-2 min-w-0">
-                <span className={`w-4 text-[10px] font-mono tabular-nums text-right shrink-0 ${
-                  index < 3 ? 'text-primary font-semibold' : 'text-muted-foreground/65'
-                }`}>
+                <span
+                  className={`w-4 text-[10px] font-mono tabular-nums text-right shrink-0 ${
+                    index < 3 ? 'text-primary font-semibold' : 'text-muted-foreground/65'
+                  }`}
+                >
                   {index + 1}
                 </span>
                 <img
@@ -119,9 +121,13 @@ export const TierRadar: React.FC<TierRadarProps> = ({
                     isSelected ? 'border-primary/70' : 'border-primary/25'
                   }`}
                 />
-                <span className={`text-xs truncate ${
-                  isSelected ? 'font-semibold text-foreground' : 'font-medium text-[#dde6f2]'
-                }`}>{hero.name}</span>
+                <span
+                  className={`text-xs truncate ${
+                    isSelected ? 'font-semibold text-foreground' : 'font-medium text-[#dde6f2]'
+                  }`}
+                >
+                  {hero.name}
+                </span>
                 <button
                   type="button"
                   onClick={(e) => {

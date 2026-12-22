@@ -4,13 +4,20 @@ import { availableBuildStyles, routeId } from '../ai/buildProfiles'
 import { buildRouteOptions } from '../ai/buildRouteOptions'
 import { buildHeroDetailGuide } from '../data/synergyEngine'
 import { broadcastGameState, runtime, syncService } from '../state/runtimeStore'
-import { confirmAugmentChoice, dismissAugmentOffer, observeAugmentOffer, unobservedSelection } from './augmentSelection'
+import {
+  confirmAugmentChoice,
+  dismissAugmentOffer,
+  observeAugmentOffer,
+  unobservedSelection
+} from './augmentSelection'
 import { makeDefaultCardSlots } from './mockSimulator'
 
 export function pickSimulatorAugment(augmentId: string, offerId: string): GameLiveState {
   if (!runtime.simulatorActive) throw new Error('仅可在位置校准台中选择模拟海克斯')
-  if (getAugmentSelection(runtime.gameState).offerId !== offerId) throw new Error('候选已刷新，请选择当前卡片')
-  if (!getAugmentSelection(runtime.gameState).candidateIds.includes(augmentId)) throw new Error('请选择当前模拟卡片')
+  if (getAugmentSelection(runtime.gameState).offerId !== offerId)
+    throw new Error('候选已刷新，请选择当前卡片')
+  if (!getAugmentSelection(runtime.gameState).candidateIds.includes(augmentId))
+    throw new Error('请选择当前模拟卡片')
   const selection = getAugmentSelection(runtime.gameState)
   const next = confirmAugmentChoice(runtime.gameState, syncService.getBundle(), augmentId, offerId)
   runtime.gameState = next
@@ -27,7 +34,7 @@ export function selectBuildArchetype(id: string | null): GameLiveState {
   const validIds = new Set([
     ...(hero ? availableBuildStyles(hero, bundle).map((s) => routeId(hero.id, s)) : []),
     ...(guide?.archetypes.map((a) => a.id) || []),
-    ...buildRouteOptions(bundle, hero ?? undefined, guide).map(option => option.id)
+    ...buildRouteOptions(bundle, hero ?? undefined, guide).map((option) => option.id)
   ])
   if (id !== null && !validIds.has(id)) throw new Error('该路线不适用于当前英雄')
   runtime.gameState = { ...runtime.gameState, selectedArchetypeId: id }
@@ -36,13 +43,18 @@ export function selectBuildArchetype(id: string | null): GameLiveState {
 }
 
 export function updateSimulatorState(payload: {
-  pickedAugmentIds?: string[]; candidateAugmentIds?: string[]
-  myHeroId?: string | null; benchHeroIds?: string[]
+  pickedAugmentIds?: string[]
+  candidateAugmentIds?: string[]
+  myHeroId?: string | null
+  benchHeroIds?: string[]
 }): GameLiveState {
   if (!runtime.simulatorActive) throw new Error('仅可修改位置校准台状态')
   const bundle = syncService.getBundle()
   const unique = (ids: string[], catalog: object, limit: number): string[] => {
-    if (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string' || !Object.hasOwn(catalog, id))) {
+    if (
+      !Array.isArray(ids) ||
+      ids.some((id) => typeof id !== 'string' || !Object.hasOwn(catalog, id))
+    ) {
       throw new Error('记录中包含无效 ID')
     }
     return [...new Set(ids)].slice(0, limit)
@@ -50,10 +62,15 @@ export function updateSimulatorState(payload: {
   const previous = runtime.gameState
   let next = { ...previous }
   // Validate all fields before touching the shared state.
-  if (payload.pickedAugmentIds !== undefined) next.pickedAugmentIds = unique(payload.pickedAugmentIds, bundle.augments, 6)
-  if (payload.benchHeroIds !== undefined) next.benchHeroIds = unique(payload.benchHeroIds, bundle.heroes, 10)
+  if (payload.pickedAugmentIds !== undefined)
+    next.pickedAugmentIds = unique(payload.pickedAugmentIds, bundle.augments, 6)
+  if (payload.benchHeroIds !== undefined)
+    next.benchHeroIds = unique(payload.benchHeroIds, bundle.heroes, 10)
   if (payload.myHeroId !== undefined) {
-    if (payload.myHeroId !== null && (typeof payload.myHeroId !== 'string' || !Object.hasOwn(bundle.heroes, payload.myHeroId))) {
+    if (
+      payload.myHeroId !== null &&
+      (typeof payload.myHeroId !== 'string' || !Object.hasOwn(bundle.heroes, payload.myHeroId))
+    ) {
       throw new Error('英雄不存在')
     }
     next.myHeroId = payload.myHeroId
@@ -61,12 +78,24 @@ export function updateSimulatorState(payload: {
   }
   if (payload.candidateAugmentIds !== undefined) {
     const ids = unique(payload.candidateAugmentIds, bundle.augments, 4)
-    next = ids.length ? observeAugmentOffer(next, ids, makeDefaultCardSlots(ids,
-      runtime.lastTrackedDipBounds?.width || 1920, runtime.lastTrackedDipBounds?.height || 1080))
-      : getAugmentSelection(next).phase === 'offered' ? dismissAugmentOffer(next) : next
+    next = ids.length
+      ? observeAugmentOffer(
+          next,
+          ids,
+          makeDefaultCardSlots(
+            ids,
+            runtime.lastTrackedDipBounds?.width || 1920,
+            runtime.lastTrackedDipBounds?.height || 1080
+          )
+        )
+      : getAugmentSelection(next).phase === 'offered'
+        ? dismissAugmentOffer(next)
+        : next
   }
-  if (getAugmentSelection(previous).phase === 'confirmed' &&
-      next.pickedAugmentIds.length < previous.pickedAugmentIds.length) {
+  if (
+    getAugmentSelection(previous).phase === 'confirmed' &&
+    next.pickedAugmentIds.length < previous.pickedAugmentIds.length
+  ) {
     next.augmentSelection = unobservedSelection(next.currentLevel)
     runtime.closedOfferMilestones.delete(getAugmentSelection(previous).milestone)
   }

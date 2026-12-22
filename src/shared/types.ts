@@ -1,15 +1,30 @@
 import type { AllyPlayerLiveInfo, EnemyPlayerLiveInfo, ResistanceFocus } from './teamTypes'
 export type { AllyPlayerLiveInfo, EnemyPlayerLiveInfo, ResistanceFocus } from './teamTypes'
 import type { SeedBundleV2Extensions } from './seedExtensions'
-import type { PickedAugmentRecord, PendingAugmentConfirmation, LivePickSignals } from './liveAugmentTypes'
-export type { PickedAugmentRecord, PendingAugmentConfirmation, PickedAugmentSource, LivePickSignals, LiveChampionStats } from './liveAugmentTypes'
+import type {
+  PickedAugmentRecord,
+  PendingAugmentConfirmation,
+  LivePickSignals
+} from './liveAugmentTypes'
+export type {
+  PickedAugmentRecord,
+  PendingAugmentConfirmation,
+  PickedAugmentSource,
+  LivePickSignals,
+  LiveChampionStats
+} from './liveAugmentTypes'
 import type { AugmentSelectionState, BoundItemRecommendation, BoundItemRow } from './buildTypes'
 import type { GameModeSupport } from './gameMode'
 import type { AllyTeamGapKind } from './tacticalTypes'
 export type { GameModeSupport } from './gameMode'
-export type { AugmentSelectionState, BoundItemRecommendation, BoundItemRow, BuildRouteDecision,
-  EffectiveBuildStyle, ShoppingAvailability } from './buildTypes'
-
+export type {
+  AugmentSelectionState,
+  BoundItemRecommendation,
+  BoundItemRow,
+  BuildRouteDecision,
+  EffectiveBuildStyle,
+  ShoppingAvailability
+} from './buildTypes'
 
 export type AugmentRarity = 'silver' | 'gold' | 'prismatic'
 
@@ -363,4 +378,11 @@ export type {
   ThreatRadar
 } from './tacticalTypes'
 
-export type { AppSettings, ShortcutSlotStatus, ShortcutStatusMap, CacheStatsInfo, UpdatePhase, AppUpdateState } from './appTypes'
+export type {
+  AppSettings,
+  ShortcutSlotStatus,
+  ShortcutStatusMap,
+  CacheStatsInfo,
+  UpdatePhase,
+  AppUpdateState
+} from './appTypes'

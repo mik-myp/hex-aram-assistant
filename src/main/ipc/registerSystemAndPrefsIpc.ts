@@ -8,14 +8,20 @@ import {
   DEFAULT_USER_PREFERENCES,
   parseConfigBackupJson
 } from '@shared/configSchema'
-import type { AppSettings, HudCaptureMaskRect, UserPreferences, WindowBoundsRect } from '@shared/types'
+import type {
+  AppSettings,
+  HudCaptureMaskRect,
+  UserPreferences,
+  WindowBoundsRect
+} from '@shared/types'
 import { triggerManualHudOcr } from '../game/visionLoop'
-import { buildDiagnosticSummary, buildSanitizedDiagnosticBundle, getLogDirPath, logDiag } from '../logger/diagLogger'
-import { collectDiagnosticExtra } from '../logger/runtimeDiagnosticContext'
 import {
-  registerGlobalShortcuts,
-  setShortcutRecordingPaused
-} from '../shortcuts/shortcutManager'
+  buildDiagnosticSummary,
+  buildSanitizedDiagnosticBundle,
+  getLogDirPath
+} from '../logger/diagLogger'
+import { collectDiagnosticExtra } from '../logger/runtimeDiagnosticContext'
+import { registerGlobalShortcuts, setShortcutRecordingPaused } from '../shortcuts/shortcutManager'
 import {
   broadcastCatalogUpdated,
   broadcastGameState,
@@ -29,18 +35,32 @@ import {
   syncService,
   updateService
 } from '../state/runtimeStore'
-import { setHudDragActive, setHudInteractiveRects, setHudRendererHover } from '../window/hudInteraction'
+import {
+  setHudDragActive,
+  setHudInteractiveRects,
+  setHudRendererHover
+} from '../window/hudInteraction'
 import { handleCompactHudDrag } from '../window/hudBoundsSync'
 import { internalLiveState } from '../game/internalLiveState'
 import { hudMasksToClient } from '../window/hudWindowGeometry'
-import { openSafeExternalUrl, showMainWindow, syncHudBoundsToLeagueWindow, toggleSpatialHud } from '../window/windowManager'
+import {
+  openSafeExternalUrl,
+  showMainWindow,
+  syncHudBoundsToLeagueWindow,
+  toggleSpatialHud
+} from '../window/windowManager'
 
-async function saveRestoredPrefs(next: Partial<UserPreferences>): Promise<{ prefs: UserPreferences; message?: string }> {
+async function saveRestoredPrefs(
+  next: Partial<UserPreferences>
+): Promise<{ prefs: UserPreferences; message?: string }> {
   try {
     return { prefs: await savePrefsToDisk(next) }
   } catch (error) {
     if (!(error instanceof StartupTaskUpdateError)) throw error
-    const prefs = await savePrefsToDisk({ ...next, launchAtLogin: runtime.currentPrefs.launchAtLogin })
+    const prefs = await savePrefsToDisk({
+      ...next,
+      launchAtLogin: runtime.currentPrefs.launchAtLogin
+    })
     return { prefs, message: '其余配置已生效，但开机自启项更新失败，请以管理员身份单独调整' }
   }
 }
@@ -60,8 +80,12 @@ export function registerSystemAndPrefsIpc(): void {
   ipcMain.handle('shortcuts:get-status', () => runtime.shortcutStatus)
 
   ipcMain.handle('shortcuts:set-recording', (event, paused: boolean, token?: string) => {
-    setShortcutRecordingPaused(paused, shortcutCallbacks, event.sender,
-      typeof token === 'string' ? token.slice(0, 128) : undefined)
+    setShortcutRecordingPaused(
+      paused,
+      shortcutCallbacks,
+      event.sender,
+      typeof token === 'string' ? token.slice(0, 128) : undefined
+    )
   })
 
   ipcMain.handle('prefs:reset-defaults', async () => {
@@ -70,12 +94,15 @@ export function registerSystemAndPrefsIpc(): void {
       ...DEFAULT_USER_PREFERENCES,
       onboardingDismissed: true
     })
-    const nextSettings = await saveSettingsToDisk(
-      { ...DEFAULT_APP_SETTINGS },
-      () => registerGlobalShortcuts(shortcutCallbacks)
+    const nextSettings = await saveSettingsToDisk({ ...DEFAULT_APP_SETTINGS }, () =>
+      registerGlobalShortcuts(shortcutCallbacks)
     )
-    return { settings: nextSettings, prefs: restored.prefs, shortcutStatus: runtime.shortcutStatus,
-      message: restored.message ?? '已恢复全部默认设置' }
+    return {
+      settings: nextSettings,
+      prefs: restored.prefs,
+      shortcutStatus: runtime.shortcutStatus,
+      message: restored.message ?? '已恢复全部默认设置'
+    }
   })
 
   ipcMain.handle('prefs:export-config', async () => {
@@ -84,7 +111,8 @@ export function registerSystemAndPrefsIpc(): void {
       defaultPath: `hexbuddy-config-${new Date().toISOString().slice(0, 10)}.json`,
       filters: [{ name: 'JSON 配置文件', extensions: ['json'] }]
     }
-    const owner = runtime.mainWindow && !runtime.mainWindow.isDestroyed() ? runtime.mainWindow : null
+    const owner =
+      runtime.mainWindow && !runtime.mainWindow.isDestroyed() ? runtime.mainWindow : null
     const res = owner ? await dialog.showSaveDialog(owner, opts) : await dialog.showSaveDialog(opts)
     if (res.canceled || !res.filePath) return { ok: false, message: '已取消导出' }
     try {
@@ -108,7 +136,8 @@ export function registerSystemAndPrefsIpc(): void {
       properties: ['openFile' as const],
       filters: [{ name: 'JSON 配置文件', extensions: ['json'] }]
     }
-    const owner = runtime.mainWindow && !runtime.mainWindow.isDestroyed() ? runtime.mainWindow : null
+    const owner =
+      runtime.mainWindow && !runtime.mainWindow.isDestroyed() ? runtime.mainWindow : null
     const res = owner ? await dialog.showOpenDialog(owner, opts) : await dialog.showOpenDialog(opts)
     if (res.canceled || res.filePaths.length === 0) return { ok: false, message: '已取消导入' }
     try {
@@ -162,7 +191,9 @@ export function registerSystemAndPrefsIpc(): void {
     }
   })
 
-  ipcMain.handle('window:toggle-mini', (_, forceShow?: boolean) => toggleSpatialHud(forceShow, true))
+  ipcMain.handle('window:toggle-mini', (_, forceShow?: boolean) =>
+    toggleSpatialHud(forceShow, true)
+  )
   ipcMain.handle('window:show-main', () => showMainWindow())
   ipcMain.handle('window:minimize-main', () => {
     if (runtime.mainWindow && !runtime.mainWindow.isDestroyed()) runtime.mainWindow.minimize()
@@ -183,8 +214,12 @@ export function registerSystemAndPrefsIpc(): void {
     setHudRendererHover(Boolean(interactive))
   })
   ipcMain.on('hud:set-drawer-open', (event, open: unknown) => {
-    if (event.sender !== runtime.hudWindow?.webContents || typeof open !== 'boolean' ||
-        runtime.hudShoppingDrawerOpen === open) return
+    if (
+      event.sender !== runtime.hudWindow?.webContents ||
+      typeof open !== 'boolean' ||
+      runtime.hudShoppingDrawerOpen === open
+    )
+      return
     runtime.hudShoppingDrawerOpen = open
     if (open) runtime.gameState = { ...internalLiveState(), lastUpdatedAt: Date.now() }
     syncHudBoundsToLeagueWindow()
@@ -195,9 +230,20 @@ export function registerSystemAndPrefsIpc(): void {
     setHudDragActive(active)
   })
   ipcMain.on('hud:drag-compact-bar', (event, payload: unknown) => {
-    if (event.sender !== runtime.hudWindow?.webContents || !payload || typeof payload !== 'object') return
-    const data = payload as Partial<{ phase: 'start' | 'move' | 'end' | 'cancel'; dx: number; dy: number }>
-    if (data.phase !== 'start' && data.phase !== 'move' && data.phase !== 'end' && data.phase !== 'cancel') return
+    if (event.sender !== runtime.hudWindow?.webContents || !payload || typeof payload !== 'object')
+      return
+    const data = payload as Partial<{
+      phase: 'start' | 'move' | 'end' | 'cancel'
+      dx: number
+      dy: number
+    }>
+    if (
+      data.phase !== 'start' &&
+      data.phase !== 'move' &&
+      data.phase !== 'end' &&
+      data.phase !== 'cancel'
+    )
+      return
     handleCompactHudDrag({
       phase: data.phase,
       dx: typeof data.dx === 'number' ? data.dx : 0,
@@ -215,15 +261,34 @@ export function registerSystemAndPrefsIpc(): void {
       if (value === null || typeof value !== 'object') continue
       const rect = value as Partial<HudCaptureMaskRect>
       const { xRatio, yRatio, widthRatio, heightRatio } = rect
-      if ([xRatio, yRatio, widthRatio, heightRatio].some((n) => typeof n !== 'number' || !Number.isFinite(n))) continue
-      if (xRatio! < 0 || yRatio! < 0 || widthRatio! <= 0 || heightRatio! <= 0 ||
-          xRatio! + widthRatio! > 1.01 || yRatio! + heightRatio! > 1.01) continue
-      masks.push({ xRatio: xRatio!, yRatio: yRatio!, widthRatio: widthRatio!, heightRatio: heightRatio! })
+      if (
+        [xRatio, yRatio, widthRatio, heightRatio].some(
+          (n) => typeof n !== 'number' || !Number.isFinite(n)
+        )
+      )
+        continue
+      if (
+        xRatio! < 0 ||
+        yRatio! < 0 ||
+        widthRatio! <= 0 ||
+        heightRatio! <= 0 ||
+        xRatio! + widthRatio! > 1.01 ||
+        yRatio! + heightRatio! > 1.01
+      )
+        continue
+      masks.push({
+        xRatio: xRatio!,
+        yRatio: yRatio!,
+        widthRatio: widthRatio!,
+        heightRatio: heightRatio!
+      })
     }
     runtime.hudLocalCaptureMaskRects = masks
     const client = runtime.lastTrackedDipBounds
-    runtime.hudCaptureMaskRects = client && runtime.hudWindow
-      ? hudMasksToClient(masks, runtime.hudWindow.getBounds(), client) : masks
+    runtime.hudCaptureMaskRects =
+      client && runtime.hudWindow
+        ? hudMasksToClient(masks, runtime.hudWindow.getBounds(), client)
+        : masks
   })
   ipcMain.handle('window:open-external', (_, url: string) => {
     openSafeExternalUrl(url)
@@ -247,11 +312,16 @@ export function registerSystemAndPrefsIpc(): void {
 
   ipcMain.handle('system:export-diagnostics', async () => {
     try {
-      const options = { title: '导出脱敏诊断包',
+      const options = {
+        title: '导出脱敏诊断包',
         defaultPath: `hexbuddy-diagnostics-${new Date().toISOString().slice(0, 10)}.json`,
-        filters: [{ name: 'JSON 诊断文件', extensions: ['json'] }] }
-      const owner = runtime.mainWindow && !runtime.mainWindow.isDestroyed() ? runtime.mainWindow : null
-      const result = owner ? await dialog.showSaveDialog(owner, options) : await dialog.showSaveDialog(options)
+        filters: [{ name: 'JSON 诊断文件', extensions: ['json'] }]
+      }
+      const owner =
+        runtime.mainWindow && !runtime.mainWindow.isDestroyed() ? runtime.mainWindow : null
+      const result = owner
+        ? await dialog.showSaveDialog(owner, options)
+        : await dialog.showSaveDialog(options)
       if (result.canceled || !result.filePath) return { ok: false, message: '已取消导出' }
       const bundle = await buildSanitizedDiagnosticBundle(collectDiagnosticExtra())
       await writeFile(result.filePath, JSON.stringify(bundle, null, 2), 'utf-8')

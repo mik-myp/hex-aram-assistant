@@ -18,15 +18,28 @@ export { isSafeDatasetPath }
 
 export class DataSyncService {
   private bundle: SeedBundle | null = null
-  private cnStats = new CnOverlayCoordinator(bundle => { this.bundle = bundle })
+  private cnStats = new CnOverlayCoordinator((bundle) => {
+    this.bundle = bundle
+  })
   private opQueue: Promise<void> = Promise.resolve()
   private syncController = new AbortController()
 
-  configureCnStats(options: Parameters<CnOverlayCoordinator['configure']>[0]): void { this.cnStats.configure(options) }
-  getCnOverlayStatus() { return this.cnStats.status() }
-  suspendCnStats(): void { this.cnStats.suspend(); this.syncController.abort() }
-  cnPreferencesChanged(): Promise<void> { return this.cnStats.preferencesChanged() }
-  refreshCnStats(): Promise<void> { return this.cnStats.refresh() }
+  configureCnStats(options: Parameters<CnOverlayCoordinator['configure']>[0]): void {
+    this.cnStats.configure(options)
+  }
+  getCnOverlayStatus() {
+    return this.cnStats.status()
+  }
+  suspendCnStats(): void {
+    this.cnStats.suspend()
+    this.syncController.abort()
+  }
+  cnPreferencesChanged(): Promise<void> {
+    return this.cnStats.preferencesChanged()
+  }
+  refreshCnStats(): Promise<void> {
+    return this.cnStats.refresh()
+  }
 
   getBackgroundSyncSignal(): AbortSignal {
     if (!this.cnStats.canSync()) return AbortSignal.abort(new Error('对局期间暂停数据同步'))
@@ -36,14 +49,18 @@ export class DataSyncService {
 
   private fetchRemote(url: string, init: RequestInit): Promise<Response> {
     if (!this.cnStats.canSync()) return Promise.reject(new Error('对局期间暂停数据同步'))
-    return fetch(url, { ...init, signal: AbortSignal.any([
-      this.syncController.signal, ...(init.signal ? [init.signal] : [])
-    ]) })
+    return fetch(url, {
+      ...init,
+      signal: AbortSignal.any([this.syncController.signal, ...(init.signal ? [init.signal] : [])])
+    })
   }
 
   private enqueue<T>(fn: () => Promise<T>): Promise<T> {
     const next = this.opQueue.then(fn)
-    this.opQueue = next.then(() => {}, () => {})
+    this.opQueue = next.then(
+      () => {},
+      () => {}
+    )
     return next
   }
 
@@ -61,9 +78,13 @@ export class DataSyncService {
       }
     }
 
-    const isDefaultCache = cached && (cached.meta.activeBand === undefined || cached.meta.activeBand === 'all') &&
-      (!bundled || (cached.meta.mode === bundled.meta.mode && (cached.meta.seq > bundled.meta.seq ||
-        (cached.meta.seq === bundled.meta.seq && cached.meta.patch === bundled.meta.patch))))
+    const isDefaultCache =
+      cached &&
+      (cached.meta.activeBand === undefined || cached.meta.activeBand === 'all') &&
+      (!bundled ||
+        (cached.meta.mode === bundled.meta.mode &&
+          (cached.meta.seq > bundled.meta.seq ||
+            (cached.meta.seq === bundled.meta.seq && cached.meta.patch === bundled.meta.patch))))
     if (cached && isDefaultCache) {
       this.bundle = {
         ...restoreBoundItemEvidence(cached, bundled),
@@ -85,13 +106,17 @@ export class DataSyncService {
     return this.bundle
   }
 
-  getSeedBundle(): SeedBundle { return this.cnStats.getSeedBundle() ?? this.getBundle() }
+  getSeedBundle(): SeedBundle {
+    return this.cnStats.getSeedBundle() ?? this.getBundle()
+  }
 
   getMeta(): DatasetMetadata {
     return this.getBundle().meta
   }
 
-  getCachedBundleBytes(): Promise<number> { return getCachedBundleBytes() }
+  getCachedBundleBytes(): Promise<number> {
+    return getCachedBundleBytes()
+  }
 
   async clearCachedBundle(): Promise<DatasetMetadata> {
     return this.enqueue(async () => {
@@ -106,7 +131,9 @@ export class DataSyncService {
     })
   }
 
-  private async pickMirror(signal: AbortSignal): Promise<{ source: 'mirror' | 'github'; baseUrl: string } | null> {
+  private async pickMirror(
+    signal: AbortSignal
+  ): Promise<{ source: 'mirror' | 'github'; baseUrl: string } | null> {
     for (const candidate of MIRROR_BASES) {
       try {
         const res = await this.fetchRemote(`${candidate.baseUrl}/latest.json`, {
@@ -129,7 +156,12 @@ export class DataSyncService {
     return this.enqueue(async () => {
       void this.refreshCnStats()
       const current = this.getBundle()
-      if (!this.cnStats.canSync()) return { updated: false, meta: current.meta, message: '对局期间暂停数据同步，继续使用当前离线数据' }
+      if (!this.cnStats.canSync())
+        return {
+          updated: false,
+          meta: current.meta,
+          message: '对局期间暂停数据同步，继续使用当前离线数据'
+        }
       const signal = this.getBackgroundSyncSignal()
       const chosenMirror = await this.pickMirror(signal)
       if (!chosenMirror) {
@@ -140,10 +172,11 @@ export class DataSyncService {
         }
       }
 
-      const response = await this.fetchRemote(
-        chosenMirror.baseUrl + '/latest.json', { signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]) })
+      const response = await this.fetchRemote(chosenMirror.baseUrl + '/latest.json', {
+        signal: AbortSignal.any([signal, AbortSignal.timeout(10000)])
+      })
       if (!response.ok) throw new Error('拉取 latest.json 失败: HTTP ' + response.status)
-      const latestJson = await response.json() as RemoteLatestManifest
+      const latestJson = (await response.json()) as RemoteLatestManifest
 
       if (!isSafeDatasetPath(latestJson?.path)) {
         throw new Error('远程数据集路径非法')
@@ -159,9 +192,12 @@ export class DataSyncService {
 
       const fetchVerifiedJson = async <T>(relPath: string, optional = false): Promise<T> => {
         const fileName = relPath.slice(latestJson.path.length + 1)
-        const res = await this.fetchRemote(`${chosenMirror.baseUrl}/${latestJson.path}/${fileName}`, {
-          signal: AbortSignal.any([signal, AbortSignal.timeout(25000)])
-        })
+        const res = await this.fetchRemote(
+          `${chosenMirror.baseUrl}/${latestJson.path}/${fileName}`,
+          {
+            signal: AbortSignal.any([signal, AbortSignal.timeout(25000)])
+          }
+        )
         if (optional && res.status === 404) return {} as T
         if (!res.ok) throw new Error(`拉取 ${fileName} 失败: HTTP ${res.status}`)
         const buf = Buffer.from(await res.arrayBuffer())
@@ -175,7 +211,14 @@ export class DataSyncService {
       const raw = await fetchDatasetPayload(fetchVerifiedJson, latestJson.path)
       const refBundle = (await readBundledFromDisk()) || current
       const tables = await materializeDatasetTables(refBundle, raw, signal)
-      const extensions = await remoteExtensions(refBundle, latestJson.patch, latestJson.mode, raw, tables, signal)
+      const extensions = await remoteExtensions(
+        refBundle,
+        latestJson.patch,
+        latestJson.mode,
+        raw,
+        tables,
+        signal
+      )
       signal.throwIfAborted()
 
       const updatedBundle = parseSeedBundle({
@@ -193,7 +236,8 @@ export class DataSyncService {
           syncedAt: new Date().toISOString(),
           fromSource: chosenMirror.source
         },
-        ...tables, ...extensions
+        ...tables,
+        ...extensions
       })
       if (!updatedBundle) throw new Error('远程数据集结构校验失败')
 

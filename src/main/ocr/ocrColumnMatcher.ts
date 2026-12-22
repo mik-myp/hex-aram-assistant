@@ -22,21 +22,33 @@ export interface StripGeometryHint {
   gameH: number
 }
 
-export interface OcrWord { t: string; x0: number; x1: number; y0?: number; y1?: number }
+export interface OcrWord {
+  t: string
+  x0: number
+  x1: number
+  y0?: number
+  y1?: number
+}
 function wordRows(words: OcrWord[]): OcrWord[][] {
-  const positioned = words.filter(w => Number.isFinite(w.y0) && Number.isFinite(w.y1) && w.y1! > w.y0!)
+  const positioned = words.filter(
+    (w) => Number.isFinite(w.y0) && Number.isFinite(w.y1) && w.y1! > w.y0!
+  )
   if (!positioned.length) return [words]
   const rows: Array<{ words: OcrWord[]; y0: number; y1: number }> = []
   for (const word of positioned.sort((a, b) => a.y0! - b.y0!)) {
-    const y0 = word.y0!, y1 = word.y1!
-    const row = rows.find(r => Math.min(y1, r.y1) > Math.max(y0, r.y0) ||
-      Math.abs((y0 + y1 - r.y0 - r.y1) / 2) <= 0.65 * Math.max(y1 - y0, r.y1 - r.y0))
+    const y0 = word.y0!,
+      y1 = word.y1!
+    const row = rows.find(
+      (r) =>
+        Math.min(y1, r.y1) > Math.max(y0, r.y0) ||
+        Math.abs((y0 + y1 - r.y0 - r.y1) / 2) <= 0.65 * Math.max(y1 - y0, r.y1 - r.y0)
+    )
     if (row) row.words.push(word)
     else rows.push({ words: [word], y0, y1 })
   }
   // Legacy words with no Y coordinates remain separate from positioned lines.
-  const legacy = words.filter(w => !positioned.includes(w))
-  return [...rows.map(row => row.words), ...(legacy.length ? [legacy] : [])]
+  const legacy = words.filter((w) => !positioned.includes(w))
+  return [...rows.map((row) => row.words), ...(legacy.length ? [legacy] : [])]
 }
 
 /**
@@ -54,15 +66,21 @@ export function matchWordsAdaptiveColumns(
   const maxX = Math.max(stripWidthHint, ...words.map((w) => w.x1 || 0))
   const gapThreshold = Math.max(20, maxX * 0.055)
   const clusters: Array<{ text: string; x0: number; x1: number; rowIndex: number }> = []
-  const rows = wordRows(words.filter(w => Boolean(w.t?.trim()) &&
-    Number.isFinite(w.x0) && Number.isFinite(w.x1) && w.x1 > w.x0))
+  const rows = wordRows(
+    words.filter(
+      (w) => Boolean(w.t?.trim()) && Number.isFinite(w.x0) && Number.isFinite(w.x1) && w.x1 > w.x0
+    )
+  )
   rows.forEach((row, rowIndex) => {
     let prev: { text: string; x0: number; x1: number; rowIndex: number } | undefined
     for (const wd of row.sort((a, b) => a.x0 - b.x0)) {
       if (!prev || wd.x0 - prev.x1 > gapThreshold) {
         prev = { text: wd.t.trim(), x0: wd.x0, x1: wd.x1, rowIndex }
         clusters.push(prev)
-      } else { prev.text += wd.t.trim(); prev.x1 = Math.max(prev.x1, wd.x1) }
+      } else {
+        prev.text += wd.t.trim()
+        prev.x1 = Math.max(prev.x1, wd.x1)
+      }
     }
   })
 
@@ -93,18 +111,21 @@ export function matchWordsAdaptiveColumns(
   const hits: Array<{ id: string; conf: number; gameCx: number }> = []
   for (const cl of candidateClusters) {
     const m = matchAugmentsFromOcrText(
-      [normalizeOcrAlias(cl.text, DEFAULT_OCR_ALIASES)], augments, 1
+      [normalizeOcrAlias(cl.text, DEFAULT_OCR_ALIASES)],
+      augments,
+      1
     )
     const id = m.matchedIds[0]
     if (!id) continue
     const cx = (cl.x0 + cl.x1) / 2
-    const gameCx = geomHint
-      ? geomHint.stripOriginX + cx / Math.max(0.01, geomHint.stripScale)
-      : cx
-    const sameColumn = hits.find(h => h.id === id ||
-      Math.abs(h.gameCx - gameCx) < Math.max(30, (geomHint?.gameH ?? maxX) * 0.12))
+    const gameCx = geomHint ? geomHint.stripOriginX + cx / Math.max(0.01, geomHint.stripScale) : cx
+    const sameColumn = hits.find(
+      (h) =>
+        h.id === id || Math.abs(h.gameCx - gameCx) < Math.max(30, (geomHint?.gameH ?? maxX) * 0.12)
+    )
     if (!sameColumn) hits.push({ id, conf: m.confidence, gameCx })
-    else if (m.confidence > sameColumn.conf) Object.assign(sameColumn, { id, conf: m.confidence, gameCx })
+    else if (m.confidence > sameColumn.conf)
+      Object.assign(sameColumn, { id, conf: m.confidence, gameCx })
   }
 
   if (hits.length >= 1) {
@@ -133,15 +154,19 @@ export function matchWordsAdaptiveColumns(
           matchedIds,
           slotMap,
           totalSlots: fitted.totalSlots,
-          slotCentersRatio: Object.fromEntries(hits.flatMap((hit, hitIndex) => {
-            const slot = fitted.slotIndices[hitIndex]
-            return slot === undefined ? [] : [[slot, hit.gameCx / Math.max(1, gameW)]]
-          })) as Partial<Record<AugmentOfferSlotIndex, number>>,
-          slotOffsetsByStep: Object.fromEntries(hits.flatMap((hit, hitIndex) => {
-            const slot = fitted.slotIndices[hitIndex]
-            const stepPx = Math.max(1, gameH * GAME_CARD_STEP_BY_H)
-            return slot === undefined ? [] : [[slot, (hit.gameCx - gameW / 2) / stepPx]]
-          })) as Partial<Record<AugmentOfferSlotIndex, number>>,
+          slotCentersRatio: Object.fromEntries(
+            hits.flatMap((hit, hitIndex) => {
+              const slot = fitted.slotIndices[hitIndex]
+              return slot === undefined ? [] : [[slot, hit.gameCx / Math.max(1, gameW)]]
+            })
+          ) as Partial<Record<AugmentOfferSlotIndex, number>>,
+          slotOffsetsByStep: Object.fromEntries(
+            hits.flatMap((hit, hitIndex) => {
+              const slot = fitted.slotIndices[hitIndex]
+              const stepPx = Math.max(1, gameH * GAME_CARD_STEP_BY_H)
+              return slot === undefined ? [] : [[slot, (hit.gameCx - gameW / 2) / stepPx]]
+            })
+          ) as Partial<Record<AugmentOfferSlotIndex, number>>,
           rawLines,
           avgConf: Number((confSum / matchedIds.length).toFixed(3))
         }

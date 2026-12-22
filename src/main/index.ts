@@ -17,10 +17,7 @@ import { releaseLcuAgent } from './game/lcuReadOnly'
 import { releaseCaptureBuffers } from './ocr/win32ScreenCapture'
 let stopPerfDisplayTracking = (): void => {}
 import { terminateOcrWorker } from './ocr/augmentOcr'
-import {
-  healMissingIconFingerprints,
-  initIconFingerprintStore
-} from './ocr/iconFingerprintStore'
+import { healMissingIconFingerprints, initIconFingerprintStore } from './ocr/iconFingerprintStore'
 import { registerGlobalShortcuts, stopGlobalShortcuts } from './shortcuts/shortcutManager'
 import {
   broadcastGameState,
@@ -111,12 +108,21 @@ if (!gotSingleInstanceLock) {
     await initCnStats()
     await syncService.init()
     await initIconFingerprintStore()
-    await diagnosticReports.init().catch(() => logDiag('DIAGNOSTICS', 'Local diagnostic queue unavailable; automatic reports remain paused'))
+    await diagnosticReports
+      .init()
+      .catch(() =>
+        logDiag(
+          'DIAGNOSTICS',
+          'Local diagnostic queue unavailable; automatic reports remain paused'
+        )
+      )
     registerIpcHandlers()
     setPerfReadinessListener(notifyDiagnosticsReadinessChanged)
     setOcrReadinessListener(notifyDiagnosticsReadinessChanged)
     createSystemTray(() => {
-      triggerManualHudOcr().catch(() => logDiag('OCR', 'Manual recognition unavailable; see current mode status'))
+      triggerManualHudOcr().catch(() =>
+        logDiag('OCR', 'Manual recognition unavailable; see current mode status')
+      )
     })
 
     const startedHidden = process.argv.includes('--hidden')
@@ -130,31 +136,37 @@ if (!gotSingleInstanceLock) {
       onManualOcr: () => triggerManualHudOcr()
     })
 
-    runtime.lcuWatcher = new ReadOnlyLcuWatcher((snap) => {
-      runtime.latestLcu = snap
-      recomputeRealGameState()
-    }, (phase, credentials) => {
-      const nextConnected = Boolean(credentials)
-      if (runtime.lcuClientConnected !== nextConnected) {
-        runtime.lcuClientConnected = nextConnected
-        if (runtime.gameState.lcuClientConnected !== nextConnected) {
-          runtime.gameState = {
-            ...runtime.gameState,
-            lcuClientConnected: nextConnected,
-            lastUpdatedAt: Date.now()
+    runtime.lcuWatcher = new ReadOnlyLcuWatcher(
+      (snap) => {
+        runtime.latestLcu = snap
+        recomputeRealGameState()
+      },
+      (phase, credentials) => {
+        const nextConnected = Boolean(credentials)
+        if (runtime.lcuClientConnected !== nextConnected) {
+          runtime.lcuClientConnected = nextConnected
+          if (runtime.gameState.lcuClientConnected !== nextConnected) {
+            runtime.gameState = {
+              ...runtime.gameState,
+              lcuClientConnected: nextConnected,
+              lastUpdatedAt: Date.now()
+            }
+            broadcastGameState()
           }
-          broadcastGameState()
         }
+        cnStatsCollector.onPhase(phase, credentials)
+        diagnosticReports.suspendIfBlocked()
+        if (cnStatsCollector.canSync()) void syncService.refreshCnStats()
+        else syncService.suspendCnStats()
       }
-      cnStatsCollector.onPhase(phase, credentials)
-      diagnosticReports.suspendIfBlocked()
-      if (cnStatsCollector.canSync()) void syncService.refreshCnStats()
-      else syncService.suspendCnStats()
-    })
+    )
     runtime.liveWatcher = new ReadOnlyLiveWatcher(
       () => syncService.getBundle().heroes,
       (snap) => {
-        if (snap?.inGame) { cnStatsCollector.suspend(); syncService.suspendCnStats() }
+        if (snap?.inGame) {
+          cnStatsCollector.suspend()
+          syncService.suspendCnStats()
+        }
         runtime.latestLive = snap
         recomputeRealGameState()
         diagnosticReports.suspendIfBlocked()
@@ -178,8 +190,12 @@ if (!gotSingleInstanceLock) {
         if (!isInActiveMatchOrChampSelect()) {
           syncService
             .checkAndSync(false)
-            .then(() => healMissingIconFingerprints(
-              syncService.getBundle().augments, syncService.getBackgroundSyncSignal()))
+            .then(() =>
+              healMissingIconFingerprints(
+                syncService.getBundle().augments,
+                syncService.getBackgroundSyncSignal()
+              )
+            )
             .catch(() => {})
         }
       }, 1500)
@@ -227,8 +243,12 @@ app.on('browser-window-created', (_, win) => {
 
 app.on('web-contents-created', (_, contents) => {
   contents.on('render-process-gone', (_, details) => {
-    if (runtime.isQuitting || details.reason === 'clean-exit' ||
-        ![runtime.mainWindow?.webContents, runtime.hudWindow?.webContents].includes(contents)) return
+    if (
+      runtime.isQuitting ||
+      details.reason === 'clean-exit' ||
+      ![runtime.mainWindow?.webContents, runtime.hudWindow?.webContents].includes(contents)
+    )
+      return
     diagnosticReports.capture('renderer-crash', details.reason)
   })
 })

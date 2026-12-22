@@ -13,11 +13,13 @@ const hostOsPlatform = type() === 'Windows_NT' ? 'win32' : type() === 'Darwin' ?
 
 async function createCompleteArchive(sourceDir, archive, expectedVersion) {
   // glob@14 parses real host OS paths from os.tmpdir(); os.type() stays accurate even when process.platform is mocked to win32.
-  await asar.createPackageWithOptions(sourceDir, archive, { globOptions: { platform: hostOsPlatform } })
+  await asar.createPackageWithOptions(sourceDir, archive, {
+    globOptions: { platform: hostOsPlatform }
+  })
   let previousSize = -1
   let stableReads = 0
   for (let attempt = 0; attempt < 3000; attempt += 1) {
-    await new Promise(resolve => setTimeout(resolve, 10))
+    await new Promise((resolve) => setTimeout(resolve, 10))
     asar.uncache(archive)
     try {
       const manifest = JSON.parse(asar.extractFile(archive, 'package.json').toString())
@@ -42,7 +44,10 @@ it('BUG-035 reads the new archive after an NSIS upgrade replaces the same pathna
   try {
     await mkdir(join(installDir, 'resources'), { recursive: true })
     await mkdir(sourceDir)
-    const script = await readFile(new URL('../scripts/verify-windows-install.mjs', import.meta.url), 'utf8')
+    const script = await readFile(
+      new URL('../scripts/verify-windows-install.mjs', import.meta.url),
+      'utf8'
+    )
     const functionSource = script.match(/function installedManifest\(\) \{[\s\S]+?\n\}/)[0]
     const installedManifest = runInNewContext(`(${functionSource})`, { asar, join, installDir })
     await writeFile(join(sourceDir, 'a.txt'), 'old')
@@ -50,10 +55,16 @@ it('BUG-035 reads the new archive after an NSIS upgrade replaces the same pathna
     await createCompleteArchive(sourceDir, archive, '0.5.2')
     expect(installedManifest().version).toBe('0.5.2')
     await writeFile(join(sourceDir, 'a.txt'), 'changed payload and offsets'.repeat(20))
-    await writeFile(join(sourceDir, 'package.json'), JSON.stringify({ version: '0.6.0', productName: 'HexBuddy' }))
+    await writeFile(
+      join(sourceDir, 'package.json'),
+      JSON.stringify({ version: '0.6.0', productName: 'HexBuddy' })
+    )
     await createCompleteArchive(sourceDir, candidateArchive, '0.6.0')
     await copyFile(candidateArchive, archive)
-    const staleCacheManifest = runInNewContext(`(${functionSource.replace('asar.uncache(archive)', '')})`, { asar, join, installDir })
+    const staleCacheManifest = runInNewContext(
+      `(${functionSource.replace('asar.uncache(archive)', '')})`,
+      { asar, join, installDir }
+    )
     expect(() => staleCacheManifest()).toThrow(/Unexpected token|in JSON/i)
     expect(installedManifest().version).toBe('0.6.0')
   } finally {

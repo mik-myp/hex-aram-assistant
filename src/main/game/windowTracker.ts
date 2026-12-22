@@ -43,8 +43,12 @@ const LEAGUE_OR_APP_EXE_NAMES = new Set([
 ])
 
 const TRANSIENT_OVERLAY_EXE_NAMES = new Set([
-  'textinputhost.exe', 'ctfmon.exe', 'shellexperiencehost.exe', 'searchhost.exe',
-  'riotclientux.exe', 'riotclientuxrender.exe'
+  'textinputhost.exe',
+  'ctfmon.exe',
+  'shellexperiencehost.exe',
+  'searchhost.exe',
+  'riotclientux.exe',
+  'riotclientuxrender.exe'
 ])
 
 export function startLeagueWindowTracker(): void {
@@ -56,7 +60,9 @@ export function stopLeagueWindowTracker(): void {
 }
 
 export function findMainLeagueClientWindow(api: Win32Bindings): unknown {
-  let previous: unknown = null, fallback: unknown = null, leagueFallback: unknown = null
+  let previous: unknown = null,
+    fallback: unknown = null,
+    leagueFallback: unknown = null
   let largestLeague: { hwnd: unknown; area: number } | null = null
   let largestVisible: { hwnd: unknown; area: number } | null = null
   const seen = new Set<bigint>()
@@ -73,8 +79,14 @@ export function findMainLeagueClientWindow(api: Win32Bindings): unknown {
     const exeName = win32.basename(queryExePathByPid(api, pid[0])).toLowerCase()
     if (exeName === 'leagueclientux.exe') leagueFallback ??= hwnd
     const rect = { left: 0, top: 0, right: 0, bottom: 0 }
-    if (api.IsWindowVisible(hwnd) === 0 || api.IsIconic(hwnd) !== 0 || api.GetClientRect(hwnd, rect) === 0) continue
-    const width = rect.right - rect.left, height = rect.bottom - rect.top
+    if (
+      api.IsWindowVisible(hwnd) === 0 ||
+      api.IsIconic(hwnd) !== 0 ||
+      api.GetClientRect(hwnd, rect) === 0
+    )
+      continue
+    const width = rect.right - rect.left,
+      height = rect.bottom - rect.top
     if (width < 640 || height < 360) continue
     const area = width * height
     if (!largestVisible || area > largestVisible.area) largestVisible = { hwnd, area }
@@ -105,7 +117,9 @@ export function raiseWindowTopmostNoActivate(nativeHandleBuf: Buffer): boolean {
   }
 }
 
-export function getActiveLeagueWindow(preferredKind: 'game' | 'client' = 'game'): TrackedLeagueWindow | null {
+export function getActiveLeagueWindow(
+  preferredKind: 'game' | 'client' = 'game'
+): TrackedLeagueWindow | null {
   const api = getWin32()
   if (!api) return null
 
@@ -115,9 +129,13 @@ export function getActiveLeagueWindow(preferredKind: 'game' | 'client' = 'game')
     const gameAddr = hwndAddr(gameHwnd)
     const clientAddr = hwndAddr(clientHwnd)
     const clientRect = { left: 0, top: 0, right: 0, bottom: 0 }
-    const clientHasUsableCanvas = clientAddr !== 0n && api.IsWindowVisible(clientHwnd) !== 0 &&
-      api.IsIconic(clientHwnd) === 0 && api.GetClientRect(clientHwnd, clientRect) !== 0 &&
-      clientRect.right - clientRect.left >= 640 && clientRect.bottom - clientRect.top >= 360
+    const clientHasUsableCanvas =
+      clientAddr !== 0n &&
+      api.IsWindowVisible(clientHwnd) !== 0 &&
+      api.IsIconic(clientHwnd) === 0 &&
+      api.GetClientRect(clientHwnd, clientRect) !== 0 &&
+      clientRect.right - clientRect.left >= 640 &&
+      clientRect.bottom - clientRect.top >= 360
 
     let target: unknown = null
     let targetAddr = 0n
@@ -127,7 +145,11 @@ export function getActiveLeagueWindow(preferredKind: 'game' | 'client' = 'game')
       target = clientHwnd
       targetAddr = clientAddr
       kind = 'client'
-    } else if (gameAddr !== 0n && api.IsWindowVisible(gameHwnd) !== 0 && api.IsIconic(gameHwnd) === 0) {
+    } else if (
+      gameAddr !== 0n &&
+      api.IsWindowVisible(gameHwnd) !== 0 &&
+      api.IsIconic(gameHwnd) === 0
+    ) {
       target = gameHwnd
       targetAddr = gameAddr
       kind = 'game'
@@ -224,13 +246,17 @@ export function findLeagueClientProcessInfos(): LeagueClientProcessInfo[] {
 
   try {
     const processes = enumerateProcessEntries()
-      .filter(process => LEAGUE_CLIENT_PROCESS_NAMES.has(process.exeName.toLowerCase()))
-      .sort((first, second) => Number(second.exeName.toLowerCase() === 'leagueclientux.exe') -
-        Number(first.exeName.toLowerCase() === 'leagueclientux.exe'))
-    return processes.flatMap(process => {
+      .filter((process) => LEAGUE_CLIENT_PROCESS_NAMES.has(process.exeName.toLowerCase()))
+      .sort(
+        (first, second) =>
+          Number(second.exeName.toLowerCase() === 'leagueclientux.exe') -
+          Number(first.exeName.toLowerCase() === 'leagueclientux.exe')
+      )
+    return processes.flatMap((process) => {
       const exePath = queryExePathByPid(api, process.pid)
       return win32.basename(exePath).toLowerCase() === process.exeName.toLowerCase()
-        ? [{ pid: process.pid, exePath }] : []
+        ? [{ pid: process.pid, exePath }]
+        : []
     })
   } catch {
     return []

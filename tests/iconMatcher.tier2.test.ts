@@ -2,11 +2,16 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import {
-  compileIconTemplate, decodeFingerprintBytesBase64, ICON_FP_SIZE,
-  matchIconSlotFromBuffer, scanIconSlotCandidates, type SerializedIconFingerprintMap
+  compileIconTemplate,
+  decodeFingerprintBytesBase64,
+  ICON_FP_SIZE,
+  matchIconSlotFromBuffer,
+  scanIconSlotCandidates,
+  type SerializedIconFingerprintMap
 } from '../src/shared/iconMatcher'
 import {
-  computeGameAugmentCardBoxesForCount, computeOcrCardBandCropRect
+  computeGameAugmentCardBoxesForCount,
+  computeOcrCardBandCropRect
 } from '../src/shared/layoutGeometry'
 import type { WindowBoundsRect } from '../src/shared/types'
 import type { AugmentOfferSlotIndex } from '../src/shared/types'
@@ -14,25 +19,48 @@ import type { IconSlotMatchResult } from '../src/shared/iconMatcher'
 import * as iconFusion from '../src/main/ocr/iconFusionPass'
 import { readSeedBundle } from './helpers/regressionFixtures'
 
-vi.mock('../src/main/ocr/iconFingerprintStore', () => ({ getCompiledIconTemplates: () => templates }))
+vi.mock('../src/main/ocr/iconFingerprintStore', () => ({
+  getCompiledIconTemplates: () => templates
+}))
 
 const { augments } = readSeedBundle()
-const { entries } = JSON.parse(readFileSync(join(
-  __dirname, '..', 'resources', 'seed-data', 'augment-icon-fingerprints.json'
-), 'utf8')) as SerializedIconFingerprintMap
+const { entries } = JSON.parse(
+  readFileSync(
+    join(__dirname, '..', 'resources', 'seed-data', 'augment-icon-fingerprints.json'),
+    'utf8'
+  )
+) as SerializedIconFingerprintMap
 const templates = Object.entries(entries).flatMap(([id, encoded]) => {
-  const template = compileIconTemplate(id, decodeFingerprintBytesBase64(encoded), augments[id]?.rarity)
+  const template = compileIconTemplate(
+    id,
+    decodeFingerprintBytesBase64(encoded),
+    augments[id]?.rarity
+  )
   return template ? [template] : []
 })
 // Keep shipped catalog size (at least 260 templates) for realistic coarse shortlist pressure.
 for (let index = templates.length; index < 260; index++) {
-  templates.push(compileIconTemplate(`decoy-${index}`, Uint8Array.from(
-    { length: ICON_FP_SIZE ** 2 }, (_, cell) => Math.imul((index + 7) ^ (cell + 17), cell * 3781 + 17) & 255
-  ))!)
+  templates.push(
+    compileIconTemplate(
+      `decoy-${index}`,
+      Uint8Array.from(
+        { length: ICON_FP_SIZE ** 2 },
+        (_, cell) => Math.imul((index + 7) ^ (cell + 17), cell * 3781 + 17) & 255
+      )
+    )!
+  )
 }
 const ids = ['1001', '1048', '2137', '1005']
 
-function setPixel(frame: Uint8Array, width: number, x: number, y: number, b: number, g: number, r: number): void {
+function setPixel(
+  frame: Uint8Array,
+  width: number,
+  x: number,
+  y: number,
+  b: number,
+  g: number,
+  r: number
+): void {
   const index = (y * width + x) * 4
   frame[index] = b
   frame[index + 1] = g
@@ -40,9 +68,16 @@ function setPixel(frame: Uint8Array, width: number, x: number, y: number, b: num
   frame[index + 3] = 255
 }
 
-function localIconRects(width: number, height: number, count: 3 | 4, band: WindowBoundsRect): WindowBoundsRect[] {
+function localIconRects(
+  width: number,
+  height: number,
+  count: 3 | 4,
+  band: WindowBoundsRect
+): WindowBoundsRect[] {
   return computeGameAugmentCardBoxesForCount(width, height, count).map(({ iconRect }) => ({
-    ...iconRect, x: iconRect.x - band.x, y: iconRect.y - band.y
+    ...iconRect,
+    x: iconRect.x - band.x,
+    y: iconRect.y - band.y
   }))
 }
 
@@ -55,7 +90,12 @@ function paintCardIcon(
   haloStrength = 75,
   iconScale = 0.72
 ): void {
-  const tint = [[180, 193, 230], [90, 177, 235], [229, 167, 224], [137, 199, 222]][slot]
+  const tint = [
+    [180, 193, 230],
+    [90, 177, 235],
+    [229, 167, 224],
+    [137, 199, 222]
+  ][slot]
   const vShift = slot % 2 === 0 ? 0.057 : -0.053
   const hShift = slot % 2 === 0 ? -0.051 : 0.058
   for (let y = 0; y < rect.height; y++) {
@@ -69,7 +109,8 @@ function paintCardIcon(
       const inGlyph = gx >= 0 && gx < ICON_FP_SIZE && gy >= 0 && gy < ICON_FP_SIZE
       const opacity = inGlyph ? fp[gy * ICON_FP_SIZE + gx] / 255 : 0
       const background = 20 + 0.04 * x + 4 * Math.sin((x + y) / 8)
-      const color = (base: number): number => Math.min(255, background + 220 * opacity * base / 255 + haloStrength * halo)
+      const color = (base: number): number =>
+        Math.min(255, background + (220 * opacity * base) / 255 + haloStrength * halo)
       setPixel(frame, width, rect.x + x, rect.y + y, color(tint[0]), color(tint[1]), color(tint[2]))
     }
   }
@@ -79,8 +120,9 @@ function cardBand(width: number, height: number, count: 3 | 4) {
   const band = computeOcrCardBandCropRect(width, height)
   const frame = new Uint8Array(band.width * band.height * 4).fill(20)
   const rects = localIconRects(width, height, count, band)
-  rects.forEach((rect, slot) => paintCardIcon(frame, band.width, rect,
-    decodeFingerprintBytesBase64(entries[ids[slot]]), slot))
+  rects.forEach((rect, slot) =>
+    paintCardIcon(frame, band.width, rect, decodeFingerprintBytesBase64(entries[ids[slot]]), slot)
+  )
   return { band, frame, rects }
 }
 
@@ -104,11 +146,23 @@ function clutteredBand(band: WindowBoundsRect, mode: 'noise' | 'combat'): Uint8A
 }
 
 describe('Tier 2 icon matching on synthetic game-size bands', () => {
-  it.each([[1920, 1080, 3], [1920, 1440, 4], [2560, 1440, 3]] as const)(
-    'matches shrunk, offset, tinted glyphs inside a hexagon halo at %i × %i with %i slots', (width, height, count) => {
+  it.each([
+    [1920, 1080, 3],
+    [1920, 1440, 4],
+    [2560, 1440, 3]
+  ] as const)(
+    'matches shrunk, offset, tinted glyphs inside a hexagon halo at %i × %i with %i slots',
+    (width, height, count) => {
       const { band, frame } = cardBand(width, height, count)
       const pass = iconFusion.runIconMatchOnCardBand(
-        frame, band.width, band.height, band.x, band.y, width, height, augments
+        frame,
+        band.width,
+        band.height,
+        band.x,
+        band.y,
+        width,
+        height,
+        augments
       )
       expect(pass.totalSlots).toBe(count)
       expect(pass.matchedIds).toEqual(ids.slice(0, count))
@@ -118,56 +172,107 @@ describe('Tier 2 icon matching on synthetic game-size bands', () => {
     }
   )
 
-  it.each([1920, 2560])('matches a hollow center icon inside a brighter hex border at %i × 1440', width => {
-    const height = 1440
-    const { band, frame, rects } = cardBand(width, height, 3)
-    const bytes = Uint8Array.from({ length: ICON_FP_SIZE ** 2 }, (_, index) => {
-      const x = index % ICON_FP_SIZE + 0.5 - ICON_FP_SIZE / 2
-      const y = Math.floor(index / ICON_FP_SIZE) + 0.5 - ICON_FP_SIZE / 2
-      const radius = Math.hypot(x, y)
-      return radius >= 4.75 && radius <= 7 && !(y < 0 && Math.abs(x) < 1.5) ? 255 : 0
-    })
-    const ringId = 'test-hollow-ring'
-    const ring = compileIconTemplate(ringId, bytes)
-    if (!ring) throw new Error('Cannot compile hollow ring fixture')
-    paintCardIcon(frame, band.width, rects[1], bytes, 1, 235, 0.78)
-    templates.push(ring)
-    try {
-      const pass = iconFusion.runIconMatchOnCardBand(
-        frame, band.width, band.height, band.x, band.y, width, height, augments
-      )
-      const centerScan = scanIconSlotCandidates(frame, band.width, band.height, rects[1], templates, true)
-      expect(centerScan).toMatchObject({ bestScore: expect.any(Number), contrast: expect.any(Number) })
-      expect(centerScan.contrast).toBeGreaterThanOrEqual(24)
-      expect(centerScan.bestScore).toBeGreaterThanOrEqual(0.42)
-      const precise = matchIconSlotFromBuffer(frame, band.width, band.height, rects[1], templates, true,
-        undefined, { coarseScan: centerScan })
-      expect(precise).toMatchObject({ augmentId: ringId, confident: true })
-      expect(pass).toMatchObject({ totalSlots: 3, confidentCount: 3, matchedIds: [ids[0], ringId, ids[2]] })
-      expect(pass.slotMatches.get(1)).toMatchObject({ augmentId: ringId, confident: true })
-      expect(pass.bestScore).toBe(Math.max(...[...pass.slotMatches.values()].map(match => match.score)))
-    } finally {
-      templates.pop()
-    }
-  })
-
-  it.each(['noise', 'combat'] as const)('keeps %s frames below confident status on both layouts', (mode) => {
-    const width = 1920, height = 1440
-    const band = computeOcrCardBandCropRect(width, height)
-    const frame = clutteredBand(band, mode)
-    const pass = iconFusion.runIconMatchOnCardBand(frame, band.width, band.height, band.x, band.y, width, height, augments)
-    expect(pass.confidentCount).toBe(0)
-    expect(pass.hasCardEvidence).toBe(false)
-    expect(iconFusion.isFullIconOffer?.(pass)).toBe(false)
-    for (const count of [3, 4] as const) {
-      for (const rect of localIconRects(width, height, count, band)) {
-        expect(matchIconSlotFromBuffer(frame, band.width, band.height, rect, templates)?.confident ?? false).toBe(false)
+  it.each([1920, 2560])(
+    'matches a hollow center icon inside a brighter hex border at %i × 1440',
+    (width) => {
+      const height = 1440
+      const { band, frame, rects } = cardBand(width, height, 3)
+      const bytes = Uint8Array.from({ length: ICON_FP_SIZE ** 2 }, (_, index) => {
+        const x = (index % ICON_FP_SIZE) + 0.5 - ICON_FP_SIZE / 2
+        const y = Math.floor(index / ICON_FP_SIZE) + 0.5 - ICON_FP_SIZE / 2
+        const radius = Math.hypot(x, y)
+        return radius >= 4.75 && radius <= 7 && !(y < 0 && Math.abs(x) < 1.5) ? 255 : 0
+      })
+      const ringId = 'test-hollow-ring'
+      const ring = compileIconTemplate(ringId, bytes)
+      if (!ring) throw new Error('Cannot compile hollow ring fixture')
+      paintCardIcon(frame, band.width, rects[1], bytes, 1, 235, 0.78)
+      templates.push(ring)
+      try {
+        const pass = iconFusion.runIconMatchOnCardBand(
+          frame,
+          band.width,
+          band.height,
+          band.x,
+          band.y,
+          width,
+          height,
+          augments
+        )
+        const centerScan = scanIconSlotCandidates(
+          frame,
+          band.width,
+          band.height,
+          rects[1],
+          templates,
+          true
+        )
+        expect(centerScan).toMatchObject({
+          bestScore: expect.any(Number),
+          contrast: expect.any(Number)
+        })
+        expect(centerScan.contrast).toBeGreaterThanOrEqual(24)
+        expect(centerScan.bestScore).toBeGreaterThanOrEqual(0.42)
+        const precise = matchIconSlotFromBuffer(
+          frame,
+          band.width,
+          band.height,
+          rects[1],
+          templates,
+          true,
+          undefined,
+          { coarseScan: centerScan }
+        )
+        expect(precise).toMatchObject({ augmentId: ringId, confident: true })
+        expect(pass).toMatchObject({
+          totalSlots: 3,
+          confidentCount: 3,
+          matchedIds: [ids[0], ringId, ids[2]]
+        })
+        expect(pass.slotMatches.get(1)).toMatchObject({ augmentId: ringId, confident: true })
+        expect(pass.bestScore).toBe(
+          Math.max(...[...pass.slotMatches.values()].map((match) => match.score))
+        )
+      } finally {
+        templates.pop()
       }
     }
-  })
+  )
+
+  it.each(['noise', 'combat'] as const)(
+    'keeps %s frames below confident status on both layouts',
+    (mode) => {
+      const width = 1920,
+        height = 1440
+      const band = computeOcrCardBandCropRect(width, height)
+      const frame = clutteredBand(band, mode)
+      const pass = iconFusion.runIconMatchOnCardBand(
+        frame,
+        band.width,
+        band.height,
+        band.x,
+        band.y,
+        width,
+        height,
+        augments
+      )
+      expect(pass.confidentCount).toBe(0)
+      expect(pass.hasCardEvidence).toBe(false)
+      expect(iconFusion.isFullIconOffer?.(pass)).toBe(false)
+      for (const count of [3, 4] as const) {
+        for (const rect of localIconRects(width, height, count, band)) {
+          expect(
+            matchIconSlotFromBuffer(frame, band.width, band.height, rect, templates)?.confident ??
+              false
+          ).toBe(false)
+        }
+      }
+    }
+  )
 
   it('reports only the coarse template score when no fine slot match is stored', () => {
-    const width = 1920, height = 1440
+    const width = 1920,
+      height = 1440
     const { band, frame, rects } = cardBand(width, height, 3)
     const decoy = new Uint8Array(ICON_FP_SIZE ** 2)
     for (let index = 0; index < decoy.length; index++) decoy[index] = index % 5 < 2 ? 205 : 32
@@ -180,11 +285,16 @@ describe('Tier 2 icon matching on synthetic game-size bands', () => {
       expect(scan).toMatchObject({ contrast: expect.any(Number), bestScore: expect.any(Number) })
       expect(scan.contrast).toBeGreaterThanOrEqual(24)
       expect(scan.bestScore).toBeGreaterThanOrEqual(0.42)
-      expect(iconFusion.resolveIconLayoutBestScore(new Map(), new Map([[1, scan]]))).toBe(scan.bestScore)
+      expect(iconFusion.resolveIconLayoutBestScore(new Map(), new Map([[1, scan]]))).toBe(
+        scan.bestScore
+      )
       const templateScore = scan.bestScore - 0.1
-      const stored = new Map<AugmentOfferSlotIndex, IconSlotMatchResult>([[1, { augmentId: 'template-id',
-        score: templateScore, margin: 0.2, confident: false }]])
-      expect(iconFusion.resolveIconLayoutBestScore(stored, new Map([[1, scan]]))).toBe(templateScore)
+      const stored = new Map<AugmentOfferSlotIndex, IconSlotMatchResult>([
+        [1, { augmentId: 'template-id', score: templateScore, margin: 0.2, confident: false }]
+      ])
+      expect(iconFusion.resolveIconLayoutBestScore(stored, new Map([[1, scan]]))).toBe(
+        templateScore
+      )
     } finally {
       templates.pop()
     }
@@ -197,15 +307,25 @@ describe('Tier 2 icon matching on synthetic game-size bands', () => {
     expect(templates).toHaveLength(260)
     expect(scan.coarseDotProducts).toBeGreaterThan(0)
     expect(scan.coarseDotProducts).toBeLessThanOrEqual(260 * 8)
-    const hit = matchIconSlotFromBuffer(frame, band.width, band.height, rects[1], templates, true, undefined, {
-      coarseScan: scan
-    })
+    const hit = matchIconSlotFromBuffer(
+      frame,
+      band.width,
+      band.height,
+      rects[1],
+      templates,
+      true,
+      undefined,
+      {
+        coarseScan: scan
+      }
+    )
     expect(hit?.candidateCount).toBeLessThanOrEqual(24)
     expect(hit?.dotProducts).toBeLessThanOrEqual(24 * 12 * 2)
   })
 
   it('sets hasCardEvidence for shared-icon cards without falsely fast-hitting an ambiguous ID', () => {
-    const width = 1920, height = 1440
+    const width = 1920,
+      height = 1440
     const band = computeOcrCardBandCropRect(width, height)
     const frame = new Uint8Array(band.width * band.height * 4).fill(20)
     const rects = localIconRects(width, height, 3, band)
@@ -214,7 +334,14 @@ describe('Tier 2 icon matching on synthetic game-size bands', () => {
     paintCardIcon(frame, band.width, rects[1], decodeFingerprintBytesBase64(entries['2054']), 1)
     paintCardIcon(frame, band.width, rects[2], decodeFingerprintBytesBase64(entries['3170']), 2)
     const pass = iconFusion.runIconMatchOnCardBand(
-      frame, band.width, band.height, band.x, band.y, width, height, augments
+      frame,
+      band.width,
+      band.height,
+      band.x,
+      band.y,
+      width,
+      height,
+      augments
     )
     expect(pass.confidentCount).toBe(0)
     expect(pass.matchedIds).toEqual([])

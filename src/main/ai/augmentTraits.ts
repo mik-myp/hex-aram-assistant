@@ -52,8 +52,9 @@ export function classifyCardTraits(meta: AugmentMeta, tags = meta.tags) {
       /冰霜|冰川|减速|灼烧|循环|折磨|心之钢|歌利亚|不灭|海洋/.test(text),
     isScalingQuest: /任务|层数|永久|无限叠加|心之钢|金币|发育|每击杀|每参与/.test(text),
     isTankCard: tags.includes('tank') || /最大生命|护甲|魔抗|体型|歌利亚|心之钢/.test(text),
-    isApFriendly: tags.includes('burn') || tags.includes('haste') || /法术强度|技能暴击|珠光/.test(text),
-    isAdFriendly: tags.includes('onhit') || tags.includes('crit') || /攻击速度|攻击力|射程|普攻/.test(text)
+    isApFriendly:
+      tags.includes('burn') || tags.includes('haste') || /法术强度|技能暴击|珠光/.test(text),
+    isAdFriendly:
+      tags.includes('onhit') || tags.includes('crit') || /攻击速度|攻击力|射程|普攻/.test(text)
   }
 }
-

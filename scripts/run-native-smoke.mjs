@@ -16,7 +16,7 @@ export function isNativeSmokeMainModule(
 ) {
   if (!argv1) return false
 
-  const normalize = value => {
+  const normalize = (value) => {
     const resolved = pathApi.resolve(value)
     return platform === 'win32' ? resolved.replace(/\\/g, '/').toLowerCase() : resolved
   }
@@ -27,7 +27,9 @@ export function isNativeSmokeMainModule(
 export function finalizeNativeSmokeReport(report, { exitCode, runId }) {
   const failures = report.checks.filter((item) => item.status === 'failed')
   if (exitCode !== 0 || report.runId !== runId || !report.completed || failures.length) {
-    throw new Error(`Native smoke did not complete (exitCode=${exitCode}): ${JSON.stringify(failures)}`)
+    throw new Error(
+      `Native smoke did not complete (exitCode=${exitCode}): ${JSON.stringify(failures)}`
+    )
   }
   return report
 }
@@ -42,7 +44,9 @@ function launchNativeSmoke({ entryPath, reportDir, runId }) {
   delete env.ELECTRON_RUN_AS_NODE
   return new Promise((resolveExit, reject) => {
     const child = spawn(require('electron'), [entryPath], {
-      env, stdio: 'inherit', timeout: 90_000
+      env,
+      stdio: 'inherit',
+      timeout: 90_000
     })
     child.once('error', reject)
     child.once('exit', (code, signal) => {
@@ -70,20 +74,40 @@ export async function runNativeSmoke({
       resolve: { alias: { '@shared': pathApi.resolve('src', 'shared') } },
       define: {
         __dirname: JSON.stringify(pathApi.resolve('out', 'main')),
-        'import.meta.url': JSON.stringify(pathToFileURL(pathApi.resolve('out', 'main', 'index.js')).href)
+        'import.meta.url': JSON.stringify(
+          pathToFileURL(pathApi.resolve('out', 'main', 'index.js')).href
+        )
       },
       build: {
         outDir: buildDir,
-        lib: { entry: pathApi.resolve('tests', 'native', 'electron-smoke.ts'), formats: ['cjs'], fileName: () => 'index.cjs' },
-        rolldownOptions: { external: ['electron', ...builtinModules, /^node:/, ...Object.keys(packageJson.dependencies)] }
+        lib: {
+          entry: pathApi.resolve('tests', 'native', 'electron-smoke.ts'),
+          formats: ['cjs'],
+          fileName: () => 'index.cjs'
+        },
+        rolldownOptions: {
+          external: [
+            'electron',
+            ...builtinModules,
+            /^node:/,
+            ...Object.keys(packageJson.dependencies)
+          ]
+        }
       }
     })
-    const exitCode = await launchElectron({ entryPath: pathApi.resolve(buildDir, 'index.cjs'), reportDir, runId })
+    const exitCode = await launchElectron({
+      entryPath: pathApi.resolve(buildDir, 'index.cjs'),
+      reportDir,
+      runId
+    })
     let report
     try {
       report = JSON.parse(await fileSystem.readFile(reportPath, 'utf8'))
     } catch (error) {
-      throw new Error(`Native smoke report could not be read (exitCode=${exitCode}): ${String(error)}`, { cause: error })
+      throw new Error(
+        `Native smoke report could not be read (exitCode=${exitCode}): ${String(error)}`,
+        { cause: error }
+      )
     }
     finalizeNativeSmokeReport(report, { exitCode, runId })
     return { nativeSmoke: report.checks, report: reportPath }
@@ -92,6 +116,10 @@ export async function runNativeSmoke({
   }
 }
 
-if (isNativeSmokeMainModule(process.argv[1], import.meta.url, { platform: hostType() === 'Windows_NT' ? 'win32' : 'posix' })) {
+if (
+  isNativeSmokeMainModule(process.argv[1], import.meta.url, {
+    platform: hostType() === 'Windows_NT' ? 'win32' : 'posix'
+  })
+) {
   console.log(JSON.stringify(await runNativeSmoke(), null, 2))
 }

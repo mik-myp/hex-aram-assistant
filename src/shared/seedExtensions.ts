@@ -61,23 +61,31 @@ export interface HeroBuildPath {
 export interface SeedBundleV2Extensions {
   /** Calibrated probabilities are separate from the retained integer observation counters. */
   cnCalibratedWinRates?: Record<string, number>
-  styleAugmentItems?: Partial<Record<EffectiveBuildStyle, Record<string, Array<[string, number, number]>>>>
+  styleAugmentItems?: Partial<
+    Record<EffectiveBuildStyle, Record<string, Array<[string, number, number]>>>
+  >
   componentSources?: Record<string, string>
   excludedAugmentIds?: string[]
   provisionalAugments?: Record<string, { games: number; wins: number; note?: string }>
-  heroAugmentStages?: Record<string, Partial<Record<'1' | '2' | '3' | '4', Array<[string, number, number]>>>>
+  heroAugmentStages?: Record<
+    string,
+    Partial<Record<'1' | '2' | '3' | '4', Array<[string, number, number]>>>
+  >
   heroAugmentCombos?: Record<string, Array<{ augmentIds: string[]; games: number; wins: number }>>
   heroBuildPaths?: Record<string, HeroBuildPath[]>
   itemConstraints?: Record<string, ItemConstraint>
   itemRecipes?: Record<string, ItemRecipe>
-  heroModeModifiers?: Record<string, {
-    damageDealt?: number
-    damageTaken?: number
-    healing?: number
-    shielding?: number
-    tenacity?: number
-    abilityHaste?: number
-  }>
+  heroModeModifiers?: Record<
+    string,
+    {
+      damageDealt?: number
+      damageTaken?: number
+      healing?: number
+      shielding?: number
+      tenacity?: number
+      abilityHaste?: number
+    }
+  >
   heroCombatProfiles?: Record<string, HeroCombatProfile>
   augmentEffects?: Record<string, AugmentEffect>
   /** Separate counts retained for empirical-Bayes high-band shrinkage. */

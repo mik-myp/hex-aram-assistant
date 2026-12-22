@@ -11,6 +11,7 @@ overrides:
   "app-builder-lib@26.18.0>semver": ">=7.8.6"
   "app-builder-lib@26.18.0>tar": "8.0.5"
   "node-gyp@12.4.0>tar": "8.0.5"
+  plist: "^5.2.2"
 
 allowBuilds:
   electron: true

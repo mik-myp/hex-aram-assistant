@@ -1,6 +1,14 @@
 import type { DependencyList, EffectCallback } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AppSettings, AppUpdateState, DatasetMetadata, GameLiveState, HeroDetailGuide, ShortcutStatusMap, UserPreferences } from '../src/shared/types'
+import type {
+  AppSettings,
+  AppUpdateState,
+  DatasetMetadata,
+  GameLiveState,
+  HeroDetailGuide,
+  ShortcutStatusMap,
+  UserPreferences
+} from '../src/shared/types'
 import type { HexBuddyApi } from '../src/preload/index'
 import { DEFAULT_APP_SETTINGS, DEFAULT_USER_PREFERENCES } from '../src/shared/configSchema'
 import { makeGameState, readSeedBundle } from './helpers/regressionFixtures'
@@ -9,32 +17,75 @@ import { deferred } from './helpers/reactTreeUtils'
 
 type Bootstrap = Awaited<ReturnType<HexBuddyApi['getBootstrap']>>
 type Catalog = Pick<Bootstrap, 'meta' | 'heroes' | 'augments' | 'items' | 'itemRecipes'>
-const mocks = vi.hoisted(() => ({ hooks: null as unknown as ReactHookHarness, bootstrap: vi.fn(), guide: vi.fn(),
-  sync: vi.fn(), unsubscribe: vi.fn(), shortcut: vi.fn(), stateUpdate: vi.fn(),
+const mocks = vi.hoisted(() => ({
+  hooks: null as unknown as ReactHookHarness,
+  bootstrap: vi.fn(),
+  guide: vi.fn(),
+  sync: vi.fn(),
+  unsubscribe: vi.fn(),
+  shortcut: vi.fn(),
+  stateUpdate: vi.fn(),
   game: null as ((state: GameLiveState) => void) | null,
   settings: null as ((settings: AppSettings) => void) | null,
   update: null as ((state: AppUpdateState) => void) | null,
-  catalog: null as ((catalog: Catalog) => void) | null, prefs: null as ((prefs: UserPreferences) => void) | null }))
-vi.mock('react', async original => ({ ...await original<typeof import('react')>(),
+  catalog: null as ((catalog: Catalog) => void) | null,
+  prefs: null as ((prefs: UserPreferences) => void) | null
+}))
+vi.mock('react', async (original) => ({
+  ...(await original<typeof import('react')>()),
   useState: (initial: unknown) => {
     const [value, setValue] = mocks.hooks.useState(initial)
-    return [value, (next: unknown) => { mocks.stateUpdate(next); setValue(next) }]
+    return [
+      value,
+      (next: unknown) => {
+        mocks.stateUpdate(next)
+        setValue(next)
+      }
+    ]
   },
   useRef: (initial: unknown) => mocks.hooks.useRef(initial),
-  useEffect: (effect: EffectCallback, deps?: DependencyList) => mocks.hooks.useEffect(effect, deps) }))
+  useEffect: (effect: EffectCallback, deps?: DependencyList) => mocks.hooks.useEffect(effect, deps)
+}))
 import { useWorkspaceBootstrap } from '../src/renderer/src/hooks/useWorkspaceBootstrap'
 
 const seed = readSeedBundle()
-const catalog: Catalog = { meta: seed.meta, heroes: { '14': seed.heroes['14'] }, augments: {}, items: {} }
+const catalog: Catalog = {
+  meta: seed.meta,
+  heroes: { '14': seed.heroes['14'] },
+  augments: {},
+  items: {}
+}
 const guide = { hero: seed.heroes['14'] } as HeroDetailGuide
-const shortcutStatus: ShortcutStatusMap = { command: { accelerator: 'Ctrl+K', registered: true },
-  overlay: { accelerator: 'Alt+H', registered: true }, ocr: { accelerator: 'Alt+S', registered: true } }
-const updateState: AppUpdateState = { phase: 'idle', currentVersion: '1.0.7', latestVersion: null, hasUpdate: false,
-  isPortable: false, releaseNotes: '', publishedAt: null, releasePageUrl: 'https://github.com/mik-myp/hex-aram-assistant/releases',
-  assetName: null, assetSize: 0, downloadPercent: 0, transferredBytes: 0, downloadedFilePath: null, checkedAt: null }
+const shortcutStatus: ShortcutStatusMap = {
+  command: { accelerator: 'Ctrl+K', registered: true },
+  overlay: { accelerator: 'Alt+H', registered: true },
+  ocr: { accelerator: 'Alt+S', registered: true }
+}
+const updateState: AppUpdateState = {
+  phase: 'idle',
+  currentVersion: '1.0.7',
+  latestVersion: null,
+  hasUpdate: false,
+  isPortable: false,
+  releaseNotes: '',
+  publishedAt: null,
+  releasePageUrl: 'https://github.com/mik-myp/hex-aram-assistant/releases',
+  assetName: null,
+  assetSize: 0,
+  downloadPercent: 0,
+  transferredBytes: 0,
+  downloadedFilePath: null,
+  checkedAt: null
+}
 function bootstrap(): Bootstrap {
-  return { ...catalog, gameState: makeGameState({ lastUpdatedAt: 100 }), settings: DEFAULT_APP_SETTINGS,
-    prefs: DEFAULT_USER_PREFERENCES, shortcutStatus, updateState }
+  return {
+    ...catalog,
+    gameState: makeGameState({ lastUpdatedAt: 100 }),
+    settings: DEFAULT_APP_SETTINGS,
+    prefs: DEFAULT_USER_PREFERENCES,
+    shortcutStatus,
+    updateState
+  }
 }
 function pendingBootstrap() {
   mocks.hooks.unmount()
@@ -54,19 +105,43 @@ beforeEach(async () => {
   mocks.bootstrap.mockResolvedValue(bootstrap())
   mocks.shortcut.mockResolvedValue(shortcutStatus)
   mocks.sync.mockResolvedValue({ ...catalog, updated: true, message: 'synced' })
-  vi.stubGlobal('window', { hexbuddy: {
-    getBootstrap: mocks.bootstrap, getHeroGuide: mocks.guide, syncNow: mocks.sync, getShortcutStatus: mocks.shortcut,
-    onCatalogUpdated: (callback: (value: Catalog) => void) => { mocks.catalog = callback; return mocks.unsubscribe },
-    onPrefsUpdated: (callback: (value: UserPreferences) => void) => { mocks.prefs = callback; return mocks.unsubscribe },
-    onGameStateUpdated: (callback: (state: GameLiveState) => void) => { mocks.game = callback; return mocks.unsubscribe },
-    onSettingsUpdated: (callback: (settings: AppSettings) => void) => { mocks.settings = callback; return mocks.unsubscribe },
-    onUpdateStateChanged: (callback: (state: AppUpdateState) => void) => { mocks.update = callback; return mocks.unsubscribe }
-  } })
+  vi.stubGlobal('window', {
+    hexbuddy: {
+      getBootstrap: mocks.bootstrap,
+      getHeroGuide: mocks.guide,
+      syncNow: mocks.sync,
+      getShortcutStatus: mocks.shortcut,
+      onCatalogUpdated: (callback: (value: Catalog) => void) => {
+        mocks.catalog = callback
+        return mocks.unsubscribe
+      },
+      onPrefsUpdated: (callback: (value: UserPreferences) => void) => {
+        mocks.prefs = callback
+        return mocks.unsubscribe
+      },
+      onGameStateUpdated: (callback: (state: GameLiveState) => void) => {
+        mocks.game = callback
+        return mocks.unsubscribe
+      },
+      onSettingsUpdated: (callback: (settings: AppSettings) => void) => {
+        mocks.settings = callback
+        return mocks.unsubscribe
+      },
+      onUpdateStateChanged: (callback: (state: AppUpdateState) => void) => {
+        mocks.update = callback
+        return mocks.unsubscribe
+      }
+    }
+  })
   workspace = await mocks.hooks.flush(useWorkspaceBootstrap)
   expect(workspace.selectedHeroId).toBe('14')
   expect(mocks.guide).toHaveBeenCalledOnce()
 })
-afterEach(() => { mocks.hooks.unmount(); vi.useRealTimers(); vi.unstubAllGlobals() })
+afterEach(() => {
+  mocks.hooks.unmount()
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
 
 it('refreshes the selected guide when only patch changes with identical seq/mode/band', async () => {
   workspace.setMeta({ ...catalog.meta, patch: '99.1' } as DatasetMetadata)
@@ -75,13 +150,16 @@ it('refreshes the selected guide when only patch changes with identical seq/mode
   expect(mocks.guide).toHaveBeenLastCalledWith('14')
 })
 
-it.each([false, true])('refreshes after toggling overlay and receiving an asynchronous same-metadata catalog (enabled=%s)', async enabled => {
-  mocks.prefs!({ ...DEFAULT_USER_PREFERENCES, enableCnStatsOverlay: enabled })
-  mocks.catalog!({ ...catalog, heroes: { ...catalog.heroes } })
-  workspace = await mocks.hooks.flush(useWorkspaceBootstrap)
-  expect(workspace.prefs?.enableCnStatsOverlay).toBe(enabled)
-  expect(mocks.guide).toHaveBeenCalledTimes(2)
-})
+it.each([false, true])(
+  'refreshes after toggling overlay and receiving an asynchronous same-metadata catalog (enabled=%s)',
+  async (enabled) => {
+    mocks.prefs!({ ...DEFAULT_USER_PREFERENCES, enableCnStatsOverlay: enabled })
+    mocks.catalog!({ ...catalog, heroes: { ...catalog.heroes } })
+    workspace = await mocks.hooks.flush(useWorkspaceBootstrap)
+    expect(workspace.prefs?.enableCnStatsOverlay).toBe(enabled)
+    expect(mocks.guide).toHaveBeenCalledTimes(2)
+  }
+)
 
 it('refreshes on every catalog revision even when all metadata is unchanged', async () => {
   for (let i = 0; i < 3; i++) {
@@ -106,7 +184,12 @@ it('keeps the guide when manual sync fails', async () => {
 
 it('does not overwrite a refreshed guide with a late response from an older catalog', async () => {
   let resolveOld: (guide: HeroDetailGuide) => void = () => {}
-  mocks.guide.mockImplementationOnce(() => new Promise<HeroDetailGuide>(resolve => { resolveOld = resolve }))
+  mocks.guide.mockImplementationOnce(
+    () =>
+      new Promise<HeroDetailGuide>((resolve) => {
+        resolveOld = resolve
+      })
+  )
   mocks.catalog!(catalog)
   await mocks.hooks.flush(useWorkspaceBootstrap)
   const currentGuide = { ...guide, revision: 'new' }
@@ -132,12 +215,18 @@ it('refreshes the guide after clearing the cache even if fallback metadata is un
 
 describe('bootstrap ordering and subscription lifetime', () => {
   it.each(['catalog', 'game', 'prefs', 'settings', 'update'] as const)(
-    'preserves a newer %s push while filling untouched bootstrap fields', async field => {
+    'preserves a newer %s push while filling untouched bootstrap fields',
+    async (field) => {
       const pending = pendingBootstrap()
       const expected = bootstrap()
       if (field === 'catalog') {
-        const next: Catalog = { meta: { ...catalog.meta, seq: catalog.meta.seq + 1 },
-          heroes: { '22': seed.heroes['22'] }, augments: seed.augments, items: seed.items, itemRecipes: seed.itemRecipes }
+        const next: Catalog = {
+          meta: { ...catalog.meta, seq: catalog.meta.seq + 1 },
+          heroes: { '22': seed.heroes['22'] },
+          augments: seed.augments,
+          items: seed.items,
+          itemRecipes: seed.itemRecipes
+        }
         mocks.catalog!(next)
         Object.assign(expected, next)
       } else if (field === 'game') {
@@ -148,7 +237,10 @@ describe('bootstrap ordering and subscription lifetime', () => {
         mocks.prefs!(expected.prefs)
       } else if (field === 'settings') {
         expected.settings = { ...DEFAULT_APP_SETTINGS, shortcutOcr: 'Alt+O' }
-        expected.shortcutStatus = { ...shortcutStatus, ocr: { accelerator: 'Alt+O', registered: false } }
+        expected.shortcutStatus = {
+          ...shortcutStatus,
+          ocr: { accelerator: 'Alt+O', registered: false }
+        }
         mocks.shortcut.mockResolvedValueOnce(expected.shortcutStatus)
         mocks.settings!(expected.settings)
         await mocks.hooks.flush(useWorkspaceBootstrap)
@@ -158,10 +250,18 @@ describe('bootstrap ordering and subscription lifetime', () => {
       }
       pending.resolve(bootstrap())
       workspace = await mocks.hooks.flush(useWorkspaceBootstrap)
-      expect({ meta: workspace.meta, heroes: workspace.heroes, augments: workspace.augments, items: workspace.items,
-        itemRecipes: workspace.itemRecipes, gameState: workspace.gameState, prefs: workspace.prefs,
-        settings: workspace.settings, shortcutStatus: workspace.shortcutStatus, updateState: workspace.updateState })
-        .toEqual({ ...expected, itemRecipes: expected.itemRecipes ?? {} })
+      expect({
+        meta: workspace.meta,
+        heroes: workspace.heroes,
+        augments: workspace.augments,
+        items: workspace.items,
+        itemRecipes: workspace.itemRecipes,
+        gameState: workspace.gameState,
+        prefs: workspace.prefs,
+        settings: workspace.settings,
+        shortcutStatus: workspace.shortcutStatus,
+        updateState: workspace.updateState
+      }).toEqual({ ...expected, itemRecipes: expected.itemRecipes ?? {} })
       expect(workspace.selectedHeroId).toBe(field === 'catalog' ? '22' : '14')
     }
   )
@@ -225,7 +325,10 @@ describe('bootstrap ordering and subscription lifetime', () => {
     nextBootstrap.resolve(bootstrap())
     workspace = await mocks.hooks.flush(useWorkspaceBootstrap)
     expect(workspace.settings).toEqual(DEFAULT_APP_SETTINGS)
-    previousBootstrap.resolve({ ...bootstrap(), prefs: { ...DEFAULT_USER_PREFERENCES, hudScale: 1.3 } })
+    previousBootstrap.resolve({
+      ...bootstrap(),
+      prefs: { ...DEFAULT_USER_PREFERENCES, hudScale: 1.3 }
+    })
     previousStatus.resolve({ ...shortcutStatus, ocr: { accelerator: 'Alt+O', registered: true } })
     workspace = await mocks.hooks.flush(useWorkspaceBootstrap)
     expect(workspace.prefs).toEqual(DEFAULT_USER_PREFERENCES)

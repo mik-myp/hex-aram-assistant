@@ -3,12 +3,7 @@ import { buildHeroDetailGuide } from '../data/synergyEngine'
 import { shoppingAvailability } from '@shared/augmentSelection'
 import { modeRestriction } from '@shared/gameMode'
 import { buildRouteOptions } from './buildRouteOptions'
-import type {
-  DynamicBuildStep,
-  GameLiveState,
-  SeedBundle,
-  TacticalAdvice
-} from '@shared/types'
+import type { GameLiveState, SeedBundle, TacticalAdvice } from '@shared/types'
 import { computeStatAnvilFocus } from './augmentCombos'
 import { evaluateSituationalAugments } from './augmentScoring'
 import { analyzeMatchContext } from './matchContext'
@@ -25,16 +20,38 @@ export function computeLocalTacticalAdvice(
 ): TacticalAdvice {
   if (options.forHud) {
     const detailed = state.isDead || options.drawerOpen
-    const normalizePlayer = <Player extends { kills: number; deaths: number }>(player: Player): Player => ({
-      ...player, kills: detailed ? player.kills : player.kills >= 6 && player.kills - player.deaths >= 4 ? 6 : 0,
+    const normalizePlayer = <Player extends { kills: number; deaths: number }>(
+      player: Player
+    ): Player => ({
+      ...player,
+      kills: detailed
+        ? player.kills
+        : player.kills >= 6 && player.kills - player.deaths >= 4
+          ? 6
+          : 0,
       deaths: detailed ? player.deaths : 0
     })
-    state = { ...state, currentGold: 0,
-      allyPlayers: state.allyPlayers?.map(normalizePlayer), enemyPlayers: state.enemyPlayers.map(normalizePlayer),
+    state = {
+      ...state,
+      currentGold: 0,
+      allyPlayers: state.allyPlayers?.map(normalizePlayer),
+      enemyPlayers: state.enemyPlayers.map(normalizePlayer),
       lastKillerHeroId: state.isDead ? state.lastKillerHeroId : null,
-      liveStats: state.liveStats ? { ...state.liveStats, stats: { ...state.liveStats.stats,
-        attackRange: state.isMelee === undefined ? state.liveStats.stats.attackRange : state.isMelee ? 150 : 550
-      } } : state.liveStats }
+      liveStats: state.liveStats
+        ? {
+            ...state.liveStats,
+            stats: {
+              ...state.liveStats.stats,
+              attackRange:
+                state.isMelee === undefined
+                  ? state.liveStats.stats.attackRange
+                  : state.isMelee
+                    ? 150
+                    : 550
+            }
+          }
+        : state.liveStats
+    }
   }
   const heroId = selectedHeroId || state.myHeroId || Object.keys(bundle.heroes)[0]
   const guide = buildHeroDetailGuide(bundle, heroId)
@@ -43,18 +60,36 @@ export function computeLocalTacticalAdvice(
   const shopping = shoppingAvailability(state)
   const route = ctx.route
   const restriction = modeRestriction(state)
-  if (restriction) return {
-    route, shopping, headline: restriction, threatRadar, recommendedSpells: null,
-    availableArchetypes: [], activeArchetypeId: null, recommendedShoe: null,
-    immediateNextItem: null, dynamicBuildPlan: [], situationalCandidates: [], rerollAdvice: null,
-    counterItemIds: [], fountainRationale: null, nextAugmentFocus: restriction, playstyleTips: [restriction]
-  }
+  if (restriction)
+    return {
+      route,
+      shopping,
+      headline: restriction,
+      threatRadar,
+      recommendedSpells: null,
+      availableArchetypes: [],
+      activeArchetypeId: null,
+      recommendedShoe: null,
+      immediateNextItem: null,
+      dynamicBuildPlan: [],
+      situationalCandidates: [],
+      rerollAdvice: null,
+      counterItemIds: [],
+      fountainRationale: null,
+      nextAugmentFocus: restriction,
+      playstyleTips: [restriction]
+    }
   const availableArchetypes = buildRouteOptions(bundle, myHero, guide)
-  const activeArchetype =
-    guide?.archetypes.find((a) => a.id === state.selectedArchetypeId) || null
+  const activeArchetype = guide?.archetypes.find((a) => a.id === state.selectedArchetypeId) || null
 
-  const { recommendedShoe, dynamicBuildPlan, immediateNextItem, fountainShopping, fountainRationale, counterItemIds } =
-    planDynamicItems(bundle, state, guide, ctx, !options.forHud)
+  const {
+    recommendedShoe,
+    dynamicBuildPlan,
+    immediateNextItem,
+    fountainShopping,
+    fountainRationale,
+    counterItemIds
+  } = planDynamicItems(bundle, state, guide, ctx, !options.forHud)
 
   const rawSituationalCandidates = evaluateSituationalAugments(
     bundle,
@@ -65,13 +100,26 @@ export function computeLocalTacticalAdvice(
     guide,
     ctx
   )
-  const offerRarities = new Set(rawSituationalCandidates.map((c) => bundle.augments[c.augmentId]?.rarity))
+  const offerRarities = new Set(
+    rawSituationalCandidates.map((c) => bundle.augments[c.augmentId]?.rarity)
+  )
   const excluded = new Set([...state.pickedAugmentIds, ...state.candidateAugmentIds])
-  const referenceIds = rawSituationalCandidates.length < 2 ? [] : (guide?.augments || [])
-    .filter((s) => s.games > 0 && !excluded.has(s.augmentId) &&
-      offerRarities.has(bundle.augments[s.augmentId]?.rarity)).map((s) => s.augmentId)
-  const referenceCandidates = referenceIds.length ? evaluateSituationalAugments(bundle, state, heroId,
-    threatRadar, referenceIds, guide, ctx, { includeRoutePreview: false }) : []
+  const referenceIds =
+    rawSituationalCandidates.length < 2
+      ? []
+      : (guide?.augments || [])
+          .filter(
+            (s) =>
+              s.games > 0 &&
+              !excluded.has(s.augmentId) &&
+              offerRarities.has(bundle.augments[s.augmentId]?.rarity)
+          )
+          .map((s) => s.augmentId)
+  const referenceCandidates = referenceIds.length
+    ? evaluateSituationalAugments(bundle, state, heroId, threatRadar, referenceIds, guide, ctx, {
+        includeRoutePreview: false
+      })
+    : []
   const { annotatedCandidates: situationalCandidates, rerollAdvice } = evaluateRerollAdvice(
     bundle,
     state.pickedAugmentIds,

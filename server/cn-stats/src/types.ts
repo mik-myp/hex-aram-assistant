@@ -42,7 +42,10 @@ export interface Overlay {
   heroes: Record<string, [number, number]>
   heroAugments: Record<string, Row[]>
   heroAugmentStages: Record<string, Partial<Record<'1' | '2' | '3' | '4', Row[]>>>
-  heroAugmentCombos: Record<string, Array<{ augmentIds: [string, string]; games: number; wins: number }>>
+  heroAugmentCombos: Record<
+    string,
+    Array<{ augmentIds: [string, string]; games: number; wins: number }>
+  >
   heroBoots: Record<string, Row[]>
   heroSkillOrders?: Record<string, Row[]>
   heroAugmentItems?: Record<string, Record<string, Row[]>>

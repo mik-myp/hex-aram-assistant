@@ -1,11 +1,6 @@
 import React, { useState } from 'react'
 import { FileDown, FileUp, RotateCcw } from 'lucide-react'
-import type {
-  AppSettings,
-  ShortcutStatusMap,
-  UiFontScale,
-  UserPreferences
-} from '@shared/types'
+import type { AppSettings, ShortcutStatusMap, UiFontScale, UserPreferences } from '@shared/types'
 import {
   AlertDialog,
   AlertDialogClose,
@@ -54,7 +49,8 @@ export const GeneralSection: React.FC<GeneralSectionProps> = ({
           <div>
             <CardTitle>主界面文字大小与护眼清晰度</CardTitle>
             <CardDescription>
-              一键调节攻略图鉴、海克斯百科与设置中心的整体文字比例（不会改变局内原位 HUD 的空间锚点坐标）。
+              一键调节攻略图鉴、海克斯百科与设置中心的整体文字比例（不会改变局内原位 HUD
+              的空间锚点坐标）。
             </CardDescription>
           </div>
         </CardHeader>
@@ -91,7 +87,9 @@ export const GeneralSection: React.FC<GeneralSectionProps> = ({
         <CardContent className="divide-y divide-white/6 py-1">
           <div className="py-3 flex items-center justify-between gap-4">
             <div>
-              <div className="text-xs font-semibold text-foreground">关闭主窗口时休眠驻留系统托盘</div>
+              <div className="text-xs font-semibold text-foreground">
+                关闭主窗口时休眠驻留系统托盘
+              </div>
               <p className="text-2xs text-muted-foreground mt-0.5">
                 点击右上角关闭时销毁主窗口释放 ~150MB 内存，双击任务栏托盘图标秒开恢复
               </p>
@@ -195,7 +193,9 @@ export const GeneralSection: React.FC<GeneralSectionProps> = ({
             </div>
 
             <AlertDialog open={resetDialogOpen} onOpenChange={setResetDialogOpen}>
-              <AlertDialogTrigger render={<Button variant="destructive" size="sm" className="shrink-0" />}>
+              <AlertDialogTrigger
+                render={<Button variant="destructive" size="sm" className="shrink-0" />}
+              >
                 <RotateCcw data-icon="inline-start" />
                 恢复默认设置
               </AlertDialogTrigger>

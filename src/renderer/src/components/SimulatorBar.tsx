@@ -52,15 +52,21 @@ export const SimulatorBar: React.FC<SimulatorBarProps> = ({
   const isMac = navigator.userAgent.includes('Mac')
   const restriction = modeRestriction(gameState)
   const refreshBusy = champSelectRefreshBusy || internalChampSelectRefreshBusy
-  const updateLabel = !updateState?.hasUpdate ? ''
-    : updateState.phase === 'downloading' ? `下载更新 ${updateState.downloadPercent}%`
+  const updateLabel = !updateState?.hasUpdate
+    ? ''
+    : updateState.phase === 'downloading'
+      ? `下载更新 ${updateState.downloadPercent}%`
       : updateState.phase === 'downloaded'
-        ? updateState.isPortable ? `v${updateState.latestVersion} 已下载·查看替换` : `v${updateState.latestVersion} 已就绪·点击安装`
+        ? updateState.isPortable
+          ? `v${updateState.latestVersion} 已下载·查看替换`
+          : `v${updateState.latestVersion} 已就绪·点击安装`
         : `新版本 v${updateState.latestVersion}`
   const refreshChampSelectHud = (): void => {
     if (!onRefreshChampSelectHud || refreshBusy) return
     setInternalChampSelectRefreshBusy(true)
-    Promise.resolve(onRefreshChampSelectHud()).finally(() => setInternalChampSelectRefreshBusy(false))
+    Promise.resolve(onRefreshChampSelectHud()).finally(() =>
+      setInternalChampSelectRefreshBusy(false)
+    )
   }
 
   useEffect(() => {
@@ -112,10 +118,7 @@ export const SimulatorBar: React.FC<SimulatorBarProps> = ({
         />
 
         <div className="app-no-drag shrink-0">
-          <Tabs
-            value={mainView}
-            onValueChange={(val) => onChangeMainView(val as MainViewTab)}
-          >
+          <Tabs value={mainView} onValueChange={(val) => onChangeMainView(val as MainViewTab)}>
             <TabsList>
               <TabsTrigger value="heroes" title="英雄攻略图鉴" aria-label="英雄攻略图鉴">
                 <Compass />
@@ -160,21 +163,27 @@ export const SimulatorBar: React.FC<SimulatorBarProps> = ({
       {/* Right: Action Buttons + Custom Frameless Window Controls on Windows/Linux */}
       <div className="app-no-drag flex shrink-0 items-center h-full">
         <div className="flex items-center gap-1.5 pr-2">
-          {(gameState.connectionMode === 'lcu-champ-select' || gameState.connectionMode === 'disconnected') &&
+          {(gameState.connectionMode === 'lcu-champ-select' ||
+            gameState.connectionMode === 'disconnected') &&
             onRefreshChampSelectHud && (
-            <Button
-              variant="secondary"
-              size="sm"
-              className="max-w-44"
-              disabled={refreshBusy}
-              onClick={refreshChampSelectHud}
-              title="立即重新读取选人状态并显示原位 HUD"
-              aria-label="刷新选人 HUD"
-            >
-              <RefreshCw data-icon="inline-start" className={refreshBusy ? 'animate-spin' : undefined} />
-              <span className="titlebar-action-label truncate">{refreshBusy ? '刷新选人 HUD…' : '刷新 HUD'}</span>
-            </Button>
-          )}
+              <Button
+                variant="secondary"
+                size="sm"
+                className="max-w-44"
+                disabled={refreshBusy}
+                onClick={refreshChampSelectHud}
+                title="立即重新读取选人状态并显示原位 HUD"
+                aria-label="刷新选人 HUD"
+              >
+                <RefreshCw
+                  data-icon="inline-start"
+                  className={refreshBusy ? 'animate-spin' : undefined}
+                />
+                <span className="titlebar-action-label truncate">
+                  {refreshBusy ? '刷新选人 HUD…' : '刷新 HUD'}
+                </span>
+              </Button>
+            )}
           {updateState?.hasUpdate && (
             <Button
               variant="cyan"
@@ -208,9 +217,15 @@ export const SimulatorBar: React.FC<SimulatorBarProps> = ({
                   onMouseLeave={() => setShowDemoMenu(false)}
                   className="absolute right-0 mt-1.5 w-60 rounded-xl bg-popover border border-primary/40 shadow-2xl py-1.5 z-50 text-xs"
                 >
-                  {(gameState.connectionMode === 'lcu-champ-select' || gameState.connectionMode === 'live-in-game') && (
-                    <p role="status" className="px-3 py-2 text-[11px] text-amber-200 border-b border-primary/20 leading-relaxed">
-                      已检测到真实{gameState.connectionMode === 'lcu-champ-select' ? '选人' : '对局'}，请直接点击右侧「开关原位 HUD」
+                  {(gameState.connectionMode === 'lcu-champ-select' ||
+                    gameState.connectionMode === 'live-in-game') && (
+                    <p
+                      role="status"
+                      className="px-3 py-2 text-[11px] text-amber-200 border-b border-primary/20 leading-relaxed"
+                    >
+                      已检测到真实
+                      {gameState.connectionMode === 'lcu-champ-select' ? '选人' : '对局'}
+                      ，请直接点击右侧「开关原位 HUD」
                     </p>
                   )}
                   {(

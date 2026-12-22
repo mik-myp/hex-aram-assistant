@@ -1,15 +1,25 @@
 import { describe, expect, it, vi } from 'vitest'
-import { isChampSelectDiagnosticLine, selectDiagnosticLogLines } from '../src/main/logger/diagnosticLogSelection'
+import {
+  isChampSelectDiagnosticLine,
+  selectDiagnosticLogLines
+} from '../src/main/logger/diagnosticLogSelection'
 
-vi.mock('electron', () => ({ app: { getVersion: () => '1.1.0-beta.1' }, screen: { getAllDisplays: () => [] } }))
+vi.mock('electron', () => ({
+  app: { getVersion: () => '1.1.0-beta.1' },
+  screen: { getAllDisplays: () => [] }
+}))
 vi.mock('node:fs', () => ({ existsSync: () => false }))
 import { buildSanitizedDiagnosticBundle, logDiag } from '../src/main/logger/diagLogger'
 
-const line = (index: number, tag: string) => `${new Date(100_000 + index * 1000).toISOString()} ${tag}`
+const line = (index: number, tag: string) =>
+  `${new Date(100_000 + index * 1000).toISOString()} ${tag}`
 
 describe('selected champion-select diagnostic retention', () => {
   it('preserves selected champion-select evidence after in-game logs exceed the normal tail', () => {
-    const selection = [line(0, '[LCU] ChampSelect roster benchCount=2'), line(1, '[HUD-CHAMP] render elements=0')]
+    const selection = [
+      line(0, '[LCU] ChampSelect roster benchCount=2'),
+      line(1, '[HUD-CHAMP] render elements=0')
+    ]
     const recent = Array.from({ length: 100 }, (_, index) => line(index + 2, '[PERF] live'))
     const selected = selectDiagnosticLogLines(recent, selection, 80)
     expect(selected).toHaveLength(80)
@@ -27,7 +37,9 @@ describe('selected champion-select diagnostic retention', () => {
       const selected = selectDiagnosticLogLines(recent, selection, limit)
       expect(selected).toHaveLength(limit)
       expect(new Set(selected).size).toBe(limit)
-      expect(selected.filter(item => selection.includes(item))).toHaveLength(Math.floor(limit * 0.4))
+      expect(selected.filter((item) => selection.includes(item))).toHaveLength(
+        Math.floor(limit * 0.4)
+      )
       expect(selected).toEqual([...selected].sort())
     }
   })
@@ -36,13 +48,19 @@ describe('selected champion-select diagnostic retention', () => {
     logDiag('LCU', 'ChampSelect roster benchEnabled=true benchField=array benchCount=2')
     logDiag('HUD-CHAMP', 'render elements=0 summonerName=PRIVATE accountId=PRIVATE')
     for (let index = 0; index < 100; index++) logDiag('PERF', `in-game sample=${index}`)
-    const bundle = await buildSanitizedDiagnosticBundle({ isSelfElevated: false, leagueElevatedMismatch: false,
-      connectionMode: 'disconnected', trackedWindowSummary: 'none', ocrEngineSummary: 'idle', datasetSummary: 'local' })
+    const bundle = await buildSanitizedDiagnosticBundle({
+      isSelfElevated: false,
+      leagueElevatedMismatch: false,
+      connectionMode: 'disconnected',
+      trackedWindowSummary: 'none',
+      ocrEngineSummary: 'idle',
+      datasetSummary: 'local'
+    })
     const logs = bundle.recentLogs as string[]
     expect(logs).toHaveLength(80)
-    expect(logs.some(item => item.includes('benchCount=2'))).toBe(true)
-    expect(logs.some(item => item.includes('render elements=0'))).toBe(true)
-    expect(logs.some(item => item.includes('sample=99'))).toBe(true)
+    expect(logs.some((item) => item.includes('benchCount=2'))).toBe(true)
+    expect(logs.some((item) => item.includes('render elements=0'))).toBe(true)
+    expect(logs.some((item) => item.includes('sample=99'))).toBe(true)
     expect(JSON.stringify(bundle)).not.toContain('PRIVATE')
     expect(bundle.logsTruncated).toBe(true)
   })

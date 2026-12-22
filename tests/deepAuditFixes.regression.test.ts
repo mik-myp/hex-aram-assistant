@@ -7,7 +7,10 @@ vi.mock('electron', () => ({
   shell: { openExternal: vi.fn() }
 }))
 
-import { isSafeReleaseAssetName, sanitizeReleasePageUrl } from '../src/main/updater/changelogFallback'
+import {
+  isSafeReleaseAssetName,
+  sanitizeReleasePageUrl
+} from '../src/main/updater/changelogFallback'
 import { isSafeDatasetPath } from '../src/main/data/syncService'
 import { matchWordsAdaptiveColumns } from '../src/main/ocr/ocrColumnMatcher'
 import { mergeIconAndOcrPasses } from '../src/main/ocr/iconFusionPass'
@@ -60,7 +63,10 @@ describe('P0 security and validation regressions', () => {
 
     const fallback = 'https://github.com/mik-myp/hex-aram-assistant/releases'
     expect(
-      sanitizeReleasePageUrl('https://github.com/mik-myp/hex-aram-assistant/releases/tag/v0.6.2', fallback)
+      sanitizeReleasePageUrl(
+        'https://github.com/mik-myp/hex-aram-assistant/releases/tag/v0.6.2',
+        fallback
+      )
     ).toBe('https://github.com/mik-myp/hex-aram-assistant/releases/tag/v0.6.2')
     expect(sanitizeReleasePageUrl('javascript:alert(1)', fallback)).toBe(fallback)
     expect(sanitizeReleasePageUrl('https://evil.example/releases', fallback)).toBe(fallback)
@@ -77,10 +83,16 @@ describe('P0 security and validation regressions', () => {
 
 describe('OCR matching, clustering, and fusion regressions', () => {
   it('requires exact whole-line matches for two-character augment titles', () => {
-    expect(matchAugmentsFromOcrText(['当前出现属性变化'], seedBundle.augments).matchedIds).not.toContain('1404')
-    expect(matchAugmentsFromOcrText(['属性！'], seedBundle.augments, 1).matchedIds).toContain('1404')
+    expect(
+      matchAugmentsFromOcrText(['当前出现属性变化'], seedBundle.augments).matchedIds
+    ).not.toContain('1404')
+    expect(matchAugmentsFromOcrText(['属性！'], seedBundle.augments, 1).matchedIds).toContain(
+      '1404'
+    )
     expect(matchAugmentsFromOcrText(['力量'], seedBundle.augments, 1).matchedIds).toContain('3171')
-    expect(matchAugmentsFromOcrText(['技能力量增强'], seedBundle.augments).matchedIds).not.toContain('3171')
+    expect(
+      matchAugmentsFromOcrText(['技能力量增强'], seedBundle.augments).matchedIds
+    ).not.toContain('3171')
   })
   it('distinguishes 罪恶快感 vs 罪恶快感！ and matches 1-char+punct 邦！', () => {
     const bangRes = matchAugmentsFromOcrText(['邦！'], seedBundle.augments, 1)
@@ -123,9 +135,18 @@ describe('OCR matching, clustering, and fusion regressions', () => {
   it('gives OCR slots first priority across all slots before icon fallback fills empty slots', () => {
     const iconPass = {
       slotMatches: new Map([
-        [0 as const, { augmentId: '1001', score: 0.91, secondScore: 0.5, margin: 0.41, confident: true }],
-        [1 as const, { augmentId: '1002', score: 0.85, secondScore: 0.5, margin: 0.35, confident: true }],
-        [2 as const, { augmentId: '1003', score: 0.88, secondScore: 0.5, margin: 0.38, confident: true }]
+        [
+          0 as const,
+          { augmentId: '1001', score: 0.91, secondScore: 0.5, margin: 0.41, confident: true }
+        ],
+        [
+          1 as const,
+          { augmentId: '1002', score: 0.85, secondScore: 0.5, margin: 0.35, confident: true }
+        ],
+        [
+          2 as const,
+          { augmentId: '1003', score: 0.88, secondScore: 0.5, margin: 0.38, confident: true }
+        ]
       ]),
       totalSlots: 3 as const,
       confidentCount: 3,

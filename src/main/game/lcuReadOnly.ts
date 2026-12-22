@@ -13,8 +13,17 @@ export function releaseLcuAgent(): void {
  * STRICT READ-ONLY HTTP GET to 127.0.0.1 LCU API.
  * Only GET is implemented by design.
  */
-export function lcuReadOnlyGet<T>(creds: LcuCredentials, path: string, timeoutMs = 2000): Promise<T | null> {
-  httpsAgent ??= new https.Agent({ rejectUnauthorized: false, keepAlive: true, maxSockets: 2, keepAliveMsecs: 15_000 })
+export function lcuReadOnlyGet<T>(
+  creds: LcuCredentials,
+  path: string,
+  timeoutMs = 2000
+): Promise<T | null> {
+  httpsAgent ??= new https.Agent({
+    rejectUnauthorized: false,
+    keepAlive: true,
+    maxSockets: 2,
+    keepAliveMsecs: 15_000
+  })
   const agent = httpsAgent
   return new Promise((resolve) => {
     const auth = Buffer.from(`riot:${creds.token}`).toString('base64')
@@ -44,8 +53,10 @@ export function lcuReadOnlyGet<T>(creds: LcuCredentials, path: string, timeoutMs
         res.on('aborted', () => resolve(null))
         res.on('data', (c) => {
           size += c.length
-          if (size > 2_000_000) { req.destroy(); resolve(null) }
-          else chunks.push(Buffer.from(c))
+          if (size > 2_000_000) {
+            req.destroy()
+            resolve(null)
+          } else chunks.push(Buffer.from(c))
         })
         res.on('end', () => {
           try {
@@ -75,7 +86,10 @@ export interface RawChampSelectSession {
 }
 
 export function parseSession(value: unknown): LcuChampSelectSnapshot {
-  const session = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null
+  const session =
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : null
   if (!session || !Array.isArray(session.myTeam)) {
     return { inChampSelect: false, myHeroId: null, allyHeroIds: [], benchHeroIds: [] }
   }
@@ -83,7 +97,13 @@ export function parseSession(value: unknown): LcuChampSelectSnapshot {
   const allyHeroIds: string[] = []
 
   for (const member of session.myTeam) {
-    if (!member || typeof member !== 'object' || !Number.isSafeInteger(member.championId) || member.championId <= 0) continue
+    if (
+      !member ||
+      typeof member !== 'object' ||
+      !Number.isSafeInteger(member.championId) ||
+      member.championId <= 0
+    )
+      continue
     const idStr = String(member.championId)
     if (member.cellId === session.localPlayerCellId) {
       myHeroId = idStr
@@ -92,22 +112,33 @@ export function parseSession(value: unknown): LcuChampSelectSnapshot {
   }
 
   const benchIds = Array.isArray(session.benchChampions)
-    ? session.benchChampions.map(member => member && typeof member === 'object' ? member.championId : undefined)
+    ? session.benchChampions.map((member) =>
+        member && typeof member === 'object' ? member.championId : undefined
+      )
     : session.benchChampionIds
   const benchHeroIds = Array.isArray(benchIds)
-    ? benchIds.filter(championId => Number.isSafeInteger(championId) && championId > 0).map(String)
+    ? benchIds
+        .filter((championId) => Number.isSafeInteger(championId) && championId > 0)
+        .map(String)
     : []
 
   return {
     inChampSelect: true,
-    gameId: (typeof session.gameId === 'number' && Number.isSafeInteger(session.gameId) && session.gameId > 0 ||
-      typeof session.gameId === 'string' && /^[1-9]\d{0,19}$/.test(session.gameId)) ? String(session.gameId) : null,
+    gameId:
+      (typeof session.gameId === 'number' &&
+        Number.isSafeInteger(session.gameId) &&
+        session.gameId > 0) ||
+      (typeof session.gameId === 'string' && /^[1-9]\d{0,19}$/.test(session.gameId))
+        ? String(session.gameId)
+        : null,
     benchEnabled: typeof session.benchEnabled === 'boolean' ? session.benchEnabled : undefined,
-    benchPayloadState: Array.isArray(benchIds) ? 'array'
-      : session.benchChampions === undefined && session.benchChampionIds === undefined ? 'missing' : 'invalid',
+    benchPayloadState: Array.isArray(benchIds)
+      ? 'array'
+      : session.benchChampions === undefined && session.benchChampionIds === undefined
+        ? 'missing'
+        : 'invalid',
     myHeroId,
     allyHeroIds,
     benchHeroIds
   }
 }
-

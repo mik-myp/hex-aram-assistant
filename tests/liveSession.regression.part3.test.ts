@@ -14,7 +14,9 @@ const mocks = vi.hoisted(() => ({
   elevationParity: vi.fn(() => ({ isSelfElevated: false, leagueElevatedMismatch: false })),
   updateElevationWarning: vi.fn(),
   getBundle: vi.fn(),
-  toggleHud: vi.fn(), syncBounds: vi.fn(), diag: vi.fn()
+  toggleHud: vi.fn(),
+  syncBounds: vi.fn(),
+  diag: vi.fn()
 }))
 vi.mock('electron', () => ({ screen: { getCursorScreenPoint: () => ({ x: 0, y: 0 }) } }))
 vi.mock('../src/main/state/runtimeStore', () => ({
@@ -42,11 +44,26 @@ vi.mock('../src/main/game/windowTracker', () => ({
   checkWindowsElevationParity: mocks.elevationParity,
   getActiveLeagueWindow: () => ({ isForeground: true })
 }))
-vi.mock('node:https', () => ({ default: { Agent: class { destroy = vi.fn() }, request: mocks.request } }))
+vi.mock('node:https', () => ({
+  default: {
+    Agent: class {
+      destroy = vi.fn()
+    },
+    request: mocks.request
+  }
+}))
 
-import { recomputeRealGameState, tickSpatialVisionAndCursor, triggerManualHudOcr } from '../src/main/game/visionLoop'
+import {
+  recomputeRealGameState,
+  tickSpatialVisionAndCursor,
+  triggerManualHudOcr
+} from '../src/main/game/visionLoop'
 import { ReadOnlyLiveWatcher } from '../src/main/game/liveWatcher'
-import { pickSimulatorAugment, selectBuildArchetype, updateSimulatorState } from '../src/main/game/gameplayActions'
+import {
+  pickSimulatorAugment,
+  selectBuildArchetype,
+  updateSimulatorState
+} from '../src/main/game/gameplayActions'
 import { observeAugmentOffer } from '../src/main/game/augmentSelection'
 import { computeLocalTacticalAdvice } from '../src/main/ai/tacticalEngine'
 import { getAugmentSelection, shoppingAvailability } from '../src/shared/augmentSelection'
@@ -55,17 +72,31 @@ import { parseGameflowMode } from '../src/main/game/gameflowMode'
 
 const liveHeroIds = ['222', '1', '12', '22', '32', '40', '53', '54', '63', '99']
 function readModeFixture() {
-  return Promise.resolve(parseGameflowMode({ phase: 'InProgress', gameClient: { running: true },
-    gameData: { gameId: 123, queue: { id: 2400 }, isCustomGame: false,
-      playerChampionSelections: liveHeroIds.map(championId => ({ championId: Number(championId) })) } }))
+  return Promise.resolve(
+    parseGameflowMode({
+      phase: 'InProgress',
+      gameClient: { running: true },
+      gameData: {
+        gameId: 123,
+        queue: { id: 2400 },
+        isCustomGame: false,
+        playerChampionSelections: liveHeroIds.map((championId) => ({
+          championId: Number(championId)
+        }))
+      }
+    })
+  )
 }
 function liveDataFixture() {
   const heroes = readSeedBundle().heroes
   return {
     activePlayer: { summonerName: 'player', level: 7 },
-    allPlayers: liveHeroIds.map((id, i) => ({ summonerName: i ? `fixture-${i}` : 'player',
-      championName: heroes[id].alias, team: i < 5 ? 'ORDER' : 'CHAOS',
-      scores: { kills: i ? 0 : 10, deaths: i ? 0 : 5, assists: i ? 0 : 20 } })),
+    allPlayers: liveHeroIds.map((id, i) => ({
+      summonerName: i ? `fixture-${i}` : 'player',
+      championName: heroes[id].alias,
+      team: i < 5 ? 'ORDER' : 'CHAOS',
+      scores: { kills: i ? 0 : 10, deaths: i ? 0 : 5, assists: i ? 0 : 20 }
+    })),
     events: { Events: [] as Array<{ EventName: string; Result?: string }> },
     gameData: { gameTime: 300, gameMode: 'ARAM', mapNumber: 12 }
   }
@@ -73,44 +104,78 @@ function liveDataFixture() {
 
 function liveSnapshot(heroId = '222'): LiveMatchSnapshot {
   return {
-    modeSupport: { status: 'supported', queueId: 2400, gameId: '123', ruleset: 'unverified', reason: 'Mayhem fixture' },
-    inGame: true, myHeroId: heroId, allyHeroIds: [heroId], enemyHeroIds: [], enemyPlayers: [],
-    currentLevel: 7, currentGold: 1400, isDead: false, isAugmentMilestone: true,
-    currentItemIds: [], gameTimeSec: 300
+    modeSupport: {
+      status: 'supported',
+      queueId: 2400,
+      gameId: '123',
+      ruleset: 'unverified',
+      reason: 'Mayhem fixture'
+    },
+    inGame: true,
+    myHeroId: heroId,
+    allyHeroIds: [heroId],
+    enemyHeroIds: [],
+    enemyPlayers: [],
+    currentLevel: 7,
+    currentGold: 1400,
+    isDead: false,
+    isAugmentMilestone: true,
+    currentItemIds: [],
+    gameTimeSec: 300
   }
 }
 
 function recognized(ids: string[], confidence = 0.95): ExtendedOcrResult {
   return {
-    success: true, matchedAugmentIds: ids,
+    success: true,
+    matchedAugmentIds: ids,
     cardSlots: buildResolutionAwareCardSlots(ids, 1920, 1080),
-    confidence, elapsedMs: 10, rawTexts: [], visualChanged: true
+    confidence,
+    elapsedMs: 10,
+    rawTexts: [],
+    visualChanged: true
   }
 }
 
-function mockLiveEndpoint(readPayload: () => unknown, readFailure: () => string | null = () => null): void {
-  mocks.request.mockImplementation((_options: unknown, callback: (r: EventEmitter & {
-    statusCode: number; resume: () => void
-  }) => void) => {
-    const req = Object.assign(new EventEmitter(), {
-      destroy: vi.fn(),
-      end: () => {
-        const failure = readFailure()
-        if (failure === 'timeout') { req.emit('timeout'); return }
-        const res = Object.assign(new EventEmitter(), {
-          statusCode: failure === 'http-error' ? 503 : 200,
-          resume: vi.fn()
-        })
-        callback(res)
-        const body = failure
-          ? failure === 'malformed' ? '{bad json' : JSON.stringify({ allPlayers: [] })
-          : JSON.stringify(readPayload())
-        res.emit('data', Buffer.from(body))
-        res.emit('end')
-      }
-    })
-    return req
-  })
+function mockLiveEndpoint(
+  readPayload: () => unknown,
+  readFailure: () => string | null = () => null
+): void {
+  mocks.request.mockImplementation(
+    (
+      _options: unknown,
+      callback: (
+        r: EventEmitter & {
+          statusCode: number
+          resume: () => void
+        }
+      ) => void
+    ) => {
+      const req = Object.assign(new EventEmitter(), {
+        destroy: vi.fn(),
+        end: () => {
+          const failure = readFailure()
+          if (failure === 'timeout') {
+            req.emit('timeout')
+            return
+          }
+          const res = Object.assign(new EventEmitter(), {
+            statusCode: failure === 'http-error' ? 503 : 200,
+            resume: vi.fn()
+          })
+          callback(res)
+          const body = failure
+            ? failure === 'malformed'
+              ? '{bad json'
+              : JSON.stringify({ allPlayers: [] })
+            : JSON.stringify(readPayload())
+          res.emit('data', Buffer.from(body))
+          res.emit('end')
+        }
+      })
+      return req
+    }
+  )
 }
 
 beforeEach(() => {
@@ -118,13 +183,24 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-11-30T10:00:00+08:00'))
   vi.clearAllMocks()
   Object.assign(mocks.runtime, {
-    pickTracker: createPickTracker(), simulatorActive: false, latestLive: null, latestLcu: null,
-    gameState: makeGameState(), wasLiveInGame: false, wasInChampSelect: false,
-    wasDeadInLive: false, lastRespawnedAt: 0,
-    closedOfferAt: new Map(), hudCaptureMaskRects: [],
-    closedOfferMilestones: new Set(), milestoneAttempts: new Map(),
+    pickTracker: createPickTracker(),
+    simulatorActive: false,
+    latestLive: null,
+    latestLcu: null,
+    gameState: makeGameState(),
+    wasLiveInGame: false,
+    wasInChampSelect: false,
+    wasDeadInLive: false,
+    lastRespawnedAt: 0,
+    closedOfferAt: new Map(),
+    hudCaptureMaskRects: [],
+    closedOfferMilestones: new Set(),
+    milestoneAttempts: new Map(),
     currentPrefs: { autoOcrOnMilestone: true, releaseMainOnMatch: false },
-    hudWindow: null, mainWindow: null, lastOcrScanAt: 0, ocrBusy: false,
+    hudWindow: null,
+    mainWindow: null,
+    lastOcrScanAt: 0,
+    ocrBusy: false,
     emptyOfferScans: 0
   })
   recomputeRealGameState() // Reset the production loop's module-local pending confirmations.
@@ -136,7 +212,6 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 describe('OCR confirmation and live session regressions', () => {
-
   it('BUG-003 clears old picks, candidates and selection state on direct entry to a new match', async () => {
     mocks.runtime.latestLive = liveSnapshot('22')
     recomputeRealGameState()
@@ -161,11 +236,18 @@ describe('OCR confirmation and live session regressions', () => {
     async (failure) => {
       let failNext = false
       const data = liveDataFixture()
-      mockLiveEndpoint(() => data, () => failNext ? failure : null)
-      const watcher = new ReadOnlyLiveWatcher(() => readSeedBundle().heroes, (snap) => {
-        mocks.runtime.latestLive = snap
-        recomputeRealGameState()
-      }, readModeFixture)
+      mockLiveEndpoint(
+        () => data,
+        () => (failNext ? failure : null)
+      )
+      const watcher = new ReadOnlyLiveWatcher(
+        () => readSeedBundle().heroes,
+        (snap) => {
+          mocks.runtime.latestLive = snap
+          recomputeRealGameState()
+        },
+        readModeFixture
+      )
       try {
         watcher.start()
         await vi.advanceTimersByTimeAsync(0)
@@ -190,41 +272,50 @@ describe('OCR confirmation and live session regressions', () => {
         expect(mocks.runtime.gameState.connectionMode).toBe('disconnected')
         expect(mocks.runtime.liveGameId).toBeNull()
         expect(mocks.runtime.gameState.pickedAugmentIds).toEqual([])
-      } finally { watcher.stop() }
+      } finally {
+        watcher.stop()
+      }
     }
   )
 
   it.each(['Win', ''])(
-    'BUG-004 closes GameEnd result "%s" once and preserves the final clock before the next match', async (result) => {
-    const data = liveDataFixture()
-    data.activePlayer.level = 18
-    data.gameData.gameTime = 1200
-    mockLiveEndpoint(() => data)
-    const snapshots: Array<LiveMatchSnapshot | null> = []
-    const watcher = new ReadOnlyLiveWatcher(() => readSeedBundle().heroes, (snap) => {
-      snapshots.push(snap)
-      mocks.runtime.latestLive = snap
-      recomputeRealGameState()
-    }, readModeFixture)
-    try {
-      watcher.start()
-      await vi.advanceTimersByTimeAsync(0)
-      mocks.runtime.gameState.pickedAugmentIds = ['chosen']
-      data.events.Events.push({ EventName: 'GameEnd', Result: result })
-      data.gameData.gameTime = 1230
-      await vi.advanceTimersByTimeAsync(1500)
-      expect(snapshots.at(-2)).toMatchObject({ gameEnded: true, gameTimeSec: 1230 })
-      expect(snapshots.at(-1)).toBeNull()
-      const completedSnapshotCount = snapshots.length
-      await vi.advanceTimersByTimeAsync(9000)
-      expect(snapshots).toHaveLength(completedSnapshotCount)
-      expect(mocks.runtime.gameState.connectionMode).toBe('disconnected')
-      data.events.Events = []
-      data.gameData.gameTime = 1
-      await vi.advanceTimersByTimeAsync(1500)
-      expect(mocks.runtime.gameState.connectionMode).toBe('live-in-game')
-      expect(mocks.runtime.gameState.pickedAugmentIds).toEqual([])
-    } finally { watcher.stop() }
+    'BUG-004 closes GameEnd result "%s" once and preserves the final clock before the next match',
+    async (result) => {
+      const data = liveDataFixture()
+      data.activePlayer.level = 18
+      data.gameData.gameTime = 1200
+      mockLiveEndpoint(() => data)
+      const snapshots: Array<LiveMatchSnapshot | null> = []
+      const watcher = new ReadOnlyLiveWatcher(
+        () => readSeedBundle().heroes,
+        (snap) => {
+          snapshots.push(snap)
+          mocks.runtime.latestLive = snap
+          recomputeRealGameState()
+        },
+        readModeFixture
+      )
+      try {
+        watcher.start()
+        await vi.advanceTimersByTimeAsync(0)
+        mocks.runtime.gameState.pickedAugmentIds = ['chosen']
+        data.events.Events.push({ EventName: 'GameEnd', Result: result })
+        data.gameData.gameTime = 1230
+        await vi.advanceTimersByTimeAsync(1500)
+        expect(snapshots.at(-2)).toMatchObject({ gameEnded: true, gameTimeSec: 1230 })
+        expect(snapshots.at(-1)).toBeNull()
+        const completedSnapshotCount = snapshots.length
+        await vi.advanceTimersByTimeAsync(9000)
+        expect(snapshots).toHaveLength(completedSnapshotCount)
+        expect(mocks.runtime.gameState.connectionMode).toBe('disconnected')
+        data.events.Events = []
+        data.gameData.gameTime = 1
+        await vi.advanceTimersByTimeAsync(1500)
+        expect(mocks.runtime.gameState.connectionMode).toBe('live-in-game')
+        expect(mocks.runtime.gameState.pickedAugmentIds).toEqual([])
+      } finally {
+        watcher.stop()
+      }
     }
   )
 
@@ -232,10 +323,23 @@ describe('OCR confirmation and live session regressions', () => {
     mocks.toggleHud.mockClear()
     mocks.runtime.latestLive = {
       inGame: true,
-      modeSupport: { status: 'unsupported', queueId: 450, gameId: '999', ruleset: 'unverified', reason: '当前模式不支持海克斯推荐，已暂停局内识屏与推荐' },
-      myHeroId: '22', allyHeroIds: ['22'], enemyHeroIds: ['1'], enemyPlayers: [],
-      currentLevel: 3, currentGold: 1400, isDead: false, isAugmentMilestone: true,
-      currentItemIds: [], gameTimeSec: 10
+      modeSupport: {
+        status: 'unsupported',
+        queueId: 450,
+        gameId: '999',
+        ruleset: 'unverified',
+        reason: '当前模式不支持海克斯推荐，已暂停局内识屏与推荐'
+      },
+      myHeroId: '22',
+      allyHeroIds: ['22'],
+      enemyHeroIds: ['1'],
+      enemyPlayers: [],
+      currentLevel: 3,
+      currentGold: 1400,
+      isDead: false,
+      isAugmentMilestone: true,
+      currentItemIds: [],
+      gameTimeSec: 10
     }
     recomputeRealGameState()
     expect(mocks.toggleHud).toHaveBeenCalledWith(false, false)
@@ -244,7 +348,10 @@ describe('OCR confirmation and live session regressions', () => {
   it('checks Windows elevation parity when entering a live match on win32', () => {
     const platformSpy = vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
     try {
-      mocks.elevationParity.mockReturnValueOnce({ isSelfElevated: false, leagueElevatedMismatch: true })
+      mocks.elevationParity.mockReturnValueOnce({
+        isSelfElevated: false,
+        leagueElevatedMismatch: true
+      })
       mocks.runtime.latestLive = liveSnapshot('22')
       recomputeRealGameState()
       expect(mocks.elevationParity).toHaveBeenCalledOnce()
@@ -277,18 +384,34 @@ describe('OCR confirmation and live session regressions', () => {
       mocks.runtime.gameState.modeSupport = undefined
       recomputeRealGameState()
       expect(mocks.elevationParity).toHaveBeenCalledTimes(4)
-    } finally { platformSpy.mockRestore() }
+    } finally {
+      platformSpy.mockRestore()
+    }
   })
   it('WIN-P0-3 immediately aligns supported champ-select HUD and logs the mode decision', () => {
     mocks.runtime.latestLcu = {
-      inChampSelect: true, myHeroId: '22', allyHeroIds: ['22'], benchHeroIds: [],
-      modeSupport: { status: 'supported', queueId: 2400, gameId: '123', ruleset: 'unverified', reason: 'Mayhem' }
+      inChampSelect: true,
+      myHeroId: '22',
+      allyHeroIds: ['22'],
+      benchHeroIds: [],
+      modeSupport: {
+        status: 'supported',
+        queueId: 2400,
+        gameId: '123',
+        ruleset: 'unverified',
+        reason: 'Mayhem'
+      }
     }
     recomputeRealGameState()
     expect(mocks.toggleHud).toHaveBeenLastCalledWith(true, false)
     expect(mocks.syncBounds).toHaveBeenLastCalledWith(true)
-    expect(mocks.toggleHud.mock.invocationCallOrder.at(-1)!).toBeLessThan(mocks.syncBounds.mock.invocationCallOrder.at(-1)!)
-    expect(mocks.diag).toHaveBeenCalledWith('LCU', expect.stringMatching(/ChampSelect.*supported.*2400/))
+    expect(mocks.toggleHud.mock.invocationCallOrder.at(-1)!).toBeLessThan(
+      mocks.syncBounds.mock.invocationCallOrder.at(-1)!
+    )
+    expect(mocks.diag).toHaveBeenCalledWith(
+      'LCU',
+      expect.stringMatching(/ChampSelect.*supported.*2400/)
+    )
     mocks.toggleHud.mockClear()
     mocks.syncBounds.mockClear()
     mocks.runtime.hudWindow = { isDestroyed: () => false } as typeof mocks.runtime.hudWindow
@@ -298,11 +421,16 @@ describe('OCR confirmation and live session regressions', () => {
   })
   it('keeps supported mode on the first two Live API failures and revokes on the third', async () => {
     let failed = false
-    mockLiveEndpoint(liveDataFixture, () => failed ? 'timeout' : null)
+    mockLiveEndpoint(liveDataFixture, () => (failed ? 'timeout' : null))
     const updates: Array<LiveMatchSnapshot | null> = []
-    const watcher = new ReadOnlyLiveWatcher(() => readSeedBundle().heroes, snap => updates.push(snap), readModeFixture)
+    const watcher = new ReadOnlyLiveWatcher(
+      () => readSeedBundle().heroes,
+      (snap) => updates.push(snap),
+      readModeFixture
+    )
     try {
-      watcher.start(); await vi.advanceTimersByTimeAsync(0)
+      watcher.start()
+      await vi.advanceTimersByTimeAsync(0)
       failed = true
       await vi.advanceTimersByTimeAsync(3000)
       expect(updates.at(-1)?.modeSupport?.status).toBe('supported')
@@ -311,6 +439,8 @@ describe('OCR confirmation and live session regressions', () => {
       failed = false
       await vi.advanceTimersByTimeAsync(1500)
       expect(updates.at(-1)?.modeSupport?.status).toBe('supported')
-    } finally { watcher.stop() }
+    } finally {
+      watcher.stop()
+    }
   })
 })

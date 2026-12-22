@@ -3,10 +3,7 @@ import { ToggleGroup as ToggleGroupPrimitive } from '@base-ui/react/toggle-group
 import { Toggle as TogglePrimitive } from '@base-ui/react/toggle'
 import { cn } from '@/lib/utils'
 
-function ToggleGroup({
-  className,
-  ...props
-}: ToggleGroupPrimitive.Props): React.ReactElement {
+function ToggleGroup({ className, ...props }: ToggleGroupPrimitive.Props): React.ReactElement {
   return (
     <ToggleGroupPrimitive
       data-slot="toggle-group"
@@ -19,10 +16,7 @@ function ToggleGroup({
   )
 }
 
-function ToggleGroupItem({
-  className,
-  ...props
-}: TogglePrimitive.Props): React.ReactElement {
+function ToggleGroupItem({ className, ...props }: TogglePrimitive.Props): React.ReactElement {
   return (
     <TogglePrimitive
       data-slot="toggle-group-item"

@@ -72,7 +72,9 @@ export async function initIconFingerprintStore(): Promise<number> {
   const bundledPath = resolveBundledFpPath()
   if (existsSync(bundledPath)) {
     try {
-      const parsed = JSON.parse(await readFile(bundledPath, 'utf-8')) as SerializedIconFingerprintMap
+      const parsed = JSON.parse(
+        await readFile(bundledPath, 'utf-8')
+      ) as SerializedIconFingerprintMap
       if (parsed?.entries && typeof parsed.entries === 'object') {
         Object.assign(bundled, parsed.entries)
       }
@@ -137,7 +139,8 @@ export async function healMissingIconFingerprints(
       if (signal?.aborted) break
       try {
         const res = await fetch(aug.iconUrl, {
-          signal: AbortSignal.any([AbortSignal.timeout(8000), ...(signal ? [signal] : [])]) })
+          signal: AbortSignal.any([AbortSignal.timeout(8000), ...(signal ? [signal] : [])])
+        })
         if (!res.ok) continue
         const buf = Buffer.from(await res.arrayBuffer())
         if (signal?.aborted) break

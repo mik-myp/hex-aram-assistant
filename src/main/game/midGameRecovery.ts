@@ -39,7 +39,11 @@ export const PARTIAL_OFFER_HOLD_MS = 900
 export const CLICK_OFFER_GRACE_MS = 180
 export const COMPLETE_OFFER_GRACE_MS = 900
 
-export function createMidGameRecoveryState(now = Date.now(), level = 0, currentItemIds: readonly string[] = []): MidGameRecoveryState {
+export function createMidGameRecoveryState(
+  now = Date.now(),
+  level = 0,
+  currentItemIds: readonly string[] = []
+): MidGameRecoveryState {
   return {
     bootstrapUntil: 0,
     lastLevel: level,
@@ -68,15 +72,20 @@ export function observeMidGameProgress(
   const itemKey = [...input.currentItemIds].sort().join(',')
   // The first offer is available on match entry. Keep its independent bootstrap
   // budget even when Mayhem starts at level 3 or a reconnect begins later.
-  const crossedMilestone = !input.enteredNewMatch && previous.lastLevel > 0 &&
-    (previous.lastLevel < 3 && level >= 3 ||
+  const crossedMilestone =
+    !input.enteredNewMatch &&
+    previous.lastLevel > 0 &&
+    ((previous.lastLevel < 3 && level >= 3) ||
       augmentMilestone(level) > augmentMilestone(previous.lastLevel))
   const bootstrapUntil = input.enteredNewMatch
     ? input.now + MID_GAME_BOOTSTRAP_MS
     : previous.bootstrapUntil
-  const progressHotUntil = crossedMilestone ? input.now + MID_GAME_RENEWAL_MS : previous.progressHotUntil
+  const progressHotUntil = crossedMilestone
+    ? input.now + MID_GAME_RENEWAL_MS
+    : previous.progressHotUntil
   const progressHotMilestone = crossedMilestone
-    ? augmentMilestone(level) : previous.progressHotMilestone
+    ? augmentMilestone(level)
+    : previous.progressHotMilestone
   return {
     ...previous,
     bootstrapUntil,
@@ -95,8 +104,14 @@ export function clearBootstrapHotWindow(state: MidGameRecoveryState): MidGameRec
 
 /** Clear all recovery budgets when the current milestone is fully resolved. */
 export function clearRecoveryHotWindow(state: MidGameRecoveryState): MidGameRecoveryState {
-  return { ...state, bootstrapUntil: 0, progressHotUntil: 0,
-    deathRecoveryUntil: 0, pendingEvidenceUntil: 0, foregroundReturnUntil: 0 }
+  return {
+    ...state,
+    bootstrapUntil: 0,
+    progressHotUntil: 0,
+    deathRecoveryUntil: 0,
+    pendingEvidenceUntil: 0,
+    foregroundReturnUntil: 0
+  }
 }
 
 /**
@@ -112,8 +127,10 @@ export function clearClosedOfferRecovery(
     ...state,
     bootstrapUntil: 0,
     progressHotUntil: state.progressHotMilestone > closedMilestone ? state.progressHotUntil : 0,
-    deathRecoveryUntil: state.deathRecoveryMilestone > closedMilestone ? state.deathRecoveryUntil : 0,
-    pendingEvidenceUntil: state.pendingEvidenceMilestone > closedMilestone ? state.pendingEvidenceUntil : 0,
+    deathRecoveryUntil:
+      state.deathRecoveryMilestone > closedMilestone ? state.deathRecoveryUntil : 0,
+    pendingEvidenceUntil:
+      state.pendingEvidenceMilestone > closedMilestone ? state.pendingEvidenceUntil : 0,
     foregroundReturnUntil: 0
   }
 }
@@ -122,7 +139,10 @@ export function beginForegroundReturnRecovery(
   state: MidGameRecoveryState,
   now: number
 ): MidGameRecoveryState {
-  if (state.lastForegroundRecoveryAt > 0 && now - state.lastForegroundRecoveryAt < FOREGROUND_RETURN_COOLDOWN_MS) {
+  if (
+    state.lastForegroundRecoveryAt > 0 &&
+    now - state.lastForegroundRecoveryAt < FOREGROUND_RETURN_COOLDOWN_MS
+  ) {
     return state
   }
   return {
@@ -159,8 +179,12 @@ export function beginPendingOfferEvidence(
 }
 
 export function isRecoveryHotWindow(state: MidGameRecoveryState, now = Date.now()): boolean {
-  return now < Math.max(state.bootstrapUntil, state.progressHotUntil) || now < state.deathRecoveryUntil ||
-    now < state.pendingEvidenceUntil || now < state.foregroundReturnUntil
+  return (
+    now < Math.max(state.bootstrapUntil, state.progressHotUntil) ||
+    now < state.deathRecoveryUntil ||
+    now < state.pendingEvidenceUntil ||
+    now < state.foregroundReturnUntil
+  )
 }
 
 export function resolveVisionPollIntervalMs(input: {
@@ -172,7 +196,8 @@ export function resolveVisionPollIntervalMs(input: {
   pendingMilestone: boolean
   milestoneClosed: boolean
 }): number {
-  if (input.offerOpen || input.pendingCandidate || input.recoveryHot) return HOT_OFFER_POLL_INTERVAL_MS
+  if (input.offerOpen || input.pendingCandidate || input.recoveryHot)
+    return HOT_OFFER_POLL_INTERVAL_MS
   if (input.isDead || input.recentlyRespawned) return 1400
   if (!input.pendingMilestone || input.milestoneClosed) return 7000
   return 3500
@@ -228,11 +253,15 @@ export function shouldRetainOfferAfterMiss(
   now: number,
   clickedAt = 0
 ): boolean {
-  const clickGrace = clickedAt > 0 && now >= clickedAt &&
+  const clickGrace =
+    clickedAt > 0 &&
+    now >= clickedAt &&
     clickedAt >= state.lastCompleteOfferAt - COMPLETE_OFFER_GRACE_MS
   const grace = clickGrace ? CLICK_OFFER_GRACE_MS : COMPLETE_OFFER_GRACE_MS
-  return now - (clickGrace ? clickedAt : state.lastCompleteOfferAt) < grace &&
+  return (
+    now - (clickGrace ? clickedAt : state.lastCompleteOfferAt) < grace &&
     state.consecutiveOfferMisses < 4
+  )
 }
 
 export function shouldPublishPartialOffer(
@@ -241,7 +270,7 @@ export function shouldPublishPartialOffer(
   matchedCount: number,
   highConfidenceSingleIcon = false
 ): boolean {
-  const recognized = matchedCount >= 2 || matchedCount === 1 && highConfidenceSingleIcon
+  const recognized = matchedCount >= 2 || (matchedCount === 1 && highConfidenceSingleIcon)
   return recognized && (now >= state.partialHoldUntil || state.partialMisses >= 2)
 }
 
@@ -253,9 +282,12 @@ export function shouldPublishEmptyPartialOffer(
   confidence: number,
   highConfidenceSingleIcon = false
 ): boolean {
-  return (matchedCount >= 2 || matchedCount === 1 && highConfidenceSingleIcon) && stableKey &&
-    confidence >= (highConfidenceSingleIcon ? 0.90 : 0.72) &&
+  return (
+    (matchedCount >= 2 || (matchedCount === 1 && highConfidenceSingleIcon)) &&
+    stableKey &&
+    confidence >= (highConfidenceSingleIcon ? 0.9 : 0.72) &&
     shouldPublishPartialOffer(state, now, matchedCount, highConfidenceSingleIcon)
+  )
 }
 
 export function resolveOfferSlotCount(
@@ -274,6 +306,7 @@ export function findMissingOfferSlots(
   cardSlots: readonly CardSlotAnchor[]
 ): AugmentOfferSlotIndex[] {
   const present = new Set(cardSlots.map((slot) => slot.slotIndex))
-  return Array.from({ length: totalSlots }, (_, index) => index as AugmentOfferSlotIndex)
-    .filter((index) => !present.has(index))
+  return Array.from({ length: totalSlots }, (_, index) => index as AugmentOfferSlotIndex).filter(
+    (index) => !present.has(index)
+  )
 }

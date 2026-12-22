@@ -1,7 +1,11 @@
 import type { ItemRecipe } from '../shared/seedExtensions'
 import { contextBridge, ipcRenderer, webFrame } from 'electron'
 import type { CnStatsFlushResult, CnStatsStatus } from '@shared/cnStatsTypes'
-import type { DiagnosticReportActionResult, DiagnosticReportPreview, DiagnosticReportStatus } from '@shared/diagnosticReports'
+import type {
+  DiagnosticReportActionResult,
+  DiagnosticReportPreview,
+  DiagnosticReportStatus
+} from '@shared/diagnosticReports'
 import type {
   AppSettings,
   AppUpdateState,
@@ -28,7 +32,10 @@ import type {
 export interface HexBuddyApi {
   getDiagnosticReportStatus: () => Promise<DiagnosticReportStatus>
   previewDiagnosticReport: (description: string) => Promise<DiagnosticReportPreview>
-  submitDiagnosticReport: (payload: { reportId: string; consent: true }) => Promise<DiagnosticReportActionResult>
+  submitDiagnosticReport: (payload: {
+    reportId: string
+    consent: true
+  }) => Promise<DiagnosticReportActionResult>
   flushDiagnosticReports: () => Promise<DiagnosticReportActionResult>
   clearDiagnosticReports: () => Promise<DiagnosticReportActionResult>
   flushCnStats: () => Promise<CnStatsFlushResult>
@@ -130,7 +137,11 @@ export interface HexBuddyApi {
   setHudCaptureMaskRects: (rects: HudCaptureMaskRect[]) => void
   setHudDrawerOpen: (open: boolean) => void
   setHudDragActive: (active: boolean) => void
-  dragCompactHud: (payload: { phase: 'start' | 'move' | 'end' | 'cancel'; dx: number; dy: number }) => void
+  dragCompactHud: (payload: {
+    phase: 'start' | 'move' | 'end' | 'cancel'
+    dx: number
+    dy: number
+  }) => void
   openExternal: (url: string) => Promise<void>
   copyText: (text: string) => Promise<void>
   getDiagnostics: () => Promise<DiagnosticSummary>
@@ -159,8 +170,8 @@ export interface HexBuddyApi {
 
 const api: HexBuddyApi = {
   getDiagnosticReportStatus: () => ipcRenderer.invoke('diagnostics:get-status'),
-  previewDiagnosticReport: description => ipcRenderer.invoke('diagnostics:preview', description),
-  submitDiagnosticReport: payload => ipcRenderer.invoke('diagnostics:submit', payload),
+  previewDiagnosticReport: (description) => ipcRenderer.invoke('diagnostics:preview', description),
+  submitDiagnosticReport: (payload) => ipcRenderer.invoke('diagnostics:submit', payload),
   flushDiagnosticReports: () => ipcRenderer.invoke('diagnostics:flush'),
   clearDiagnosticReports: () => ipcRenderer.invoke('diagnostics:clear'),
   flushCnStats: () => ipcRenderer.invoke('cn-stats:flush-now'),
@@ -181,23 +192,29 @@ const api: HexBuddyApi = {
     ipcRenderer.invoke('data:get-bench-suggestions', myHeroId, allyIds, benchIds),
   syncNow: (force) => ipcRenderer.invoke('data:sync-now', force),
   setSimulator: (scene) => ipcRenderer.invoke('game:set-simulator', scene),
-  confirmLiveAugmentPick: (id, offerId) => ipcRenderer.invoke('game:confirm-live-augment', id, offerId),
-  removeLiveAugmentPick: id => ipcRenderer.invoke('game:remove-live-augment', id),
-  skipLiveAugmentConfirmation: offerId => ipcRenderer.invoke('game:skip-live-confirmation', offerId),
+  confirmLiveAugmentPick: (id, offerId) =>
+    ipcRenderer.invoke('game:confirm-live-augment', id, offerId),
+  removeLiveAugmentPick: (id) => ipcRenderer.invoke('game:remove-live-augment', id),
+  skipLiveAugmentConfirmation: (offerId) =>
+    ipcRenderer.invoke('game:skip-live-confirmation', offerId),
   confirmCurrentMayhemMode: () => ipcRenderer.invoke('game:confirm-mayhem-mode'),
   refreshChampSelectHud: () => ipcRenderer.invoke('game:refresh-champ-select'),
-  reportChampSelectHudDiagnostics: diagnostics => ipcRenderer.send('game:champ-select-hud-diagnostics', diagnostics),
+  reportChampSelectHudDiagnostics: (diagnostics) =>
+    ipcRenderer.send('game:champ-select-hud-diagnostics', diagnostics),
   setArchetype: (archetypeId) => ipcRenderer.invoke('game:set-archetype', archetypeId),
-  pickSimulatorAugment: (augmentId, offerId) => ipcRenderer.invoke('game:pick-simulator-augment', augmentId, offerId),
+  pickSimulatorAugment: (augmentId, offerId) =>
+    ipcRenderer.invoke('game:pick-simulator-augment', augmentId, offerId),
   rerollSimSlot: (slotIndex) => ipcRenderer.invoke('game:reroll-sim-slot', slotIndex),
   updateSimulatorState: (payload) => ipcRenderer.invoke('game:update-simulator', payload),
   captureScreenOcr: () => ipcRenderer.invoke('ocr:capture-screen'),
   recognizeImageOcr: (imageDataUrl) => ipcRenderer.invoke('ocr:recognize-image', imageDataUrl),
-  getTacticalAdvice: (selectedHeroId) => ipcRenderer.invoke('game:get-tactical-advice', selectedHeroId),
+  getTacticalAdvice: (selectedHeroId) =>
+    ipcRenderer.invoke('game:get-tactical-advice', selectedHeroId),
   saveSettings: (next) => ipcRenderer.invoke('settings:save', next),
   savePrefs: (next) => ipcRenderer.invoke('prefs:save', next),
   getShortcutStatus: () => ipcRenderer.invoke('shortcuts:get-status'),
-  setShortcutRecording: (paused, token) => ipcRenderer.invoke('shortcuts:set-recording', paused, token),
+  setShortcutRecording: (paused, token) =>
+    ipcRenderer.invoke('shortcuts:set-recording', paused, token),
   resetAllToDefaults: () => ipcRenderer.invoke('prefs:reset-defaults'),
   exportConfigFile: () => ipcRenderer.invoke('prefs:export-config'),
   importConfigFile: () => ipcRenderer.invoke('prefs:import-config'),

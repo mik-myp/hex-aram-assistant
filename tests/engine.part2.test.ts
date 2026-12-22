@@ -37,10 +37,7 @@ import { computeLocalTacticalAdvice } from '../src/main/ai/tacticalEngine'
 import { normalizeIntegerBounds } from '../src/main/window/windowManager'
 import { isPointInsideInteractiveRects } from '../src/main/window/hudInteraction'
 import { buildDiagnosticSummary, logDiag } from '../src/main/logger/diagLogger'
-import {
-  compareSemver,
-  selectMatchingReleaseAsset
-} from '../src/main/updater/updateService'
+import { compareSemver, selectMatchingReleaseAsset } from '../src/main/updater/updateService'
 import {
   buildConfigBackupJson,
   CURRENT_CONFIG_SCHEMA_VERSION,
@@ -48,21 +45,18 @@ import {
   sanitizeAppSettings,
   sanitizeUserPreferences
 } from '../src/shared/configSchema'
-import {
-  extractChangelogSection,
-  parseReleaseNotesMarkdown
-} from '../src/shared/changelogParser'
+import { extractChangelogSection, parseReleaseNotesMarkdown } from '../src/shared/changelogParser'
 import type { AugmentMeta, GameLiveState, SeedBundle } from '../src/shared/types'
 
 import { createMockBundle } from './helpers/engineFixtures'
 
 describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
-
   it('adapts steady-mode recommendations globally to purchased AP items, enemy dive/tanks, and post-swap bench comp', () => {
     const bundle = createMockBundle()
     // AP Malphite already bought Malignance ('3118') -> steady mode recognizes AP build trajectory & recommends AP follow-up ('4645') and favors burn/haste over tank!
     const apMalphiteState: GameLiveState = {
-      connectionMode: 'live-in-game', modeSupport: verifiedMayhemMode(),
+      connectionMode: 'live-in-game',
+      modeSupport: verifiedMayhemMode(),
       myHeroId: '54',
       allyHeroIds: ['54', '36', '10', '238'],
       benchHeroIds: [],
@@ -86,8 +80,8 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
     bundle.heroItems['54'] = [['4645', 2000, 1100]] // Observed hero pool, never a universal AP template.
     const steadyAdvice = computeLocalTacticalAdvice(bundle, apMalphiteState, '54')
     expect(steadyAdvice.dynamicBuildPlan[0]).toMatchObject({ itemId: '3118', owned: true })
-    expect(steadyAdvice.dynamicBuildPlan.find(row => !row.owned)?.itemId).toBe('4645')
-    expect(steadyAdvice.dynamicBuildPlan.filter(row => !row.owned).length).toBeLessThanOrEqual(4)
+    expect(steadyAdvice.dynamicBuildPlan.find((row) => !row.owned)?.itemId).toBe('4645')
+    expect(steadyAdvice.dynamicBuildPlan.filter((row) => !row.owned).length).toBeLessThanOrEqual(4)
     const winner = steadyAdvice.situationalCandidates.find((c) => c.isRecommendedPick)
     expect(winner?.augmentId).toBe('1003')
     const fragile = steadyAdvice.situationalCandidates.find((c) => c.augmentId === '1006')
@@ -255,7 +249,8 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
 
     // 1. Already picked 炼狱导管 (1045), offered 尤里卡 (1030) vs 大力 (1007) -> triggers golden combo 炼狱无限火链!
     const comboState: GameLiveState = {
-      connectionMode: 'live-in-game', modeSupport: verifiedMayhemMode(),
+      connectionMode: 'live-in-game',
+      modeSupport: verifiedMayhemMode(),
       myHeroId: '1', // Annie (AP)
       allyHeroIds: ['1', '54', '10', '238', '36'],
       benchHeroIds: [],
@@ -300,6 +295,8 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
     expect(scope?.verdict).toBe('TRAP')
 
     // 3. Retired user preferences are stripped before reaching the runtime.
-    expect(sanitizeUserPreferences({ excludeHudFromCapture: true })).not.toHaveProperty('excludeHudFromCapture')
+    expect(sanitizeUserPreferences({ excludeHudFromCapture: true })).not.toHaveProperty(
+      'excludeHudFromCapture'
+    )
   })
 })

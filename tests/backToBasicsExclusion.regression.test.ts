@@ -56,8 +56,8 @@ describe('Back to Basics (回归基本功) ultimate-dependent exclusions', () =>
       )
       const recommendedIds = [
         ...advice.route.itemIds,
-        ...advice.dynamicBuildPlan.map(step => step.itemId),
-        ...advice.counterItemIds.map(step => step.itemId),
+        ...advice.dynamicBuildPlan.map((step) => step.itemId),
+        ...advice.counterItemIds.map((step) => step.itemId),
         ...(advice.immediateNextItem ? [advice.immediateNextItem.itemId] : [])
       ]
       for (const forbidden of ['6696', '3118', '3073', '2512', '3050']) {
@@ -91,8 +91,8 @@ describe('Back to Basics (回归基本功) ultimate-dependent exclusions', () =>
       }),
       '238'
     )
-    const axiomEval = advice.situationalCandidates.find(c => c.augmentId === '3118')!
-    const revEval = advice.situationalCandidates.find(c => c.augmentId === '1088')!
+    const axiomEval = advice.situationalCandidates.find((c) => c.augmentId === '3118')!
+    const revEval = advice.situationalCandidates.find((c) => c.augmentId === '1088')!
     expect(axiomEval.hasConflict).toBe(true)
     expect(axiomEval.verdict).toBe('TRAP')
     expect(axiomEval.isRecommendedPick).toBe(false)
@@ -103,7 +103,9 @@ describe('Back to Basics (回归基本功) ultimate-dependent exclusions', () =>
     expect(revEval.hasConflict).toBe(true)
     expect(revEval.isRecommendedPick).toBe(false)
 
-    expect(evaluateSpecialConflicts([backToBasics], arcaneAxiom, bundle.heroes['238'], true)).toMatchObject({
+    expect(
+      evaluateSpecialConflicts([backToBasics], arcaneAxiom, bundle.heroes['238'], true)
+    ).toMatchObject({
       hardConflict: true,
       penaltyPoints: -20
     })
@@ -122,7 +124,7 @@ describe('Back to Basics (回归基本功) ultimate-dependent exclusions', () =>
       }),
       '238'
     )
-    const basicsEval = advice.situationalCandidates.find(c => c.augmentId === '1004')!
+    const basicsEval = advice.situationalCandidates.find((c) => c.augmentId === '1004')!
     expect(basicsEval.primaryTag).toContain('大招装冲突')
     expect(basicsEval.situationReasons.join(' ')).toContain('公理圆弧')
     expect(basicsEval.routePreview?.itemIds ?? []).not.toContain('6696')

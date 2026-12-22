@@ -8,20 +8,25 @@ interface HudFountainItemStripProps {
 }
 
 export const HudFountainItemStrip: React.FC<HudFountainItemStripProps> = ({ advice, items }) => {
-  const plannedNext = advice.dynamicBuildPlan.find(step => !step.owned)
+  const plannedNext = advice.dynamicBuildPlan.find((step) => !step.owned)
   const requestedNext = advice.immediateNextItem ?? plannedNext
-  const nextStep = requestedNext && items[requestedNext.itemId] ? requestedNext
-    : advice.dynamicBuildPlan.find(step => !step.owned && Boolean(items[step.itemId]))
+  const nextStep =
+    requestedNext && items[requestedNext.itemId]
+      ? requestedNext
+      : advice.dynamicBuildPlan.find((step) => !step.owned && Boolean(items[step.itemId]))
   const nextItem = nextStep ? items[nextStep.itemId] : undefined
   const routeSteps = [
     ...(advice.recommendedShoe ? [advice.recommendedShoe] : []),
     ...advice.dynamicBuildPlan
-  ].filter(step => step.itemId !== nextStep?.itemId)
+  ].filter((step) => step.itemId !== nextStep?.itemId)
 
   const visibleRouteSteps = nextStep ? routeSteps.slice(0, 5) : routeSteps.slice(0, 6)
 
   return (
-    <div data-hud-role="fountain-item-strip" className="flex min-w-0 items-center gap-2 overflow-hidden">
+    <div
+      data-hud-role="fountain-item-strip"
+      className="flex min-w-0 items-center gap-2 overflow-hidden"
+    >
       {nextStep && nextItem && (
         <div
           data-hud-role="fountain-next-item"
@@ -32,8 +37,11 @@ export const HudFountainItemStrip: React.FC<HudFountainItemStripProps> = ({ advi
           <span className="truncate text-[11px] font-semibold">下件：{nextItem.name}</span>
         </div>
       )}
-      <div data-hud-role="fountain-route-icons" className="flex min-w-0 shrink-0 items-center gap-1 overflow-hidden">
-        {visibleRouteSteps.map(step => {
+      <div
+        data-hud-role="fountain-route-icons"
+        className="flex min-w-0 shrink-0 items-center gap-1 overflow-hidden"
+      >
+        {visibleRouteSteps.map((step) => {
           const item = items[step.itemId]
           if (!item) return null
 
@@ -47,9 +55,12 @@ export const HudFountainItemStrip: React.FC<HudFountainItemStripProps> = ({ advi
               key={step.itemId}
               data-item-id={step.itemId}
               title={`${shopItemSearchLabel(item.name)}；${step.reason}`}
-              className={`relative shrink-0 rounded border-2 ${emphasis}`}>
+              className={`relative shrink-0 rounded border-2 ${emphasis}`}
+            >
               <img src={item.iconUrl} alt={item.name} className="h-7 w-7 rounded" />
-              {step.owned && <span className="absolute bottom-0 right-0 text-xs text-emerald-200">✓</span>}
+              {step.owned && (
+                <span className="absolute bottom-0 right-0 text-xs text-emerald-200">✓</span>
+              )}
             </span>
           )
         })}

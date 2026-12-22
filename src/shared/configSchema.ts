@@ -79,7 +79,12 @@ function sanitizeHudAnchorPosition(
   maxY: number
 ): HudAnchorPosition | null {
   if (!isPlainObject(raw)) return null
-  if (typeof raw.x !== 'number' || !Number.isFinite(raw.x) || typeof raw.y !== 'number' || !Number.isFinite(raw.y)) {
+  if (
+    typeof raw.x !== 'number' ||
+    !Number.isFinite(raw.x) ||
+    typeof raw.y !== 'number' ||
+    !Number.isFinite(raw.y)
+  ) {
     return null
   }
   return {
@@ -90,8 +95,11 @@ function sanitizeHudAnchorPosition(
 
 export function hasOlderConfigSchema(raw: unknown): boolean {
   if (!isPlainObject(raw)) return false
-  return typeof raw.schemaVersion !== 'number' || !Number.isFinite(raw.schemaVersion) ||
+  return (
+    typeof raw.schemaVersion !== 'number' ||
+    !Number.isFinite(raw.schemaVersion) ||
     raw.schemaVersion < CURRENT_CONFIG_SCHEMA_VERSION
+  )
 }
 
 /**
@@ -100,8 +108,10 @@ export function hasOlderConfigSchema(raw: unknown): boolean {
  */
 export function sanitizeUserPreferences(raw: unknown): UserPreferences {
   const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
-  const rawSchemaVersion = typeof src.schemaVersion === 'number' && Number.isFinite(src.schemaVersion)
-    ? src.schemaVersion : 0
+  const rawSchemaVersion =
+    typeof src.schemaVersion === 'number' && Number.isFinite(src.schemaVersion)
+      ? src.schemaVersion
+      : 0
 
   const favoriteHeroIds = Array.isArray(src.favoriteHeroIds)
     ? Array.from(
@@ -114,7 +124,8 @@ export function sanitizeUserPreferences(raw: unknown): UserPreferences {
     : [...DEFAULT_USER_PREFERENCES.favoriteHeroIds]
 
   const overlayOpacity =
-    typeof src.overlayOpacity === 'string' && VALID_OPACITY.has(src.overlayOpacity as OverlayOpacityMode)
+    typeof src.overlayOpacity === 'string' &&
+    VALID_OPACITY.has(src.overlayOpacity as OverlayOpacityMode)
       ? (src.overlayOpacity as OverlayOpacityMode)
       : DEFAULT_USER_PREFERENCES.overlayOpacity
 
@@ -166,12 +177,16 @@ export function sanitizeUserPreferences(raw: unknown): UserPreferences {
     ),
     autoSyncDataOnBoot: asBool(src.autoSyncDataOnBoot, DEFAULT_USER_PREFERENCES.autoSyncDataOnBoot),
     updateChannel: src.updateChannel === 'prerelease' ? 'prerelease' : 'stable',
-    enableCnStatsContribution: rawSchemaVersion > 0 && rawSchemaVersion < 4
-      ? true : asBool(src.enableCnStatsContribution, true),
+    enableCnStatsContribution:
+      rawSchemaVersion > 0 && rawSchemaVersion < 4
+        ? true
+        : asBool(src.enableCnStatsContribution, true),
     enableCnStatsOverlay: asBool(src.enableCnStatsOverlay, true),
     enableAutomaticDiagnostics: asBool(src.enableAutomaticDiagnostics, false),
-    cnStatsEndpoint: src.cnStatsEndpoint === 'https://cn-stats.hexbuddy.invalid'
-      ? DEFAULT_CN_STATS_ENDPOINT : parseCnStatsEndpoint(src.cnStatsEndpoint, true) ?? DEFAULT_CN_STATS_ENDPOINT,
+    cnStatsEndpoint:
+      src.cnStatsEndpoint === 'https://cn-stats.hexbuddy.invalid'
+        ? DEFAULT_CN_STATS_ENDPOINT
+        : (parseCnStatsEndpoint(src.cnStatsEndpoint, true) ?? DEFAULT_CN_STATS_ENDPOINT),
     ocrEngineMode,
     onboardingDismissed: asBool(
       src.onboardingDismissed,
@@ -238,7 +253,10 @@ function isPlainObject(val: unknown): val is Record<string, unknown> {
 
 const KNOWN_PREF_KEYS = new Set(Object.keys(DEFAULT_USER_PREFERENCES))
 
-export function parseConfigBackupJson(jsonText: string): { prefs: UserPreferences; settings: AppSettings } {
+export function parseConfigBackupJson(jsonText: string): {
+  prefs: UserPreferences
+  settings: AppSettings
+} {
   const parsed: unknown = JSON.parse(jsonText)
   if (!isPlainObject(parsed)) {
     throw new Error('配置文件格式无效')
@@ -253,7 +271,19 @@ export function parseConfigBackupJson(jsonText: string): { prefs: UserPreference
     throw new Error('配置文件 settings 字段格式无效')
   }
   const hasEnvelope = 'prefs' in parsed || 'settings' in parsed
-  if (!hasEnvelope && !Object.keys(parsed).some((k) => KNOWN_PREF_KEYS.has(k) || ['augmentPreferenceMode', 'preferredRoles', 'favoriteAugmentIds', 'blacklistedAugmentIds'].includes(k))) {
+  if (
+    !hasEnvelope &&
+    !Object.keys(parsed).some(
+      (k) =>
+        KNOWN_PREF_KEYS.has(k) ||
+        [
+          'augmentPreferenceMode',
+          'preferredRoles',
+          'favoriteAugmentIds',
+          'blacklistedAugmentIds'
+        ].includes(k)
+    )
+  ) {
     throw new Error('未在文件中识别到有效的 HexBuddy 配置项')
   }
 

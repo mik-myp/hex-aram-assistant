@@ -59,9 +59,17 @@ const DIB_RGB_COLORS = 0
 let gdiApi: GdiCaptureBindings | null = null
 let gdiInitFailed = false
 let consecutiveBlackFrames = 0
-let captureBuffer: { width: number; height: number; bgra: Buffer; header: Buffer; inUse: boolean } | null = null
+let captureBuffer: {
+  width: number
+  height: number
+  bgra: Buffer
+  header: Buffer
+  inUse: boolean
+} | null = null
 
-export function releaseCaptureBuffers(): void { captureBuffer = null }
+export function releaseCaptureBuffers(): void {
+  captureBuffer = null
+}
 
 export function isExclusiveFullscreenSuspected(): boolean {
   return process.platform === 'win32' && consecutiveBlackFrames >= 2
@@ -172,9 +180,16 @@ export function captureWin32RegionBgra(rect: WindowBoundsRect): CapturedBgraRegi
   let hBitmap: unknown = null
   let hPrevObj: unknown = null
   let completed = false
-  const storage = captureBuffer?.width === width && captureBuffer.height === height && !captureBuffer.inUse
-    ? captureBuffer : { width, height, bgra: Buffer.allocUnsafe(width * height * 4),
-      header: buildTopDownBgraHeader(width, height), inUse: false }
+  const storage =
+    captureBuffer?.width === width && captureBuffer.height === height && !captureBuffer.inUse
+      ? captureBuffer
+      : {
+          width,
+          height,
+          bgra: Buffer.allocUnsafe(width * height * 4),
+          header: buildTopDownBgraHeader(width, height),
+          inUse: false
+        }
   captureBuffer = storage
   storage.inUse = true
 
@@ -190,7 +205,12 @@ export function captureWin32RegionBgra(rect: WindowBoundsRect): CapturedBgraRegi
 
     hPrevObj = api.SelectObject(hMemDC, hBitmap)
     const prevAddr = hwndAddr(hPrevObj)
-    if (prevAddr === 0n || prevAddr === -1n || prevAddr === 0xffffffffffffffffn || prevAddr === 0xffffffffn) {
+    if (
+      prevAddr === 0n ||
+      prevAddr === -1n ||
+      prevAddr === 0xffffffffffffffffn ||
+      prevAddr === 0xffffffffn
+    ) {
       hPrevObj = null
       return null
     }
@@ -226,23 +246,39 @@ export function captureWin32RegionBgra(rect: WindowBoundsRect): CapturedBgraRegi
       width,
       height,
       elapsedMs: Date.now() - start,
-      release: () => { storage.inUse = false }
+      release: () => {
+        storage.inUse = false
+      }
     }
   } catch (err) {
     logDiag('CAPTURE', `BitBlt guarded error: ${String(err).slice(0, 140)}`)
     return null
   } finally {
     perfTelemetry.record('gdiCaptureCount', Date.now() - start)
-    perfTelemetry.updateEnvironment({ exclusiveFullscreenSuspected: isExclusiveFullscreenSuspected() })
+    perfTelemetry.updateEnvironment({
+      exclusiveFullscreenSuspected: isExclusiveFullscreenSuspected()
+    })
     if (!completed && captureBuffer === storage) releaseCaptureBuffers()
     const cleanup = [
-      () => { if (hwndAddr(hMemDC) !== 0n && hwndAddr(hPrevObj) !== 0n) api.SelectObject(hMemDC, hPrevObj) },
-      () => { if (hwndAddr(hBitmap) !== 0n) api.DeleteObject(hBitmap) },
-      () => { if (hwndAddr(hMemDC) !== 0n) api.DeleteDC(hMemDC) },
-      () => { if (hwndAddr(hScreenDC) !== 0n) api.ReleaseDC(null, hScreenDC) }
+      () => {
+        if (hwndAddr(hMemDC) !== 0n && hwndAddr(hPrevObj) !== 0n) api.SelectObject(hMemDC, hPrevObj)
+      },
+      () => {
+        if (hwndAddr(hBitmap) !== 0n) api.DeleteObject(hBitmap)
+      },
+      () => {
+        if (hwndAddr(hMemDC) !== 0n) api.DeleteDC(hMemDC)
+      },
+      () => {
+        if (hwndAddr(hScreenDC) !== 0n) api.ReleaseDC(null, hScreenDC)
+      }
     ]
     for (const release of cleanup) {
-      try { release() } catch { logDiag('CAPTURE', 'GDI resource cleanup failed') }
+      try {
+        release()
+      } catch {
+        logDiag('CAPTURE', 'GDI resource cleanup failed')
+      }
     }
   }
 }
@@ -278,64 +314,76 @@ export async function captureDesktopFallbackImage(
 ): Promise<NativeImage | null> {
   const started = performance.now()
   try {
-  const captureTypes: Array<'screen' | 'window'> =
-    isAutoPoll && trackedGameDipBounds ? ['screen'] : ['screen', 'window']
+    const captureTypes: Array<'screen' | 'window'> =
+      isAutoPoll && trackedGameDipBounds ? ['screen'] : ['screen', 'window']
 
-  let targetDisplay = screen.getPrimaryDisplay()
-  if (trackedGameDipBounds) {
-    try {
-      targetDisplay = screen.getDisplayMatching(trackedGameDipBounds)
-    } catch {
-      targetDisplay = screen.getPrimaryDisplay()
-    }
-  }
-
-  const thumbW = Math.min(1920, Math.max(1280, Math.round(targetDisplay.bounds.width)))
-  const thumbH = Math.min(1080, Math.max(720, Math.round(targetDisplay.bounds.height)))
-  const sources = await desktopCapturer.getSources({
-    types: captureTypes,
-    thumbnailSize: { width: thumbW, height: thumbH }
-  })
-
-  const matchingScreen =
-    sources.find(
-      (s) =>
-        s.id.startsWith('screen:') &&
-        s.display_id === String(targetDisplay.id) &&
-        !s.thumbnail.isEmpty()
-    ) || sources.find((s) => s.id.startsWith('screen:') && !s.thumbnail.isEmpty())
-
-  const lolGameWin = sources.find(
-    (s) =>
-      s.id.startsWith('window:') &&
-      /League of Legends \(TM\) Client|League of Legends/i.test(s.name) &&
-      !/ClientUx/i.test(s.name) &&
-      !s.thumbnail.isEmpty()
-  )
-
-  const chosen = trackedGameDipBounds ? matchingScreen || lolGameWin : lolGameWin || matchingScreen
-  if (!chosen || chosen.thumbnail.isEmpty()) return null
-
-  let gameImage = chosen.thumbnail
-  if (chosen.id.startsWith('screen:') && trackedGameDipBounds) {
-    const sourceDisplay =
-      screen.getAllDisplays().find((d) => String(d.id) === chosen.display_id) ||
-      (chosen.display_id === String(targetDisplay.id) ? targetDisplay : null)
-    if (sourceDisplay && sourceDisplay.id === targetDisplay.id) {
-      const disp = sourceDisplay.bounds
-      const thumbSize = gameImage.getSize()
-      const sx = thumbSize.width / Math.max(1, disp.width)
-      const sy = thumbSize.height / Math.max(1, disp.height)
-      const cx = clamp(Math.round((trackedGameDipBounds.x - disp.x) * sx), 0, thumbSize.width - 64)
-      const cy = clamp(Math.round((trackedGameDipBounds.y - disp.y) * sy), 0, thumbSize.height - 64)
-      const cw = clamp(Math.round(trackedGameDipBounds.width * sx), 64, thumbSize.width - cx)
-      const ch = clamp(Math.round(trackedGameDipBounds.height * sy), 64, thumbSize.height - cy)
-      if (cw >= 480 && ch >= 300) {
-        gameImage = gameImage.crop({ x: cx, y: cy, width: cw, height: ch })
+    let targetDisplay = screen.getPrimaryDisplay()
+    if (trackedGameDipBounds) {
+      try {
+        targetDisplay = screen.getDisplayMatching(trackedGameDipBounds)
+      } catch {
+        targetDisplay = screen.getPrimaryDisplay()
       }
     }
-  }
 
-  return gameImage
-  } finally { perfTelemetry.record('desktopFallbackCount', performance.now() - started) }
+    const thumbW = Math.min(1920, Math.max(1280, Math.round(targetDisplay.bounds.width)))
+    const thumbH = Math.min(1080, Math.max(720, Math.round(targetDisplay.bounds.height)))
+    const sources = await desktopCapturer.getSources({
+      types: captureTypes,
+      thumbnailSize: { width: thumbW, height: thumbH }
+    })
+
+    const matchingScreen =
+      sources.find(
+        (s) =>
+          s.id.startsWith('screen:') &&
+          s.display_id === String(targetDisplay.id) &&
+          !s.thumbnail.isEmpty()
+      ) || sources.find((s) => s.id.startsWith('screen:') && !s.thumbnail.isEmpty())
+
+    const lolGameWin = sources.find(
+      (s) =>
+        s.id.startsWith('window:') &&
+        /League of Legends \(TM\) Client|League of Legends/i.test(s.name) &&
+        !/ClientUx/i.test(s.name) &&
+        !s.thumbnail.isEmpty()
+    )
+
+    const chosen = trackedGameDipBounds
+      ? matchingScreen || lolGameWin
+      : lolGameWin || matchingScreen
+    if (!chosen || chosen.thumbnail.isEmpty()) return null
+
+    let gameImage = chosen.thumbnail
+    if (chosen.id.startsWith('screen:') && trackedGameDipBounds) {
+      const sourceDisplay =
+        screen.getAllDisplays().find((d) => String(d.id) === chosen.display_id) ||
+        (chosen.display_id === String(targetDisplay.id) ? targetDisplay : null)
+      if (sourceDisplay && sourceDisplay.id === targetDisplay.id) {
+        const disp = sourceDisplay.bounds
+        const thumbSize = gameImage.getSize()
+        const sx = thumbSize.width / Math.max(1, disp.width)
+        const sy = thumbSize.height / Math.max(1, disp.height)
+        const cx = clamp(
+          Math.round((trackedGameDipBounds.x - disp.x) * sx),
+          0,
+          thumbSize.width - 64
+        )
+        const cy = clamp(
+          Math.round((trackedGameDipBounds.y - disp.y) * sy),
+          0,
+          thumbSize.height - 64
+        )
+        const cw = clamp(Math.round(trackedGameDipBounds.width * sx), 64, thumbSize.width - cx)
+        const ch = clamp(Math.round(trackedGameDipBounds.height * sy), 64, thumbSize.height - cy)
+        if (cw >= 480 && ch >= 300) {
+          gameImage = gameImage.crop({ x: cx, y: cy, width: cw, height: ch })
+        }
+      }
+    }
+
+    return gameImage
+  } finally {
+    perfTelemetry.record('desktopFallbackCount', performance.now() - started)
+  }
 }

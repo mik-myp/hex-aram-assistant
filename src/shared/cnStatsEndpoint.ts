@@ -6,7 +6,13 @@ export function parseCnStatsEndpoint(value: unknown, development = false): strin
   try {
     const url = new URL(value)
     if (url.username || url.password || url.search || url.hash || url.pathname !== '/') return null
-    if (url.protocol !== 'https:' && !(development && url.protocol === 'http:' && url.hostname === '127.0.0.1')) return null
+    if (
+      url.protocol !== 'https:' &&
+      !(development && url.protocol === 'http:' && url.hostname === '127.0.0.1')
+    )
+      return null
     return url.origin
-  } catch { return null }
+  } catch {
+    return null
+  }
 }

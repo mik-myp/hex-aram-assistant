@@ -1,8 +1,21 @@
 import WebSocket from 'ws'
 import type { GameModeSupport } from '@shared/types'
-import { assessChampSelectModeWithFallback, parseGameflowMode, parseLobbyMode } from './gameflowMode'
-import { detectLcuCredentials, invalidateLcuCredentials, type LcuCredentials } from './lcuCredentials'
-import { lcuReadOnlyGet, parseSession, releaseLcuAgent, type RawChampSelectSession } from './lcuReadOnly'
+import {
+  assessChampSelectModeWithFallback,
+  parseGameflowMode,
+  parseLobbyMode
+} from './gameflowMode'
+import {
+  detectLcuCredentials,
+  invalidateLcuCredentials,
+  type LcuCredentials
+} from './lcuCredentials'
+import {
+  lcuReadOnlyGet,
+  parseSession,
+  releaseLcuAgent,
+  type RawChampSelectSession
+} from './lcuReadOnly'
 import { logUnknownChampSelectMode } from './lcuModeDiagnostics'
 import { logDiag } from '../logger/diagLogger'
 export { lcuReadOnlyGet } from './lcuReadOnly'
@@ -49,7 +62,11 @@ export class ReadOnlyLcuWatcher {
   private lastUnknownModeLogAt = 0
   private lastInvalidSessionLogAt = 0
   private lastCredentialDiagnosticAt: number | null = null
-  private cachedChampSelectMode: { gameId: string | null; modeSupport: GameModeSupport; verifiedAt: number } | null = null
+  private cachedChampSelectMode: {
+    gameId: string | null
+    modeSupport: GameModeSupport
+    verifiedAt: number
+  } | null = null
 
   private clearSession(clearLobbyEvidence = false): void {
     this.sessionRevision++
@@ -64,22 +81,32 @@ export class ReadOnlyLcuWatcher {
   }
   private freshLobbyMode(): ReturnType<typeof parseLobbyMode> {
     const evidence = this.lastLobbyMode
-    if (!evidence || Date.now() < evidence.observedAt ||
-      Date.now() - evidence.observedAt > LOBBY_MODE_MAX_AGE_MS) {
+    if (
+      !evidence ||
+      Date.now() < evidence.observedAt ||
+      Date.now() - evidence.observedAt > LOBBY_MODE_MAX_AGE_MS
+    ) {
       this.lastLobbyMode = null
       return null
     }
     return evidence
   }
   private lobbyRejectsMayhem(evidence: ReturnType<typeof parseLobbyMode>): boolean {
-    return evidence !== null && Date.now() >= evidence.observedAt &&
+    return (
+      evidence !== null &&
+      Date.now() >= evidence.observedAt &&
       Date.now() - evidence.observedAt <= LOBBY_MODE_MAX_AGE_MS &&
       (evidence.queueId !== 2400 || evidence.customGame === true)
+    )
   }
-  private lobbyEvidenceForSession(session: RawChampSelectSession | null): ReturnType<typeof parseLobbyMode> {
+  private lobbyEvidenceForSession(
+    session: RawChampSelectSession | null
+  ): ReturnType<typeof parseLobbyMode> {
     const evidence = this.freshLobbyMode()
     const sessionId = gameId(session?.gameId)
-    return evidence && sessionId !== null && this.lastLobbyModeGameId === sessionId ? evidence : null
+    return evidence && sessionId !== null && this.lastLobbyModeGameId === sessionId
+      ? evidence
+      : null
   }
   private isChampSelectCandidatePhase(phase: string | null): boolean {
     return phase === null || phase === 'ChampSelect' || DELAYED_CHAMP_SELECT_PHASES.has(phase)
@@ -87,8 +114,12 @@ export class ReadOnlyLcuWatcher {
   private cachedMode(session: RawChampSelectSession | null): GameModeSupport | undefined {
     const cache = this.cachedChampSelectMode
     const id = gameId(session?.gameId)
-    if (!cache || Date.now() - cache.verifiedAt > 120_000 ||
-      (id && cache.gameId && id !== cache.gameId)) return undefined
+    if (
+      !cache ||
+      Date.now() - cache.verifiedAt > 120_000 ||
+      (id && cache.gameId && id !== cache.gameId)
+    )
+      return undefined
     return cache.modeSupport
   }
   private phaseChanged(phase: unknown, creds: LcuCredentials): void {
@@ -97,7 +128,11 @@ export class ReadOnlyLcuWatcher {
       this.lastLobbyMode = null
       this.lastLobbyModeGameId = null
     }
-    if (typeof phase === 'string' && phase !== 'ChampSelect' && !DELAYED_CHAMP_SELECT_PHASES.has(phase)) {
+    if (
+      typeof phase === 'string' &&
+      phase !== 'ChampSelect' &&
+      !DELAYED_CHAMP_SELECT_PHASES.has(phase)
+    ) {
       this.clearSession(TERMINAL_LOBBY_PHASES.has(phase))
       if (this.hadActiveSession) {
         this.hadActiveSession = false
@@ -107,7 +142,8 @@ export class ReadOnlyLcuWatcher {
     this.onPhase?.(typeof phase === 'string' ? phase : null, creds)
   }
   private scheduleQuickRetry(): void {
-    if (this.quickRetryCount >= QUICK_RETRY_DELAYS.length || this.quickRetryTimer || !this.running) return
+    if (this.quickRetryCount >= QUICK_RETRY_DELAYS.length || this.quickRetryTimer || !this.running)
+      return
     const delay = QUICK_RETRY_DELAYS[this.quickRetryCount++]
     this.quickRetryTimer = setTimeout(() => {
       this.quickRetryTimer = null
@@ -140,7 +176,8 @@ export class ReadOnlyLcuWatcher {
     if (this.pollTask) await this.pollTask
     if (!this.running) throw new Error('选人监听尚未启动或已停止，请重启助手后重试')
     const refreshed = await (this.pollTask ?? this.pollOnce())
-    if (!this.running || !refreshed?.inChampSelect) throw new Error('读取选人状态失败，请确认客户端仍在选人后重试')
+    if (!this.running || !refreshed?.inChampSelect)
+      throw new Error('读取选人状态失败，请确认客户端仍在选人后重试')
     return refreshed
   }
 
@@ -173,7 +210,10 @@ export class ReadOnlyLcuWatcher {
     if (key === this.lastSnapKey) return
     this.lastSnapKey = key
     if (snap?.inChampSelect) {
-      logDiag('LCU', `ChampSelect roster phase=${this.currentPhase ?? 'unknown'} myHero=${Boolean(snap.myHeroId)} allyCount=${snap.allyHeroIds.length} benchEnabled=${snap.benchEnabled ?? 'unknown'} benchField=${snap.benchPayloadState ?? 'unknown'} benchCount=${snap.benchHeroIds.length} mode=${snap.modeSupport?.status ?? 'unknown'} queue=${snap.modeSupport?.queueId ?? 'unknown'}`)
+      logDiag(
+        'LCU',
+        `ChampSelect roster phase=${this.currentPhase ?? 'unknown'} myHero=${Boolean(snap.myHeroId)} allyCount=${snap.allyHeroIds.length} benchEnabled=${snap.benchEnabled ?? 'unknown'} benchField=${snap.benchPayloadState ?? 'unknown'} benchCount=${snap.benchHeroIds.length} mode=${snap.modeSupport?.status ?? 'unknown'} queue=${snap.modeSupport?.queueId ?? 'unknown'}`
+      )
     }
     this.onUpdate(snap)
   }
@@ -216,15 +256,23 @@ export class ReadOnlyLcuWatcher {
     return this.pollTask
   }
 
-  private async readCurrentSession(requireFreshSession: boolean): Promise<LcuChampSelectSnapshot | null> {
+  private async readCurrentSession(
+    requireFreshSession: boolean
+  ): Promise<LcuChampSelectSnapshot | null> {
     try {
       const creds = await detectLcuCredentials()
       if (!this.running) return null
       if (!creds) {
         const now = Date.now()
-        if (this.lastCredentialDiagnosticAt === null || now - this.lastCredentialDiagnosticAt >= 60_000) {
+        if (
+          this.lastCredentialDiagnosticAt === null ||
+          now - this.lastCredentialDiagnosticAt >= 60_000
+        ) {
           this.lastCredentialDiagnosticAt = now
-          logDiag('LCU', 'ChampSelect connection credentials=unavailable; waiting for read-only League client discovery')
+          logDiag(
+            'LCU',
+            'ChampSelect connection credentials=unavailable; waiting for read-only League client discovery'
+          )
         }
         this.phaseFailures = 0
         this.clearSession(true)
@@ -274,18 +322,30 @@ export class ReadOnlyLcuWatcher {
         return null
       }
       const revision = this.sessionRevision
-      const readSession = await lcuReadOnlyGet<RawChampSelectSession>(creds, '/lol-champ-select/v1/session')
+      const readSession = await lcuReadOnlyGet<RawChampSelectSession>(
+        creds,
+        '/lol-champ-select/v1/session'
+      )
       if (!this.running || !this.isChampSelectCandidatePhase(this.currentPhase)) return null
       if (revision !== this.sessionRevision && !this.latestSession) return null
-      const session = requireFreshSession && this.sessionRevision === revision
-        ? readSession : this.latestSession ?? readSession
+      const session =
+        requireFreshSession && this.sessionRevision === revision
+          ? readSession
+          : (this.latestSession ?? readSession)
       const snap = parseSession(session)
       if (!snap.inChampSelect) {
         const now = Date.now()
         if (this.currentPhase === 'ChampSelect' && now - this.lastInvalidSessionLogAt >= 15_000) {
           this.lastInvalidSessionLogAt = now
-          const teamType = Array.isArray(session?.myTeam) ? 'array' : session?.myTeam === null ? 'null' : typeof session?.myTeam
-          logDiag('LCU', `ChampSelect session unavailable sessionPresent=${session !== null} myTeamType=${teamType}`)
+          const teamType = Array.isArray(session?.myTeam)
+            ? 'array'
+            : session?.myTeam === null
+              ? 'null'
+              : typeof session?.myTeam
+          logDiag(
+            'LCU',
+            `ChampSelect session unavailable sessionPresent=${session !== null} myTeamType=${teamType}`
+          )
         }
         this.resetQuickRetries()
         if (this.hadActiveSession && DELAYED_CHAMP_SELECT_PHASES.has(this.currentPhase ?? '')) {
@@ -300,8 +360,12 @@ export class ReadOnlyLcuWatcher {
       }
       if (snap.gameId) this.quickRetryGameId = snap.gameId
       const flow = await lcuReadOnlyGet<unknown>(creds, '/lol-gameflow/v1/session')
-      if (!this.running || !this.isChampSelectCandidatePhase(this.currentPhase) ||
-        revision !== this.sessionRevision && !this.latestSession) return null
+      if (
+        !this.running ||
+        !this.isChampSelectCandidatePhase(this.currentPhase) ||
+        (revision !== this.sessionRevision && !this.latestSession)
+      )
+        return null
       const flowEvidence = parseGameflowMode(flow)
       if (this.lastLobbyMode && this.lastLobbyModeGameId === null) {
         this.lastLobbyModeGameId = gameId(session?.gameId) ?? flowEvidence?.gameId ?? null
@@ -310,42 +374,73 @@ export class ReadOnlyLcuWatcher {
       let lobbyEvidence = this.lobbyEvidenceForSession(session)
       let assessed = assessChampSelectModeWithFallback(flowEvidence, null, session?.gameId)
       if (assessed.status === 'unknown' || flowEvidence?.phase === 'ChampSelect') {
-        assessed = assessChampSelectModeWithFallback(flowEvidence, lobbyEvidence, session?.gameId,
-          Date.now(), LOBBY_MODE_MAX_AGE_MS)
+        assessed = assessChampSelectModeWithFallback(
+          flowEvidence,
+          lobbyEvidence,
+          session?.gameId,
+          Date.now(),
+          LOBBY_MODE_MAX_AGE_MS
+        )
       }
-      const lobbyMustConfirmMissingCustomFlag = flowEvidence?.phase === 'ChampSelect' &&
-        flowEvidence.queueId === 2400 && flowEvidence.customGame === null
+      const lobbyMustConfirmMissingCustomFlag =
+        flowEvidence?.phase === 'ChampSelect' &&
+        flowEvidence.queueId === 2400 &&
+        flowEvidence.customGame === null
       if (assessed.status === 'unknown' || lobbyMustConfirmMissingCustomFlag) {
         lobbyRaw = await lcuReadOnlyGet<unknown>(creds, '/lol-lobby/v2/lobby')
-        if (!this.running || !this.isChampSelectCandidatePhase(this.currentPhase) ||
-          revision !== this.sessionRevision && !this.latestSession) return null
+        if (
+          !this.running ||
+          !this.isChampSelectCandidatePhase(this.currentPhase) ||
+          (revision !== this.sessionRevision && !this.latestSession)
+        )
+          return null
         const liveLobbyEvidence = parseLobbyMode(lobbyRaw)
         if (liveLobbyEvidence) {
           this.lastLobbyMode = liveLobbyEvidence
           this.lastLobbyModeGameId = gameId(session?.gameId) ?? flowEvidence?.gameId ?? null
         }
         lobbyEvidence = liveLobbyEvidence ?? this.lobbyEvidenceForSession(session)
-        assessed = assessChampSelectModeWithFallback(flowEvidence, lobbyEvidence, session?.gameId,
-          Date.now(), LOBBY_MODE_MAX_AGE_MS)
+        assessed = assessChampSelectModeWithFallback(
+          flowEvidence,
+          lobbyEvidence,
+          session?.gameId,
+          Date.now(),
+          LOBBY_MODE_MAX_AGE_MS
+        )
       }
       if (!this.isChampSelectCandidatePhase(this.currentPhase)) return null
-      const currentSession = requireFreshSession && this.sessionRevision === revision
-        ? session : this.latestSession ?? session
+      const currentSession =
+        requireFreshSession && this.sessionRevision === revision
+          ? session
+          : (this.latestSession ?? session)
       const currentSnap = parseSession(currentSession)
       if (!currentSnap.inChampSelect) return null
-      assessed = assessChampSelectModeWithFallback(flowEvidence, lobbyEvidence, currentSession?.gameId,
-        Date.now(), LOBBY_MODE_MAX_AGE_MS)
+      assessed = assessChampSelectModeWithFallback(
+        flowEvidence,
+        lobbyEvidence,
+        currentSession?.gameId,
+        Date.now(),
+        LOBBY_MODE_MAX_AGE_MS
+      )
       if (assessed.status !== 'unknown') {
-        this.cachedChampSelectMode = { gameId: gameId(currentSession?.gameId) ?? assessed.gameId ?? null,
-          modeSupport: assessed, verifiedAt: Date.now() }
+        this.cachedChampSelectMode = {
+          gameId: gameId(currentSession?.gameId) ?? assessed.gameId ?? null,
+          modeSupport: assessed,
+          verifiedAt: Date.now()
+        }
       }
       // A delayed WS hero/reroll update during the GET does not invalidate the verified mode.
-      currentSnap.modeSupport = assessed.status === 'unknown' && !this.lobbyRejectsMayhem(lobbyEvidence)
-        ? this.cachedMode(currentSession) ?? assessed
-        : assessed
+      currentSnap.modeSupport =
+        assessed.status === 'unknown' && !this.lobbyRejectsMayhem(lobbyEvidence)
+          ? (this.cachedMode(currentSession) ?? assessed)
+          : assessed
       if (currentSnap.modeSupport.status === 'unknown') {
-        this.lastUnknownModeLogAt = logUnknownChampSelectMode(flowEvidence, lobbyEvidence,
-          currentSession?.gameId, this.lastUnknownModeLogAt)
+        this.lastUnknownModeLogAt = logUnknownChampSelectMode(
+          flowEvidence,
+          lobbyEvidence,
+          currentSession?.gameId,
+          this.lastUnknownModeLogAt
+        )
         this.scheduleQuickRetry()
       } else {
         this.resetQuickRetries()

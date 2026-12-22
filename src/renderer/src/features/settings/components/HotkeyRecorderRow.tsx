@@ -15,7 +15,12 @@ export interface HotkeyRecorderRowProps {
 }
 
 export const HotkeyRecorderRow: React.FC<HotkeyRecorderRowProps> = ({
-  label, description, value, defaultValue, status, onCommit
+  label,
+  description,
+  value,
+  defaultValue,
+  status,
+  onCommit
 }) => {
   const [phase, setPhase] = useState<'idle' | 'starting' | 'recording' | 'saving'>('idle')
   const [error, setError] = useState('')
@@ -37,8 +42,11 @@ export const HotkeyRecorderRow: React.FC<HotkeyRecorderRowProps> = ({
 
   const finish = async (token = sessionToken.current): Promise<void> => {
     if (sessionToken.current === token) active.current = false
-    try { await window.hexbuddy.setShortcutRecording(false, token) }
-    catch { if (mounted.current) setError('恢复快捷键失败，请重新打开设置后重试') }
+    try {
+      await window.hexbuddy.setShortcutRecording(false, token)
+    } catch {
+      if (mounted.current) setError('恢复快捷键失败，请重新打开设置后重试')
+    }
     if (mounted.current && sessionToken.current === token) setPhase('idle')
   }
   const start = async (): Promise<void> => {
@@ -49,12 +57,18 @@ export const HotkeyRecorderRow: React.FC<HotkeyRecorderRowProps> = ({
     setPhase('starting')
     try {
       await window.hexbuddy.setShortcutRecording(true, token)
-      if (!mounted.current || !active.current || sessionToken.current !== token) { await finish(token); return }
+      if (!mounted.current || !active.current || sessionToken.current !== token) {
+        await finish(token)
+        return
+      }
       setPhase('recording')
     } catch {
       if (sessionToken.current !== token) return
       active.current = false
-      if (mounted.current) { setError('无法开始录制，请重试'); setPhase('idle') }
+      if (mounted.current) {
+        setError('无法开始录制，请重试')
+        setPhase('idle')
+      }
     }
   }
   const commit = async (next: string): Promise<void> => {
@@ -77,7 +91,9 @@ export const HotkeyRecorderRow: React.FC<HotkeyRecorderRowProps> = ({
   }
   useEffect(() => {
     if (phase !== 'recording' && phase !== 'starting') return
-    const cancel = (): void => { void finish() }
+    const cancel = (): void => {
+      void finish()
+    }
     window.addEventListener('blur', cancel)
     return () => window.removeEventListener('blur', cancel)
   }, [phase])
@@ -85,7 +101,10 @@ export const HotkeyRecorderRow: React.FC<HotkeyRecorderRowProps> = ({
     if (!recording) return
     event.preventDefault()
     event.stopPropagation()
-    if (event.key === 'Escape') { void finish(); return }
+    if (event.key === 'Escape') {
+      void finish()
+      return
+    }
     const accelerator = keyboardEventToAccelerator(event)
     if (accelerator) void commit(accelerator)
     else setError('请使用组合键或 F1–F24；Esc 取消')
@@ -99,34 +118,69 @@ export const HotkeyRecorderRow: React.FC<HotkeyRecorderRowProps> = ({
         <div>
           <div className="text-xs font-semibold text-foreground flex items-center gap-2">
             <span>{label}</span>
-            {!value ? <Badge variant="outline">已停用</Badge>
-              : hasConflict ? <Badge variant="destructive">热键冲突</Badge>
-                : <Badge variant="emerald">已绑定</Badge>}
+            {!value ? (
+              <Badge variant="outline">已停用</Badge>
+            ) : hasConflict ? (
+              <Badge variant="destructive">热键冲突</Badge>
+            ) : (
+              <Badge variant="emerald">已绑定</Badge>
+            )}
           </div>
           <p className="text-2xs text-muted-foreground mt-0.5">{description}</p>
         </div>
         <div className="flex items-center gap-1.5">
-          <button type="button" disabled={phase === 'saving'} data-shortcut-recording={active.current}
+          <button
+            type="button"
+            disabled={phase === 'saving'}
+            data-shortcut-recording={active.current}
             aria-label={`修改${label}快捷键`}
-            onClick={() => { if (!busy) void (recording ? finish() : start()) }}
+            onClick={() => {
+              if (!busy) void (recording ? finish() : start())
+            }}
             onKeyDown={handleKeyDown}
-            onBlur={() => { if (active.current && phase !== 'saving') void finish() }}
+            onBlur={() => {
+              if (active.current && phase !== 'saving') void finish()
+            }}
             className={`h-8 min-w-36 px-3 rounded-md border text-xs font-mono font-semibold cursor-pointer ${
-              recording ? 'bg-accent/20 border-accent text-[#5cf2e5]'
+              recording
+                ? 'bg-accent/20 border-accent text-[#5cf2e5]'
                 : 'bg-[#0b1220] border-primary/40 text-[#f0e6d2] hover:border-primary'
-            }`}>
-            {busy ? '正在保存 / 准备…' : recording ? '请按组合键（Esc 取消）' : value || '未绑定（点击录制）'}
+            }`}
+          >
+            {busy
+              ? '正在保存 / 准备…'
+              : recording
+                ? '请按组合键（Esc 取消）'
+                : value || '未绑定（点击录制）'}
           </button>
-          <Button type="button" variant="ghost" size="icon-sm" disabled={busy || recording || !value}
-            title="删除并停用" aria-label={`删除${label}快捷键`} onClick={() => void commit('')}><X /></Button>
-          <Button type="button" variant="ghost" size="icon-sm" disabled={busy || recording || value === defaultValue}
-            title={`重置为 ${defaultValue}`} aria-label={`重置${label}快捷键`}
-            onClick={() => void commit(defaultValue)}><RotateCcw /></Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            disabled={busy || recording || !value}
+            title="删除并停用"
+            aria-label={`删除${label}快捷键`}
+            onClick={() => void commit('')}
+          >
+            <X />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            disabled={busy || recording || value === defaultValue}
+            title={`重置为 ${defaultValue}`}
+            aria-label={`重置${label}快捷键`}
+            onClick={() => void commit(defaultValue)}
+          >
+            <RotateCcw />
+          </Button>
         </div>
       </div>
       {(error || (hasConflict && status?.error)) && (
         <div role="alert" className="text-2xs text-rose-300 flex items-center gap-1.5">
-          <AlertTriangle className="size-3.5 shrink-0" />{error || status?.error}
+          <AlertTriangle className="size-3.5 shrink-0" />
+          {error || status?.error}
         </div>
       )}
     </div>

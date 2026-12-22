@@ -44,7 +44,10 @@ function AlertTitle({ className, ...props }: React.ComponentProps<'div'>): React
   )
 }
 
-function AlertDescription({ className, ...props }: React.ComponentProps<'div'>): React.ReactElement {
+function AlertDescription({
+  className,
+  ...props
+}: React.ComponentProps<'div'>): React.ReactElement {
   return (
     <div
       data-slot="alert-description"

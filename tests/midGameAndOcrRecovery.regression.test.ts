@@ -33,26 +33,38 @@ describe('mid-game recovery windows', () => {
   it('bounds the opening bootstrap to 25 seconds', () => {
     const now = 10_000
     const start = observeMidGameProgress(createMidGameRecoveryState(now, 2), {
-      now, level: 2, currentItemIds: [], enteredNewMatch: true
+      now,
+      level: 2,
+      currentItemIds: [],
+      enteredNewMatch: true
     })
     expect(start.bootstrapUntil).toBe(now + 25_000)
     expect(isRecoveryHotWindow(start, now + 24_999)).toBe(true)
     expect(isRecoveryHotWindow(start, now + 25_000)).toBe(false)
   })
 
-  it.each([3, 7, 11, 15])('starts the opening bootstrap when first observing a match at level %i', level => {
-    const now = 10_000
-    const start = observeMidGameProgress(createMidGameRecoveryState(now, level), {
-      now, level, currentItemIds: [], enteredNewMatch: true
-    })
-    expect(start).toMatchObject({ bootstrapUntil: now + 25_000, progressHotUntil: 0 })
-    expect(isRecoveryHotWindow(start, now)).toBe(true)
-  })
+  it.each([3, 7, 11, 15])(
+    'starts the opening bootstrap when first observing a match at level %i',
+    (level) => {
+      const now = 10_000
+      const start = observeMidGameProgress(createMidGameRecoveryState(now, level), {
+        now,
+        level,
+        currentItemIds: [],
+        enteredNewMatch: true
+      })
+      expect(start).toMatchObject({ bootstrapUntil: now + 25_000, progressHotUntil: 0 })
+      expect(isRecoveryHotWindow(start, now)).toBe(true)
+    }
+  )
 
   it('keeps the level-3 opening bootstrap until the first offer closes', () => {
     const now = 10_000
     const start = observeMidGameProgress(createMidGameRecoveryState(now, 3), {
-      now, level: 3, currentItemIds: [], enteredNewMatch: true
+      now,
+      level: 3,
+      currentItemIds: [],
+      enteredNewMatch: true
     })
     expect(start.bootstrapUntil).toBe(now + 25_000)
     expect(clearClosedOfferRecovery(start, 3).bootstrapUntil).toBe(0)
@@ -60,53 +72,104 @@ describe('mid-game recovery windows', () => {
     expect(isRecoveryHotWindow(start, now + 25_000)).toBe(false)
   })
 
-  it.each([3, 4])('preserves bootstrap and starts the capped level-3 progress budget when level 2 progresses to %i', level => {
-    const now = 10_000
-    const start = observeMidGameProgress(createMidGameRecoveryState(now, 2), {
-      now, level: 2, currentItemIds: [], enteredNewMatch: true
-    })
-    expect(isRecoveryHotWindow(start, now + 999)).toBe(true)
-    const reachedThree = observeMidGameProgress(start, { now: now + 1_000, level, currentItemIds: [] })
-    expect(reachedThree).toMatchObject({ bootstrapUntil: now + 25_000, progressHotUntil: now + 26_000 })
-    expect(isRecoveryHotWindow(reachedThree, now + 25_999)).toBe(true)
-    const closed = clearClosedOfferRecovery(reachedThree, 3)
-    expect(closed.bootstrapUntil).toBe(0)
-    expect(closed.progressHotUntil).toBe(0)
-  })
+  it.each([3, 4])(
+    'preserves bootstrap and starts the capped level-3 progress budget when level 2 progresses to %i',
+    (level) => {
+      const now = 10_000
+      const start = observeMidGameProgress(createMidGameRecoveryState(now, 2), {
+        now,
+        level: 2,
+        currentItemIds: [],
+        enteredNewMatch: true
+      })
+      expect(isRecoveryHotWindow(start, now + 999)).toBe(true)
+      const reachedThree = observeMidGameProgress(start, {
+        now: now + 1_000,
+        level,
+        currentItemIds: []
+      })
+      expect(reachedThree).toMatchObject({
+        bootstrapUntil: now + 25_000,
+        progressHotUntil: now + 26_000
+      })
+      expect(isRecoveryHotWindow(reachedThree, now + 25_999)).toBe(true)
+      const closed = clearClosedOfferRecovery(reachedThree, 3)
+      expect(closed.bootstrapUntil).toBe(0)
+      expect(closed.progressHotUntil).toBe(0)
+    }
+  )
 
   it('renews the 25-second progress window only upon crossing an augment milestone', () => {
     const now = 10_000
     const start = observeMidGameProgress(createMidGameRecoveryState(now, 6, ['1001', '1002']), {
-      now, level: 7, currentItemIds: ['1001', '1002']
+      now,
+      level: 7,
+      currentItemIds: ['1001', '1002']
     })
     expect(start).toMatchObject({ bootstrapUntil: 0, progressHotUntil: now + 25_000 })
     expect(isRecoveryHotWindow(start, now + 24_999)).toBe(true)
     expect(isRecoveryHotWindow(start, now + 25_000)).toBe(false)
 
-    const levelUp = observeMidGameProgress(start, { now: now + 20_000, level: 8, currentItemIds: ['1001', '1002'] })
+    const levelUp = observeMidGameProgress(start, {
+      now: now + 20_000,
+      level: 8,
+      currentItemIds: ['1001', '1002']
+    })
     expect(levelUp.progressHotUntil).toBe(start.progressHotUntil)
-    const milestone = observeMidGameProgress(levelUp, { now: now + 21_000, level: 11, currentItemIds: ['1001', '1002'] })
+    const milestone = observeMidGameProgress(levelUp, {
+      now: now + 21_000,
+      level: 11,
+      currentItemIds: ['1001', '1002']
+    })
     expect(milestone).toMatchObject({ bootstrapUntil: 0, progressHotUntil: now + 46_000 })
     const largePurchase = observeMidGameProgress(levelUp, {
-      now: now + 25_000, level: 8, currentItemIds: ['1001', '3002']
+      now: now + 25_000,
+      level: 8,
+      currentItemIds: ['1001', '3002']
     })
     expect(largePurchase.progressHotUntil).toBe(start.progressHotUntil)
-    const reordered = observeMidGameProgress(largePurchase, { now: now + 26_000, level: 8, currentItemIds: ['3002', '1001'] })
+    const reordered = observeMidGameProgress(largePurchase, {
+      now: now + 26_000,
+      level: 8,
+      currentItemIds: ['3002', '1001']
+    })
     expect(reordered.progressHotUntil).toBe(largePurchase.progressHotUntil)
   })
 
-  it.each([[6, 7], [10, 11], [14, 15], [2, 7], [6, 11], [10, 15]])(
-    'renews across milestone levels %i -> %i, including +1 level jumps', (previousLevel, level) => {
+  it.each([
+    [6, 7],
+    [10, 11],
+    [14, 15],
+    [2, 7],
+    [6, 11],
+    [10, 15]
+  ])(
+    'renews across milestone levels %i -> %i, including +1 level jumps',
+    (previousLevel, level) => {
       const previous = createMidGameRecoveryState(1_000, previousLevel)
-      expect(observeMidGameProgress(previous, { now: 2_000, level, currentItemIds: [] }))
-        .toMatchObject({ bootstrapUntil: 0, progressHotUntil: 27_000 })
-    })
+      expect(
+        observeMidGameProgress(previous, { now: 2_000, level, currentItemIds: [] })
+      ).toMatchObject({ bootstrapUntil: 0, progressHotUntil: 27_000 })
+    }
+  )
 
   it('does not renew a milestone recovery window after a transient level rollback', () => {
     const beforeMilestone = createMidGameRecoveryState(1_000, 6)
-    const atMilestone = observeMidGameProgress(beforeMilestone, { now: 2_000, level: 7, currentItemIds: [] })
-    const rolledBack = observeMidGameProgress(atMilestone, { now: 30_000, level: 6, currentItemIds: [] })
-    const recovered = observeMidGameProgress(rolledBack, { now: 31_000, level: 7, currentItemIds: [] })
+    const atMilestone = observeMidGameProgress(beforeMilestone, {
+      now: 2_000,
+      level: 7,
+      currentItemIds: []
+    })
+    const rolledBack = observeMidGameProgress(atMilestone, {
+      now: 30_000,
+      level: 6,
+      currentItemIds: []
+    })
+    const recovered = observeMidGameProgress(rolledBack, {
+      now: 31_000,
+      level: 7,
+      currentItemIds: []
+    })
 
     expect(rolledBack.lastLevel).toBe(7)
     expect(recovered.progressHotUntil).toBe(atMilestone.progressHotUntil)
@@ -133,38 +196,58 @@ describe('mid-game recovery windows', () => {
     expect(beginPendingOfferEvidence(candidate, 7, 14_000)).toBe(candidate)
     expect(isRecoveryHotWindow(candidate, 12_999)).toBe(true)
     expect(isRecoveryHotWindow(candidate, 13_000)).toBe(false)
-    expect(beginPendingOfferEvidence(candidate, 11, 15_000))
-      .toMatchObject({ pendingEvidenceMilestone: 11, pendingEvidenceUntil: 27_000 })
+    expect(beginPendingOfferEvidence(candidate, 11, 15_000)).toMatchObject({
+      pendingEvidenceMilestone: 11,
+      pendingEvidenceUntil: 27_000
+    })
   })
 
   it('clears a completed recovery hot window immediately', () => {
-    const progress = observeMidGameProgress(createMidGameRecoveryState(0, 6),
-      { now: 1_000, level: 7, currentItemIds: [] })
+    const progress = observeMidGameProgress(createMidGameRecoveryState(0, 6), {
+      now: 1_000,
+      level: 7,
+      currentItemIds: []
+    })
     const death = beginDeathOfferRecovery(progress, 7, 2_000)
     const active = beginPendingOfferEvidence(death, 7, 3_000)
     const closed = clearRecoveryHotWindow(active)
-    expect(closed).toMatchObject({ bootstrapUntil: 0, progressHotUntil: 0,
-      deathRecoveryUntil: 0, pendingEvidenceUntil: 0 })
+    expect(closed).toMatchObject({
+      bootstrapUntil: 0,
+      progressHotUntil: 0,
+      deathRecoveryUntil: 0,
+      pendingEvidenceUntil: 0
+    })
     expect(isRecoveryHotWindow(closed, 3_000)).toBe(false)
     expect(beginDeathOfferRecovery(closed, 7, 3_000)).toBe(closed)
     expect(beginPendingOfferEvidence(closed, 7, 3_000)).toBe(closed)
   })
 
   it('ends bootstrap after the first closed offer while preserving death recovery state', () => {
-    const started = observeMidGameProgress(createMidGameRecoveryState(0),
-      { now: 1_000, level: 2, currentItemIds: [], enteredNewMatch: true })
+    const started = observeMidGameProgress(createMidGameRecoveryState(0), {
+      now: 1_000,
+      level: 2,
+      currentItemIds: [],
+      enteredNewMatch: true
+    })
     const death = beginDeathOfferRecovery(started, 3, 2_000)
     const candidate = beginPendingOfferEvidence(death, 3, 3_000)
     const afterFirstClosure = clearBootstrapHotWindow(candidate)
-    expect(afterFirstClosure).toMatchObject({ bootstrapUntil: 0, progressHotUntil: 0,
-      deathRecoveryUntil: 14_000, pendingEvidenceUntil: 0 })
+    expect(afterFirstClosure).toMatchObject({
+      bootstrapUntil: 0,
+      progressHotUntil: 0,
+      deathRecoveryUntil: 14_000,
+      pendingEvidenceUntil: 0
+    })
     expect(isRecoveryHotWindow(afterFirstClosure, 13_999)).toBe(true)
   })
 
   it('holds a partial offer, shows its missing slots, and retains a complete offer through transient misses', () => {
     let state = createMidGameRecoveryState(1_000)
     state = observeMidGameProgress(state, {
-      now: 1_000, level: 11, currentItemIds: [], enteredNewMatch: true
+      now: 1_000,
+      level: 11,
+      currentItemIds: [],
+      enteredNewMatch: true
     })
     state = recordOfferMiss({ ...state, lastCompleteOfferAt: 2_000 })
     expect(CLICK_OFFER_GRACE_MS).toBe(180)
@@ -175,13 +258,19 @@ describe('mid-game recovery windows', () => {
     expect(shouldRetainOfferAfterMiss(state, 3_001)).toBe(false)
 
     expect(resolveOfferSlotCount(3, [], 1)).toBe(3)
-    expect(findMissingOfferSlots(3, [{ slotIndex: 0, augmentId: 'a', xRatio: 0.2, yRatio: 0.2 }]))
-      .toEqual([1, 2])
-    expect(shouldPublishPartialOffer({ ...state, partialHoldUntil: 4_000, partialMisses: 2 }, 3_100, 1))
-      .toBe(false)
-    expect(shouldPublishPartialOffer({ ...state, partialHoldUntil: 4_000, partialMisses: 2 }, 3_100, 2))
-      .toBe(true)
-    const clicked = recordOfferMiss({ ...createMidGameRecoveryState(5_000), lastCompleteOfferAt: 5_000 })
+    expect(
+      findMissingOfferSlots(3, [{ slotIndex: 0, augmentId: 'a', xRatio: 0.2, yRatio: 0.2 }])
+    ).toEqual([1, 2])
+    expect(
+      shouldPublishPartialOffer({ ...state, partialHoldUntil: 4_000, partialMisses: 2 }, 3_100, 1)
+    ).toBe(false)
+    expect(
+      shouldPublishPartialOffer({ ...state, partialHoldUntil: 4_000, partialMisses: 2 }, 3_100, 2)
+    ).toBe(true)
+    const clicked = recordOfferMiss({
+      ...createMidGameRecoveryState(5_000),
+      lastCompleteOfferAt: 5_000
+    })
     expect(shouldRetainOfferAfterMiss(clicked, 5_179, 5_000)).toBe(true)
     expect(shouldRetainOfferAfterMiss(clicked, 5_180, 5_000)).toBe(false)
     expect(shouldRetainOfferAfterMiss(clicked, 6_179, 6_000)).toBe(true)
@@ -249,16 +338,25 @@ describe('OCR layout and recovery pipeline', () => {
 
   it('keeps 3 icon slots when one OCR hit is fitted to a 4-card layout', () => {
     const iconPass: IconBandMatchPass = {
-      totalSlots: 3, confidentCount: 2, matchedIds: ['icon-left', 'icon-right'], avgScore: 0.91,
-      bestScore: 0.92, hasCardEvidence: true, elapsedMs: 1,
+      totalSlots: 3,
+      confidentCount: 2,
+      matchedIds: ['icon-left', 'icon-right'],
+      avgScore: 0.91,
+      bestScore: 0.92,
+      hasCardEvidence: true,
+      elapsedMs: 1,
       slotMatches: new Map([
         [1, { augmentId: 'icon-left', score: 0.92, margin: 0.2, confident: true }],
         [2, { augmentId: 'icon-right', score: 0.9, margin: 0.18, confident: true }]
       ])
     }
     const fused = mergeIconAndOcrPasses(iconPass, {
-      matchedIds: ['ocr-left'], slotMap: new Map([[0, 'ocr-left']]), totalSlots: 4,
-      slotCentersRatio: { 0: 0.25 }, rawLines: [], avgConf: 0.9
+      matchedIds: ['ocr-left'],
+      slotMap: new Map([[0, 'ocr-left']]),
+      totalSlots: 4,
+      slotCentersRatio: { 0: 0.25 },
+      rawLines: [],
+      avgConf: 0.9
     })
     expect(fused.totalSlots).toBe(3)
     expect(fused.matchedIds).toEqual(['ocr-left', 'icon-left', 'icon-right'])
@@ -266,8 +364,7 @@ describe('OCR layout and recovery pipeline', () => {
 
   it('enhances a title crop as grayscale at 1.5x and masks only overlapping HUD pixels', () => {
     const input = Buffer.from([
-      0, 0, 0, 255, 64, 64, 64, 255,
-      128, 128, 128, 255, 255, 255, 255, 255
+      0, 0, 0, 255, 64, 64, 64, 255, 128, 128, 128, 255, 255, 255, 255, 255
     ])
     const enhanced = preprocessRecoveryBgra(input, 2, 2)
     expect(enhanced).toMatchObject({ width: 3, height: 3 })
@@ -279,9 +376,15 @@ describe('OCR layout and recovery pipeline', () => {
     }
 
     const source = Buffer.alloc(4 * 2 * 4, 100)
-    const masked = maskHudPixelsFromCapture(source, 4, 2,
-      { x: 0, y: 0, width: 4, height: 2 }, 4, 2,
-      [{ xRatio: 0.25, yRatio: 0, widthRatio: 0.5, heightRatio: 0.5 }])
+    const masked = maskHudPixelsFromCapture(
+      source,
+      4,
+      2,
+      { x: 0, y: 0, width: 4, height: 2 },
+      4,
+      2,
+      [{ xRatio: 0.25, yRatio: 0, widthRatio: 0.5, heightRatio: 0.5 }]
+    )
     expect(masked).not.toBe(source)
     expect(masked.subarray(4, 12)).toEqual(Buffer.from([0, 0, 0, 255, 0, 0, 0, 255]))
     expect(masked.subarray(0, 4)).toEqual(Buffer.from([100, 100, 100, 100]))

@@ -101,7 +101,7 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
   const topShoe = resolvedShoe?.item ?? null
 
   const handleHoverAugmentById = (augmentId: string | null): void => {
-    setHoveredAug(augmentId ? augmentStatById[augmentId] ?? null : null)
+    setHoveredAug(augmentId ? (augmentStatById[augmentId] ?? null) : null)
   }
 
   return (
@@ -131,7 +131,11 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
                 className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[#0d1627] border border-primary/20 hover:border-primary/45 transition cursor-help"
               >
                 <span className="text-[10px] font-medium text-muted-foreground">鞋履</span>
-                <img src={topShoe.iconUrl} alt={topShoe.name} className="w-6 h-6 rounded border border-primary/30" />
+                <img
+                  src={topShoe.iconUrl}
+                  alt={topShoe.name}
+                  className="w-6 h-6 rounded border border-primary/30"
+                />
                 <span className="text-xs font-medium text-[#dde6f2]">
                   {topShoe.name}
                   {!resolvedShoe?.observed ? ' · 常规流派参考鞋（待国服样本补齐）' : ''}
@@ -178,7 +182,11 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
 
       {/* 2. Unified View Switcher Bar (Full vertical stage for each view) */}
       <div className="px-5 py-2 border-b border-primary/16 bg-[#080e1a] flex flex-wrap items-center justify-between gap-3 shrink-0">
-        <div role="tablist" aria-label="英雄攻略视图切换" className="inline-flex items-center gap-1 rounded-lg border border-primary/20 bg-[#0d1626] p-0.5">
+        <div
+          role="tablist"
+          aria-label="英雄攻略视图切换"
+          className="inline-flex items-center gap-1 rounded-lg border border-primary/20 bg-[#0d1626] p-0.5"
+        >
           <button
             type="button"
             role="tab"
@@ -257,7 +265,10 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
 
       {/* 3. Full-Height Stage: 3-Column Augment Matrix OR Dedicated Archetype / Pivot Stage */}
       {resolvedTab === 'augments' ? (
-        <div aria-label="英雄海克斯推荐" className="flex-1 grid grid-cols-3 divide-x divide-primary/14 min-h-0 min-w-0">
+        <div
+          aria-label="英雄海克斯推荐"
+          className="flex-1 grid grid-cols-3 divide-x divide-primary/14 min-h-0 min-w-0"
+        >
           {(
             [
               {
@@ -283,7 +294,11 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
               }
             ] as const
           ).map((col) => (
-            <section key={col.key} aria-label={col.title} className="flex min-h-0 min-w-0 flex-col bg-[#070b14]">
+            <section
+              key={col.key}
+              aria-label={col.title}
+              className="flex min-h-0 min-w-0 flex-col bg-[#070b14]"
+            >
               <div className={`h-0.5 w-full shrink-0 ${col.bar}`} />
               <div
                 className={`px-3.5 py-2 border-b border-white/[0.07] flex items-center justify-between text-xs font-semibold shrink-0 ${col.accent}`}
@@ -314,9 +329,7 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
                       onMouseLeave={() => setHoveredAug(null)}
                       onClick={() => onOpenInAugmentDex(st.augmentId)}
                       className={`w-full px-3.5 py-2.5 text-left cursor-pointer transition focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary ${
-                        isTrap
-                          ? 'bg-rose-950/15 hover:bg-rose-950/30'
-                          : 'hover:bg-[#111c30]'
+                        isTrap ? 'bg-rose-950/15 hover:bg-rose-950/30' : 'hover:bg-[#111c30]'
                       }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">

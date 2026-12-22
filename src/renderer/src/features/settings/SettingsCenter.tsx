@@ -1,12 +1,6 @@
 import type { ItemRecipe } from '@shared/seedExtensions'
 import React, { useEffect, useRef, useState } from 'react'
-import {
-  Database,
-  Keyboard,
-  ScanEye,
-  ShieldCheck,
-  SlidersHorizontal
-} from 'lucide-react'
+import { Database, Keyboard, ScanEye, ShieldCheck, SlidersHorizontal } from 'lucide-react'
 import type {
   AppSettings,
   AppUpdateState,
@@ -67,7 +61,12 @@ const SECTION_NAV: Array<{
   desc: string
   icon: React.ComponentType<{ className?: string }>
 }> = [
-  { id: 'general', label: '常规与系统', desc: '字号、托盘休眠、自启与备份', icon: SlidersHorizontal },
+  {
+    id: 'general',
+    label: '常规与系统',
+    desc: '字号、托盘休眠、自启与备份',
+    icon: SlidersHorizontal
+  },
   { id: 'hud', label: '原位 HUD', desc: '实时预览、显隐节奏与坐标微调', icon: ScanEye },
   { id: 'hotkeys', label: '快捷键与识屏', desc: '热键录制、自动识卡与引擎状态', icon: Keyboard },
   { id: 'data', label: '数据与隐私', desc: '攻略热更、本地缓存与国服众包', icon: Database },
@@ -111,8 +110,11 @@ export const SettingsCenter: React.FC<SettingsCenterProps> = ({
   }, [activeSection, focusCnStats])
 
   useEffect(() => {
-    if (activeSection === 'hotkeys' && focusHotkeysOcrRequest !== undefined &&
-        focusHotkeysOcrRequest !== consumedHotkeysOcrRequest) {
+    if (
+      activeSection === 'hotkeys' &&
+      focusHotkeysOcrRequest !== undefined &&
+      focusHotkeysOcrRequest !== consumedHotkeysOcrRequest
+    ) {
       const target = document.getElementById('settings-hotkeys-ocr')
       if (target) {
         consumedHotkeysOcrRequest = focusHotkeysOcrRequest
@@ -123,8 +125,11 @@ export const SettingsCenter: React.FC<SettingsCenterProps> = ({
   }, [activeSection, focusHotkeysOcrRequest])
 
   useEffect(() => {
-    if (activeSection === 'about' && focusDiagnosticsRequest !== undefined &&
-        focusDiagnosticsRequest !== consumedDiagnosticsRequest) {
+    if (
+      activeSection === 'about' &&
+      focusDiagnosticsRequest !== undefined &&
+      focusDiagnosticsRequest !== consumedDiagnosticsRequest
+    ) {
       const target = document.getElementById('settings-env-diagnostics')
       if (target) {
         consumedDiagnosticsRequest = focusDiagnosticsRequest
@@ -134,15 +139,30 @@ export const SettingsCenter: React.FC<SettingsCenterProps> = ({
     }
   }, [activeSection, focusDiagnosticsRequest])
 
-  useEffect(() => () => {
-    if (saveFlashTimer.current) clearTimeout(saveFlashTimer.current)
-  }, [])
+  useEffect(
+    () => () => {
+      if (saveFlashTimer.current) clearTimeout(saveFlashTimer.current)
+    },
+    []
+  )
 
   useEffect(() => {
     let mounted = true
-    window.hexbuddy.getDiagnostics().then((d) => { if (mounted) setDiag(d) }).catch(() => {})
-    window.hexbuddy.getCacheStats().then((c) => { if (mounted) setCacheStats(c) }).catch(() => {})
-    return () => { mounted = false }
+    window.hexbuddy
+      .getDiagnostics()
+      .then((d) => {
+        if (mounted) setDiag(d)
+      })
+      .catch(() => {})
+    window.hexbuddy
+      .getCacheStats()
+      .then((c) => {
+        if (mounted) setCacheStats(c)
+      })
+      .catch(() => {})
+    return () => {
+      mounted = false
+    }
   }, [activeSection, meta.seq])
 
   const triggerSavedIndicator = (): void => {
@@ -155,7 +175,7 @@ export const SettingsCenter: React.FC<SettingsCenterProps> = ({
   }
 
   const patchPref = async (patch: Partial<UserPreferences>): Promise<boolean> => {
-    if (!await onUpdatePrefs(patch)) {
+    if (!(await onUpdatePrefs(patch))) {
       if (saveFlashTimer.current) clearTimeout(saveFlashTimer.current)
       saveFlashTimer.current = null
       setAutoSaveFlash(false)
@@ -175,7 +195,9 @@ export const SettingsCenter: React.FC<SettingsCenterProps> = ({
       <aside className="w-68 shrink-0 border-r border-primary/18 bg-[#080e1a] flex flex-col justify-between p-3.5">
         <div className="flex flex-col gap-1.5">
           <div className="px-2.5 py-2 mb-1 flex items-center justify-between border-b border-white/[0.06]">
-            <span className="font-runeterra text-xs font-bold text-primary tracking-wide">助手设置中心</span>
+            <span className="font-runeterra text-xs font-bold text-primary tracking-wide">
+              助手设置中心
+            </span>
             <span
               className={`text-[10px] px-2 py-0.5 rounded-md border transition-colors ${
                 autoSaveFlash
@@ -230,7 +252,9 @@ export const SettingsCenter: React.FC<SettingsCenterProps> = ({
             </span>
             <Badge variant="cyan">100% 纯只读</Badge>
           </div>
-          <span className="leading-relaxed">对局进行中自动静默免打扰，绝不后台抢占网速或弹窗。</span>
+          <span className="leading-relaxed">
+            对局进行中自动静默免打扰，绝不后台抢占网速或弹窗。
+          </span>
         </div>
       </aside>
 
@@ -247,10 +271,7 @@ export const SettingsCenter: React.FC<SettingsCenterProps> = ({
           )}
 
           {activeSection === 'hud' && (
-            <HudAppearanceSection
-              prefs={prefs}
-              onPatchPref={patchPref}
-            />
+            <HudAppearanceSection prefs={prefs} onPatchPref={patchPref} />
           )}
 
           {activeSection === 'hotkeys' && (
@@ -273,7 +294,10 @@ export const SettingsCenter: React.FC<SettingsCenterProps> = ({
                 syncing={syncing}
                 onPatchPref={patchPref}
                 onSyncNow={onSyncNow}
-                onRefreshCacheStats={(stats, payload) => { setCacheStats(stats); onCacheCleared(payload) }}
+                onRefreshCacheStats={(stats, payload) => {
+                  setCacheStats(stats)
+                  onCacheCleared(payload)
+                }}
                 onNotify={onNotify}
               />
               <CnStatsPrivacySection prefs={prefs} onPatchPref={patchPref} onNotify={onNotify} />
@@ -290,7 +314,11 @@ export const SettingsCenter: React.FC<SettingsCenterProps> = ({
                   <UpdateChannelSection prefs={prefs} onPatchPref={patchPref} onNotify={onNotify} />
                 }
                 feedbackSlot={
-                  <DiagnosticReportsSection prefs={prefs} onPatchPref={patchPref} onNotify={onNotify} />
+                  <DiagnosticReportsSection
+                    prefs={prefs}
+                    onPatchPref={patchPref}
+                    onNotify={onNotify}
+                  />
                 }
                 onNotify={onNotify}
               />

@@ -14,53 +14,95 @@ import { parseIssueReport } from './issueContent.ts'
 import { IssueReportError, IssueReportGateway } from './issueReports.ts'
 
 const LIMIT = 16 * 1024
-const uuid = (value: unknown): value is string => typeof value === 'string' &&
+const uuid = (value: unknown): value is string =>
+  typeof value === 'string' &&
   /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(value)
-class HttpError extends Error { status: number; constructor(status: number) { super('Request rejected'); this.status = status } }
+class HttpError extends Error {
+  status: number
+  constructor(status: number) {
+    super('Request rejected')
+    this.status = status
+  }
+}
 function hasErrorCode(error: unknown, code: string): boolean {
   return typeof error === 'object' && error !== null && 'code' in error && error.code === code
 }
 function json(res: ServerResponse, status: number, payload: object): void {
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store',
-    'X-Content-Type-Options': 'nosniff' })
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff'
+  })
   res.end(JSON.stringify(payload))
 }
 async function body(req: IncomingMessage, limit = LIMIT): Promise<unknown> {
   const raw = await new Promise<Buffer>((resolveBody, reject) => {
-    let bytes = 0, oversized = Number(req.headers['content-length'] ?? 0) > limit
+    let bytes = 0,
+      oversized = Number(req.headers['content-length'] ?? 0) > limit
     const chunks: Buffer[] = []
     req.on('data', (chunk: Buffer) => {
       if (oversized) return
       bytes += chunk.length
-      if (bytes > limit) { oversized = true; chunks.length = 0; return }
+      if (bytes > limit) {
+        oversized = true
+        chunks.length = 0
+        return
+      }
       chunks.push(chunk)
     })
-    req.on('end', () => oversized ? reject(new HttpError(413)) : resolveBody(Buffer.concat(chunks)))
+    req.on('end', () =>
+      oversized ? reject(new HttpError(413)) : resolveBody(Buffer.concat(chunks))
+    )
     req.on('error', () => reject(new HttpError(oversized ? 413 : 400)))
     req.on('aborted', () => reject(new HttpError(oversized ? 413 : 400)))
   })
-  try { return JSON.parse(raw.toString('utf-8')) as unknown } catch { throw new HttpError(400) }
+  try {
+    return JSON.parse(raw.toString('utf-8')) as unknown
+  } catch {
+    throw new HttpError(400)
+  }
 }
-export function createCnStatsServer(config: Config, dependencies: { githubFetch?: typeof fetch } = {}) {
-  const db = openDatabase(config.dbPath), limiter = new RateLimiter()
+export function createCnStatsServer(
+  config: Config,
+  dependencies: { githubFetch?: typeof fetch } = {}
+) {
+  const db = openDatabase(config.dbPath),
+    limiter = new RateLimiter()
   const diagnosticLimiter = new RateLimiter(10)
-  const diagnosticGateway = new IssueReportGateway(db, { token: config.diagnosticGithubToken }, dependencies.githubFetch)
-  const server = createServer({ requestTimeout: 10_000, headersTimeout: 5000, maxHeaderSize: 8192 }, (req, res) => {
-    void route(req, res).catch(error => {
-      if (res.headersSent || res.destroyed) return
-      const code = error instanceof HttpError || error instanceof IssueReportError ? error.status : 500
-      if (error instanceof IssueReportError) res.setHeader('Retry-After', String(error.retryAfter))
-      if (code === 413) res.setHeader('Connection', 'close')
-      json(res, code, { ok: false, error: code === 500 ? 'Service unavailable' : 'Request rejected' })
-    })
-  })
+  const diagnosticGateway = new IssueReportGateway(
+    db,
+    { token: config.diagnosticGithubToken },
+    dependencies.githubFetch
+  )
+  const server = createServer(
+    { requestTimeout: 10_000, headersTimeout: 5000, maxHeaderSize: 8192 },
+    (req, res) => {
+      void route(req, res).catch((error) => {
+        if (res.headersSent || res.destroyed) return
+        const code =
+          error instanceof HttpError || error instanceof IssueReportError ? error.status : 500
+        if (error instanceof IssueReportError)
+          res.setHeader('Retry-After', String(error.retryAfter))
+        if (code === 413) res.setHeader('Connection', 'close')
+        json(res, code, {
+          ok: false,
+          error: code === 500 ? 'Service unavailable' : 'Request rejected'
+        })
+      })
+    }
+  )
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1')
     if (req.method === 'POST' && url.pathname === '/api/v1/diagnostics/issues') {
       if (!diagnosticLimiter.allow(requestIp(req, config.trustProxy))) {
-        res.setHeader('Retry-After', '3600'); throw new HttpError(429)
+        res.setHeader('Retry-After', '3600')
+        throw new HttpError(429)
       }
-      if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? '') || req.headers['content-encoding']) throw new HttpError(400)
+      if (
+        !/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? '') ||
+        req.headers['content-encoding']
+      )
+        throw new HttpError(400)
       const report = parseIssueReport(await body(req, 128 * 1024))
       if (!report) throw new HttpError(400)
       const result = await diagnosticGateway.submit(report)
@@ -68,31 +110,62 @@ export function createCnStatsServer(config: Config, dependencies: { githubFetch?
       return
     }
     if (req.method === 'POST' && url.pathname === '/api/v1/matches/ingest') {
-      if (!limiter.allow(requestIp(req, config.trustProxy))) { res.setHeader('Retry-After', '3600'); throw new HttpError(429) }
+      if (!limiter.allow(requestIp(req, config.trustProxy))) {
+        res.setHeader('Retry-After', '3600')
+        throw new HttpError(429)
+      }
       if (!uuid(req.headers['x-hexbuddy-client'])) throw new HttpError(400)
-      if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? '') || req.headers['content-encoding']) throw new HttpError(400)
+      if (
+        !/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? '') ||
+        req.headers['content-encoding']
+      )
+        throw new HttpError(400)
       const match = validateMatch(await body(req))
       if (!match) throw new HttpError(400)
       const result = ingest(db, match, req.headers['x-hexbuddy-client'])
-      if (result === 'quota') { res.setHeader('Retry-After', '86400'); throw new HttpError(429) }
+      if (result === 'quota') {
+        res.setHeader('Retry-After', '86400')
+        throw new HttpError(429)
+      }
       json(res, 200, { ok: true, deduplicated: result === 'duplicate' })
       return
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405)
     if (url.pathname === '/api/v1/health') {
-      const patches = latestPatches(db, undefined, config.minLatestMatches).map(patch => ({ patch,
-        matchesCount: Number(db.prepare('SELECT count(*) AS n FROM matches WHERE patch=?').get(patch)?.n ?? 0) }))
+      const patches = latestPatches(db, undefined, config.minLatestMatches).map((patch) => ({
+        patch,
+        matchesCount: Number(
+          db.prepare('SELECT count(*) AS n FROM matches WHERE patch=?').get(patch)?.n ?? 0
+        )
+      }))
       const active = selectActivePatch(patches, config.minLatestMatches)
-      json(res, 200, { ok: true, schemaVersion: 1, patch: active?.patch ?? null, matchesCount: active?.matchesCount ?? 0,
-        activePatch: active?.patch ?? null, latestPatch: patches[0]?.patch ?? null, catalogPatch: CATALOG_PATCH,
-        totalMatchesCount: patches.reduce((total, row) => total + row.matchesCount, 0), patches,
-        ingestFeatures: ['skillOrder'], overlayFeatures: ['styleAugmentItems', 'heroSkillOrders'] })
+      json(res, 200, {
+        ok: true,
+        schemaVersion: 1,
+        patch: active?.patch ?? null,
+        matchesCount: active?.matchesCount ?? 0,
+        activePatch: active?.patch ?? null,
+        latestPatch: patches[0]?.patch ?? null,
+        catalogPatch: CATALOG_PATCH,
+        totalMatchesCount: patches.reduce((total, row) => total + row.matchesCount, 0),
+        patches,
+        ingestFeatures: ['skillOrder'],
+        overlayFeatures: ['styleAugmentItems', 'heroSkillOrders']
+      })
       return
     }
     const name = url.pathname.slice('/api/v1/stats/'.length)
-    if (!url.pathname.startsWith('/api/v1/stats/') ||
-      !(name === 'latest.json' || name === 'summary.json' || name === 'index.json' || /^\d{2}\.\d{1,2}\/(?:cn-overlay|summary)\.json$/.test(name))) throw new HttpError(404)
-    const useGzip = (req.headers['accept-encoding'] ?? '').split(',').some(encoding => {
+    if (
+      !url.pathname.startsWith('/api/v1/stats/') ||
+      !(
+        name === 'latest.json' ||
+        name === 'summary.json' ||
+        name === 'index.json' ||
+        /^\d{2}\.\d{1,2}\/(?:cn-overlay|summary)\.json$/.test(name)
+      )
+    )
+      throw new HttpError(404)
+    const useGzip = (req.headers['accept-encoding'] ?? '').split(',').some((encoding) => {
       const match = encoding.trim().match(/^gzip(?:\s*;\s*q=(0(?:\.\d{1,3})?|1(?:\.0{1,3})?))?$/i)
       return Boolean(match && Number(match[1] ?? 1) > 0)
     })
@@ -100,7 +173,7 @@ export function createCnStatsServer(config: Config, dependencies: { githubFetch?
     const overlay = name === 'latest.json' || name.endsWith('cn-overlay.json')
     const extended = req.headers['x-hexbuddy-stats-features'] === 'styleAugmentItems'
     const skillOrders = req.headers['x-hexbuddy-stats-features-v2'] === 'heroSkillOrders'
-    const representation = overlay ? skillOrders ? '.v2' : extended ? '.v1' : '.legacy' : ''
+    const representation = overlay ? (skillOrders ? '.v2' : extended ? '.v1' : '.legacy') : ''
     const suffix = useGzip ? '.gz' : ''
     try {
       bytes = await readFile(join(config.outDir, `${name}${representation}${suffix}`))
@@ -108,7 +181,9 @@ export function createCnStatsServer(config: Config, dependencies: { githubFetch?
       if (!overlay || !hasErrorCode(error, 'ENOENT')) throw new HttpError(404)
       try {
         bytes = await readFile(join(config.outDir, `${name}${suffix}`))
-        const payload = JSON.parse((useGzip ? gunzipSync(bytes) : bytes).toString('utf8')) as Record<string, unknown>
+        const payload = JSON.parse(
+          (useGzip ? gunzipSync(bytes) : bytes).toString('utf8')
+        ) as Record<string, unknown>
         if (!skillOrders) delete payload.heroSkillOrders
         if (!extended && !skillOrders) delete payload.styleAugmentItems
         const compatible = Buffer.from(JSON.stringify(payload))
@@ -119,12 +194,27 @@ export function createCnStatsServer(config: Config, dependencies: { githubFetch?
     }
     const etag = `"${createHash('sha256').update(bytes).digest('hex')}"`
     res.setHeader('ETag', etag)
-    res.setHeader('Cache-Control', `public, max-age=${name.endsWith('summary.json') || name === 'index.json' ? 300 : 1800}`)
-    res.setHeader('Vary', `Accept-Encoding${overlay ? ', X-HexBuddy-Stats-Features, X-HexBuddy-Stats-Features-V2' : ''}`)
+    res.setHeader(
+      'Cache-Control',
+      `public, max-age=${name.endsWith('summary.json') || name === 'index.json' ? 300 : 1800}`
+    )
+    res.setHeader(
+      'Vary',
+      `Accept-Encoding${overlay ? ', X-HexBuddy-Stats-Features, X-HexBuddy-Stats-Features-V2' : ''}`
+    )
     res.setHeader('Content-Type', 'application/json; charset=utf-8')
     res.setHeader('X-Content-Type-Options', 'nosniff')
     if (useGzip) res.setHeader('Content-Encoding', 'gzip')
-    if (req.headers['if-none-match']?.split(',').map(x => x.trim().replace(/^W\//, '')).includes(etag)) { res.writeHead(304); res.end(); return }
+    if (
+      req.headers['if-none-match']
+        ?.split(',')
+        .map((x) => x.trim().replace(/^W\//, ''))
+        .includes(etag)
+    ) {
+      res.writeHead(304)
+      res.end()
+      return
+    }
     res.setHeader('Content-Length', bytes.length)
     res.writeHead(200)
     res.end(req.method === 'HEAD' ? undefined : bytes)
@@ -137,21 +227,32 @@ export function createCnStatsServer(config: Config, dependencies: { githubFetch?
       const reader = new DatabaseSync(config.dbPath, { readOnly: true })
       reader.exec('PRAGMA busy_timeout=3000; PRAGMA cache_size=-512; PRAGMA temp_store=FILE; BEGIN')
       reader.prepare('SELECT 1 FROM matches LIMIT 1').get()
-      try { await aggregate(reader, config.outDir, () => stopping, config.minLatestMatches) }
-      finally { reader.exec('ROLLBACK'); reader.close() }
+      try {
+        await aggregate(reader, config.outDir, () => stopping, config.minLatestMatches)
+      } finally {
+        reader.exec('ROLLBACK')
+        reader.close()
+      }
       // Recompute retention from the writer: newer patches can arrive while the reader yields.
       if (!stopping) pruneOldMatches(db, undefined, config.minLatestMatches)
-    })().finally(() => { aggregation = null })
+    })().finally(() => {
+      aggregation = null
+    })
     return aggregation
   }
-  const backgroundAggregate = () => void runAggregation().catch(() => console.error('[cn-stats] Aggregation unavailable; previous snapshot retained'))
+  const backgroundAggregate = () =>
+    void runAggregation().catch(() =>
+      console.error('[cn-stats] Aggregation unavailable; previous snapshot retained')
+    )
   const timer = setInterval(backgroundAggregate, config.aggregateIntervalMs)
   timer.unref()
   async function close(): Promise<void> {
     stopping = true
     clearInterval(timer)
     server.closeIdleConnections()
-    await new Promise<void>((resolveClose, reject) => server.close(error => error ? reject(error) : resolveClose()))
+    await new Promise<void>((resolveClose, reject) =>
+      server.close((error) => (error ? reject(error) : resolveClose()))
+    )
     await aggregation?.catch(() => {})
     limiter.clear()
     diagnosticLimiter.clear()
@@ -163,11 +264,17 @@ export function createCnStatsServer(config: Config, dependencies: { githubFetch?
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   process.umask(0o077)
-  const config = loadConfig(), service = createCnStatsServer(config)
+  const config = loadConfig(),
+    service = createCnStatsServer(config)
   service.server.listen(config.port, config.host, () => {
     const address = service.server.address()
-    console.log(JSON.stringify({ listening: typeof address === 'object' ? address?.port : config.port }))
+    console.log(
+      JSON.stringify({ listening: typeof address === 'object' ? address?.port : config.port })
+    )
     service.backgroundAggregate()
   })
-  for (const signal of ['SIGTERM', 'SIGINT'] as const) process.once(signal, () => { void service.close().then(() => process.exit(0)) })
+  for (const signal of ['SIGTERM', 'SIGINT'] as const)
+    process.once(signal, () => {
+      void service.close().then(() => process.exit(0))
+    })
 }

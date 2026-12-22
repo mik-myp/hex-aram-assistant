@@ -15,7 +15,9 @@ export function unknownGameMode(reason = '模式尚未核验，已暂停局内�
 }
 
 export function modeRestriction(state: GameLiveState): string | null {
-  if (state.connectionMode !== 'live-in-game' && state.connectionMode !== 'lcu-champ-select') return null
-  return state.modeSupport?.status === 'supported' ? null
+  if (state.connectionMode !== 'live-in-game' && state.connectionMode !== 'lcu-champ-select')
+    return null
+  return state.modeSupport?.status === 'supported'
+    ? null
     : state.modeSupport?.reason || unknownGameMode().reason
 }

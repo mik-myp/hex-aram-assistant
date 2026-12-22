@@ -14,6 +14,9 @@ export function isNewChampSelectMatch(
   const champSelectGameId = champSelect.gameId ?? champSelect.modeSupport?.gameId
   if (champSelectGameId && liveGameId) return liveGameId !== champSelectGameId
   if (live.myHeroId && champSelect.myHeroId && live.myHeroId !== champSelect.myHeroId) return true
-  return live.allyHeroIds.length >= 5 && champSelect.allyHeroIds.length === live.allyHeroIds.length &&
+  return (
+    live.allyHeroIds.length >= 5 &&
+    champSelect.allyHeroIds.length === live.allyHeroIds.length &&
     [...live.allyHeroIds].sort().join(',') !== [...champSelect.allyHeroIds].sort().join(',')
+  )
 }

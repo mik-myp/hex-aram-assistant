@@ -97,8 +97,13 @@ export async function runArchitectureCheck() {
 
     const { hasExplicitAny, accessesHexbuddyGlobal, specifiers } = inspectAst(relPath, raw)
 
-    if (specifiers.some(s => s.includes('server/cn-stats') ||
-      isRelativeImportIntoPrefix(absPath, s, ROOT_DIR, 'server/'))) {
+    if (
+      specifiers.some(
+        (s) =>
+          s.includes('server/cn-stats') ||
+          isRelativeImportIntoPrefix(absPath, s, ROOT_DIR, 'server/')
+      )
+    ) {
       errors.push(`[服务隔离违规] ${relPath} 禁止导入独立服务端`)
     }
 
@@ -110,13 +115,17 @@ export async function runArchitectureCheck() {
     // 3. Architectural Layer Seam Enforcement (AST-backed)
     if (relPath.startsWith('src/shared/')) {
       if (specifiers.some((s) => /^(electron|node:|react($|\/)|@\/|@renderer)/.test(s))) {
-        errors.push(`[分层违规] 纯共享层 ${relPath} 禁止导入 electron / node:* / react 或渲染层模块`)
+        errors.push(
+          `[分层违规] 纯共享层 ${relPath} 禁止导入 electron / node:* / react 或渲染层模块`
+        )
       }
     }
 
     if (relPath.startsWith('src/renderer/src/components/ui/')) {
       if (accessesHexbuddyGlobal || specifiers.some((s) => s.startsWith('@/features/'))) {
-        errors.push(`[分层违规] 原子 UI 组件 ${relPath} 禁止访问 window.hexbuddy 或业务 features 模块`)
+        errors.push(
+          `[分层违规] 原子 UI 组件 ${relPath} 禁止访问 window.hexbuddy 或业务 features 模块`
+        )
       }
     }
 
@@ -124,8 +133,12 @@ export async function runArchitectureCheck() {
       relPath.startsWith('src/renderer/src/features/hud/') ||
       relPath === 'src/renderer/src/components/MiniOverlay.tsx'
     ) {
-      if (specifiers.some((s) => /^@\/components\/ui\/(dialog|select|alert-dialog|tooltip)$/.test(s))) {
-        errors.push(`[穿透窗口违规] 原位 HUD 模块 ${relPath} 禁止挂载 Portal 浮层原语以免破坏鼠标穿透`)
+      if (
+        specifiers.some((s) => /^@\/components\/ui\/(dialog|select|alert-dialog|tooltip)$/.test(s))
+      ) {
+        errors.push(
+          `[穿透窗口违规] 原位 HUD 模块 ${relPath} 禁止挂载 Portal 浮层原语以免破坏鼠标穿透`
+        )
       }
     }
   }
@@ -137,8 +150,13 @@ export async function runArchitectureCheck() {
     const raw = await readFile(absPath, 'utf-8')
     const { hasExplicitAny, specifiers } = inspectAst(relPath, raw)
     if (hasExplicitAny) errors.push(`[类型违规] ${relPath} 检测到显式 any`)
-    if (specifiers.some(s => /^(electron|@shared|@renderer|@\/)/.test(s) ||
-      !isRelativeImportWithinDir(absPath, s, serverRoot))) {
+    if (
+      specifiers.some(
+        (s) =>
+          /^(electron|@shared|@renderer|@\/)/.test(s) ||
+          !isRelativeImportWithinDir(absPath, s, serverRoot)
+      )
+    ) {
       errors.push(`[服务隔离违规] ${relPath} 只能引用独立服务端内部模块`)
     }
   }

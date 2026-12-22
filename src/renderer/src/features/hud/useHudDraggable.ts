@@ -63,113 +63,140 @@ export function useHudDraggable({
     }
   }, [])
 
-  useEffect(() => () => {
-    cancelPendingRaf()
-    if (activeRef.current) {
-      activeRef.current = null
+  useEffect(
+    () => () => {
+      cancelPendingRaf()
+      if (activeRef.current) {
+        activeRef.current = null
+        if (mode === 'compact-window') {
+          window.hexbuddy?.dragCompactHud?.({ phase: 'cancel', dx: 0, dy: 0 })
+        } else {
+          window.hexbuddy?.setHudDragActive?.(false)
+        }
+      }
+    },
+    [cancelPendingRaf, mode]
+  )
+
+  const onPointerDown = useCallback(
+    (event: React.PointerEvent<HTMLElement>) => {
+      if (event.button !== 0) return
+      event.preventDefault()
+      event.stopPropagation()
+      event.currentTarget.setPointerCapture?.(event.pointerId)
+      enterInteractive?.()
+      activeRef.current = {
+        pointerId: event.pointerId,
+        startClientX: event.clientX,
+        startClientY: event.clientY,
+        startScreenX: event.screenX,
+        startScreenY: event.screenY,
+        moved: false,
+        lastDx: 0,
+        lastDy: 0
+      }
+      setDragging(true)
       if (mode === 'compact-window') {
-        window.hexbuddy?.dragCompactHud?.({ phase: 'cancel', dx: 0, dy: 0 })
+        window.hexbuddy?.dragCompactHud?.({ phase: 'start', dx: 0, dy: 0 })
+      } else {
+        window.hexbuddy?.setHudDragActive?.(true)
+      }
+    },
+    [enterInteractive, mode]
+  )
+
+  const onPointerMove = useCallback(
+    (event: React.PointerEvent<HTMLElement>) => {
+      const state = activeRef.current
+      if (!state || state.pointerId !== event.pointerId) return
+      const safeScale = Math.max(0.1, stageScale)
+      const rawDx =
+        mode === 'compact-window'
+          ? Math.round(event.screenX - state.startScreenX)
+          : (event.clientX - state.startClientX) / safeScale
+      const rawDy =
+        mode === 'compact-window'
+          ? Math.round(event.screenY - state.startScreenY)
+          : (event.clientY - state.startClientY) / safeScale
+      if (!state.moved && Math.hypot(rawDx, rawDy) >= DRAG_THRESHOLD_PX) {
+        state.moved = true
+      }
+      state.lastDx = rawDx
+      state.lastDy = rawDy
+      if (!state.moved) return
+
+      if (mode === 'compact-window') {
+        if (rafRef.current === null && typeof requestAnimationFrame === 'function') {
+          rafRef.current = requestAnimationFrame(() => {
+            rafRef.current = null
+            const current = activeRef.current
+            if (current?.moved) {
+              window.hexbuddy?.dragCompactHud?.({
+                phase: 'move',
+                dx: current.lastDx,
+                dy: current.lastDy
+              })
+            }
+          })
+        } else if (typeof requestAnimationFrame !== 'function') {
+          window.hexbuddy?.dragCompactHud?.({ phase: 'move', dx: rawDx, dy: rawDy })
+        }
+        return
+      }
+      setCanvasOffset({ dx: rawDx, dy: rawDy })
+    },
+    [mode, stageScale]
+  )
+
+  const finishDrag = useCallback(
+    (event: React.PointerEvent<HTMLElement>, cancelled: boolean) => {
+      const state = activeRef.current
+      if (!state || state.pointerId !== event.pointerId) return
+      activeRef.current = null
+      cancelPendingRaf()
+      event.currentTarget.releasePointerCapture?.(event.pointerId)
+      setDragging(false)
+      setCanvasOffset({ dx: 0, dy: 0 })
+
+      if (mode === 'compact-window') {
+        if (!cancelled && state.moved) {
+          window.hexbuddy?.dragCompactHud?.({ phase: 'end', dx: state.lastDx, dy: state.lastDy })
+        } else {
+          window.hexbuddy?.dragCompactHud?.({ phase: 'cancel', dx: 0, dy: 0 })
+        }
       } else {
         window.hexbuddy?.setHudDragActive?.(false)
+        if (!cancelled && state.moved) {
+          onCommitCanvasDelta?.(state.lastDx, state.lastDy)
+        }
       }
-    }
-  }, [cancelPendingRaf, mode])
+      leaveInteractive?.()
+    },
+    [cancelPendingRaf, leaveInteractive, mode, onCommitCanvasDelta]
+  )
 
-  const onPointerDown = useCallback((event: React.PointerEvent<HTMLElement>) => {
-    if (event.button !== 0) return
-    event.preventDefault()
-    event.stopPropagation()
-    event.currentTarget.setPointerCapture?.(event.pointerId)
-    enterInteractive?.()
-    activeRef.current = {
-      pointerId: event.pointerId,
-      startClientX: event.clientX,
-      startClientY: event.clientY,
-      startScreenX: event.screenX,
-      startScreenY: event.screenY,
-      moved: false,
-      lastDx: 0,
-      lastDy: 0
-    }
-    setDragging(true)
-    if (mode === 'compact-window') {
-      window.hexbuddy?.dragCompactHud?.({ phase: 'start', dx: 0, dy: 0 })
-    } else {
-      window.hexbuddy?.setHudDragActive?.(true)
-    }
-  }, [enterInteractive, mode])
+  const onPointerUp = useCallback(
+    (event: React.PointerEvent<HTMLElement>) => {
+      finishDrag(event, false)
+    },
+    [finishDrag]
+  )
 
-  const onPointerMove = useCallback((event: React.PointerEvent<HTMLElement>) => {
-    const state = activeRef.current
-    if (!state || state.pointerId !== event.pointerId) return
-    const safeScale = Math.max(0.1, stageScale)
-    const rawDx = mode === 'compact-window'
-      ? Math.round(event.screenX - state.startScreenX)
-      : (event.clientX - state.startClientX) / safeScale
-    const rawDy = mode === 'compact-window'
-      ? Math.round(event.screenY - state.startScreenY)
-      : (event.clientY - state.startClientY) / safeScale
-    if (!state.moved && Math.hypot(rawDx, rawDy) >= DRAG_THRESHOLD_PX) {
-      state.moved = true
-    }
-    state.lastDx = rawDx
-    state.lastDy = rawDy
-    if (!state.moved) return
+  const onPointerCancel = useCallback(
+    (event: React.PointerEvent<HTMLElement>) => {
+      finishDrag(event, true)
+    },
+    [finishDrag]
+  )
 
-    if (mode === 'compact-window') {
-      if (rafRef.current === null && typeof requestAnimationFrame === 'function') {
-        rafRef.current = requestAnimationFrame(() => {
-          rafRef.current = null
-          const current = activeRef.current
-          if (current?.moved) {
-            window.hexbuddy?.dragCompactHud?.({ phase: 'move', dx: current.lastDx, dy: current.lastDy })
-          }
-        })
-      } else if (typeof requestAnimationFrame !== 'function') {
-        window.hexbuddy?.dragCompactHud?.({ phase: 'move', dx: rawDx, dy: rawDy })
-      }
-      return
-    }
-    setCanvasOffset({ dx: rawDx, dy: rawDy })
-  }, [mode, stageScale])
-
-  const finishDrag = useCallback((event: React.PointerEvent<HTMLElement>, cancelled: boolean) => {
-    const state = activeRef.current
-    if (!state || state.pointerId !== event.pointerId) return
-    activeRef.current = null
-    cancelPendingRaf()
-    event.currentTarget.releasePointerCapture?.(event.pointerId)
-    setDragging(false)
-    setCanvasOffset({ dx: 0, dy: 0 })
-
-    if (mode === 'compact-window') {
-      if (!cancelled && state.moved) {
-        window.hexbuddy?.dragCompactHud?.({ phase: 'end', dx: state.lastDx, dy: state.lastDy })
-      } else {
-        window.hexbuddy?.dragCompactHud?.({ phase: 'cancel', dx: 0, dy: 0 })
-      }
-    } else {
-      window.hexbuddy?.setHudDragActive?.(false)
-      if (!cancelled && state.moved) {
-        onCommitCanvasDelta?.(state.lastDx, state.lastDy)
-      }
-    }
-    leaveInteractive?.()
-  }, [cancelPendingRaf, leaveInteractive, mode, onCommitCanvasDelta])
-
-  const onPointerUp = useCallback((event: React.PointerEvent<HTMLElement>) => {
-    finishDrag(event, false)
-  }, [finishDrag])
-
-  const onPointerCancel = useCallback((event: React.PointerEvent<HTMLElement>) => {
-    finishDrag(event, true)
-  }, [finishDrag])
-
-  const onDoubleClick = useCallback((event: React.MouseEvent<HTMLElement>) => {
-    event.preventDefault()
-    event.stopPropagation()
-    onReset?.()
-  }, [onReset])
+  const onDoubleClick = useCallback(
+    (event: React.MouseEvent<HTMLElement>) => {
+      event.preventDefault()
+      event.stopPropagation()
+      onReset?.()
+    },
+    [onReset]
+  )
 
   return {
     dragging,

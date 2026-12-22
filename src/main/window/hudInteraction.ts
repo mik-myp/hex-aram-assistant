@@ -50,10 +50,7 @@ export function isPointInsideInteractiveRects(
   return false
 }
 
-function applyHudMouseInteractive(
-  win: BrowserWindow,
-  interactive: boolean
-): void {
+function applyHudMouseInteractive(win: BrowserWindow, interactive: boolean): void {
   if (lastAppliedWindow === win && lastAppliedInteractive === interactive) return
   try {
     // Cursor polling owns hit testing; forwarding would install a global Windows mouse hook.

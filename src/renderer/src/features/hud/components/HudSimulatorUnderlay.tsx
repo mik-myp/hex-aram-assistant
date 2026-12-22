@@ -74,7 +74,7 @@ export const HudSimulatorUnderlay: React.FC<{
       )}
 
       <div className="absolute inset-0 pointer-events-none">
-          {showSlotRefresh && (
+        {showSlotRefresh && (
           <div
             style={{
               transform: `scale(${clamp(hudUiScale, 0.8, 1.8)})`,
@@ -85,122 +85,122 @@ export const HudSimulatorUnderlay: React.FC<{
             模拟客户区 {viewportW}×{viewportH} ({(viewportW / viewportH).toFixed(2)}:1) · UI缩放{' '}
             {hudUiScale.toFixed(2)}x
           </div>
+        )}
 
-          )}
+        {showWireframe && isChampSelect && (
+          <>
+            {(clientEffective.x > 0 || clientEffective.y > 0) && (
+              <div
+                style={{
+                  left: `${clientEffective.x}px`,
+                  top: `${clientEffective.y}px`,
+                  width: `${clientEffective.width}px`,
+                  height: `${clientEffective.height}px`
+                }}
+                className="absolute border-2 border-dashed border-amber-400/50 bg-[#0A1324]/40"
+              >
+                <span className="absolute top-1.5 left-2 text-[11px] text-amber-300 bg-black/70 px-1.5 py-0.5 rounded">
+                  LOL 客户端恒定 16:9 内嵌区域 ({clientEffective.width}×{clientEffective.height})
+                </span>
+              </div>
+            )}
 
-          {showWireframe && isChampSelect && (
-            <>
-              {(clientEffective.x > 0 || clientEffective.y > 0) && (
-                <div
-                  style={{
-                    left: `${clientEffective.x}px`,
-                    top: `${clientEffective.y}px`,
-                    width: `${clientEffective.width}px`,
-                    height: `${clientEffective.height}px`
-                  }}
-                  className="absolute border-2 border-dashed border-amber-400/50 bg-[#0A1324]/40"
-                >
-                  <span className="absolute top-1.5 left-2 text-[11px] text-amber-300 bg-black/70 px-1.5 py-0.5 rounded">
-                    LOL 客户端恒定 16:9 内嵌区域 ({clientEffective.width}×{clientEffective.height})
-                  </span>
-                </div>
-              )}
-
-              {Array.from({ length: CLIENT_BENCH_MAX_SLOTS }, (_, slotIdx) => {
-                const slot = computeClientBenchSlotLayout(
-                  viewportW,
-                  viewportH,
-                  slotIdx,
-                  offsetX,
-                  offsetY
-                )
-                const sug = benchBySlot.get(slotIdx)
-                const hero = sug ? heroes[sug.heroId] : null
-                return (
-                  <div
-                    key={`wire-bench-${slotIdx}`}
-                    style={{
-                      left: `${slot.portrait.x}px`,
-                      top: `${slot.portrait.y}px`,
-                      width: `${slot.portrait.width}px`,
-                      height: `${slot.portrait.height}px`
-                    }}
-                    className={`absolute rounded border ${
-                      hero
-                        ? 'border-2 border-[#C8AA6E] bg-[#0F1B2E]/85 shadow-lg'
-                        : 'border border-dashed border-[#0AC8B9]/35 bg-[#0A1526]/45'
-                    } flex flex-col items-center justify-center overflow-hidden`}
-                  >
-                    {hero && !customScreenshot ? (
-                      <>
-                        <img
-                          src={hero.avatarUrl}
-                          alt={hero.name}
-                          className="w-full h-full object-cover"
-                        />
-                        <span
-                          style={{ fontSize: `${Math.max(9, Math.round(10 * slot.uiScale))}px` }}
-                          className="absolute bottom-0 inset-x-0 bg-black/75 text-center text-[#F0E6D2] leading-tight py-0.5 truncate"
-                        >
-                          {hero.name}
-                        </span>
-                      </>
-                    ) : (
-                      <span
-                        style={{ fontSize: `${Math.max(8, Math.round(10 * slot.uiScale))}px` }}
-                        className="text-[#5CF2E5]/75 font-mono text-center leading-tight"
-                      >
-                        替补#{slotIdx + 1}
-                      </span>
-                    )}
-                  </div>
-                )
-              })}
-
-              {teamSlotLayouts.map((tl) => {
-                const allyId = gameState.allyHeroIds[tl.slotIndex]
-                const ah = allyId ? heroes[allyId] : null
-                const isMe = allyId === gameState.myHeroId && tl.slotIndex === 0
-                return (
-                  <div
-                    key={`wire-team-${tl.slotIndex}`}
-                    style={{
-                      left: `${tl.portrait.x}px`,
-                      top: `${tl.portrait.y}px`,
-                      width: `${tl.portrait.width}px`,
-                      height: `${tl.portrait.height}px`
-                    }}
-                    className={`absolute rounded-full border ${
-                      isMe
-                        ? 'border-2 border-[#C8AA6E] bg-[#132238]/85'
-                        : 'border border-dashed border-[#C8AA6E]/45 bg-[#0C1626]/65'
-                    } flex items-center justify-center overflow-hidden`}
-                  >
-                    {ah && !customScreenshot ? (
-                      <img
-                        src={ah.avatarUrl}
-                        alt={ah.name}
-                        className="w-full h-full object-cover opacity-90"
-                      />
-                    ) : (
-                      <span className="text-[10px] text-[#C8AA6E]/80 font-mono">
-                        {tl.slotIndex + 1}L
-                      </span>
-                    )}
-                  </div>
-                )
-              })}
-            </>
-          )}
-
-          {hasThreePick &&
-            gameState.cardSlots.map((slot) => {
-              const box = cardBoxes[slot.slotIndex]
-              const meta = augments[slot.augmentId]
-              if (!box || !meta) return null
+            {Array.from({ length: CLIENT_BENCH_MAX_SLOTS }, (_, slotIdx) => {
+              const slot = computeClientBenchSlotLayout(
+                viewportW,
+                viewportH,
+                slotIdx,
+                offsetX,
+                offsetY
+              )
+              const sug = benchBySlot.get(slotIdx)
+              const hero = sug ? heroes[sug.heroId] : null
               return (
-                <React.Fragment key={`wire-card-${slot.slotIndex}`}>
-                  {(showWireframe || !customScreenshot) && <div
+                <div
+                  key={`wire-bench-${slotIdx}`}
+                  style={{
+                    left: `${slot.portrait.x}px`,
+                    top: `${slot.portrait.y}px`,
+                    width: `${slot.portrait.width}px`,
+                    height: `${slot.portrait.height}px`
+                  }}
+                  className={`absolute rounded border ${
+                    hero
+                      ? 'border-2 border-[#C8AA6E] bg-[#0F1B2E]/85 shadow-lg'
+                      : 'border border-dashed border-[#0AC8B9]/35 bg-[#0A1526]/45'
+                  } flex flex-col items-center justify-center overflow-hidden`}
+                >
+                  {hero && !customScreenshot ? (
+                    <>
+                      <img
+                        src={hero.avatarUrl}
+                        alt={hero.name}
+                        className="w-full h-full object-cover"
+                      />
+                      <span
+                        style={{ fontSize: `${Math.max(9, Math.round(10 * slot.uiScale))}px` }}
+                        className="absolute bottom-0 inset-x-0 bg-black/75 text-center text-[#F0E6D2] leading-tight py-0.5 truncate"
+                      >
+                        {hero.name}
+                      </span>
+                    </>
+                  ) : (
+                    <span
+                      style={{ fontSize: `${Math.max(8, Math.round(10 * slot.uiScale))}px` }}
+                      className="text-[#5CF2E5]/75 font-mono text-center leading-tight"
+                    >
+                      替补#{slotIdx + 1}
+                    </span>
+                  )}
+                </div>
+              )
+            })}
+
+            {teamSlotLayouts.map((tl) => {
+              const allyId = gameState.allyHeroIds[tl.slotIndex]
+              const ah = allyId ? heroes[allyId] : null
+              const isMe = allyId === gameState.myHeroId && tl.slotIndex === 0
+              return (
+                <div
+                  key={`wire-team-${tl.slotIndex}`}
+                  style={{
+                    left: `${tl.portrait.x}px`,
+                    top: `${tl.portrait.y}px`,
+                    width: `${tl.portrait.width}px`,
+                    height: `${tl.portrait.height}px`
+                  }}
+                  className={`absolute rounded-full border ${
+                    isMe
+                      ? 'border-2 border-[#C8AA6E] bg-[#132238]/85'
+                      : 'border border-dashed border-[#C8AA6E]/45 bg-[#0C1626]/65'
+                  } flex items-center justify-center overflow-hidden`}
+                >
+                  {ah && !customScreenshot ? (
+                    <img
+                      src={ah.avatarUrl}
+                      alt={ah.name}
+                      className="w-full h-full object-cover opacity-90"
+                    />
+                  ) : (
+                    <span className="text-[10px] text-[#C8AA6E]/80 font-mono">
+                      {tl.slotIndex + 1}L
+                    </span>
+                  )}
+                </div>
+              )
+            })}
+          </>
+        )}
+
+        {hasThreePick &&
+          gameState.cardSlots.map((slot) => {
+            const box = cardBoxes[slot.slotIndex]
+            const meta = augments[slot.augmentId]
+            if (!box || !meta) return null
+            return (
+              <React.Fragment key={`wire-card-${slot.slotIndex}`}>
+                {(showWireframe || !customScreenshot) && (
+                  <div
                     data-hud-interactive="1"
                     onMouseEnter={enterInteractive}
                     onMouseLeave={leaveInteractive}
@@ -259,9 +259,11 @@ export const HudSimulatorUnderlay: React.FC<{
                         </div>
                       </>
                     )}
-                  </div>}
+                  </div>
+                )}
 
-                  {(showWireframe || !customScreenshot) && <div
+                {(showWireframe || !customScreenshot) && (
+                  <div
                     style={{
                       left: `${box.titleBand.x}px`,
                       top: `${box.titleBand.y}px`,
@@ -278,9 +280,11 @@ export const HudSimulatorUnderlay: React.FC<{
                         {meta.name}
                       </span>
                     )}
-                  </div>}
+                  </div>
+                )}
 
-                  {showSlotRefresh && <button
+                {showSlotRefresh && (
+                  <button
                     type="button"
                     data-hud-interactive="1"
                     onMouseEnter={enterInteractive}
@@ -302,11 +306,12 @@ export const HudSimulatorUnderlay: React.FC<{
                   >
                     <Dices className="w-4 h-4 text-[#0AC8B9]" />
                     <span>刷新槽位 #{slot.slotIndex + 1}</span>
-                  </button>}
-                </React.Fragment>
-              )
-            })}
-        </div>
+                  </button>
+                )}
+              </React.Fragment>
+            )
+          })}
+      </div>
     </>
   )
 }

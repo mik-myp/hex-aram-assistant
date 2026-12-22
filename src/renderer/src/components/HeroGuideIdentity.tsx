@@ -21,7 +21,9 @@ export const HeroGuideIdentity: React.FC<HeroGuideIdentityProps> = ({
       <h1 className="font-runeterra text-xl font-bold tracking-tight text-foreground leading-none">
         {hero.name}
       </h1>
-      <span className={`text-[11px] px-1.5 py-0.5 rounded-md border font-bold leading-none ${TIER_STYLE[hero.tier]}`}>
+      <span
+        className={`text-[11px] px-1.5 py-0.5 rounded-md border font-bold leading-none ${TIER_STYLE[hero.tier]}`}
+      >
         {hero.tier}
       </span>
       <span className="text-base font-bold text-accent tabular-nums leading-none">

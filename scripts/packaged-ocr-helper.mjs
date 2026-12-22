@@ -20,19 +20,26 @@ export function verifyOcrHelperSelfTestResult(result) {
   const firstLine = result.stdout.split(/\r?\n/, 1)[0]
   // LanguageTag uses normalized BCP-47 tags; reject empty, whitespace and control characters.
   // https://learn.microsoft.com/en-us/uwp/api/windows.globalization.language.languagetag
-  assert.match(firstLine, /^(?:READY:[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*|UNSUPPORTED)$/, `Invalid OCR helper self-test first line: ${JSON.stringify(firstLine)}`)
+  assert.match(
+    firstLine,
+    /^(?:READY:[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*|UNSUPPORTED)$/,
+    `Invalid OCR helper self-test first line: ${JSON.stringify(firstLine)}`
+  )
   return firstLine
 }
 
-export async function verifyPackagedOcrHelper(resourcesPath, {
-  pathApi = { join }, statFile = lstat, run = spawnSync
-} = {}) {
+export async function verifyPackagedOcrHelper(
+  resourcesPath,
+  { pathApi = { join }, statFile = lstat, run = spawnSync } = {}
+) {
   const helperPath = resolvePackagedOcrHelperPath(resourcesPath, pathApi)
   const file = await statFile(helperPath)
   assert.ok(file.isFile(), `OCR helper must be a regular file: ${helperPath}`)
   assert.ok(file.size > 0, `OCR helper is empty: ${helperPath}`)
   const result = run(helperPath, ['--self-test'], {
-    encoding: 'utf8', timeout: OCR_HELPER_SELF_TEST_TIMEOUT_MS, windowsHide: true
+    encoding: 'utf8',
+    timeout: OCR_HELPER_SELF_TEST_TIMEOUT_MS,
+    windowsHide: true
   })
   return { helperPath, handshake: verifyOcrHelperSelfTestResult(result) }
 }
@@ -41,7 +48,11 @@ export async function verifyPackagedOcrHelper(resourcesPath, {
 const isCliEntry = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 if (isCliEntry) {
   try {
-    assert.equal(process.argv.length, 3, 'Usage: node scripts/packaged-ocr-helper.mjs <resources-directory>')
+    assert.equal(
+      process.argv.length,
+      3,
+      'Usage: node scripts/packaged-ocr-helper.mjs <resources-directory>'
+    )
     console.log(JSON.stringify(await verifyPackagedOcrHelper(resolve(process.argv[2]))))
   } catch (error) {
     console.error(error)

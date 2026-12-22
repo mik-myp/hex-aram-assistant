@@ -10,9 +10,19 @@ export interface ShortcutKeyEvent {
 }
 
 const IGNORED_SHORTCUT_KEYS = new Set([
-  'Control', 'Shift', 'Alt', 'AltGraph', 'Meta', 'OS',
-  'CapsLock', 'NumLock', 'ScrollLock', 'ContextMenu',
-  'Dead', 'Process', 'Unidentified'
+  'Control',
+  'Shift',
+  'Alt',
+  'AltGraph',
+  'Meta',
+  'OS',
+  'CapsLock',
+  'NumLock',
+  'ScrollLock',
+  'ContextMenu',
+  'Dead',
+  'Process',
+  'Unidentified'
 ])
 
 export function keyboardEventToAccelerator(event: ShortcutKeyEvent): string | null {
@@ -39,14 +49,26 @@ export function keyboardEventToAccelerator(event: ShortcutKeyEvent): string | nu
 /** Normalize aliases and modifier order, including platform-specific CmdOrCtrl. */
 export function canonicalShortcut(value: string, isMac: boolean): string {
   const aliases: Record<string, string> = {
-    ctrl: 'control', cmd: 'command', option: 'alt', cmdorctrl: isMac ? 'command' : 'control',
-    commandorcontrol: isMac ? 'command' : 'control', esc: 'escape', return: 'enter',
+    ctrl: 'control',
+    cmd: 'command',
+    option: 'alt',
+    cmdorctrl: isMac ? 'command' : 'control',
+    commandorcontrol: isMac ? 'command' : 'control',
+    esc: 'escape',
+    return: 'enter',
     super: isMac ? 'command' : 'super'
   }
-  return value.toLowerCase().split('+').map((s) => aliases[s.trim()] || s.trim()).sort().join('+')
+  return value
+    .toLowerCase()
+    .split('+')
+    .map((s) => aliases[s.trim()] || s.trim())
+    .sort()
+    .join('+')
 }
 
 export function matchesShortcut(event: ShortcutKeyEvent, value: string, isMac: boolean): boolean {
   const actual = keyboardEventToAccelerator(event)
-  return Boolean(value && actual && canonicalShortcut(actual, isMac) === canonicalShortcut(value, isMac))
+  return Boolean(
+    value && actual && canonicalShortcut(actual, isMac) === canonicalShortcut(value, isMac)
+  )
 }

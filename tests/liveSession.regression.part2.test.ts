@@ -14,7 +14,9 @@ const mocks = vi.hoisted(() => ({
   elevationParity: vi.fn(() => ({ isSelfElevated: false, leagueElevatedMismatch: false })),
   updateElevationWarning: vi.fn(),
   getBundle: vi.fn(),
-  toggleHud: vi.fn(), syncBounds: vi.fn(), diag: vi.fn()
+  toggleHud: vi.fn(),
+  syncBounds: vi.fn(),
+  diag: vi.fn()
 }))
 vi.mock('electron', () => ({ screen: { getCursorScreenPoint: () => ({ x: 0, y: 0 }) } }))
 vi.mock('../src/main/state/runtimeStore', () => ({
@@ -42,11 +44,26 @@ vi.mock('../src/main/game/windowTracker', () => ({
   checkWindowsElevationParity: mocks.elevationParity,
   getActiveLeagueWindow: () => ({ isForeground: true })
 }))
-vi.mock('node:https', () => ({ default: { Agent: class { destroy = vi.fn() }, request: mocks.request } }))
+vi.mock('node:https', () => ({
+  default: {
+    Agent: class {
+      destroy = vi.fn()
+    },
+    request: mocks.request
+  }
+}))
 
-import { recomputeRealGameState, tickSpatialVisionAndCursor, triggerManualHudOcr } from '../src/main/game/visionLoop'
+import {
+  recomputeRealGameState,
+  tickSpatialVisionAndCursor,
+  triggerManualHudOcr
+} from '../src/main/game/visionLoop'
 import { ReadOnlyLiveWatcher } from '../src/main/game/liveWatcher'
-import { pickSimulatorAugment, selectBuildArchetype, updateSimulatorState } from '../src/main/game/gameplayActions'
+import {
+  pickSimulatorAugment,
+  selectBuildArchetype,
+  updateSimulatorState
+} from '../src/main/game/gameplayActions'
 import { observeAugmentOffer } from '../src/main/game/augmentSelection'
 import { computeLocalTacticalAdvice } from '../src/main/ai/tacticalEngine'
 import { getAugmentSelection, shoppingAvailability } from '../src/shared/augmentSelection'
@@ -55,17 +72,31 @@ import { parseGameflowMode } from '../src/main/game/gameflowMode'
 
 const liveHeroIds = ['222', '1', '12', '22', '32', '40', '53', '54', '63', '99']
 function readModeFixture() {
-  return Promise.resolve(parseGameflowMode({ phase: 'InProgress', gameClient: { running: true },
-    gameData: { gameId: 123, queue: { id: 2400 }, isCustomGame: false,
-      playerChampionSelections: liveHeroIds.map(championId => ({ championId: Number(championId) })) } }))
+  return Promise.resolve(
+    parseGameflowMode({
+      phase: 'InProgress',
+      gameClient: { running: true },
+      gameData: {
+        gameId: 123,
+        queue: { id: 2400 },
+        isCustomGame: false,
+        playerChampionSelections: liveHeroIds.map((championId) => ({
+          championId: Number(championId)
+        }))
+      }
+    })
+  )
 }
 function liveDataFixture() {
   const heroes = readSeedBundle().heroes
   return {
     activePlayer: { summonerName: 'player', level: 7 },
-    allPlayers: liveHeroIds.map((id, i) => ({ summonerName: i ? `fixture-${i}` : 'player',
-      championName: heroes[id].alias, team: i < 5 ? 'ORDER' : 'CHAOS',
-      scores: { kills: i ? 0 : 10, deaths: i ? 0 : 5, assists: i ? 0 : 20 } })),
+    allPlayers: liveHeroIds.map((id, i) => ({
+      summonerName: i ? `fixture-${i}` : 'player',
+      championName: heroes[id].alias,
+      team: i < 5 ? 'ORDER' : 'CHAOS',
+      scores: { kills: i ? 0 : 10, deaths: i ? 0 : 5, assists: i ? 0 : 20 }
+    })),
     events: { Events: [] as Array<{ EventName: string; Result?: string }> },
     gameData: { gameTime: 300, gameMode: 'ARAM', mapNumber: 12 }
   }
@@ -73,44 +104,78 @@ function liveDataFixture() {
 
 function liveSnapshot(heroId = '222'): LiveMatchSnapshot {
   return {
-    modeSupport: { status: 'supported', queueId: 2400, gameId: '123', ruleset: 'unverified', reason: 'Mayhem fixture' },
-    inGame: true, myHeroId: heroId, allyHeroIds: [heroId], enemyHeroIds: [], enemyPlayers: [],
-    currentLevel: 7, currentGold: 1400, isDead: false, isAugmentMilestone: true,
-    currentItemIds: [], gameTimeSec: 300
+    modeSupport: {
+      status: 'supported',
+      queueId: 2400,
+      gameId: '123',
+      ruleset: 'unverified',
+      reason: 'Mayhem fixture'
+    },
+    inGame: true,
+    myHeroId: heroId,
+    allyHeroIds: [heroId],
+    enemyHeroIds: [],
+    enemyPlayers: [],
+    currentLevel: 7,
+    currentGold: 1400,
+    isDead: false,
+    isAugmentMilestone: true,
+    currentItemIds: [],
+    gameTimeSec: 300
   }
 }
 
 function recognized(ids: string[], confidence = 0.95): ExtendedOcrResult {
   return {
-    success: true, matchedAugmentIds: ids,
+    success: true,
+    matchedAugmentIds: ids,
     cardSlots: buildResolutionAwareCardSlots(ids, 1920, 1080),
-    confidence, elapsedMs: 10, rawTexts: [], visualChanged: true
+    confidence,
+    elapsedMs: 10,
+    rawTexts: [],
+    visualChanged: true
   }
 }
 
-function mockLiveEndpoint(readPayload: () => unknown, readFailure: () => string | null = () => null): void {
-  mocks.request.mockImplementation((_options: unknown, callback: (r: EventEmitter & {
-    statusCode: number; resume: () => void
-  }) => void) => {
-    const req = Object.assign(new EventEmitter(), {
-      destroy: vi.fn(),
-      end: () => {
-        const failure = readFailure()
-        if (failure === 'timeout') { req.emit('timeout'); return }
-        const res = Object.assign(new EventEmitter(), {
-          statusCode: failure === 'http-error' ? 503 : 200,
-          resume: vi.fn()
-        })
-        callback(res)
-        const body = failure
-          ? failure === 'malformed' ? '{bad json' : JSON.stringify({ allPlayers: [] })
-          : JSON.stringify(readPayload())
-        res.emit('data', Buffer.from(body))
-        res.emit('end')
-      }
-    })
-    return req
-  })
+function mockLiveEndpoint(
+  readPayload: () => unknown,
+  readFailure: () => string | null = () => null
+): void {
+  mocks.request.mockImplementation(
+    (
+      _options: unknown,
+      callback: (
+        r: EventEmitter & {
+          statusCode: number
+          resume: () => void
+        }
+      ) => void
+    ) => {
+      const req = Object.assign(new EventEmitter(), {
+        destroy: vi.fn(),
+        end: () => {
+          const failure = readFailure()
+          if (failure === 'timeout') {
+            req.emit('timeout')
+            return
+          }
+          const res = Object.assign(new EventEmitter(), {
+            statusCode: failure === 'http-error' ? 503 : 200,
+            resume: vi.fn()
+          })
+          callback(res)
+          const body = failure
+            ? failure === 'malformed'
+              ? '{bad json'
+              : JSON.stringify({ allPlayers: [] })
+            : JSON.stringify(readPayload())
+          res.emit('data', Buffer.from(body))
+          res.emit('end')
+        }
+      })
+      return req
+    }
+  )
 }
 
 beforeEach(() => {
@@ -119,13 +184,24 @@ beforeEach(() => {
   vi.clearAllMocks()
   mocks.capture.mockReset()
   Object.assign(mocks.runtime, {
-    pickTracker: createPickTracker(), simulatorActive: false, latestLive: null, latestLcu: null,
-    gameState: makeGameState(), wasLiveInGame: false, wasInChampSelect: false,
-    wasDeadInLive: false, lastRespawnedAt: 0,
-    closedOfferAt: new Map(), hudCaptureMaskRects: [],
-    closedOfferMilestones: new Set(), milestoneAttempts: new Map(),
+    pickTracker: createPickTracker(),
+    simulatorActive: false,
+    latestLive: null,
+    latestLcu: null,
+    gameState: makeGameState(),
+    wasLiveInGame: false,
+    wasInChampSelect: false,
+    wasDeadInLive: false,
+    lastRespawnedAt: 0,
+    closedOfferAt: new Map(),
+    hudCaptureMaskRects: [],
+    closedOfferMilestones: new Set(),
+    milestoneAttempts: new Map(),
     currentPrefs: { autoOcrOnMilestone: true, releaseMainOnMatch: false },
-    hudWindow: null, mainWindow: null, lastOcrScanAt: 0, ocrBusy: false,
+    hudWindow: null,
+    mainWindow: null,
+    lastOcrScanAt: 0,
+    ocrBusy: false,
     emptyOfferScans: 0
   })
   recomputeRealGameState() // Reset the production loop's module-local pending confirmations.
@@ -137,7 +213,6 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 describe('OCR confirmation and live session regressions', () => {
-
   it('BUG-016 exits an idle simulation automatically when a real match starts', () => {
     mocks.runtime.simulatorActive = true
     mocks.runtime.gameState = createSimulatorScene('fountain-buy', mocks.getBundle())
@@ -190,7 +265,9 @@ describe('OCR confirmation and live session regressions', () => {
     mocks.runtime.latestLive.currentLevel = 7
     recomputeRealGameState()
     expect(mocks.runtime.gameState.augmentSelection?.phase).toBe('unobserved')
-    expect(computeLocalTacticalAdvice(mocks.getBundle(), mocks.runtime.gameState, '12').immediateNextItem).not.toBeNull()
+    expect(
+      computeLocalTacticalAdvice(mocks.getBundle(), mocks.runtime.gameState, '12').immediateNextItem
+    ).not.toBeNull()
   })
 
   it('rejects stale confirmations after a reroll and applies no partial update on invalid IDs', () => {
@@ -200,7 +277,9 @@ describe('OCR confirmation and live session regressions', () => {
     updateSimulatorState({ candidateAugmentIds: ['1030', '2087'] })
     const snapshot = mocks.runtime.gameState
     expect(() => pickSimulatorAugment('1205', staleId)).toThrow('刷新')
-    expect(() => updateSimulatorState({ pickedAugmentIds: ['1205'], candidateAugmentIds: ['invalid'] })).toThrow()
+    expect(() =>
+      updateSimulatorState({ pickedAugmentIds: ['1205'], candidateAugmentIds: ['invalid'] })
+    ).toThrow()
     expect(mocks.runtime.gameState).toBe(snapshot)
     expect(mocks.runtime.closedOfferMilestones.size).toBe(0)
   })
@@ -217,10 +296,20 @@ describe('OCR confirmation and live session regressions', () => {
   it('ignores an in-flight OCR result after explicit confirmation', async () => {
     mocks.runtime.latestLive = liveSnapshot('22')
     recomputeRealGameState()
-    mocks.runtime.gameState = observeAugmentOffer(mocks.runtime.gameState, ['2087', '1030'],
-      recognized(['2087', '1030']).cardSlots)
-    let finish: (result: ExtendedOcrResult) => void = () => { throw new Error('OCR did not start') }
-    mocks.capture.mockImplementation(() => new Promise<ExtendedOcrResult>((resolve) => { finish = resolve }))
+    mocks.runtime.gameState = observeAugmentOffer(
+      mocks.runtime.gameState,
+      ['2087', '1030'],
+      recognized(['2087', '1030']).cardSlots
+    )
+    let finish: (result: ExtendedOcrResult) => void = () => {
+      throw new Error('OCR did not start')
+    }
+    mocks.capture.mockImplementation(
+      () =>
+        new Promise<ExtendedOcrResult>((resolve) => {
+          finish = resolve
+        })
+    )
     const tick = tickSpatialVisionAndCursor()
     mocks.runtime.simulatorActive = true
     pickSimulatorAugment('2087', getAugmentSelection(mocks.runtime.gameState).offerId)
@@ -260,10 +349,12 @@ describe('OCR confirmation and live session regressions', () => {
     mocks.runtime.latestLive = { ...liveSnapshot('51'), isDead: true }
     recomputeRealGameState()
     const before = computeLocalTacticalAdvice(bundle, mocks.runtime.gameState, '51')
-    const realVariant = before.availableArchetypes?.find(a => a.isRealPath && a.badge === '实测核心变体')
+    const realVariant = before.availableArchetypes?.find(
+      (a) => a.isRealPath && a.badge === '实测核心变体'
+    )
     expect(realVariant).toBeDefined()
     const variantId = realVariant!.id
-    const realPath = bundle.heroBuildPaths?.['51']?.find(p => p.id === variantId)
+    const realPath = bundle.heroBuildPaths?.['51']?.find((p) => p.id === variantId)
     expect(realPath).toBeDefined()
 
     const selected = selectBuildArchetype(variantId)
@@ -279,34 +370,54 @@ describe('OCR confirmation and live session regressions', () => {
     mocks.runtime.latestLive.currentGold = 1500
     recomputeRealGameState()
     expect(mocks.runtime.gameState.selectedArchetypeId).toBe(variantId)
-    expect(computeLocalTacticalAdvice(bundle, mocks.runtime.gameState, '51').activeArchetypeId).toBe(variantId)
+    expect(
+      computeLocalTacticalAdvice(bundle, mocks.runtime.gameState, '51').activeArchetypeId
+    ).toBe(variantId)
 
     selectBuildArchetype('51-route-ad-crit')
-    expect(computeLocalTacticalAdvice(bundle, mocks.runtime.gameState, '51').activeArchetypeId).toBe('51-route-ad-crit')
+    expect(
+      computeLocalTacticalAdvice(bundle, mocks.runtime.gameState, '51').activeArchetypeId
+    ).toBe('51-route-ad-crit')
     selectBuildArchetype(null)
     const automatic = computeLocalTacticalAdvice(bundle, mocks.runtime.gameState, '51')
     expect(automatic.activeArchetypeId).toBeNull()
     expect(automatic.route.source).not.toBe('manual')
   })
 
-  it.each(Object.keys(readSeedBundle().heroes))('accepts displayed measured routes for hero %s through the real selection action', heroId => {
-    const bundle = mocks.getBundle() as ReturnType<typeof readSeedBundle>
-    mocks.runtime.gameState = makeGameState({ connectionMode: 'live-in-game', myHeroId: heroId, isDead: true })
-    const advice = computeLocalTacticalAdvice(bundle, mocks.runtime.gameState, heroId)
-    for (const route of advice.availableArchetypes ?? []) {
-      if (!route.isRealPath) continue
-      expect(() => selectBuildArchetype(route.id), route.id).not.toThrow()
-      expect(mocks.runtime.gameState.selectedArchetypeId).toBe(route.id)
-      const switched = computeLocalTacticalAdvice(bundle, mocks.runtime.gameState, heroId)
-      expect(switched.route.source, route.id).toBe('manual')
-      expect(switched.activeArchetypeId, route.id).toBe(route.id)
-    }
-  }, 30_000)
+  it.each(Object.keys(readSeedBundle().heroes))(
+    'accepts displayed measured routes for hero %s through the real selection action',
+    (heroId) => {
+      const bundle = mocks.getBundle() as ReturnType<typeof readSeedBundle>
+      mocks.runtime.gameState = makeGameState({
+        connectionMode: 'live-in-game',
+        myHeroId: heroId,
+        isDead: true
+      })
+      const advice = computeLocalTacticalAdvice(bundle, mocks.runtime.gameState, heroId)
+      for (const route of advice.availableArchetypes ?? []) {
+        if (!route.isRealPath) continue
+        expect(() => selectBuildArchetype(route.id), route.id).not.toThrow()
+        expect(mocks.runtime.gameState.selectedArchetypeId).toBe(route.id)
+        const switched = computeLocalTacticalAdvice(bundle, mocks.runtime.gameState, heroId)
+        expect(switched.route.source, route.id).toBe('manual')
+        expect(switched.activeArchetypeId, route.id).toBe(route.id)
+      }
+    },
+    30_000
+  )
 
   it('rejects foreign, derived and unlisted core IDs without changing the selected route', () => {
-    mocks.runtime.gameState = makeGameState({ myHeroId: '51', selectedArchetypeId: '51-route-ad-crit' })
+    mocks.runtime.gameState = makeGameState({
+      myHeroId: '51',
+      selectedArchetypeId: '51-route-ad-crit'
+    })
     const previous = mocks.runtime.gameState
-    for (const routeId of ['22-ad_crit-1', '51-ad_caster-derived', '51-ad_crit-99', '51-not-a-route']) {
+    for (const routeId of [
+      '22-ad_crit-1',
+      '51-ad_caster-derived',
+      '51-ad_crit-99',
+      '51-not-a-route'
+    ]) {
       expect(() => selectBuildArchetype(routeId), routeId).toThrow('该路线不适用于当前英雄')
       expect(mocks.runtime.gameState).toBe(previous)
     }

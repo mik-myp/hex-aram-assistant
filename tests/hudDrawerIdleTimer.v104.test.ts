@@ -1,14 +1,26 @@
 import type { EffectCallback } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { makeGameState } from './helpers/regressionFixtures'
-const harness = vi.hoisted(() => ({ refs: [] as { current: unknown }[], index: 0, effect: null as EffectCallback | null }))
+const harness = vi.hoisted(() => ({
+  refs: [] as { current: unknown }[],
+  index: 0,
+  effect: null as EffectCallback | null
+}))
 vi.mock('react', () => ({
-  useRef: (value: unknown) => harness.refs[harness.index++] ?? (harness.refs[harness.index - 1] = { current: value }),
-  useEffect: (effect: EffectCallback) => { harness.effect = effect }
+  useRef: (value: unknown) =>
+    harness.refs[harness.index++] ?? (harness.refs[harness.index - 1] = { current: value }),
+  useEffect: (effect: EffectCallback) => {
+    harness.effect = effect
+  }
 }))
 import { useHudDrawerIdleTimer } from '../src/renderer/src/features/hud/useHudDrawerIdleTimer'
 let dispose: ReturnType<EffectCallback>
-afterEach(() => { if (dispose) dispose(); dispose = undefined; harness.refs = []; vi.useRealTimers() })
+afterEach(() => {
+  if (dispose) dispose()
+  dispose = undefined
+  harness.refs = []
+  vi.useRealTimers()
+})
 describe('respawn drawer idle grace', () => {
   it('holds through hovering, cancels an outstanding timer on reentry, and restarts eight seconds on exit', () => {
     vi.useFakeTimers()
@@ -19,10 +31,18 @@ describe('respawn drawer idle grace', () => {
       useHudDrawerIdleTimer(makeGameState({ isDead }), 'expanded', hovered, collapse)
       dispose = harness.effect!()
     }
-    render(true, false); render(false, true)
-    vi.advanceTimersByTime(20000); expect(collapse).not.toHaveBeenCalled()
-    render(false, false); vi.advanceTimersByTime(7999); expect(collapse).not.toHaveBeenCalled()
-    render(false, true); vi.advanceTimersByTime(10000); expect(collapse).not.toHaveBeenCalled()
-    render(false, false); vi.advanceTimersByTime(8000); expect(collapse).toHaveBeenCalledOnce()
+    render(true, false)
+    render(false, true)
+    vi.advanceTimersByTime(20000)
+    expect(collapse).not.toHaveBeenCalled()
+    render(false, false)
+    vi.advanceTimersByTime(7999)
+    expect(collapse).not.toHaveBeenCalled()
+    render(false, true)
+    vi.advanceTimersByTime(10000)
+    expect(collapse).not.toHaveBeenCalled()
+    render(false, false)
+    vi.advanceTimersByTime(8000)
+    expect(collapse).toHaveBeenCalledOnce()
   })
 })

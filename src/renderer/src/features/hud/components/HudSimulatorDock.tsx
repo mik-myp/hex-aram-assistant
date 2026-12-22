@@ -48,12 +48,20 @@ export const HudSimulatorDock: React.FC<{
   const [saveError, setSaveError] = useState('')
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const uploadSeqRef = useRef(0)
-  useEffect(() => () => { uploadSeqRef.current++ }, [])
-  const controlClass = 'shrink-0 px-2 py-1 rounded-full text-[11px] bg-white/8 hover:bg-white/15 text-[#F0E6D2] cursor-pointer disabled:opacity-40'
+  useEffect(
+    () => () => {
+      uploadSeqRef.current++
+    },
+    []
+  )
+  const controlClass =
+    'shrink-0 px-2 py-1 rounded-full text-[11px] bg-white/8 hover:bg-white/15 text-[#F0E6D2] cursor-pointer disabled:opacity-40'
   const saveScale = (delta: number): void => {
     const next = Number(clamp(hudScale + delta, 0.8, 1.3).toFixed(2))
     setSaveError('')
-    void window.hexbuddy.savePrefs({ hudScale: next }).catch(() => setSaveError('HUD 大小保存失败，请重试'))
+    void window.hexbuddy
+      .savePrefs({ hudScale: next })
+      .catch(() => setSaveError('HUD 大小保存失败，请重试'))
   }
   const clearScreenshot = (): void => {
     uploadSeqRef.current++
@@ -141,73 +149,203 @@ export const HudSimulatorDock: React.FC<{
     e.target.value = ''
   }
 
-  return <div data-hud-interactive="1" onMouseEnter={enterInteractive} onMouseLeave={leaveInteractive}
-    className="pointer-events-auto fixed bottom-2.5 left-1/2 -translate-x-1/2 z-50 px-3 py-2 rounded-2xl bg-[#09111F]/96 border border-[#C8AA6E]/50 shadow-2xl flex flex-col gap-2 max-w-[96vw]">
-    <div className="flex items-center gap-2 whitespace-nowrap overflow-x-auto">
-      <strong className="text-[11px] text-[#E2C992] shrink-0">HUD 位置校准</strong>
-      <div className="flex items-center gap-1 shrink-0">
-        {([
-          { key: 'champ-select', label: '选人替补席' },
-          { key: 'level-7-pick', label: '局内三选一' },
-          { key: 'fountain-buy', label: '阵亡泉水出装' }
-        ] as const).map(scene => <button key={scene.key} type="button"
-          onClick={() => { void window.hexbuddy.setSimulator(scene.key) }}
-          className={controlClass + (gameState.simulatorScene === scene.key ? ' bg-[#C8AA6E] text-[#070B12] font-bold' : '')}>
-          {scene.label}
-        </button>)}
-      </div>
-      <div className="flex items-center gap-0.5 shrink-0 border-l border-white/15 pl-2">
-        {([
-          { label: '←', title: '向左微调', dx: -0.5, dy: 0 },
-          { label: '→', title: '向右微调', dx: 0.5, dy: 0 },
-          { label: '↑', title: '向上微调', dx: 0, dy: -0.5 },
-          { label: '↓', title: '向下微调', dx: 0, dy: 0.5 }
-        ]).map(direction => <button key={direction.label} type="button" aria-label={direction.title}
-          className={controlClass} onClick={() => handleNudgeOffset(direction.dx, direction.dy)}>{direction.label}</button>)}
-        <span className="text-[10px] text-[#94A3B8] px-1">{offsetX}%, {offsetY}%</span>
-        <button type="button" className={controlClass} onClick={() => handleNudgeOffset(0, 0, true)}>
-          <RotateCcw className="inline w-3 h-3 mr-0.5" />归零
+  return (
+    <div
+      data-hud-interactive="1"
+      onMouseEnter={enterInteractive}
+      onMouseLeave={leaveInteractive}
+      className="pointer-events-auto fixed bottom-2.5 left-1/2 -translate-x-1/2 z-50 px-3 py-2 rounded-2xl bg-[#09111F]/96 border border-[#C8AA6E]/50 shadow-2xl flex flex-col gap-2 max-w-[96vw]"
+    >
+      <div className="flex items-center gap-2 whitespace-nowrap overflow-x-auto">
+        <strong className="text-[11px] text-[#E2C992] shrink-0">HUD 位置校准</strong>
+        <div className="flex items-center gap-1 shrink-0">
+          {(
+            [
+              { key: 'champ-select', label: '选人替补席' },
+              { key: 'level-7-pick', label: '局内三选一' },
+              { key: 'fountain-buy', label: '阵亡泉水出装' }
+            ] as const
+          ).map((scene) => (
+            <button
+              key={scene.key}
+              type="button"
+              onClick={() => {
+                void window.hexbuddy.setSimulator(scene.key)
+              }}
+              className={
+                controlClass +
+                (gameState.simulatorScene === scene.key
+                  ? ' bg-[#C8AA6E] text-[#070B12] font-bold'
+                  : '')
+              }
+            >
+              {scene.label}
+            </button>
+          ))}
+        </div>
+        <div className="flex items-center gap-0.5 shrink-0 border-l border-white/15 pl-2">
+          {[
+            { label: '←', title: '向左微调', dx: -0.5, dy: 0 },
+            { label: '→', title: '向右微调', dx: 0.5, dy: 0 },
+            { label: '↑', title: '向上微调', dx: 0, dy: -0.5 },
+            { label: '↓', title: '向下微调', dx: 0, dy: 0.5 }
+          ].map((direction) => (
+            <button
+              key={direction.label}
+              type="button"
+              aria-label={direction.title}
+              className={controlClass}
+              onClick={() => handleNudgeOffset(direction.dx, direction.dy)}
+            >
+              {direction.label}
+            </button>
+          ))}
+          <span className="text-[10px] text-[#94A3B8] px-1">
+            {offsetX}%, {offsetY}%
+          </span>
+          <button
+            type="button"
+            className={controlClass}
+            onClick={() => handleNudgeOffset(0, 0, true)}
+          >
+            <RotateCcw className="inline w-3 h-3 mr-0.5" />
+            归零
+          </button>
+        </div>
+        <div
+          className="flex items-center gap-1 shrink-0 border-l border-white/15 pl-2"
+          aria-label="HUD 大小"
+        >
+          <button
+            type="button"
+            aria-label="缩小 HUD"
+            className={controlClass}
+            disabled={hudScale <= 0.8}
+            onClick={() => saveScale(-0.05)}
+          >
+            -
+          </button>
+          <span className="text-[11px] text-[#E2C992] tabular-nums">
+            {Math.round(hudScale * 100)}%
+          </span>
+          <button
+            type="button"
+            aria-label="放大 HUD"
+            className={controlClass}
+            disabled={hudScale >= 1.3}
+            onClick={() => saveScale(0.05)}
+          >
+            +
+          </button>
+        </div>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*"
+          onChange={handleUploadScreenshot}
+          className="hidden"
+        />
+        {customScreenshot ? (
+          <button
+            type="button"
+            onClick={clearScreenshot}
+            className={controlClass}
+            title={customScreenshot.ocrSummary || customScreenshot.name}
+          >
+            <Trash2 className="inline w-3 h-3 mr-1" />
+            清除截图 ({customScreenshot.width}×{customScreenshot.height})
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className={controlClass}
+          >
+            <ImagePlus className="inline w-3 h-3 mr-1" />
+            导入游戏截图校准
+          </button>
+        )}
+        <button
+          type="button"
+          aria-expanded={advancedOpen}
+          className={controlClass}
+          onClick={() => setAdvancedOpen((value) => !value)}
+        >
+          高级调试
+        </button>
+        <button
+          type="button"
+          className={controlClass + ' bg-[#0AC8B9]/20 text-[#5CF2E5]'}
+          onClick={() => {
+            leaveInteractive()
+            void window.hexbuddy.setSimulator('off')
+            void window.hexbuddy.toggleMiniOverlay(false)
+          }}
+        >
+          完成校准
         </button>
       </div>
-      <div className="flex items-center gap-1 shrink-0 border-l border-white/15 pl-2" aria-label="HUD 大小">
-        <button type="button" aria-label="缩小 HUD" className={controlClass} disabled={hudScale <= 0.8} onClick={() => saveScale(-0.05)}>-</button>
-        <span className="text-[11px] text-[#E2C992] tabular-nums">{Math.round(hudScale * 100)}%</span>
-        <button type="button" aria-label="放大 HUD" className={controlClass} disabled={hudScale >= 1.3} onClick={() => saveScale(0.05)}>+</button>
-      </div>
-      <input ref={fileInputRef} type="file" accept="image/*" onChange={handleUploadScreenshot} className="hidden" />
-      {customScreenshot ? <button type="button" onClick={clearScreenshot} className={controlClass}
-        title={customScreenshot.ocrSummary || customScreenshot.name}>
-        <Trash2 className="inline w-3 h-3 mr-1" />清除截图 ({customScreenshot.width}×{customScreenshot.height})
-      </button> : <button type="button" onClick={() => fileInputRef.current?.click()} className={controlClass}>
-        <ImagePlus className="inline w-3 h-3 mr-1" />导入游戏截图校准
-      </button>}
-      <button type="button" aria-expanded={advancedOpen} className={controlClass} onClick={() => setAdvancedOpen(value => !value)}>高级调试</button>
-      <button type="button" className={controlClass + ' bg-[#0AC8B9]/20 text-[#5CF2E5]'} onClick={() => {
-        leaveInteractive()
-        void window.hexbuddy.setSimulator('off')
-        void window.hexbuddy.toggleMiniOverlay(false)
-      }}>完成校准</button>
+      {advancedOpen && (
+        <div className="flex flex-wrap items-center gap-2 border-t border-white/10 pt-2">
+          {isChampSelect && (
+            <button type="button" className={controlClass} onClick={handleToggleFullBenchTest}>
+              <Users className="inline w-3 h-3 mr-1" />
+              10 槽满替补压测：{gameState.benchHeroIds.length >= 8 ? '开' : '关'}
+            </button>
+          )}
+          <button
+            type="button"
+            className={controlClass}
+            onClick={() => setShowWireframe((value) => !value)}
+          >
+            <Ruler className="inline w-3 h-3 mr-1" />
+            参考坐标线框: {showWireframe ? '开' : '关'}
+          </button>
+          <button
+            type="button"
+            className={controlClass}
+            onClick={() => setShowSlotRefresh((value) => !value)}
+          >
+            单槽刷新测试按钮: {showSlotRefresh ? '开' : '关'}
+          </button>
+          <div className="flex flex-wrap items-center gap-1 text-[10px] text-[#94A3B8]">
+            <Monitor className="w-3 h-3" />
+            <span>分辨率模拟预设</span>
+            <button
+              type="button"
+              className={controlClass}
+              onClick={() => {
+                clearScreenshot()
+                setSimPresetId('native')
+              }}
+            >
+              当前屏幕 ({hostSize.w}×{hostSize.h})
+            </button>
+            {SIMULATOR_RESOLUTION_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                title={preset.label}
+                className={
+                  controlClass +
+                  (!customScreenshot && simPresetId === preset.id ? ' text-[#5CF2E5]' : '')
+                }
+                onClick={() => {
+                  clearScreenshot()
+                  setSimPresetId(preset.id)
+                }}
+              >
+                {preset.shortLabel}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {saveError && (
+        <p role="alert" className="text-[11px] text-rose-200">
+          {saveError}
+        </p>
+      )}
     </div>
-    {advancedOpen && <div className="flex flex-wrap items-center gap-2 border-t border-white/10 pt-2">
-      {isChampSelect && <button type="button" className={controlClass} onClick={handleToggleFullBenchTest}>
-        <Users className="inline w-3 h-3 mr-1" />10 槽满替补压测：{gameState.benchHeroIds.length >= 8 ? '开' : '关'}
-      </button>}
-      <button type="button" className={controlClass} onClick={() => setShowWireframe(value => !value)}>
-        <Ruler className="inline w-3 h-3 mr-1" />参考坐标线框: {showWireframe ? '开' : '关'}
-      </button>
-      <button type="button" className={controlClass} onClick={() => setShowSlotRefresh(value => !value)}>
-        单槽刷新测试按钮: {showSlotRefresh ? '开' : '关'}
-      </button>
-      <div className="flex flex-wrap items-center gap-1 text-[10px] text-[#94A3B8]">
-        <Monitor className="w-3 h-3" /><span>分辨率模拟预设</span>
-        <button type="button" className={controlClass} onClick={() => { clearScreenshot(); setSimPresetId('native') }}>
-          当前屏幕 ({hostSize.w}×{hostSize.h})
-        </button>
-        {SIMULATOR_RESOLUTION_PRESETS.map(preset => <button key={preset.id} type="button" title={preset.label}
-          className={controlClass + (!customScreenshot && simPresetId === preset.id ? ' text-[#5CF2E5]' : '')}
-          onClick={() => { clearScreenshot(); setSimPresetId(preset.id) }}>{preset.shortLabel}</button>)}
-      </div>
-    </div>}
-    {saveError && <p role="alert" className="text-[11px] text-rose-200">{saveError}</p>}
-  </div>
+  )
 }

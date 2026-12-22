@@ -2,10 +2,23 @@ import type { BoundItemRow, ItemMeta, SeedBundle } from '@shared/types'
 import type { RawCoreBuildRow } from './catalogSelfHeal'
 
 export type RawHeroItems = Record<string, Record<string, { games: number; wins: number }>>
-export type RawHeroAugmentItems = Record<string, Record<string, {
-  items?: Array<{ item: string; name?: string; games: number; wins: number;
-    style?: string; style_holders?: number; low_sample?: boolean }>
-}>>
+export type RawHeroAugmentItems = Record<
+  string,
+  Record<
+    string,
+    {
+      items?: Array<{
+        item: string
+        name?: string
+        games: number
+        wins: number
+        style?: string
+        style_holders?: number
+        low_sample?: boolean
+      }>
+    }
+  >
+>
 export type RawHeroSpells = Record<string, Record<string, { games: number; wins: number }>>
 
 export function collectRecommendedItemIds(
@@ -46,8 +59,10 @@ export function mapRawRecommendationTables(
   const heroItems: SeedBundle['heroItems'] = {}
   for (const [heroId, itemMap] of Object.entries(rawHeroItems)) {
     heroItems[heroId] = Object.entries(itemMap)
-      .filter(([itemId, st]) =>
-        st.games >= 80 && items[itemId] && !(items[itemId].types || []).includes('Boots'))
+      .filter(
+        ([itemId, st]) =>
+          st.games >= 80 && items[itemId] && !(items[itemId].types || []).includes('Boots')
+      )
       .sort((a, b) => b[1].games - a[1].games)
       .slice(0, 18)
       .map(([itemId, st]) => [itemId, st.games, st.wins])
@@ -59,8 +74,17 @@ export function mapRawRecommendationTables(
     for (const [augId, obj] of Object.entries(augMap)) {
       if (!obj.items?.length) continue
       sub[augId] = obj.items.map((it): BoundItemRow => {
-        const row: BoundItemRow = [String(it.item), it.name || items[it.item]?.name || '', it.games, it.wins]
-        if (it.style !== undefined || it.style_holders !== undefined || it.low_sample !== undefined) {
+        const row: BoundItemRow = [
+          String(it.item),
+          it.name || items[it.item]?.name || '',
+          it.games,
+          it.wins
+        ]
+        if (
+          it.style !== undefined ||
+          it.style_holders !== undefined ||
+          it.low_sample !== undefined
+        ) {
           row.push({ style: it.style, styleHolders: it.style_holders, lowSample: it.low_sample })
         }
         return row

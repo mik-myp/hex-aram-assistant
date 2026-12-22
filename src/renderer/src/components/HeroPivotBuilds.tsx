@@ -11,17 +11,20 @@ interface Props {
 
 export function HeroPivotBuilds({ pivots, augments, items, onHoverItem, onHoverAugment }: Props) {
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const available = pivots.filter(pivot => augments[pivot.augmentId] && pivot.items.length > 0)
-  const selected = available.find(pivot => pivot.augmentId === selectedId) ?? available[0]
+  const available = pivots.filter((pivot) => augments[pivot.augmentId] && pivot.items.length > 0)
+  const selected = available.find((pivot) => pivot.augmentId === selectedId) ?? available[0]
   if (!selected) return null
 
   const activeAug = augments[selected.augmentId]
 
   return (
-    <section aria-label="特定海克斯变阵首件" className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start text-xs">
+    <section
+      aria-label="特定海克斯变阵首件"
+      className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start text-xs"
+    >
       {/* Left Rail: Trigger Augments */}
       <div aria-label="选择变阵海克斯" className="lg:col-span-4 flex flex-col gap-2">
-        {available.map(pivot => {
+        {available.map((pivot) => {
           const aug = augments[pivot.augmentId]
           const active = pivot.augmentId === selected.augmentId
           return (
@@ -62,7 +65,11 @@ export function HeroPivotBuilds({ pivots, augments, items, onHoverItem, onHoverA
       <div className="lg:col-span-8 rounded-2xl border border-primary/22 bg-[#0b1220] p-5 space-y-3.5">
         <div className="flex items-start gap-3 border-b border-white/[0.06] pb-3.5">
           {activeAug.iconUrl && (
-            <img src={activeAug.iconUrl} alt="" className="size-11 rounded-lg bg-black/50 p-0.5 border border-white/20 shrink-0" />
+            <img
+              src={activeAug.iconUrl}
+              alt=""
+              className="size-11 rounded-lg bg-black/50 p-0.5 border border-white/20 shrink-0"
+            />
           )}
           <div className="min-w-0">
             <h2 className="font-runeterra text-base font-bold text-foreground">
@@ -96,19 +103,30 @@ export function HeroPivotBuilds({ pivots, augments, items, onHoverItem, onHoverA
                     <th scope="row" className="px-4 py-2.5 font-semibold text-secondary-foreground">
                       {item.style === '不拆' ? '未区分流派' : item.style || '未区分流派'}
                     </th>
-                    <td className="px-4 py-2.5 text-foreground cursor-help" title={meta?.fullDesc || meta?.brief}>
+                    <td
+                      className="px-4 py-2.5 text-foreground cursor-help"
+                      title={meta?.fullDesc || meta?.brief}
+                    >
                       <span className="flex items-center gap-2.5">
                         {meta?.iconUrl && (
-                          <img src={meta.iconUrl} alt="" className="size-7 rounded-md border border-primary/30" />
+                          <img
+                            src={meta.iconUrl}
+                            alt=""
+                            className="size-7 rounded-md border border-primary/30"
+                          />
                         )}
                         <span className="font-semibold text-xs">{item.name}</span>
                       </span>
                     </td>
                     <td className="px-4 py-2.5 text-right text-[11px] tabular-nums text-muted-foreground">
                       {item.games.toLocaleString()} 局
-                      {item.lowSample && <span className="ml-1.5 text-amber-300 font-medium">低样本</span>}
+                      {item.lowSample && (
+                        <span className="ml-1.5 text-amber-300 font-medium">低样本</span>
+                      )}
                       {item.styleHolders !== undefined && (
-                        <span className="ml-1">· 流派样本 {item.styleHolders.toLocaleString()}</span>
+                        <span className="ml-1">
+                          · 流派样本 {item.styleHolders.toLocaleString()}
+                        </span>
                       )}
                     </td>
                   </tr>
@@ -118,7 +136,7 @@ export function HeroPivotBuilds({ pivots, augments, items, onHoverItem, onHoverA
           </table>
         </div>
 
-        {selected.items.some(item => item.style === '不拆' || !item.style) && (
+        {selected.items.some((item) => item.style === '不拆' || !item.style) && (
           <p className="text-[11px] text-muted-foreground leading-relaxed">
             「未区分流派」表示上游未按流派拆分这条首件统计；流派样本为对应流派的参考总量，并非该装备的购买次数。
           </p>

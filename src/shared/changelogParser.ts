@@ -59,7 +59,10 @@ export function parseReleaseNotesMarkdown(markdown: string): ParsedReleaseNotes 
     }
 
     if (/^[-*•]\s+/.test(line)) {
-      const itemText = line.replace(/^[-*•]\s+/, '').replace(/\*\*(.*?)\*\*/g, '$1').trim()
+      const itemText = line
+        .replace(/^[-*•]\s+/, '')
+        .replace(/\*\*(.*?)\*\*/g, '$1')
+        .trim()
       if (!current) {
         current = {
           heading: '版本更新内容',
@@ -102,7 +105,10 @@ export function extractChangelogSection(changelogText: string, rawVersion: strin
         collected.push(line)
       }
     }
-    const body = collected.join('\n').replace(/^\s*---\s*$/gm, '').trim()
+    const body = collected
+      .join('\n')
+      .replace(/^\s*---\s*$/gm, '')
+      .trim()
     return body.length > 0 ? body : null
   }
 

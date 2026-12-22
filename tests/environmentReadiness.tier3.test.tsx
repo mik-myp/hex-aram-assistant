@@ -7,53 +7,118 @@ import { ReactHookHarness } from './helpers/reactHookHarness'
 import { deferred, findTreeElement, treeElements, treeText } from './helpers/reactTreeUtils'
 import { makeGameState } from './helpers/regressionFixtures'
 
-const mocks = vi.hoisted(() => ({ hooks: null as unknown as ReactHookHarness, getDiagnostics: vi.fn() }))
-vi.mock('react', async original => ({ ...await original<typeof import('react')>(),
+const mocks = vi.hoisted(() => ({
+  hooks: null as unknown as ReactHookHarness,
+  getDiagnostics: vi.fn()
+}))
+vi.mock('react', async (original) => ({
+  ...(await original<typeof import('react')>()),
   useState: (initial: unknown) => mocks.hooks.useState(initial),
-  useEffect: (effect: EffectCallback, deps?: DependencyList) => mocks.hooks.useEffect(effect, deps) }))
+  useEffect: (effect: EffectCallback, deps?: DependencyList) => mocks.hooks.useEffect(effect, deps)
+}))
 import { EnvironmentReadinessStrip } from '../src/renderer/src/components/EnvironmentReadinessStrip'
 
 type Props = React.ComponentProps<typeof EnvironmentReadinessStrip>
 const harnesses: ReactHookHarness[] = []
 
 function perfSnapshot(overrides: Partial<PerfTelemetrySnapshot> = {}): PerfTelemetrySnapshot {
-  return { active: false, elapsedSeconds: 0, hudWindowMode: 'hidden',
+  return {
+    active: false,
+    elapsedSeconds: 0,
+    hudWindowMode: 'hidden',
     modeSeconds: { hidden: 0, 'compact-bar': 0, 'full-canvas': 0 },
-    hudBounds: { width: 0, height: 0, coversFullMonitor: false }, exclusiveFullscreenSuspected: false, displays: [],
-    gdiCaptureCount: 0, gdiAvgMs: 0, gdiP95Ms: 0, gdiMaxMs: 0, gdiBlackFrameCount: 0,
-    desktopFallbackCount: 0, desktopFallbackAvgMs: 0, iconPassCount: 0, iconShortCircuitCount: 0,
-    winrtOcrCount: 0, winrtAvgMs: 0, winrtP95Ms: 0, tesseractOcrCount: 0, ocrSkippedUnchangedCount: 0,
-    hudBroadcastSentCount: 0, hudBroadcastSuppressedCount: 0, topmostRaiseCount: 0, hudBoundsResizeCount: 0,
-    livePollCount: 0, livePollAvgMs: 0, lcuModePollCount: 0, lcuModeSkippedByLatchCount: 0,
-    eventLoopLagP50Ms: 0, eventLoopLagP95Ms: 0, eventLoopLagMaxMs: 0, recent60sCounts: {}, recent60sPerSecond: {},
-    ...overrides }
+    hudBounds: { width: 0, height: 0, coversFullMonitor: false },
+    exclusiveFullscreenSuspected: false,
+    displays: [],
+    gdiCaptureCount: 0,
+    gdiAvgMs: 0,
+    gdiP95Ms: 0,
+    gdiMaxMs: 0,
+    gdiBlackFrameCount: 0,
+    desktopFallbackCount: 0,
+    desktopFallbackAvgMs: 0,
+    iconPassCount: 0,
+    iconShortCircuitCount: 0,
+    winrtOcrCount: 0,
+    winrtAvgMs: 0,
+    winrtP95Ms: 0,
+    tesseractOcrCount: 0,
+    ocrSkippedUnchangedCount: 0,
+    hudBroadcastSentCount: 0,
+    hudBroadcastSuppressedCount: 0,
+    topmostRaiseCount: 0,
+    hudBoundsResizeCount: 0,
+    livePollCount: 0,
+    livePollAvgMs: 0,
+    lcuModePollCount: 0,
+    lcuModeSkippedByLatchCount: 0,
+    eventLoopLagP50Ms: 0,
+    eventLoopLagP95Ms: 0,
+    eventLoopLagMaxMs: 0,
+    recent60sCounts: {},
+    recent60sPerSecond: {},
+    ...overrides
+  }
 }
 
 function diagnostic(overrides: Partial<DiagnosticSummary> = {}): DiagnosticSummary {
-  return { isWindows: true, isSelfElevated: true, leagueElevatedMismatch: false, exclusiveFullscreenSuspected: false,
-    connectionMode: 'disconnected', trackedWindowSummary: '未锁定游戏窗口',
+  return {
+    isWindows: true,
+    isSelfElevated: true,
+    leagueElevatedMismatch: false,
+    exclusiveFullscreenSuspected: false,
+    connectionMode: 'disconnected',
+    trackedWindowSummary: '未锁定游戏窗口',
     ocrEngineSummary: 'GDI局部抓屏 + 图标指纹(100张) + WinRT常驻管道 | 尚未触发选卡识屏',
     perfTelemetry: perfSnapshot(),
-    ocrTelemetry: { iconFastHit: 0, iconFusionHit: 0, winrtAttempts: 0, winrtHits: 0, winrtEmpty: 0,
-      winrtErrors: 0, tesseractTriggers: 0, tesseractHits: 0, tesseractEmpty: 0, tesseractFailures: 0,
-      tesseractTimeouts: 0, tesseractLangSource: 'unused' },
+    ocrTelemetry: {
+      iconFastHit: 0,
+      iconFusionHit: 0,
+      winrtAttempts: 0,
+      winrtHits: 0,
+      winrtEmpty: 0,
+      winrtErrors: 0,
+      tesseractTriggers: 0,
+      tesseractHits: 0,
+      tesseractEmpty: 0,
+      tesseractFailures: 0,
+      tesseractTimeouts: 0,
+      tesseractLangSource: 'unused'
+    },
     winrtOcrBackend: 'native-helper',
-    datasetSummary: '16.1 · local', memoryRssMb: 100, logDirPath: '', formattedReport: '', ...overrides }
+    datasetSummary: '16.1 · local',
+    memoryRssMb: 100,
+    logDirPath: '',
+    formattedReport: '',
+    ...overrides
+  }
 }
 
 function mount(overrides: Partial<Props> = {}) {
   const hooks = new ReactHookHarness()
   harnesses.push(hooks)
-  const props: Props = { gameState: makeGameState({ connectionMode: 'disconnected' }),
-    prefs: { ...DEFAULT_USER_PREFERENCES }, onOpenSettings: vi.fn(), ...overrides }
-  const render = () => { mocks.hooks = hooks; return hooks.render(() => EnvironmentReadinessStrip(props) as ReactNode) }
-  const flush = async () => { mocks.hooks = hooks; return hooks.flush(() => EnvironmentReadinessStrip(props) as ReactNode) }
+  const props: Props = {
+    gameState: makeGameState({ connectionMode: 'disconnected' }),
+    prefs: { ...DEFAULT_USER_PREFERENCES },
+    onOpenSettings: vi.fn(),
+    ...overrides
+  }
+  const render = () => {
+    mocks.hooks = hooks
+    return hooks.render(() => EnvironmentReadinessStrip(props) as ReactNode)
+  }
+  const flush = async () => {
+    mocks.hooks = hooks
+    return hooks.flush(() => EnvironmentReadinessStrip(props) as ReactNode)
+  }
   return { hooks, props, render, flush }
 }
 
 function click(tree: ReactNode, label: string) {
-  findTreeElement(tree, node => node.type === 'button' && treeText(node.props.children) === label)
-    .props.onClick?.({} as React.MouseEvent<HTMLElement>)
+  findTreeElement(
+    tree,
+    (node) => node.type === 'button' && treeText(node.props.children) === label
+  ).props.onClick?.({} as React.MouseEvent<HTMLElement>)
 }
 
 beforeEach(() => {
@@ -63,7 +128,7 @@ beforeEach(() => {
   vi.stubGlobal('window', { hexbuddy: { getDiagnostics: mocks.getDiagnostics } })
 })
 afterEach(() => {
-  harnesses.splice(0).forEach(hooks => hooks.unmount())
+  harnesses.splice(0).forEach((hooks) => hooks.unmount())
   vi.clearAllTimers()
   vi.useRealTimers()
   vi.unstubAllGlobals()
@@ -78,25 +143,37 @@ describe('Tier 3 environment readiness strip', () => {
     expect(html).toContain('进局后检测显示')
     expect(html).toContain('WinRT 就绪')
     const tree = view.render()
-    expect(findTreeElement(tree, node => node.type === 'footer').props.className).toContain('h-8')
-    expect(treeElements(tree).filter(node => node.props['aria-label']).length).toBe(5)
-    expect(treeElements(tree).every(node => !/animate-|animation/.test(node.props.className || ''))).toBe(true)
+    expect(findTreeElement(tree, (node) => node.type === 'footer').props.className).toContain('h-8')
+    expect(treeElements(tree).filter((node) => node.props['aria-label']).length).toBe(5)
+    expect(
+      treeElements(tree).every((node) => !/animate-|animation/.test(node.props.className || ''))
+    ).toBe(true)
     expect(vi.getTimerCount()).toBe(0)
   })
 
   it('shows green lobby readiness when League client is connected before entering champ select', async () => {
-    const view = mount({ gameState: makeGameState({ connectionMode: 'disconnected', lcuClientConnected: true }) })
+    const view = mount({
+      gameState: makeGameState({ connectionMode: 'disconnected', lcuClientConnected: true })
+    })
     const tree = await view.flush()
     expect(treeText(tree)).toContain('客户端已连接 · 待选人')
     expect(treeText(tree)).toContain('进局后检测显示')
     expect(treeText(tree)).toContain('WinRT 就绪')
-    const conn = findTreeElement(tree, node => node.props['aria-label'] === '客户端连接，客户端已连接 · 待选人')
+    const conn = findTreeElement(
+      tree,
+      (node) => node.props['aria-label'] === '客户端连接，客户端已连接 · 待选人'
+    )
     expect(conn.props.className).toContain('text-emerald-300')
   })
 
-  it.each([['disconnected', '等待英雄联盟'], ['lcu-champ-select', '已连接选人'],
-    ['live-in-game', '已连接对局'], ['simulator', '等待英雄联盟']] as const)(
-    'uses the current %s connection while diagnostics are loading', (connectionMode, label) => {
+  it.each([
+    ['disconnected', '等待英雄联盟'],
+    ['lcu-champ-select', '已连接选人'],
+    ['live-in-game', '已连接对局'],
+    ['simulator', '等待英雄联盟']
+  ] as const)(
+    'uses the current %s connection while diagnostics are loading',
+    (connectionMode, label) => {
       mocks.getDiagnostics.mockReturnValue(new Promise(() => {}))
       const view = mount({ gameState: makeGameState({ connectionMode }) })
       const html = treeText(view.render())
@@ -106,21 +183,45 @@ describe('Tier 3 environment readiness strip', () => {
       expect(html).toContain('识屏检查中')
       expect(html).not.toContain('权限正常')
       expect(html).not.toContain('无边框就绪')
-    })
+    }
+  )
 
   it('uses measured diagnostic status and routes each actionable capsule to its settings section', async () => {
-    mocks.getDiagnostics.mockResolvedValue(diagnostic({ leagueElevatedMismatch: true, exclusiveFullscreenSuspected: true,
-      connectionMode: 'live-in-game',
-      ocrEngineSummary: 'GDI局部抓屏 + 图标指纹(100张) + Tesseract兜底 | Tesseract命中 1 张 (24ms, 1920x1080)',
-      perfTelemetry: perfSnapshot({ active: true, iconPassCount: 1 }),
-      ocrTelemetry: { iconFastHit: 0, iconFusionHit: 0, winrtAttempts: 1, winrtHits: 0, winrtEmpty: 0,
-        winrtErrors: 1, tesseractTriggers: 1, tesseractHits: 1, tesseractEmpty: 0, tesseractFailures: 0,
-        tesseractTimeouts: 0, tesseractLangSource: 'local-cache' } }))
+    mocks.getDiagnostics.mockResolvedValue(
+      diagnostic({
+        leagueElevatedMismatch: true,
+        exclusiveFullscreenSuspected: true,
+        connectionMode: 'live-in-game',
+        ocrEngineSummary:
+          'GDI局部抓屏 + 图标指纹(100张) + Tesseract兜底 | Tesseract命中 1 张 (24ms, 1920x1080)',
+        perfTelemetry: perfSnapshot({ active: true, iconPassCount: 1 }),
+        ocrTelemetry: {
+          iconFastHit: 0,
+          iconFusionHit: 0,
+          winrtAttempts: 1,
+          winrtHits: 0,
+          winrtEmpty: 0,
+          winrtErrors: 1,
+          tesseractTriggers: 1,
+          tesseractHits: 1,
+          tesseractEmpty: 0,
+          tesseractFailures: 0,
+          tesseractTimeouts: 0,
+          tesseractLangSource: 'local-cache'
+        }
+      })
+    )
     const view = mount({ gameState: makeGameState({ connectionMode: 'live-in-game' }) })
     const tree = await view.flush()
-    const permission = findTreeElement(tree, node => node.type === 'button' && treeText(node.props.children) === '需管理员权限一致')
+    const permission = findTreeElement(
+      tree,
+      (node) => node.type === 'button' && treeText(node.props.children) === '需管理员权限一致'
+    )
     expect(permission.props.className).toContain('text-red-300')
-    const display = findTreeElement(tree, node => node.type === 'button' && treeText(node.props.children) === '疑似独占全屏')
+    const display = findTreeElement(
+      tree,
+      (node) => node.type === 'button' && treeText(node.props.children) === '疑似独占全屏'
+    )
     expect(display.props.className).toContain('text-amber-200')
     expect(display.props.title).toContain('无边框')
     expect(display.props.title).not.toContain('副屏实时伴侣模式')
@@ -141,58 +242,96 @@ describe('Tier 3 environment readiness strip', () => {
     ['auto', { winrtErrors: 1 }, '识屏待检查'],
     ['tesseract', { tesseractFailures: 1 }, 'Tesseract 待检查'],
     ['auto', {}, 'WinRT 就绪']
-  ] as const)('uses telemetry and selected mode %s to establish OCR readiness', async (ocrEngineMode, observed, label) => {
+  ] as const)(
+    'uses telemetry and selected mode %s to establish OCR readiness',
+    async (ocrEngineMode, observed, label) => {
       const ocrTelemetry = { ...diagnostic().ocrTelemetry!, ...observed }
-      mocks.getDiagnostics.mockResolvedValue(diagnostic({
-        ocrEngineSummary: `GDI局部抓屏 + 图标指纹(100张) + ${ocrEngineMode === 'tesseract' ? 'Tesseract' : 'WinRT常驻管道'} | 尚未触发选卡识屏`,
-        ocrTelemetry
-      }))
-      const prefs = { ...DEFAULT_USER_PREFERENCES, ocrEngineMode: ocrEngineMode as 'auto' | 'tesseract' }
+      mocks.getDiagnostics.mockResolvedValue(
+        diagnostic({
+          ocrEngineSummary: `GDI局部抓屏 + 图标指纹(100张) + ${ocrEngineMode === 'tesseract' ? 'Tesseract' : 'WinRT常驻管道'} | 尚未触发选卡识屏`,
+          ocrTelemetry
+        })
+      )
+      const prefs = {
+        ...DEFAULT_USER_PREFERENCES,
+        ocrEngineMode: ocrEngineMode as 'auto' | 'tesseract'
+      }
       const html = treeText(await mount({ prefs }).flush())
       expect(html).toContain(label)
       if (label.includes('曾成功')) expect(html).not.toContain('无边框就绪')
-    })
+    }
+  )
 
   it('distinguishes unobserved live capture, healthy non-black GDI capture, and fallback/black-frame attempts', async () => {
     const unobserved = mount({ gameState: makeGameState({ connectionMode: 'live-in-game' }) })
     const unobservedTree = await unobserved.flush()
     expect(treeText(unobservedTree)).toContain('等待首次抓屏')
-    expect(findTreeElement(unobservedTree, node => node.type === 'button' && treeText(node.props.children) === '等待首次抓屏')
-      .props.className).toContain('text-muted-foreground')
-    mocks.getDiagnostics.mockResolvedValue(diagnostic({ connectionMode: 'live-in-game',
-      perfTelemetry: perfSnapshot({ active: true, gdiCaptureCount: 1, gdiBlackFrameCount: 0, iconPassCount: 1 }),
-      ocrEngineSummary: 'GDI局部抓屏 + 图标指纹(100张) + WinRT常驻管道 | 图标秒识命中 3 张 (2ms, 1920x1080)',
-      ocrTelemetry: { ...diagnostic().ocrTelemetry!, iconFastHit: 1 }
-    }))
+    expect(
+      findTreeElement(
+        unobservedTree,
+        (node) => node.type === 'button' && treeText(node.props.children) === '等待首次抓屏'
+      ).props.className
+    ).toContain('text-muted-foreground')
+    mocks.getDiagnostics.mockResolvedValue(
+      diagnostic({
+        connectionMode: 'live-in-game',
+        perfTelemetry: perfSnapshot({
+          active: true,
+          gdiCaptureCount: 1,
+          gdiBlackFrameCount: 0,
+          iconPassCount: 1
+        }),
+        ocrEngineSummary:
+          'GDI局部抓屏 + 图标指纹(100张) + WinRT常驻管道 | 图标秒识命中 3 张 (2ms, 1920x1080)',
+        ocrTelemetry: { ...diagnostic().ocrTelemetry!, iconFastHit: 1 }
+      })
+    )
     const healthy = mount({ gameState: makeGameState({ connectionMode: 'live-in-game' }) })
     const healthyTree = await healthy.flush()
-    const healthyDisplay = findTreeElement(healthyTree, node => node.type === 'button' && treeText(node.props.children) === '局内抓屏正常')
+    const healthyDisplay = findTreeElement(
+      healthyTree,
+      (node) => node.type === 'button' && treeText(node.props.children) === '局内抓屏正常'
+    )
     expect(healthyDisplay.props.className).toContain('text-emerald-300')
     expect(treeText(healthyTree)).not.toContain('无边框就绪')
 
-    mocks.getDiagnostics.mockResolvedValue(diagnostic({ connectionMode: 'live-in-game',
-      perfTelemetry: perfSnapshot({ active: true, desktopFallbackCount: 1 }),
-      ocrEngineSummary: '桌面抓屏 + WinRT常驻管道 | 尚未触发选卡识屏'
-    }))
+    mocks.getDiagnostics.mockResolvedValue(
+      diagnostic({
+        connectionMode: 'live-in-game',
+        perfTelemetry: perfSnapshot({ active: true, desktopFallbackCount: 1 }),
+        ocrEngineSummary: '桌面抓屏 + WinRT常驻管道 | 尚未触发选卡识屏'
+      })
+    )
     const fallback = mount({ gameState: makeGameState({ connectionMode: 'live-in-game' }) })
     const fallbackTree = await fallback.flush()
-    const fallbackDisplay = findTreeElement(fallbackTree, node => node.type === 'button' && treeText(node.props.children) === '抓屏已尝试')
+    const fallbackDisplay = findTreeElement(
+      fallbackTree,
+      (node) => node.type === 'button' && treeText(node.props.children) === '抓屏已尝试'
+    )
     expect(fallbackDisplay.props.className).toContain('text-muted-foreground')
   })
 
   it('keeps successful telemetry in the selected OCR mode without calling it a fallback engine', async () => {
-    mocks.getDiagnostics.mockResolvedValue(diagnostic({
-      ocrEngineSummary: 'GDI局部抓屏 + 图标指纹(100张) + Tesseract | Tesseract命中 3 张 (18ms, 1920x1080)',
-      connectionMode: 'live-in-game',
-      ocrTelemetry: { ...diagnostic().ocrTelemetry!, tesseractTriggers: 1, tesseractHits: 1 }
-    }))
+    mocks.getDiagnostics.mockResolvedValue(
+      diagnostic({
+        ocrEngineSummary:
+          'GDI局部抓屏 + 图标指纹(100张) + Tesseract | Tesseract命中 3 张 (18ms, 1920x1080)',
+        connectionMode: 'live-in-game',
+        ocrTelemetry: { ...diagnostic().ocrTelemetry!, tesseractTriggers: 1, tesseractHits: 1 }
+      })
+    )
     const prefs = { ...DEFAULT_USER_PREFERENCES, ocrEngineMode: 'tesseract' as const }
     expect(treeText(await mount({ prefs }).flush())).toContain('Tesseract 曾成功')
   })
 
   it('does not reuse the prior match capture warning during champion select or while disconnected', async () => {
-    mocks.getDiagnostics.mockResolvedValue(diagnostic({ exclusiveFullscreenSuspected: true,
-      connectionMode: 'live-in-game', ocrEngineSummary: 'GDI抓屏 + WinRT常驻管道 | 尚未触发选卡识屏' }))
+    mocks.getDiagnostics.mockResolvedValue(
+      diagnostic({
+        exclusiveFullscreenSuspected: true,
+        connectionMode: 'live-in-game',
+        ocrEngineSummary: 'GDI抓屏 + WinRT常驻管道 | 尚未触发选卡识屏'
+      })
+    )
     for (const connectionMode of ['lcu-champ-select', 'disconnected'] as const) {
       const html = treeText(await mount({ gameState: makeGameState({ connectionMode }) }).flush())
       expect(html).not.toContain('疑似独占全屏')
@@ -232,8 +371,12 @@ describe('Tier 3 environment readiness strip', () => {
     expect(treeText(tree)).toContain('显示模式检查中')
     expect(treeText(tree)).toContain('识屏检查中')
     expect(treeText(tree)).not.toContain('抓屏已就绪')
-    expect(findTreeElement(tree, node => node.type === 'button' && treeText(node.props.children) === '显示模式检查中')
-      .props.className).toContain('text-muted-foreground')
+    expect(
+      findTreeElement(
+        tree,
+        (node) => node.type === 'button' && treeText(node.props.children) === '显示模式检查中'
+      ).props.className
+    ).toContain('text-muted-foreground')
   })
 
   it('ignores stale requests after dependency changes and after unmount', async () => {
@@ -244,7 +387,11 @@ describe('Tier 3 environment readiness strip', () => {
     view.render()
     view.props.gameState = { ...view.props.gameState, connectionMode: 'live-in-game' }
     view.render()
-    current.resolve(diagnostic({ ocrEngineSummary: 'GDI局部抓屏 + 图标指纹(100张) + Tesseract兜底 | 尚未触发选卡识屏' }))
+    current.resolve(
+      diagnostic({
+        ocrEngineSummary: 'GDI局部抓屏 + 图标指纹(100张) + Tesseract兜底 | 尚未触发选卡识屏'
+      })
+    )
     await view.flush()
     first.resolve(diagnostic({ leagueElevatedMismatch: true, ocrEngineSummary: 'WinRT 就绪' }))
     const html = treeText(await view.flush())
@@ -272,7 +419,10 @@ describe('Tier 3 environment readiness strip', () => {
     expect(html).toContain('识屏待检查')
     expect(html).not.toContain('权限正常')
     expect(html).not.toContain('抓屏已就绪')
-    const diagnosticAction = findTreeElement(view.render(), node => node.type === 'button' && treeText(node.props.children) === '权限待检查')
+    const diagnosticAction = findTreeElement(
+      view.render(),
+      (node) => node.type === 'button' && treeText(node.props.children) === '权限待检查'
+    )
     expect(diagnosticAction.props.title).toContain('环境自检读取失败')
     await vi.advanceTimersByTimeAsync(60_000)
     expect(mocks.getDiagnostics).toHaveBeenCalledTimes(1)
@@ -290,15 +440,26 @@ describe('Tier 3 environment readiness strip', () => {
         listeners.get(event)?.delete(handler)
       }
     })
-    mocks.getDiagnostics
-      .mockResolvedValueOnce(diagnostic())
-      .mockResolvedValueOnce(diagnostic({
+    mocks.getDiagnostics.mockResolvedValueOnce(diagnostic()).mockResolvedValueOnce(
+      diagnostic({
         connectionMode: 'live-in-game',
         perfTelemetry: perfSnapshot({ active: true, gdiCaptureCount: 3 }),
-        ocrTelemetry: { iconFastHit: 0, iconFusionHit: 0, winrtAttempts: 2, winrtHits: 1, winrtEmpty: 1,
-          winrtErrors: 0, tesseractTriggers: 0, tesseractHits: 0, tesseractEmpty: 0, tesseractFailures: 0,
-          tesseractTimeouts: 0, tesseractLangSource: 'unused' }
-      }))
+        ocrTelemetry: {
+          iconFastHit: 0,
+          iconFusionHit: 0,
+          winrtAttempts: 2,
+          winrtHits: 1,
+          winrtEmpty: 1,
+          winrtErrors: 0,
+          tesseractTriggers: 0,
+          tesseractHits: 0,
+          tesseractEmpty: 0,
+          tesseractFailures: 0,
+          tesseractTimeouts: 0,
+          tesseractLangSource: 'unused'
+        }
+      })
+    )
     const view = mount({ gameState: makeGameState({ connectionMode: 'live-in-game' }) })
     expect(treeText(await view.flush())).toContain('WinRT 就绪')
     expect(vi.getTimerCount()).toBe(0)
@@ -311,7 +472,9 @@ describe('Tier 3 environment readiness strip', () => {
 
   it('refreshes silently on main-process readiness transition pushes without window focus or timers', async () => {
     let pushedHandler: (() => void) | null = null
-    const unsubscribe = vi.fn(() => { pushedHandler = null })
+    const unsubscribe = vi.fn(() => {
+      pushedHandler = null
+    })
     vi.stubGlobal('window', {
       hexbuddy: {
         getDiagnostics: mocks.getDiagnostics,
@@ -323,13 +486,26 @@ describe('Tier 3 environment readiness strip', () => {
     })
     mocks.getDiagnostics
       .mockResolvedValueOnce(diagnostic({ connectionMode: 'live-in-game' }))
-      .mockResolvedValueOnce(diagnostic({
-        connectionMode: 'live-in-game',
-        perfTelemetry: perfSnapshot({ active: true, gdiCaptureCount: 1, gdiBlackFrameCount: 0 }),
-        ocrTelemetry: { iconFastHit: 0, iconFusionHit: 0, winrtAttempts: 1, winrtHits: 0, winrtEmpty: 1,
-          winrtErrors: 0, tesseractTriggers: 0, tesseractHits: 0, tesseractEmpty: 0, tesseractFailures: 0,
-          tesseractTimeouts: 0, tesseractLangSource: 'unused' }
-      }))
+      .mockResolvedValueOnce(
+        diagnostic({
+          connectionMode: 'live-in-game',
+          perfTelemetry: perfSnapshot({ active: true, gdiCaptureCount: 1, gdiBlackFrameCount: 0 }),
+          ocrTelemetry: {
+            iconFastHit: 0,
+            iconFusionHit: 0,
+            winrtAttempts: 1,
+            winrtHits: 0,
+            winrtEmpty: 1,
+            winrtErrors: 0,
+            tesseractTriggers: 0,
+            tesseractHits: 0,
+            tesseractEmpty: 0,
+            tesseractFailures: 0,
+            tesseractTimeouts: 0,
+            tesseractLangSource: 'unused'
+          }
+        })
+      )
 
     const view = mount({ gameState: makeGameState({ connectionMode: 'live-in-game' }) })
     const initial = treeText(await view.flush())

@@ -8,43 +8,80 @@ const HYBRID_CARRY_IDS = new Set(['22', '110', '81', '145', '10'])
 export const AD_CASTER_HERO_IDS = new Set(['22', '110', '81', '126'])
 
 export function supportsApRoute(hero: HeroMeta, bundle?: SeedBundle): boolean {
-  if (bundle) return defaultBuildStyle(hero, bundle) === 'AP' ||
-    Boolean(bundle.heroBuildPaths?.[hero.id]?.some(path => effectiveBuildPathStyle(bundle, path) === 'AP'))
-  return hero.damageType === 'AP' || hero.damageType === 'MIXED' ||
-    hero.roles.includes('mage') || AP_ALTERNATIVE_HERO_IDS.has(hero.id) || HYBRID_CARRY_IDS.has(hero.id)
+  if (bundle)
+    return (
+      defaultBuildStyle(hero, bundle) === 'AP' ||
+      Boolean(
+        bundle.heroBuildPaths?.[hero.id]?.some(
+          (path) => effectiveBuildPathStyle(bundle, path) === 'AP'
+        )
+      )
+    )
+  return (
+    hero.damageType === 'AP' ||
+    hero.damageType === 'MIXED' ||
+    hero.roles.includes('mage') ||
+    AP_ALTERNATIVE_HERO_IDS.has(hero.id) ||
+    HYBRID_CARRY_IDS.has(hero.id)
+  )
 }
 
 export function defaultBuildStyle(hero: HeroMeta, bundle?: SeedBundle): EffectiveBuildStyle {
   const totals = new Map<EffectiveBuildStyle, number>()
-  if (bundle) for (const path of bundle.heroBuildPaths?.[hero.id] ?? []) {
-    if (isDerivedBuildPath(path) || !path.coreItems.some(id => bundle.items[id]?.totalGold >= 2000)) continue
-    const style = effectiveBuildPathStyle(bundle, path)
-    if (path.coreItems.some(id => itemFitsStyle(bundle, id, style))) totals.set(style, (totals.get(style) ?? 0) + path.games)
-  }
+  if (bundle)
+    for (const path of bundle.heroBuildPaths?.[hero.id] ?? []) {
+      if (
+        isDerivedBuildPath(path) ||
+        !path.coreItems.some((id) => bundle.items[id]?.totalGold >= 2000)
+      )
+        continue
+      const style = effectiveBuildPathStyle(bundle, path)
+      if (path.coreItems.some((id) => itemFitsStyle(bundle, id, style)))
+        totals.set(style, (totals.get(style) ?? 0) + path.games)
+    }
   const measured = [...totals].sort((a, b) => b[1] - a[1])[0]
   if (measured) return measured[0]
-  if (hero.damageType === 'TANK' || (hero.roles.includes('tank') && !hero.roles.includes('marksman'))) return 'TANK'
-  if (hero.roles[0] === 'support' && !hero.roles.includes('marksman') && !hero.roles.includes('assassin')) return 'SUPPORT'
+  if (
+    hero.damageType === 'TANK' ||
+    (hero.roles.includes('tank') && !hero.roles.includes('marksman'))
+  )
+    return 'TANK'
+  if (
+    hero.roles[0] === 'support' &&
+    !hero.roles.includes('marksman') &&
+    !hero.roles.includes('assassin')
+  )
+    return 'SUPPORT'
   if (hero.damageType === 'AD' && !hero.roles.includes('marksman')) return 'AD_CASTER'
-  if (hero.damageType === 'AD' || (hero.roles.includes('marksman') && !hero.roles.includes('mage'))) return 'AD_CRIT'
+  if (hero.damageType === 'AD' || (hero.roles.includes('marksman') && !hero.roles.includes('mage')))
+    return 'AD_CRIT'
   return 'AP'
 }
 
 /** Without an authorized path dataset, filter this hero's observed pool; never invent a universal build. */
-export function routeItems(style: EffectiveBuildStyle, hero: HeroMeta, bundle: SeedBundle): string[] {
+export function routeItems(
+  style: EffectiveBuildStyle,
+  hero: HeroMeta,
+  bundle: SeedBundle
+): string[] {
   return rankHeroStyleItems(bundle, hero.id, style)
 }
 
 export const ROUTE_LABELS: Record<EffectiveBuildStyle, string> = {
-  AP: 'AP 技能输出', AD_CRIT: 'ADC 暴击普攻', AD_ONHIT: 'AD 攻速特效',
-  AD_CASTER: 'AD 技能消耗', TANK: '坦克控制', SUPPORT: '辅助续航'
+  AP: 'AP 技能输出',
+  AD_CRIT: 'ADC 暴击普攻',
+  AD_ONHIT: 'AD 攻速特效',
+  AD_CASTER: 'AD 技能消耗',
+  TANK: '坦克控制',
+  SUPPORT: '辅助续航'
 }
 
 export function routePlaystyleTip(heroId: string, style: EffectiveBuildStyle): string {
   if (heroId === '22' && (style === 'AP' || style === 'AD_CASTER')) {
     return 'W 消耗、R 先手控制；E 用于侦查。技能流不代表所有技能都从法强获益'
   }
-  if (heroId === '12' && style === 'AP') return '用 Q/W/E 连招寻找爆发机会，R 用于进场减伤；注意转 AP 后的生存取舍'
+  if (heroId === '12' && style === 'AP')
+    return '用 Q/W/E 连招寻找爆发机会，R 用于进场减伤；注意转 AP 后的生存取舍'
   if (style === 'TANK') return '以承伤和控制为主，结合队友位置选择开团或保护'
   if (style === 'AP') return '围绕技能输出与真空期拉扯；法强路线为机制参考，需按具体海克斯调整'
   if (style === 'AD_CASTER') return '以技能消耗为主，利用急速缩短真空期，避免按纯普攻路线分配属性'
@@ -54,22 +91,36 @@ export function routePlaystyleTip(heroId: string, style: EffectiveBuildStyle): s
 
 export function availableBuildStyles(hero: HeroMeta, bundle?: SeedBundle): EffectiveBuildStyle[] {
   const styles: EffectiveBuildStyle[] = [defaultBuildStyle(hero, bundle)]
-  if (bundle) return [...new Set([...styles, ...(bundle.heroBuildPaths?.[hero.id] ?? []).map(path => effectiveBuildPathStyle(bundle, path))])]
+  if (bundle)
+    return [
+      ...new Set([
+        ...styles,
+        ...(bundle.heroBuildPaths?.[hero.id] ?? []).map((path) =>
+          effectiveBuildPathStyle(bundle, path)
+        )
+      ])
+    ]
   if (hero.roles.includes('support')) styles.push('SUPPORT')
   if (supportsApRoute(hero)) styles.push('AP')
-  if (hero.roles.includes('marksman') || hero.damageType === 'AD') styles.push('AD_CRIT', 'AD_ONHIT')
+  if (hero.roles.includes('marksman') || hero.damageType === 'AD')
+    styles.push('AD_CRIT', 'AD_ONHIT')
   if (AD_CASTER_HERO_IDS.has(hero.id)) styles.push('AD_CASTER')
   return [...new Set(styles)]
 }
 
 /** Card generation and manual selection must resolve a legacy card ID to the same route. */
-export function archetypeBuildStyle(hero: HeroMeta, bundle: SeedBundle, tag: string): EffectiveBuildStyle {
+export function archetypeBuildStyle(
+  hero: HeroMeta,
+  bundle: SeedBundle,
+  tag: string
+): EffectiveBuildStyle {
   const styles = availableBuildStyles(hero, bundle)
   if (tag === 'tank') return 'TANK'
   if (tag === 'onhit') return 'AD_ONHIT'
   if (tag === 'heal') return styles.includes('SUPPORT') ? 'SUPPORT' : 'TANK'
   if (tag === 'haste' && styles.includes('AD_CASTER')) return 'AD_CASTER'
-  if (styles.includes('AP') && (hero.damageType === 'AP' || hero.roles.includes('mage'))) return 'AP'
+  if (styles.includes('AP') && (hero.damageType === 'AP' || hero.roles.includes('mage')))
+    return 'AP'
   return defaultBuildStyle(hero, bundle)
 }
 

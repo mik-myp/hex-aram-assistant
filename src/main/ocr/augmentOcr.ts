@@ -1,8 +1,5 @@
 import { nativeImage, type NativeImage } from 'electron'
-import {
-  computeOcrCardBandCropRect,
-  computeOcrWideFallbackRect
-} from '@shared/layoutGeometry'
+import { computeOcrCardBandCropRect, computeOcrWideFallbackRect } from '@shared/layoutGeometry'
 import type {
   AugmentMeta,
   HudCaptureMaskRect,
@@ -13,10 +10,7 @@ import type {
 import { getIconFingerprintCount } from './iconFingerprintStore'
 import { runBestAvailableOcrOnBuffer, runBestAvailableOcrOnBgra } from './ocrEngineRouter'
 import { maskHudPixelsFromCapture } from './ocrCaptureMask'
-import {
-  terminateTesseractWorker,
-  touchTesseractIdleTimer
-} from './tesseractOcrAdapter'
+import { terminateTesseractWorker, touchTesseractIdleTimer } from './tesseractOcrAdapter'
 import {
   captureDesktopFallbackImage,
   captureWin32RegionBgra,
@@ -25,7 +19,12 @@ import {
 } from './win32ScreenCapture'
 import { getWinNativeOcrSupportState, terminateWinrtOcrWorker } from './winrtOcrAdapter'
 
-import { buildResultFromPass, recognizeFromCardBandBgra, getLastOcrStatsSummary, resetAutoOcrVisualCache as resetBandCache } from './cardBandRecognition'
+import {
+  buildResultFromPass,
+  recognizeFromCardBandBgra,
+  getLastOcrStatsSummary,
+  resetAutoOcrVisualCache as resetBandCache
+} from './cardBandRecognition'
 let partialFrameKey = ''
 let partialFrames = 0
 let lastAutoCaptureAt = -Infinity
@@ -62,7 +61,13 @@ export interface ExtendedOcrResult extends OcrRecognizeResult {
   partialIconEvidence?: boolean
   iconMatchCount?: number
   iconConfidence?: number
-  diagnosticReason?: 'low-contrast' | 'residual-too-high' | 'short-name-only-guard' | 'ocr-error' | 'capture-error' | 'timeout'
+  diagnosticReason?:
+    | 'low-contrast'
+    | 'residual-too-high'
+    | 'short-name-only-guard'
+    | 'ocr-error'
+    | 'capture-error'
+    | 'timeout'
 }
 
 export function getOcrDiagnosticStatus(preferredMode: OcrEngineMode = 'auto'): string {
@@ -131,19 +136,30 @@ async function recognizeAugmentsFromNativeImage(
       hotWindowKey: options.hotWindowKey,
       textRetryIntervalMs: options.textRetryIntervalMs
     })
-    if (bandResult.skippedUnchanged || isAutoPoll || bandResult.matchedAugmentIds.length >= 2 ||
-        Boolean(options.hudCaptureMaskRects?.length)) {
+    if (
+      bandResult.skippedUnchanged ||
+      isAutoPoll ||
+      bandResult.matchedAugmentIds.length >= 2 ||
+      Boolean(options.hudCaptureMaskRects?.length)
+    ) {
       return bandResult
     }
   }
 
   // Manual full-frame fallback (e.g. custom cropped screenshots imported in simulator)
-  const fullPass = await runBestAvailableOcrOnBuffer(natImg.toPNG(), imgW, augments, engineMode, false, {
-    stripOriginX: 0,
-    stripScale: 1,
-    gameW: imgW,
-    gameH: imgH
-  })
+  const fullPass = await runBestAvailableOcrOnBuffer(
+    natImg.toPNG(),
+    imgW,
+    augments,
+    engineMode,
+    false,
+    {
+      stripOriginX: 0,
+      stripScale: 1,
+      gameW: imgW,
+      gameH: imgH
+    }
+  )
   return buildResultFromPass(fullPass, imgW, imgH, start, '全图OCR', true, false)
 }
 
@@ -186,10 +202,22 @@ export async function captureScreenAndRecognizeAugments(
 ): Promise<ExtendedOcrResult> {
   const start = Date.now()
   const isAutoPoll = options.mode === 'auto-poll'
-  if (isAutoPoll && !options.prioritizeOpenOfferTextOcr && isExclusiveFullscreenSuspected() &&
-      start - lastAutoCaptureAt < 8000) {
-    return { success: false, skippedUnchanged: true, visualChanged: false, matchedAugmentIds: [],
-      cardSlots: [], rawTexts: [], confidence: 0, elapsedMs: 0 }
+  if (
+    isAutoPoll &&
+    !options.prioritizeOpenOfferTextOcr &&
+    isExclusiveFullscreenSuspected() &&
+    start - lastAutoCaptureAt < 8000
+  ) {
+    return {
+      success: false,
+      skippedUnchanged: true,
+      visualChanged: false,
+      matchedAugmentIds: [],
+      cardSlots: [],
+      rawTexts: [],
+      confidence: 0,
+      elapsedMs: 0
+    }
   }
   if (isAutoPoll) lastAutoCaptureAt = start
 
@@ -226,34 +254,69 @@ export async function captureScreenAndRecognizeAugments(
           })
           const key = `${phys.x}:${phys.y}:${phys.width}:${phys.height}`
           if (!result.skippedUnchanged) {
-            partialFrames = isAutoPoll && result.matchedAugmentIds.length < 2 && result.partialIconEvidence
-              ? (partialFrameKey === key ? partialFrames : 0) + 1 : 0
+            partialFrames =
+              isAutoPoll && result.matchedAugmentIds.length < 2 && result.partialIconEvidence
+                ? (partialFrameKey === key ? partialFrames : 0) + 1
+                : 0
             partialFrameKey = key
           }
           // The wide fallback is a second-stage text probe. A deferred card-band
           // result has not earned another capture yet, so it must remain on the
           // shared hot/cold OCR budget.
-          const autoWide = isAutoPoll && !result.skippedUnchanged &&
-            result.textOcrDeferred !== true && partialFrames >= 2
+          const autoWide =
+            isAutoPoll &&
+            !result.skippedUnchanged &&
+            result.textOcrDeferred !== true &&
+            partialFrames >= 2
           if (partialFrames === 1) resetBandCache()
           if ((!isAutoPoll || autoWide) && result.matchedAugmentIds.length < 2) {
             partialFrames = 0
             const wideRect = computeOcrWideFallbackRect(phys.width, phys.height)
-            const wide = captureWin32RegionBgra({ ...wideRect, x: phys.x + wideRect.x, y: phys.y + wideRect.y })
+            const wide = captureWin32RegionBgra({
+              ...wideRect,
+              x: phys.x + wideRect.x,
+              y: phys.y + wideRect.y
+            })
             if (wide) {
               try {
-                const masked = maskHudPixelsFromCapture(wide.bgra, wideRect.width, wideRect.height,
-                  wideRect, phys.width, phys.height, options.hudCaptureMaskRects ?? [])
-                const pass = await runBestAvailableOcrOnBgra(masked, wideRect.width, wideRect.height, augments,
-                  engineMode, isAutoPoll, { stripOriginX: wideRect.x, stripScale: 1, gameW: phys.width, gameH: phys.height })
+                const masked = maskHudPixelsFromCapture(
+                  wide.bgra,
+                  wideRect.width,
+                  wideRect.height,
+                  wideRect,
+                  phys.width,
+                  phys.height,
+                  options.hudCaptureMaskRects ?? []
+                )
+                const pass = await runBestAvailableOcrOnBgra(
+                  masked,
+                  wideRect.width,
+                  wideRect.height,
+                  augments,
+                  engineMode,
+                  isAutoPoll,
+                  { stripOriginX: wideRect.x, stripScale: 1, gameW: phys.width, gameH: phys.height }
+                )
                 if (pass.matchedIds.length > result.matchedAugmentIds.length) {
-                  return buildResultFromPass(pass, phys.width, phys.height, start, 'GDI·宽带OCR', true, isAutoPoll)
+                  return buildResultFromPass(
+                    pass,
+                    phys.width,
+                    phys.height,
+                    start,
+                    'GDI·宽带OCR',
+                    true,
+                    isAutoPoll
+                  )
                 }
-              } finally { wide.release?.() }
+              } finally {
+                wide.release?.()
+              }
             }
           }
           return result
-        } finally { captured.release?.() }
+        } finally {
+          captured.release?.()
+        }
       }
     }
 
@@ -268,7 +331,8 @@ export async function captureScreenAndRecognizeAugments(
         confidence: 0,
         elapsedMs: Date.now() - start,
         diagnosticReason: 'capture-error',
-        error: '未获取到屏幕画面（请在游戏视频设置中使用无边框模式，或在 HUD 位置校准台导入截图验证）'
+        error:
+          '未获取到屏幕画面（请在游戏视频设置中使用无边框模式，或在 HUD 位置校准台导入截图验证）'
       }
     }
 

@@ -5,7 +5,11 @@ const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url))
 
 export async function resolve(specifier, context, nextResolve) {
   if (specifier.startsWith('@shared/')) {
-    const target = path.resolve(repositoryRoot, 'src/shared', specifier.slice('@shared/'.length) + '.ts')
+    const target = path.resolve(
+      repositoryRoot,
+      'src/shared',
+      specifier.slice('@shared/'.length) + '.ts'
+    )
     return nextResolve(pathToFileURL(target).href, context)
   }
   if (specifier.startsWith('.') && context.parentURL?.endsWith('.ts') && !path.extname(specifier)) {

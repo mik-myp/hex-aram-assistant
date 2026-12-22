@@ -1,7 +1,12 @@
 import type { CnCountRow, CnStatsOverlay } from '@shared/cnStatsTypes'
 import { parseCnStatsOverlay } from '@shared/cnStatsSchema'
 import type { SeedBundle } from '@shared/types'
-import { allowCnFallback, cnFusionPolicy, currentPairCounts, type CnFusionPolicy } from './cnOverlayPolicy'
+import {
+  allowCnFallback,
+  cnFusionPolicy,
+  currentPairCounts,
+  type CnFusionPolicy
+} from './cnOverlayPolicy'
 import { CN_PRIOR_CAP, cnObservationSource } from './cnOverlayPolicy'
 import { fuseWithPriorCap } from './cnPriorCalibration'
 import { mergeCnStyleItems } from './cnStyleFusion'
@@ -12,20 +17,41 @@ export const CN_SAMPLE_WEIGHT = 2
 const MAX = Number.MAX_SAFE_INTEGER
 const unfusedPriors = new WeakMap<SeedBundle, SeedBundle>()
 /** Preserve safe integer counts, with CN evidence capped at three times an existing prior. */
-export function fuseCnCounts(baseGames: number, baseWins: number, games: number, wins: number,
-  weight = CN_SAMPLE_WEIGHT): [number, number] {
-  const effective = Math.max(0, Math.floor(Math.min(games * weight, baseGames > 0 ? baseGames * 3 : MAX, MAX - baseGames)))
+export function fuseCnCounts(
+  baseGames: number,
+  baseWins: number,
+  games: number,
+  wins: number,
+  weight = CN_SAMPLE_WEIGHT
+): [number, number] {
+  const effective = Math.max(
+    0,
+    Math.floor(Math.min(games * weight, baseGames > 0 ? baseGames * 3 : MAX, MAX - baseGames))
+  )
   const total = baseGames + effective
-  return [total, Math.min(total, Math.max(0, baseWins + (games > 0 ? Math.round(wins * (effective / games)) : 0)))]
+  return [
+    total,
+    Math.min(
+      total,
+      Math.max(0, baseWins + (games > 0 ? Math.round(wins * (effective / games)) : 0))
+    )
+  ]
 }
 
 function normalizeSpellCombo(combo: string): string {
-  const parts = combo.split(/[+_]/).map(part => part.trim()).filter(Boolean)
-  if (parts.length !== 2 || !parts.every(part => /^[1-9]\d{0,6}$/.test(part))) return combo
+  const parts = combo
+    .split(/[+_]/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+  if (parts.length !== 2 || !parts.every((part) => /^[1-9]\d{0,6}$/.test(part))) return combo
   return parts.sort((a, b) => Number(a) - Number(b)).join('+')
 }
 
-function mergeSpellRows(base: CnCountRow[], cn: CnCountRow[], weight = CN_SAMPLE_WEIGHT): CnCountRow[] {
+function mergeSpellRows(
+  base: CnCountRow[],
+  cn: CnCountRow[],
+  weight = CN_SAMPLE_WEIGHT
+): CnCountRow[] {
   const rows = new Map<string, CnCountRow>()
   for (const [combo, games, wins] of base) {
     const key = normalizeSpellCombo(combo)
@@ -41,80 +67,165 @@ function mergeSpellRows(base: CnCountRow[], cn: CnCountRow[], weight = CN_SAMPLE
   return [...rows.values()].sort((a, b) => b[1] - a[1])
 }
 
-function mergeRows(base: CnCountRow[], cn: CnCountRow[], valid: (id: string) => boolean,
-  weight = CN_SAMPLE_WEIGHT, rates?: Record<string, number>, prefix = ''): CnCountRow[] {
-  const rows = new Map(base.map(row => [row[0], row] as const))
+function mergeRows(
+  base: CnCountRow[],
+  cn: CnCountRow[],
+  valid: (id: string) => boolean,
+  weight = CN_SAMPLE_WEIGHT,
+  rates?: Record<string, number>,
+  prefix = ''
+): CnCountRow[] {
+  const rows = new Map(base.map((row) => [row[0], row] as const))
   for (const [id, games, wins] of cn) {
     if (!valid(id) || games <= 0) continue
     const prior = rows.get(id)
-    if (rates) rates[`${prefix}:${id}`] = fuseWithPriorCap(prior?.[1] ?? 0, prior?.[2] ?? 0,
-      games, wins, CN_PRIOR_CAP, weight).smoothedWinRate
+    if (rates)
+      rates[`${prefix}:${id}`] = fuseWithPriorCap(
+        prior?.[1] ?? 0,
+        prior?.[2] ?? 0,
+        games,
+        wins,
+        CN_PRIOR_CAP,
+        weight
+      ).smoothedWinRate
     rows.set(id, [id, ...fuseCnCounts(prior?.[1] ?? 0, prior?.[2] ?? 0, games, wins, weight)])
   }
   return [...rows.values()]
 }
 
-function mergeHighDimensions(base: SeedBundle, next: SeedBundle, overlay: CnStatsOverlay,
-  heroId: string, policy: CnFusionPolicy, provenance: string, primary: CnStatsOverlay | null): boolean {
+function mergeHighDimensions(
+  base: SeedBundle,
+  next: SeedBundle,
+  overlay: CnStatsOverlay,
+  heroId: string,
+  policy: CnFusionPolicy,
+  provenance: string,
+  primary: CnStatsOverlay | null
+): boolean {
   const adjacent = overlay.patch !== base.meta.patch
   let changed = false
   // The previous snapshot's emitted hero/augment/item tables witness membership there;
   // intersect with the current catalog, including removals and quest-only equipment.
-  const hasAugment = (id: string) => Boolean(base.augments[id]) && !base.excludedAugmentIds?.includes(id) &&
-    (!adjacent || (overlay.heroAugments[heroId] ?? []).some(row => row[0] === id))
+  const hasAugment = (id: string) =>
+    Boolean(base.augments[id]) &&
+    !base.excludedAugmentIds?.includes(id) &&
+    (!adjacent || (overlay.heroAugments[heroId] ?? []).some((row) => row[0] === id))
   const hasItem = (id: string) => {
-    const item = base.items[id], constraint = base.itemConstraints?.[id]
-    return Boolean(item) && !item.types.includes('Boots') && item.totalGold >= 2000 &&
-      !['994403', '223069'].includes(id) && constraint?.purchasable !== false &&
+    const item = base.items[id],
+      constraint = base.itemConstraints?.[id]
+    return (
+      Boolean(item) &&
+      !item.types.includes('Boots') &&
+      item.totalGold >= 2000 &&
+      !['994403', '223069'].includes(id) &&
+      constraint?.purchasable !== false &&
       (!constraint?.acquisition || constraint.acquisition === 'shop') &&
-      (!adjacent || (overlay.heroItems[heroId] ?? []).some(row => row[0] === id))
+      (!adjacent || (overlay.heroItems[heroId] ?? []).some((row) => row[0] === id))
+    )
   }
   if (adjacent && !overlay.heroes[heroId]) return false
   for (const [augmentId, rows] of Object.entries(overlay.heroAugmentItems?.[heroId] ?? {})) {
     if (!hasAugment(augmentId)) continue
     for (const [itemId, games, wins] of rows) {
-      const observed = primary?.heroAugmentItems?.[heroId]?.[augmentId]?.find(row => row[0] === itemId)
-      if (games < policy.itemMinimum || !hasItem(itemId) || (adjacent &&
-        !allowCnFallback(observed ? [observed[1], observed[2]] : undefined, games, wins))) continue
-      const target = (next.heroAugmentItems[heroId] ??= {})[augmentId] ??= []
-      const index = target.findIndex(row => row[0] === itemId), old = target[index]
+      const observed = primary?.heroAugmentItems?.[heroId]?.[augmentId]?.find(
+        (row) => row[0] === itemId
+      )
+      if (
+        games < policy.itemMinimum ||
+        !hasItem(itemId) ||
+        (adjacent &&
+          !allowCnFallback(observed ? [observed[1], observed[2]] : undefined, games, wins))
+      )
+        continue
+      const target = ((next.heroAugmentItems[heroId] ??= {})[augmentId] ??= [])
+      const index = target.findIndex((row) => row[0] === itemId),
+        old = target[index]
       const [total, won] = fuseCnCounts(old?.[2] ?? 0, old?.[3] ?? 0, games, wins, policy.weight)
       next.cnCalibratedWinRates![`augment-item:${heroId}:${augmentId}:${itemId}`] =
-        fuseWithPriorCap(old?.[2] ?? 0, old?.[3] ?? 0, games, wins, CN_PRIOR_CAP, policy.weight).smoothedWinRate
-      const merged: typeof target[number] = [itemId, old?.[1] ?? base.items[itemId].name, total, won,
-        { ...old?.[4], lowSample: old?.[4]?.lowSample === true || total < 80 }]
+        fuseWithPriorCap(
+          old?.[2] ?? 0,
+          old?.[3] ?? 0,
+          games,
+          wins,
+          CN_PRIOR_CAP,
+          policy.weight
+        ).smoothedWinRate
+      const merged: (typeof target)[number] = [
+        itemId,
+        old?.[1] ?? base.items[itemId].name,
+        total,
+        won,
+        { ...old?.[4], lowSample: old?.[4]?.lowSample === true || total < 80 }
+      ]
       if (index >= 0) target[index] = merged
       else target.push(merged)
-      next.componentSources![`cn-augment-item:${heroId}:${augmentId}:${itemId}`] = cnObservationSource(provenance, games)
+      next.componentSources![`cn-augment-item:${heroId}:${augmentId}:${itemId}`] =
+        cnObservationSource(provenance, games)
       changed = true
     }
   }
   for (const stage of ['1', '2', '3', '4'] as const) {
-    const rows = (overlay.heroAugmentStages[heroId]?.[stage] ?? [])
-      .filter(([id, games, wins]) => {
-        const observed = primary?.heroAugmentStages[heroId]?.[stage]?.find(row => row[0] === id)
-        return hasAugment(id) && games >= policy.stageMinimum && (!adjacent ||
+    const rows = (overlay.heroAugmentStages[heroId]?.[stage] ?? []).filter(([id, games, wins]) => {
+      const observed = primary?.heroAugmentStages[heroId]?.[stage]?.find((row) => row[0] === id)
+      return (
+        hasAugment(id) &&
+        games >= policy.stageMinimum &&
+        (!adjacent ||
           allowCnFallback(observed ? [observed[1], observed[2]] : undefined, games, wins))
-      })
+      )
+    })
     if (!rows.length) continue
-    const stages = next.heroAugmentStages![heroId] ??= {}
-    stages[stage] = mergeRows(stages[stage] ?? [], rows, hasAugment, policy.weight,
-      next.cnCalibratedWinRates, `stage:${heroId}:${stage}`)
+    const stages = (next.heroAugmentStages![heroId] ??= {})
+    stages[stage] = mergeRows(
+      stages[stage] ?? [],
+      rows,
+      hasAugment,
+      policy.weight,
+      next.cnCalibratedWinRates,
+      `stage:${heroId}:${stage}`
+    )
     next.componentSources![`cn-stage:${heroId}:${stage}`] = provenance
-    for (const [id, games] of rows) next.componentSources![`cn-stage:${heroId}:${stage}:${id}`] = cnObservationSource(provenance, games)
+    for (const [id, games] of rows)
+      next.componentSources![`cn-stage:${heroId}:${stage}:${id}`] = cnObservationSource(
+        provenance,
+        games
+      )
     changed = true
   }
-  const pairs = new Map((next.heroAugmentCombos![heroId] ?? []).map(row => [[...row.augmentIds].sort().join('_'), row]))
+  const pairs = new Map(
+    (next.heroAugmentCombos![heroId] ?? []).map((row) => [
+      [...row.augmentIds].sort().join('_'),
+      row
+    ])
+  )
   const seen = new Set<string>()
   for (const row of overlay.heroAugmentCombos[heroId] ?? []) {
-    if (row.games < policy.comboMinimum || !row.augmentIds.every(hasAugment) || (adjacent &&
-      !allowCnFallback(currentPairCounts(primary, heroId, row.augmentIds), row.games, row.wins))) continue
-    const key = [...row.augmentIds].sort().join('_'), old = pairs.get(key)
+    if (
+      row.games < policy.comboMinimum ||
+      !row.augmentIds.every(hasAugment) ||
+      (adjacent &&
+        !allowCnFallback(currentPairCounts(primary, heroId, row.augmentIds), row.games, row.wins))
+    )
+      continue
+    const key = [...row.augmentIds].sort().join('_'),
+      old = pairs.get(key)
     if (seen.has(key)) continue
     seen.add(key)
-    const [games, wins] = fuseCnCounts(old?.games ?? 0, old?.wins ?? 0, row.games, row.wins, policy.weight)
-    next.cnCalibratedWinRates![`pair:${heroId}:${key}`] = fuseWithPriorCap(old?.games ?? 0, old?.wins ?? 0,
-      row.games, row.wins, CN_PRIOR_CAP, policy.weight).smoothedWinRate
+    const [games, wins] = fuseCnCounts(
+      old?.games ?? 0,
+      old?.wins ?? 0,
+      row.games,
+      row.wins,
+      policy.weight
+    )
+    next.cnCalibratedWinRates![`pair:${heroId}:${key}`] = fuseWithPriorCap(
+      old?.games ?? 0,
+      old?.wins ?? 0,
+      row.games,
+      row.wins,
+      CN_PRIOR_CAP,
+      policy.weight
+    ).smoothedWinRate
     pairs.set(key, { augmentIds: [...row.augmentIds].sort(), games, wins })
     next.componentSources![`cn-pair:${heroId}:${key}`] = cnObservationSource(provenance, row.games)
     changed = true
@@ -123,101 +234,208 @@ function mergeHighDimensions(base: SeedBundle, next: SeedBundle, overlay: CnStat
   return changed
 }
 
-function mergeSingleOverlay(base: SeedBundle, overlay: CnStatsOverlay, policy: CnFusionPolicy,
-  primary: CnStatsOverlay | null): SeedBundle {
-  const next: SeedBundle = { ...base, heroAugmentItems: structuredClone(base.heroAugmentItems),
-    heroAugmentStages: structuredClone(base.heroAugmentStages ?? {}), heroAugmentCombos: structuredClone(base.heroAugmentCombos ?? {}),
-    componentSources: { ...base.componentSources }, cnCalibratedWinRates: { ...base.cnCalibratedWinRates },
-    styleAugmentItems: structuredClone(base.styleAugmentItems ?? {}) }
-  if (policy.full) Object.assign(next, { heroes: { ...base.heroes }, heroAugments: { ...base.heroAugments },
-    heroItems: { ...base.heroItems }, heroSpells: { ...base.heroSpells }, coreBuilds: { ...base.coreBuilds },
-    heroBuildPaths: structuredClone(base.heroBuildPaths ?? {}) })
-  const transition = overlay.patch === base.meta.patch ? '' :
-    ` · 跨小补丁过渡先验（${overlay.patch} → ${base.meta.patch}，衰减权重）`
+function mergeSingleOverlay(
+  base: SeedBundle,
+  overlay: CnStatsOverlay,
+  policy: CnFusionPolicy,
+  primary: CnStatsOverlay | null
+): SeedBundle {
+  const next: SeedBundle = {
+    ...base,
+    heroAugmentItems: structuredClone(base.heroAugmentItems),
+    heroAugmentStages: structuredClone(base.heroAugmentStages ?? {}),
+    heroAugmentCombos: structuredClone(base.heroAugmentCombos ?? {}),
+    componentSources: { ...base.componentSources },
+    cnCalibratedWinRates: { ...base.cnCalibratedWinRates },
+    styleAugmentItems: structuredClone(base.styleAugmentItems ?? {})
+  }
+  if (policy.full)
+    Object.assign(next, {
+      heroes: { ...base.heroes },
+      heroAugments: { ...base.heroAugments },
+      heroItems: { ...base.heroItems },
+      heroSpells: { ...base.heroSpells },
+      coreBuilds: { ...base.coreBuilds },
+      heroBuildPaths: structuredClone(base.heroBuildPaths ?? {})
+    })
+  const transition =
+    overlay.patch === base.meta.patch
+      ? ''
+      : ` · 跨小补丁过渡先验（${overlay.patch} → ${base.meta.patch}，衰减权重）`
   const provenance = `HexBuddy CN · ${overlay.patch}${transition} · weight=${policy.weight}`
-  const hasAugment = (id: string) => Boolean(base.augments[id]) && !base.excludedAugmentIds?.includes(id)
+  const hasAugment = (id: string) =>
+    Boolean(base.augments[id]) && !base.excludedAugmentIds?.includes(id)
   const hasItem = (id: string) => Boolean(base.items[id])
   let highDimensionsChanged = mergeCnStyleItems(base, next, overlay, provenance)
   for (const [heroId, prior] of Object.entries(base.heroes)) {
-    highDimensionsChanged = mergeHighDimensions(base, next, overlay, heroId, policy, provenance, primary) || highDimensionsChanged
-    const skillOrders = overlay.patch === base.meta.patch ? [...overlay.heroSkillOrders?.[heroId] ?? []]
-      .sort((left, right) => right[1] - left[1]) : []
+    highDimensionsChanged =
+      mergeHighDimensions(base, next, overlay, heroId, policy, provenance, primary) ||
+      highDimensionsChanged
+    const skillOrders =
+      overlay.patch === base.meta.patch
+        ? [...(overlay.heroSkillOrders?.[heroId] ?? [])].sort((left, right) => right[1] - left[1])
+        : []
     const preferredSkillOrder = skillOrders[0]
-    if (preferredSkillOrder && skillOrders.reduce((total, row) => total + row[1], 0) >= 30 &&
-        preferredSkillOrder[1] > (skillOrders[1]?.[1] ?? 0)) {
+    if (
+      preferredSkillOrder &&
+      skillOrders.reduce((total, row) => total + row[1], 0) >= 30 &&
+      preferredSkillOrder[1] > (skillOrders[1]?.[1] ?? 0)
+    ) {
       next.heroes = next.heroes === base.heroes ? { ...base.heroes } : next.heroes
-      next.heroes[heroId] = { ...prior, skillOrder: preferredSkillOrder[0].split('').join(' > '),
-        skillOrderSource: 'HexBuddy 国服海斗实测加点' }
-      next.componentSources![`cn-skill:${heroId}`] = cnObservationSource(provenance, preferredSkillOrder[1])
+      next.heroes[heroId] = {
+        ...prior,
+        skillOrder: preferredSkillOrder[0].split('').join(' > '),
+        skillOrderSource: 'HexBuddy 国服海斗实测加点'
+      }
+      next.componentSources![`cn-skill:${heroId}`] = cnObservationSource(
+        provenance,
+        preferredSkillOrder[1]
+      )
       highDimensionsChanged = true
     }
-    const adjacentBoots = !policy.full && overlay.patch !== base.meta.patch && !(prior.topShoes?.length)
-      ? (overlay.heroBoots[heroId] ?? []).filter(([id, games]) => isFinishedBoot(id, base) && games >= 30)
-        .sort((left, right) => right[1] - left[1] || right[2] / right[1] - left[2] / left[1]).slice(0, 2)
-      : []
+    const adjacentBoots =
+      !policy.full && overlay.patch !== base.meta.patch && !prior.topShoes?.length
+        ? (overlay.heroBoots[heroId] ?? [])
+            .filter(([id, games]) => isFinishedBoot(id, base) && games >= 30)
+            .sort((left, right) => right[1] - left[1] || right[2] / right[1] - left[2] / left[1])
+            .slice(0, 2)
+        : []
     if (adjacentBoots.length) {
       next.heroes = next.heroes === base.heroes ? { ...base.heroes } : next.heroes
-      next.heroBuildPaths = next.heroBuildPaths === base.heroBuildPaths
-        ? structuredClone(base.heroBuildPaths ?? {}) : next.heroBuildPaths
-      next.heroes[heroId] = { ...prior, topShoes: toObservedShoes(adjacentBoots,
-        overlay.heroes[heroId]?.[0] ?? overlay.playerSamples, overlay) }
-      for (const path of next.heroBuildPaths![heroId] ?? []) path.boots = adjacentBoots.map(row => row[0])
+      next.heroBuildPaths =
+        next.heroBuildPaths === base.heroBuildPaths
+          ? structuredClone(base.heroBuildPaths ?? {})
+          : next.heroBuildPaths
+      next.heroes[heroId] = {
+        ...prior,
+        topShoes: toObservedShoes(
+          adjacentBoots,
+          overlay.heroes[heroId]?.[0] ?? overlay.playerSamples,
+          overlay
+        )
+      }
+      for (const path of next.heroBuildPaths![heroId] ?? [])
+        path.boots = adjacentBoots.map((row) => row[0])
       next.componentSources![`cn-boots:${heroId}`] = provenance
       highDimensionsChanged = true
     }
     if (!policy.full) continue
-    const hero = next.heroes[heroId] = { ...next.heroes[heroId] }
+    const hero = (next.heroes[heroId] = { ...next.heroes[heroId] })
     const observedHero = overlay.heroes[heroId]
     if (observedHero?.[0]) {
       const [games, wins] = fuseCnCounts(prior.games, prior.wins, ...observedHero)
-      Object.assign(hero, { games, wins, ...fuseWithPriorCap(prior.games, prior.wins, ...observedHero, CN_PRIOR_CAP, policy.weight) })
+      Object.assign(hero, {
+        games,
+        wins,
+        ...fuseWithPriorCap(prior.games, prior.wins, ...observedHero, CN_PRIOR_CAP, policy.weight)
+      })
       next.componentSources![`cn-hero:${heroId}`] = cnObservationSource(provenance, observedHero[0])
     }
-    const augments = mergeRows((base.heroAugments[heroId] ?? []).map(([id, g, w]) => [id, g, w]),
-      overlay.heroAugments[heroId] ?? [], hasAugment, policy.weight, next.cnCalibratedWinRates, `augment:${heroId}`)
-    next.heroAugments[heroId] = augments.map(([id, games, wins]) => [id, games, wins, games < 1000 ? 1 : 0])
-    next.heroItems[heroId] = mergeRows(base.heroItems[heroId] ?? [], overlay.heroItems[heroId] ?? [], hasItem,
-      policy.weight, next.cnCalibratedWinRates, `item:${heroId}`)
+    const augments = mergeRows(
+      (base.heroAugments[heroId] ?? []).map(([id, g, w]) => [id, g, w]),
+      overlay.heroAugments[heroId] ?? [],
+      hasAugment,
+      policy.weight,
+      next.cnCalibratedWinRates,
+      `augment:${heroId}`
+    )
+    next.heroAugments[heroId] = augments.map(([id, games, wins]) => [
+      id,
+      games,
+      wins,
+      games < 1000 ? 1 : 0
+    ])
+    next.heroItems[heroId] = mergeRows(
+      base.heroItems[heroId] ?? [],
+      overlay.heroItems[heroId] ?? [],
+      hasItem,
+      policy.weight,
+      next.cnCalibratedWinRates,
+      `item:${heroId}`
+    )
     for (const [id, games] of overlay.heroItems[heroId] ?? []) {
-      if (hasItem(id) && games > 0) next.componentSources![`cn-item:${heroId}:${id}`] = cnObservationSource(provenance, games)
+      if (hasItem(id) && games > 0)
+        next.componentSources![`cn-item:${heroId}:${id}`] = cnObservationSource(provenance, games)
     }
-    next.heroSpells[heroId] = mergeSpellRows(base.heroSpells[heroId] ?? [], overlay.heroSpells[heroId] ?? [], policy.weight)
-    const boots = (overlay.heroBoots[heroId] ?? []).filter(([id, games]) => hasItem(id) && isFinishedBoot(id, base) && games >= 30)
-      .sort((left, right) => right[1] - left[1] || right[2] / right[1] - left[2] / left[1]).slice(0, 2)
+    next.heroSpells[heroId] = mergeSpellRows(
+      base.heroSpells[heroId] ?? [],
+      overlay.heroSpells[heroId] ?? [],
+      policy.weight
+    )
+    const boots = (overlay.heroBoots[heroId] ?? [])
+      .filter(([id, games]) => hasItem(id) && isFinishedBoot(id, base) && games >= 30)
+      .sort((left, right) => right[1] - left[1] || right[2] / right[1] - left[2] / left[1])
+      .slice(0, 2)
     if (boots.length) {
       hero.topShoes = toObservedShoes(boots, observedHero?.[0] ?? overlay.playerSamples, overlay)
-      for (const path of next.heroBuildPaths![heroId] ?? []) path.boots = boots.map(row => row[0])
+      for (const path of next.heroBuildPaths![heroId] ?? []) path.boots = boots.map((row) => row[0])
       next.componentSources![`cn-boots:${heroId}`] = provenance
     }
-    const builds = new Map((base.coreBuilds[heroId] ?? []).map(build => [[...build.items].sort().join('_'), { ...build }]))
+    const builds = new Map(
+      (base.coreBuilds[heroId] ?? []).map((build) => [
+        [...build.items].sort().join('_'),
+        { ...build }
+      ])
+    )
     for (const row of overlay.coreBuilds[heroId] ?? []) {
-      if (row.games < 30 || !row.items.every(id => hasItem(id) && !base.items[id].types.includes('Boots'))) continue
-      const key = [...row.items].sort().join('_'), old = builds.get(key)
-      const [games, wins] = fuseCnCounts(old?.games ?? 0, Math.round((old?.games ?? 0) * (old?.winRate ?? 0)), row.games, row.wins)
-      builds.set(key, { items: [...row.items], ordered: false, games, winRate: wins / games,
-        pickRate: Math.min(1, games / Math.max(games, hero.games)) })
+      if (
+        row.games < 30 ||
+        !row.items.every((id) => hasItem(id) && !base.items[id].types.includes('Boots'))
+      )
+        continue
+      const key = [...row.items].sort().join('_'),
+        old = builds.get(key)
+      const [games, wins] = fuseCnCounts(
+        old?.games ?? 0,
+        Math.round((old?.games ?? 0) * (old?.winRate ?? 0)),
+        row.games,
+        row.wins
+      )
+      builds.set(key, {
+        items: [...row.items],
+        ordered: false,
+        games,
+        winRate: wins / games,
+        pickRate: Math.min(1, games / Math.max(games, hero.games))
+      })
     }
     next.coreBuilds[heroId] = [...builds.values()].sort((a, b) => b.games - a.games)
   }
   if (!policy.full && !highDimensionsChanged) return base
-  next.extensionSources = [...base.extensionSources ?? [], { source:
-    `HexBuddy CN 匿名众包统计（${overlay.matchesCount} 局去重样本）${transition} · weight=${policy.weight}`,
-    version: overlay.patch, scope: policy.scope, license: 'CC BY-NC 4.0' }]
+  next.extensionSources = [
+    ...(base.extensionSources ?? []),
+    {
+      source: `HexBuddy CN 匿名众包统计（${overlay.matchesCount} 局去重样本）${transition} · weight=${policy.weight}`,
+      version: overlay.patch,
+      scope: policy.scope,
+      license: 'CC BY-NC 4.0'
+    }
+  ]
   return next
 }
 
 function isFinishedBoot(itemId: string, base: Pick<SeedBundle, 'items'>): boolean {
-  return itemId !== '1001' && Boolean(base.items[itemId]?.types.includes('Boots')) && base.items[itemId].totalGold >= 900
+  return (
+    itemId !== '1001' &&
+    Boolean(base.items[itemId]?.types.includes('Boots')) &&
+    base.items[itemId].totalGold >= 900
+  )
 }
 
 function toObservedShoes(boots: CnCountRow[], heroGames: number, overlay: CnStatsOverlay) {
-  return boots.map(([itemId, games, wins]) => ({ itemId,
-    pickRate: Math.min(1, games / Math.max(games, heroGames || overlay.playerSamples)), winRate: wins / games }))
+  return boots.map(([itemId, games, wins]) => ({
+    itemId,
+    pickRate: Math.min(1, games / Math.max(games, heroGames || overlay.playerSamples)),
+    winRate: wins / games
+  }))
 }
 
 /** Recover the unfused base on every call; a previous result can never compound observations. */
-export function mergeCnOverlayIntoBundle(input: SeedBundle, primary: CnStatsOverlay | null,
-  fallback: CnStatsOverlay | null = null): SeedBundle {
+export function mergeCnOverlayIntoBundle(
+  input: SeedBundle,
+  primary: CnStatsOverlay | null,
+  fallback: CnStatsOverlay | null = null
+): SeedBundle {
   const base = unfusedPriors.get(input) ?? input
   const valid = (overlay: CnStatsOverlay | null) => overlay && parseCnStatsOverlay(overlay)
   const current = valid(primary)

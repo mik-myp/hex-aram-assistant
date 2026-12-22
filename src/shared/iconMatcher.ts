@@ -310,11 +310,24 @@ export function scanIconSlotCandidates(
   const baseSide = (iconRect.width + iconRect.height) / 2
   const sample = (scale: number, offsetX = 0, offsetY = 0) => {
     const side = baseSide * scale
-    return sampleSubRegionLumaGrid(pixels, imgW, imgH,
-      cx - side / 2 + offsetX * baseSide, cy - side / 2 + offsetY * baseSide,
-      side, side, isBgra, COARSE_FP_SIZE)
+    return sampleSubRegionLumaGrid(
+      pixels,
+      imgW,
+      imgH,
+      cx - side / 2 + offsetX * baseSide,
+      cy - side / 2 + offsetY * baseSide,
+      side,
+      side,
+      isBgra,
+      COARSE_FP_SIZE
+    )
   }
-  const baseSamples = [[0.68, 0, 0], [0.78, 0, 0], [0.90, 0, 0], [1.02, 0, 0]] as const
+  const baseSamples = [
+    [0.68, 0, 0],
+    [0.78, 0, 0],
+    [0.9, 0, 0],
+    [1.02, 0, 0]
+  ] as const
   const baseQueries: Float32Array[] = []
   let baseContrast = 0
   for (const [scale, offsetX, offsetY] of baseSamples) {
@@ -329,8 +342,10 @@ export function scanIconSlotCandidates(
   let maxContrast = baseContrast
   const queries = [...baseQueries]
   const probeSpecs = [
-    [0.78, -0.055, -0.055], [0.78, -0.055, 0.055],
-    [0.78, 0.055, -0.055], [0.78, 0.055, 0.055]
+    [0.78, -0.055, -0.055],
+    [0.78, -0.055, 0.055],
+    [0.78, 0.055, -0.055],
+    [0.78, 0.055, 0.055]
   ] as const
   for (const [scale, offsetX, offsetY] of probeSpecs) {
     const { grid, contrast } = sample(scale, offsetX, offsetY)
@@ -344,12 +359,13 @@ export function scanIconSlotCandidates(
       bestScores[index] = Math.max(bestScores[index], score)
     }
   }
-  const ranked = templates.map((template, index) => ({ template, score: bestScores[index] }))
+  const ranked = templates
+    .map((template, index) => ({ template, score: bestScores[index] }))
     .sort((leftValue, rightValue) => rightValue.score - leftValue.score)
   return {
     bestScore: ranked[0]?.score ?? 0,
     contrast: maxContrast,
-    candidateTemplates: ranked.slice(0, 24).map(entry => entry.template),
+    candidateTemplates: ranked.slice(0, 24).map((entry) => entry.template),
     coarseDotProducts: queries.length * templates.length
   }
 }
@@ -375,7 +391,7 @@ export function matchIconSlotFromBuffer(
   const baseSide = (iconRect.width + iconRect.height) / 2
 
   // Automatic scans use a bounded probe set after coarse shortlist selection.
-  const scales = searchOptions.scales || [0.68, 0.72, 0.80, 0.84, 0.92, 0.98, 1.04]
+  const scales = searchOptions.scales || [0.68, 0.72, 0.8, 0.84, 0.92, 0.98, 1.04]
   const offsetRatio = searchOptions.offsetRatio ?? 0.055
   const offsets: Array<[number, number]> = [
     [0, 0],
@@ -391,27 +407,40 @@ export function matchIconSlotFromBuffer(
 
   const probes: Array<{ luma: Float32Array; edge: Float32Array }> = []
   let maxContrast = 0
-  const boundedProbes = searchOptions.coarseScan && !searchOptions.exhaustive ? [
-    { scale: 0.68, offset: offsets[0] },
-    { scale: 0.78, offset: offsets[0] },
-    { scale: 0.90, offset: offsets[0] },
-    { scale: 1.02, offset: offsets[0] },
-    { scale: 0.78, offset: offsets[5] },
-    { scale: 0.78, offset: offsets[6] },
-    { scale: 0.78, offset: offsets[7] },
-    { scale: 0.78, offset: offsets[8] },
-    { scale: 0.78, offset: offsets[1] },
-    { scale: 0.78, offset: offsets[2] },
-    { scale: 0.78, offset: offsets[3] },
-    { scale: 0.78, offset: offsets[4] }
-  ] : scales.flatMap((scale) => offsets.map((offset) => ({ scale, offset })))
+  const boundedProbes =
+    searchOptions.coarseScan && !searchOptions.exhaustive
+      ? [
+          { scale: 0.68, offset: offsets[0] },
+          { scale: 0.78, offset: offsets[0] },
+          { scale: 0.9, offset: offsets[0] },
+          { scale: 1.02, offset: offsets[0] },
+          { scale: 0.78, offset: offsets[5] },
+          { scale: 0.78, offset: offsets[6] },
+          { scale: 0.78, offset: offsets[7] },
+          { scale: 0.78, offset: offsets[8] },
+          { scale: 0.78, offset: offsets[1] },
+          { scale: 0.78, offset: offsets[2] },
+          { scale: 0.78, offset: offsets[3] },
+          { scale: 0.78, offset: offsets[4] }
+        ]
+      : scales.flatMap((scale) => offsets.map((offset) => ({ scale, offset })))
 
-  for (const { scale: sc, offset: [ox, oy] } of boundedProbes) {
+  for (const {
+    scale: sc,
+    offset: [ox, oy]
+  } of boundedProbes) {
     const side = baseSide * sc
     const rx = cx - side / 2 + ox * baseSide
     const ry = cy - side / 2 + oy * baseSide
     const { grid, contrast } = sampleSubRegionLumaGrid(
-      pixels, imgW, imgH, rx, ry, side, side, isBgra
+      pixels,
+      imgW,
+      imgH,
+      rx,
+      ry,
+      side,
+      side,
+      isBgra
     )
     if (contrast > maxContrast) maxContrast = contrast
     if (contrast >= 18) {
@@ -429,8 +458,11 @@ export function matchIconSlotFromBuffer(
   let secondScore = -1
 
   const coarse = searchOptions.coarseScan
-  const candidates = searchOptions.exhaustive ? templates
-    : coarse ? coarse.candidateTemplates : templates
+  const candidates = searchOptions.exhaustive
+    ? templates
+    : coarse
+      ? coarse.candidateTemplates
+      : templates
   if (candidates.length === 0) return null
   for (const tpl of candidates) {
     let tplBest = -1

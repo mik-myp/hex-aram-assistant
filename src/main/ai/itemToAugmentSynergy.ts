@@ -37,15 +37,20 @@ export function itemToAugmentSynergy(
 ): OwnedItemSynergy | undefined {
   const completed = completedItemIds(bundle, state.currentItemIds)
   const upgrade = AUGMENT_UPGRADE_BASES[meta.name]
-  const rule = RULES.find(row => row.names.test(meta.name))
-  const itemIds = (upgrade ?? rule?.ids ?? []).filter(id => ownsItemOrEvolution(bundle, completed, id))
+  const rule = RULES.find((row) => row.names.test(meta.name))
+  const itemIds = (upgrade ?? rule?.ids ?? []).filter((id) =>
+    ownsItemOrEvolution(bundle, completed, id)
+  )
   if (!itemIds.length) return undefined
-  const names = itemIds.slice(0, 2).map(id => bundle.items[id]?.name ?? id).join('+')
+  const names = itemIds
+    .slice(0, 2)
+    .map((id) => bundle.items[id]?.name ?? id)
+    .join('+')
   const label = upgrade ? '⚡ 已有底装·即刻升级' : rule!.label
   const effect = upgrade ? '即刻升级' : rule!.effect
 
   return {
-    score: Math.min(1.6, 1 + itemIds.length * .3),
+    score: Math.min(1.6, 1 + itemIds.length * 0.3),
     itemIds,
     label,
     reason: `配已有【${names}】${effect}`

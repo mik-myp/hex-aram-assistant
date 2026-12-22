@@ -33,7 +33,10 @@ function invokeShortcut(
   handler: () => unknown
 ): void {
   if (runtime.shortcutRecordingPaused || runtime.isQuitting) return
-  const accelerator = slot === 'overlay' ? runtime.currentSettings.shortcutOverlay : runtime.currentSettings.shortcutOcr
+  const accelerator =
+    slot === 'overlay'
+      ? runtime.currentSettings.shortcutOverlay
+      : runtime.currentSettings.shortcutOcr
   const down = source === 'win32-fallback' || isWin32ForegroundHotkeyDown(accelerator)
   if (down && heldSlots.has(slot)) return
   if (!down) heldSlots.delete(slot)
@@ -45,12 +48,18 @@ function invokeShortcut(
   logDiag('SHORTCUT', `trigger slot=${slot} source=${source}`)
   try {
     const result = handler()
-    void Promise.resolve(result).then(value => {
-      const outcome = typeof value === 'boolean' ? String(value) : 'completed'
-      logDiag('SHORTCUT', `result slot=${slot} source=${source} outcome=${outcome}`)
-    }, () => {
-      logDiag('SHORTCUT', `result slot=${slot} source=${source} outcome=failed reason=action-rejected`)
-    })
+    void Promise.resolve(result).then(
+      (value) => {
+        const outcome = typeof value === 'boolean' ? String(value) : 'completed'
+        logDiag('SHORTCUT', `result slot=${slot} source=${source} outcome=${outcome}`)
+      },
+      () => {
+        logDiag(
+          'SHORTCUT',
+          `result slot=${slot} source=${source} outcome=failed reason=action-rejected`
+        )
+      }
+    )
   } catch {
     logDiag('SHORTCUT', `result slot=${slot} source=${source} outcome=failed reason=action-threw`)
   }
@@ -86,7 +95,9 @@ function registerSingleShortcutSlot(
   const globalSlot = slot as ForegroundHotkeySlot
   fallbackSlots.add(globalSlot)
   try {
-    const ok = globalShortcut.register(clean, () => invokeShortcut(globalSlot, 'globalShortcut', handler))
+    const ok = globalShortcut.register(clean, () =>
+      invokeShortcut(globalSlot, 'globalShortcut', handler)
+    )
     if (!ok) {
       logDiag('SHORTCUT', `register slot=${slot} registered=false reason=os-refused`)
       return {
@@ -115,19 +126,40 @@ export function registerGlobalShortcuts(handlers: ShortcutHandlers): ShortcutSta
   const fallbackSlots = new Set<ForegroundHotkeySlot>()
   runtime.shortcutStatus = {
     overlay: registerSingleShortcutSlot(
-      'overlay', runtime.currentSettings.shortcutOverlay, used, fallbackSlots, handlers.onToggleHud
+      'overlay',
+      runtime.currentSettings.shortcutOverlay,
+      used,
+      fallbackSlots,
+      handlers.onToggleHud
     ),
     ocr: registerSingleShortcutSlot(
-      'ocr', runtime.currentSettings.shortcutOcr, used, fallbackSlots, handlers.onManualOcr
+      'ocr',
+      runtime.currentSettings.shortcutOcr,
+      used,
+      fallbackSlots,
+      handlers.onManualOcr
     ),
     command: registerSingleShortcutSlot(
-      'command', runtime.currentSettings.shortcutCommand, used, fallbackSlots
+      'command',
+      runtime.currentSettings.shortcutCommand,
+      used,
+      fallbackSlots
     )
   }
   startWin32ForegroundHotkeyFallback(
-    [...fallbackSlots].map(slot => ({ slot, accelerator: runtime.shortcutStatus[slot].accelerator })),
-    slot => invokeShortcut(slot, 'win32-fallback', slot === 'overlay' ? handlers.onToggleHud : handlers.onManualOcr),
-    slot => { heldSlots.delete(slot) }
+    [...fallbackSlots].map((slot) => ({
+      slot,
+      accelerator: runtime.shortcutStatus[slot].accelerator
+    })),
+    (slot) =>
+      invokeShortcut(
+        slot,
+        'win32-fallback',
+        slot === 'overlay' ? handlers.onToggleHud : handlers.onManualOcr
+      ),
+    (slot) => {
+      heldSlots.delete(slot)
+    }
   )
   return runtime.shortcutStatus
 }

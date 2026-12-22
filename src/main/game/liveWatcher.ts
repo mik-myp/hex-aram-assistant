@@ -1,7 +1,19 @@
-import { resolveHeroIdFromPlayer, readLiveSignals, readLiveRoster, liveItemIds, type RawLiveAllGameData } from './liveApiData'
+import {
+  resolveHeroIdFromPlayer,
+  readLiveSignals,
+  readLiveRoster,
+  liveItemIds,
+  type RawLiveAllGameData
+} from './liveApiData'
 import https from 'node:https'
 import { hasActiveGameWindow } from './windowTracker'
-import type { AllyPlayerLiveInfo, EnemyPlayerLiveInfo, GameModeSupport, HeroMeta, LivePickSignals } from '@shared/types'
+import type {
+  AllyPlayerLiveInfo,
+  EnemyPlayerLiveInfo,
+  GameModeSupport,
+  HeroMeta,
+  LivePickSignals
+} from '@shared/types'
 import { assessLiveMode, type GameflowModeEvidence } from './gameflowMode'
 import { unknownGameMode } from '@shared/gameMode'
 import { normalizeCritChance } from '@shared/liveStats'
@@ -185,8 +197,11 @@ export class ReadOnlyLiveWatcher {
         if (this.hadActiveGame && this.windowMissingSince === null) {
           this.windowMissingSince = Date.now()
         }
-        if (this.hadActiveGame && this.windowMissingSince !== null &&
-          Date.now() - this.windowMissingSince >= GAME_WINDOW_EXIT_GRACE_MS) {
+        if (
+          this.hadActiveGame &&
+          this.windowMissingSince !== null &&
+          Date.now() - this.windowMissingSince >= GAME_WINDOW_EXIT_GRACE_MS
+        ) {
           this.hadActiveGame = false
           this.endedGameReported = false
           this.windowMissingSince = null
@@ -198,7 +213,12 @@ export class ReadOnlyLiveWatcher {
       this.windowMissingSince = null
 
       attempted = true
-      this.agent ??= new https.Agent({ rejectUnauthorized: false, keepAlive: true, maxSockets: 2, keepAliveMsecs: 15_000 })
+      this.agent ??= new https.Agent({
+        rejectUnauthorized: false,
+        keepAlive: true,
+        maxSockets: 2,
+        keepAliveMsecs: 15_000
+      })
       const data = await readOnlyGetLive2999(this.agent)
       if (generation !== this.generation) return
       if (!data || !Array.isArray(data.allPlayers) || data.allPlayers.length === 0) {
@@ -214,19 +234,23 @@ export class ReadOnlyLiveWatcher {
 
       const myHeroId = mePlayer ? resolveHeroIdFromPlayer(mePlayer, heroes) : null
       const { allyPlayers, enemyPlayers, lastKillerHeroId } = readLiveRoster(data, mePlayer, heroes)
-      const allyHeroIds = allyPlayers.map(player => player.heroId)
-      const enemyHeroIds = enemyPlayers.map(player => player.heroId)
+      const allyHeroIds = allyPlayers.map((player) => player.heroId)
+      const enemyHeroIds = enemyPlayers.map((player) => player.heroId)
 
       const level = active?.level ?? 3
       const currentGold = active?.currentGold ?? 1400
       const isDead = Boolean(mePlayer?.isDead)
       const currentItemIds = liveItemIds(mePlayer)
       const gameTimeSec = Math.max(0, Math.round(data.gameData?.gameTime ?? 0))
-      const gameEnded = data.events?.Events?.some(event => event.EventName === 'GameEnd') === true
+      const gameEnded = data.events?.Events?.some((event) => event.EventName === 'GameEnd') === true
       if (gameEnded && this.endedGameReported) return
       perfTelemetry.setActive(true)
-      const latchKey = JSON.stringify([data.gameData?.gameMode, data.gameData?.mapNumber, myHeroId,
-        [...allyHeroIds, ...enemyHeroIds].sort()])
+      const latchKey = JSON.stringify([
+        data.gameData?.gameMode,
+        data.gameData?.mapNumber,
+        myHeroId,
+        [...allyHeroIds, ...enemyHeroIds].sort()
+      ])
       let modeSupport: GameModeSupport
       if (this.modeLatch?.key === latchKey) {
         modeSupport = this.modeLatch.support
@@ -238,11 +262,14 @@ export class ReadOnlyLiveWatcher {
         const afterMode = await this.readMode().catch(() => null)
         if (generation !== this.generation) return
         modeSupport = assessLiveMode(beforeMode, afterMode, {
-          heroIds: [...allyHeroIds, ...enemyHeroIds], playerCount: data.allPlayers.length,
+          heroIds: [...allyHeroIds, ...enemyHeroIds],
+          playerCount: data.allPlayers.length,
           activePlayerMatched: Boolean(mePlayer),
-          gameMode: data.gameData?.gameMode, mapNumber: data.gameData?.mapNumber
+          gameMode: data.gameData?.gameMode,
+          mapNumber: data.gameData?.mapNumber
         })
-        this.modeLatch = modeSupport.status === 'unknown' ? null : { key: latchKey, support: modeSupport }
+        this.modeLatch =
+          modeSupport.status === 'unknown' ? null : { key: latchKey, support: modeSupport }
       }
 
       this.endedGameReported = gameEnded
@@ -252,7 +279,10 @@ export class ReadOnlyLiveWatcher {
       if (this.melee === undefined) this.melee = range < 300
       const changedRangeClass = this.melee ? range >= 320 : range > 0 && range <= 280
       this.rangeChangeTicks = changedRangeClass ? this.rangeChangeTicks + 1 : 0
-      if (this.rangeChangeTicks >= 3) { this.melee = !this.melee; this.rangeChangeTicks = 0 }
+      if (this.rangeChangeTicks >= 3) {
+        this.melee = !this.melee
+        this.rangeChangeTicks = 0
+      }
       const snapshot: LiveMatchSnapshot = {
         inGame: true,
         playerCount: data.allPlayers.length,
@@ -260,7 +290,9 @@ export class ReadOnlyLiveWatcher {
         myHeroId,
         allyHeroIds,
         enemyHeroIds,
-        enemyPlayers, allyPlayers, lastKillerHeroId,
+        enemyPlayers,
+        allyPlayers,
+        lastKillerHeroId,
         currentLevel: level,
         currentGold,
         isDead,
@@ -268,7 +300,8 @@ export class ReadOnlyLiveWatcher {
         currentItemIds,
         gameTimeSec,
         gameEnded,
-        liveStats, isMelee: this.melee
+        liveStats,
+        isMelee: this.melee
       }
       perfTelemetry.record('livePollCount', performance.now() - started)
       attempted = false

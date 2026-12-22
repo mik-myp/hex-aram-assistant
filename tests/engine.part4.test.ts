@@ -37,10 +37,7 @@ import { computeLocalTacticalAdvice } from '../src/main/ai/tacticalEngine'
 import { normalizeIntegerBounds } from '../src/main/window/windowManager'
 import { isPointInsideInteractiveRects } from '../src/main/window/hudInteraction'
 import { buildDiagnosticSummary, logDiag } from '../src/main/logger/diagLogger'
-import {
-  compareSemver,
-  selectMatchingReleaseAsset
-} from '../src/main/updater/updateService'
+import { compareSemver, selectMatchingReleaseAsset } from '../src/main/updater/updateService'
 import {
   buildConfigBackupJson,
   CURRENT_CONFIG_SCHEMA_VERSION,
@@ -48,16 +45,12 @@ import {
   sanitizeAppSettings,
   sanitizeUserPreferences
 } from '../src/shared/configSchema'
-import {
-  extractChangelogSection,
-  parseReleaseNotesMarkdown
-} from '../src/shared/changelogParser'
+import { extractChangelogSection, parseReleaseNotesMarkdown } from '../src/shared/changelogParser'
 import type { AugmentMeta, GameLiveState, SeedBundle } from '../src/shared/types'
 
 import { createMockBundle } from './helpers/engineFixtures'
 
 describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
-
   it('supports in-game archetype quick-switch overrides', () => {
     const seedPath = resolve(__dirname, '../resources/seed-data/seed-bundle.json')
     const realBundle = JSON.parse(readFileSync(seedPath, 'utf-8')) as SeedBundle
@@ -67,7 +60,8 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
 
     const coreAugId = targetArch.coreAugmentIds[0]
     const baseArchState: GameLiveState = {
-      connectionMode: 'live-in-game', modeSupport: verifiedMayhemMode(),
+      connectionMode: 'live-in-game',
+      modeSupport: verifiedMayhemMode(),
       selectedArchetypeId: targetArch.id,
       myHeroId: '1',
       allyHeroIds: ['1'],
@@ -98,6 +92,5 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
     expect(advice.dynamicBuildPlan.slice(0, 3).map((s) => s.itemId)).not.toEqual(
       advice2.dynamicBuildPlan.slice(0, 3).map((s) => s.itemId)
     )
-
   })
 })

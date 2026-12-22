@@ -27,7 +27,11 @@ function isLeagueForeground(): boolean {
 /** Polling only: no hooks, input injection, or game process memory access. */
 export function syncAugmentClickObserver(onClickRescan?: () => Promise<void>): void {
   if (onClickRescan) rescanOffer = onClickRescan
-  if (process.platform !== 'win32' || !runtime.gameState.cardSlots.length || !isLeagueForeground()) {
+  if (
+    process.platform !== 'win32' ||
+    !runtime.gameState.cardSlots.length ||
+    !isLeagueForeground()
+  ) {
     clearClickRescan()
     if (timer) clearInterval(timer)
     timer = null
@@ -37,7 +41,8 @@ export function syncAugmentClickObserver(onClickRescan?: () => Promise<void>): v
   }
   if (timer) return
   timer = setInterval(() => {
-    const api = getWin32(), bounds = runtime.lastTrackedPhysicalBounds
+    const api = getWin32(),
+      bounds = runtime.lastTrackedPhysicalBounds
     if (!runtime.gameState.cardSlots.length || !isLeagueForeground()) {
       clearClickRescan()
       if (timer) clearInterval(timer)
@@ -49,50 +54,81 @@ export function syncAugmentClickObserver(onClickRescan?: () => Promise<void>): v
     if (!api || !bounds) return
     const state = api.GetAsyncKeyState(1)
     const down = (state & 0x8000) !== 0
-    if (!primed) { primed = true; wasDown = down; return }
+    if (!primed) {
+      primed = true
+      wasDown = down
+      return
+    }
     const clicked = !wasDown && (down || (state & 0x0001) !== 0)
     wasDown = down
     if (!clicked) return
     const point = { x: 0, y: 0 }
     if (!api.GetCursorPos(point)) return
-    const x = point.x - bounds.x, y = point.y - bounds.y
-    const count = runtime.gameState.offerTotalSlots ?? runtime.gameState.cardSlots[0]?.totalSlots ?? 3
-    const regions = buildAugmentClickRegions(bounds.width, bounds.height, runtime.gameState.cardSlots, count)
-    const reroll = regions.find(region => containsPoint(region.reroll, x, y))
+    const x = point.x - bounds.x,
+      y = point.y - bounds.y
+    const count =
+      runtime.gameState.offerTotalSlots ?? runtime.gameState.cardSlots[0]?.totalSlots ?? 3
+    const regions = buildAugmentClickRegions(
+      bounds.width,
+      bounds.height,
+      runtime.gameState.cardSlots,
+      count
+    )
+    const reroll = regions.find((region) => containsPoint(region.reroll, x, y))
     const now = Date.now()
     if (reroll) {
       clearClickRescan()
-      const slotCard = runtime.gameState.cardSlots.find(slot => slot.slotIndex === reroll.slotIndex)
+      const slotCard = runtime.gameState.cardSlots.find(
+        (slot) => slot.slotIndex === reroll.slotIndex
+      )
       const offerId = runtime.pickTracker.offerId
-      runtime.pickTracker = { ...runtime.pickTracker, click: undefined, lastRerollClickAt: now,
+      runtime.pickTracker = {
+        ...runtime.pickTracker,
+        click: undefined,
+        lastRerollClickAt: now,
         lastRerollOfferId: offerId,
-        rerolledSlots: { ...runtime.pickTracker.rerolledSlots,
-          ...(slotCard ? { [reroll.slotIndex]: { oldAugmentId: slotCard.augmentId, at: now } } : {}) } }
+        rerolledSlots: {
+          ...runtime.pickTracker.rerolledSlots,
+          ...(slotCard ? { [reroll.slotIndex]: { oldAugmentId: slotCard.augmentId, at: now } } : {})
+        }
+      }
       if (slotCard) {
         const rerollSlotIndex = reroll.slotIndex
         const rerollEvidence = { oldAugmentId: slotCard.augmentId, at: now }
         scheduleClickRescan(() => {
           const stale = runtime.pickTracker.rerolledSlots?.[rerollSlotIndex]
-          return runtime.pickTracker.offerId === offerId &&
-            stale?.oldAugmentId === rerollEvidence.oldAugmentId && stale.at === rerollEvidence.at &&
-            runtime.gameState.cardSlots.length > 0 && isLeagueForeground()
+          return (
+            runtime.pickTracker.offerId === offerId &&
+            stale?.oldAugmentId === rerollEvidence.oldAugmentId &&
+            stale.at === rerollEvidence.at &&
+            runtime.gameState.cardSlots.length > 0 &&
+            isLeagueForeground()
+          )
         })
       }
       return
     }
-    const region = regions.find(entry => containsPoint(entry.card, x, y))
-    const card = runtime.gameState.cardSlots.find(slot => slot.slotIndex === region?.slotIndex)
+    const region = regions.find((entry) => containsPoint(entry.card, x, y))
+    const card = runtime.gameState.cardSlots.find((slot) => slot.slotIndex === region?.slotIndex)
     if (card) {
       const stale = runtime.pickTracker.rerolledSlots?.[card.slotIndex]
-      const blocked = stale && stale.oldAugmentId === card.augmentId && now >= stale.at &&
+      const blocked =
+        stale &&
+        stale.oldAugmentId === card.augmentId &&
+        now >= stale.at &&
         now - stale.at <= REROLL_STALE_SLOT_WINDOW_MS
-      runtime.pickTracker = blocked ? { ...runtime.pickTracker, click: undefined }
+      runtime.pickTracker = blocked
+        ? { ...runtime.pickTracker, click: undefined }
         : recordCardClick(runtime.pickTracker, card.augmentId, now, card.slotIndex)
       clearClickRescan()
       if (!blocked) {
         const click = runtime.pickTracker.click
-        scheduleClickRescan(() => runtime.pickTracker.click === click &&
-          runtime.gameState.cardSlots.length > 0 && isLeagueForeground())
+        scheduleClickRescan(
+          () =>
+            runtime.pickTracker.click === click &&
+            runtime.gameState.cardSlots.length > 0 &&
+            isLeagueForeground()
+        )
       }
     }
   }, 25)

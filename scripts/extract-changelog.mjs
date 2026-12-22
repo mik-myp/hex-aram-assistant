@@ -45,7 +45,9 @@ export function extractChangelogSection(changelogText, rawVersion) {
   const exactMatch = extractExactChangelogSection(changelogText, rawVersion)
   if (exactMatch) return exactMatch
 
-  const unreleasedMatch = matchChangelogSection(changelogText, (h) => /^##\s+\[unreleased\]/i.test(h))
+  const unreleasedMatch = matchChangelogSection(changelogText, (h) =>
+    /^##\s+\[unreleased\]/i.test(h)
+  )
   if (unreleasedMatch) return unreleasedMatch
 
   return `HexBuddy ${rawVersion || '新版本'} 发布（100% 纯只读安全模式）。`
@@ -105,7 +107,9 @@ if (isCliEntry) {
 
   let extracted
   try {
-    extracted = isRelease ? buildReleaseBody(raw, targetTag) : extractChangelogSection(raw, targetTag)
+    extracted = isRelease
+      ? buildReleaseBody(raw, targetTag)
+      : extractChangelogSection(raw, targetTag)
   } catch (err) {
     console.error(err instanceof Error ? err.message : String(err))
     process.exit(1)
@@ -115,7 +119,9 @@ if (isCliEntry) {
     const absOut = resolve(process.cwd(), outPath)
     await mkdir(dirname(absOut), { recursive: true })
     await writeFile(absOut, `${extracted}\n`, 'utf-8')
-    console.log(`[extract-changelog] Wrote ${extracted.length} chars for ${targetTag || 'Unreleased'} -> ${outPath}`)
+    console.log(
+      `[extract-changelog] Wrote ${extracted.length} chars for ${targetTag || 'Unreleased'} -> ${outPath}`
+    )
   } else {
     process.stdout.write(`${extracted}\n`)
   }

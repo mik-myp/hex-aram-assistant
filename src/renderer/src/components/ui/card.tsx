@@ -18,7 +18,10 @@ function CardHeader({ className, ...props }: React.ComponentProps<'div'>): React
   return (
     <div
       data-slot="card-header"
-      className={cn('px-5 py-3.5 border-b border-white/[0.06] bg-white/[0.015] flex items-start justify-between gap-3', className)}
+      className={cn(
+        'px-5 py-3.5 border-b border-white/[0.06] bg-white/[0.015] flex items-start justify-between gap-3',
+        className
+      )}
       {...props}
     />
   )
@@ -55,20 +58,17 @@ function CardAction({ className, ...props }: React.ComponentProps<'div'>): React
 }
 
 function CardContent({ className, ...props }: React.ComponentProps<'div'>): React.ReactElement {
-  return (
-    <div
-      data-slot="card-content"
-      className={cn('p-4', className)}
-      {...props}
-    />
-  )
+  return <div data-slot="card-content" className={cn('p-4', className)} {...props} />
 }
 
 function CardFooter({ className, ...props }: React.ComponentProps<'div'>): React.ReactElement {
   return (
     <div
       data-slot="card-footer"
-      className={cn('px-4 py-2.5 border-t border-white/6 flex items-center justify-between gap-2 bg-black/20', className)}
+      className={cn(
+        'px-4 py-2.5 border-t border-white/6 flex items-center justify-between gap-2 bg-black/20',
+        className
+      )}
       {...props}
     />
   )

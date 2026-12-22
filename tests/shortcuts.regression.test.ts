@@ -1,26 +1,41 @@
 import { EventEmitter } from 'node:events'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_APP_SETTINGS, sanitizeAppSettings } from '../src/shared/configSchema'
-import { canonicalShortcut, keyboardEventToAccelerator, matchesShortcut } from '../src/shared/shortcutKeys'
+import {
+  canonicalShortcut,
+  keyboardEventToAccelerator,
+  matchesShortcut
+} from '../src/shared/shortcutKeys'
 
 const mocks = vi.hoisted(() => ({
-  register: vi.fn((_accelerator: string, _handler: () => void) => true), unregisterAll: vi.fn(),
+  register: vi.fn((_accelerator: string, _handler: () => void) => true),
+  unregisterAll: vi.fn(),
   logDiag: vi.fn(),
   runtime: {} as typeof import('../src/main/state/runtimeStore').runtime
 }))
-vi.mock('electron', () => ({ globalShortcut: { register: mocks.register, unregisterAll: mocks.unregisterAll } }))
+vi.mock('electron', () => ({
+  globalShortcut: { register: mocks.register, unregisterAll: mocks.unregisterAll }
+}))
 vi.mock('../src/main/state/runtimeStore', () => ({ runtime: mocks.runtime }))
 vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: mocks.logDiag }))
 vi.mock('../src/main/game/win32Native', () => ({ getWin32: () => ({ GetAsyncKeyState: () => 0 }) }))
-vi.mock('../src/main/game/windowTracker', () => ({ getActiveLeagueWindow: () => ({ isForeground: true }) }))
-import { registerGlobalShortcuts, setShortcutRecordingPaused } from '../src/main/shortcuts/shortcutManager'
+vi.mock('../src/main/game/windowTracker', () => ({
+  getActiveLeagueWindow: () => ({ isForeground: true })
+}))
+import {
+  registerGlobalShortcuts,
+  setShortcutRecordingPaused
+} from '../src/main/shortcuts/shortcutManager'
 const handlers = { onToggleHud: vi.fn(), onManualOcr: vi.fn() }
 beforeEach(() => {
   vi.useFakeTimers()
   vi.setSystemTime(new Date('2026-12-21T00:00:00.000Z'))
   vi.clearAllMocks()
   mocks.register.mockReturnValue(true)
-  Object.assign(mocks.runtime, { currentSettings: { ...DEFAULT_APP_SETTINGS }, shortcutRecordingPaused: false })
+  Object.assign(mocks.runtime, {
+    currentSettings: { ...DEFAULT_APP_SETTINGS },
+    shortcutRecordingPaused: false
+  })
 })
 afterEach(() => {
   setShortcutRecordingPaused(true, handlers, undefined, undefined, true)
@@ -35,7 +50,10 @@ describe('shortcut controls and lifecycle', () => {
     callback()
     callback()
     expect(handlers.onToggleHud).toHaveBeenCalledOnce()
-    expect(mocks.logDiag).toHaveBeenCalledWith('SHORTCUT', expect.stringContaining('source=globalShortcut'))
+    expect(mocks.logDiag).toHaveBeenCalledWith(
+      'SHORTCUT',
+      expect.stringContaining('source=globalShortcut')
+    )
     vi.advanceTimersByTime(350)
     callback()
     expect(handlers.onToggleHud).toHaveBeenCalledTimes(2)
@@ -59,7 +77,11 @@ describe('shortcut controls and lifecycle', () => {
     expect(status.overlay).toMatchObject({ accelerator: 'Alt+H', registered: true })
   })
   it('detects aliases and reordered modifier duplicates', () => {
-    mocks.runtime.currentSettings = { shortcutOverlay: 'Control+Alt+H', shortcutOcr: 'alt+ctrl+h', shortcutCommand: '' }
+    mocks.runtime.currentSettings = {
+      shortcutOverlay: 'Control+Alt+H',
+      shortcutOcr: 'alt+ctrl+h',
+      shortcutCommand: ''
+    }
     const status = registerGlobalShortcuts(handlers)
     expect(status.ocr.registered).toBe(false)
     expect(mocks.register).toHaveBeenCalledTimes(1)
@@ -98,13 +120,32 @@ describe('shortcut controls and lifecycle', () => {
     expect(mocks.runtime.shortcutRecordingPaused).toBe(false)
   })
   it('uses physical letters and digits under Alt/Shift and rejects non-ASCII layout glyphs', () => {
-    const event = { key: '˙', code: 'KeyH', ctrlKey: false, metaKey: false, altKey: true, shiftKey: false }
+    const event = {
+      key: '˙',
+      code: 'KeyH',
+      ctrlKey: false,
+      metaKey: false,
+      altKey: true,
+      shiftKey: false
+    }
     expect(keyboardEventToAccelerator(event)).toBe('Alt+H')
     expect(keyboardEventToAccelerator({ ...event, key: '¡', code: 'Digit1' })).toBe('Alt+1')
-    expect(keyboardEventToAccelerator({ ...event, key: '!', code: 'Digit1', altKey: false, shiftKey: true })).toBe('Shift+1')
+    expect(
+      keyboardEventToAccelerator({
+        ...event,
+        key: '!',
+        code: 'Digit1',
+        altKey: false,
+        shiftKey: true
+      })
+    ).toBe('Shift+1')
     expect(keyboardEventToAccelerator({ ...event, key: '…', code: 'Semicolon' })).toBeNull()
-    expect(keyboardEventToAccelerator({ ...event, key: '+', code: 'Equal', shiftKey: true })).toBe('Alt+Shift+Plus')
+    expect(keyboardEventToAccelerator({ ...event, key: '+', code: 'Equal', shiftKey: true })).toBe(
+      'Alt+Shift+Plus'
+    )
     expect(keyboardEventToAccelerator({ ...event, repeat: true })).toBeNull()
-    expect(matchesShortcut({ ...event, key: 'k', code: 'KeyK', altKey: false, ctrlKey: true }, '', false)).toBe(false)
+    expect(
+      matchesShortcut({ ...event, key: 'k', code: 'KeyK', altKey: false, ctrlKey: true }, '', false)
+    ).toBe(false)
   })
 })

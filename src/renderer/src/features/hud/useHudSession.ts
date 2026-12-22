@@ -11,7 +11,13 @@ import type {
   UserPreferences
 } from '@shared/types'
 import { TEN_BENCH_TEST_IDS } from './hudConstants'
-import { adviceContextKey, hudSessionReducer, INITIAL_HUD_SESSION, reconcileBenchSuggestions, shouldShowShoppingDrawer } from './hudPresentation'
+import {
+  adviceContextKey,
+  hudSessionReducer,
+  INITIAL_HUD_SESSION,
+  reconcileBenchSuggestions,
+  shouldShowShoppingDrawer
+} from './hudPresentation'
 import { buildHudStateProjectionKey } from '@shared/hudProjection'
 import { buildHudAdviceRenderKey } from '@shared/hudAdviceProjection'
 import { ipcErrorMessage } from '@/lib/ipcError'
@@ -31,10 +37,14 @@ export function useHudSession() {
   const [heroes, setHeroes] = useState<Record<string, HeroMeta>>({})
   const [augments, setAugments] = useState<Record<string, AugmentMeta>>({})
   const [items, setItems] = useState<Record<string, ItemMeta>>({})
-  const [{ gameState, drawerPreference }, dispatchHud] = useReducer(hudSessionReducer, INITIAL_HUD_SESSION)
+  const [{ gameState, drawerPreference }, dispatchHud] = useReducer(
+    hudSessionReducer,
+    INITIAL_HUD_SESSION
+  )
   const [prefs, setPrefs] = useState<UserPreferences | null>(null)
   const [benchList, setBenchList] = useState<BenchSuggestion[]>([])
-  const [benchRequestState, setBenchRequestState] = useState<ChampSelectHudDiagnostics['benchRequestState']>('idle')
+  const [benchRequestState, setBenchRequestState] =
+    useState<ChampSelectHudDiagnostics['benchRequestState']>('idle')
   const [advice, setAdvice] = useState<TacticalAdvice | null>(null)
 
   const [ocrBusy, setOcrBusy] = useState(false)
@@ -63,7 +73,7 @@ export function useHudSession() {
     if (message) {
       actionErrorTimer.current = setTimeout(() => {
         actionErrorTimer.current = null
-        setActionError(previous => previous === message ? null : previous)
+        setActionError((previous) => (previous === message ? null : previous))
       }, 4000)
     }
   }, [])
@@ -73,20 +83,27 @@ export function useHudSession() {
     h: typeof window !== 'undefined' ? window.innerHeight : 1080
   })
   const updateHostSize = useCallback((next: { w: number; h: number }): void => {
-    setHostSize(previous => previous.w === next.w && previous.h === next.h ? previous : next)
+    setHostSize((previous) => (previous.w === next.w && previous.h === next.h ? previous : next))
   }, [])
 
   const [simPresetId, setSimPresetId] = useState<string>('native')
 
   useHudHitRegions(updateHostSize)
-  useChampSelectHudDiagnostics(gameState, heroes, benchList, prefs?.enableBenchBadges !== false, benchRequestState, hostSize)
+  useChampSelectHudDiagnostics(
+    gameState,
+    heroes,
+    benchList,
+    prefs?.enableBenchBadges !== false,
+    benchRequestState,
+    hostSize
+  )
 
   useEffect(() => {
     let mounted = true
     const updated = { catalog: false, prefs: false, game: false }
     const cancelBootstrap = loadHudRequest(
       () => window.hexbuddy.getHudBootstrap(),
-      boot => {
+      (boot) => {
         if (!mounted) return
         setHudBootstrapError(null)
         showActionError(null)
@@ -141,8 +158,11 @@ export function useHudSession() {
     const prev = previousGameState.current
     previousGameState.current = gameState
     if (!gameState) return
-    if ((prev?.connectionMode === 'lcu-champ-select' && gameState.connectionMode !== 'lcu-champ-select') ||
-        (prev?.connectionMode === 'live-in-game' && gameState.connectionMode === 'disconnected')) {
+    if (
+      (prev?.connectionMode === 'lcu-champ-select' &&
+        gameState.connectionMode !== 'lcu-champ-select') ||
+      (prev?.connectionMode === 'live-in-game' && gameState.connectionMode === 'disconnected')
+    ) {
       const timer = setTimeout(() => window.hexbuddy.releaseRendererCache(), 500)
       return () => clearTimeout(timer)
     }
@@ -168,15 +188,16 @@ export function useHudSession() {
   }, [heroes])
 
   const heroId = gameState?.myHeroId || null
-  const drawerOpen = Boolean(gameState && shouldShowShoppingDrawer(gameState, drawerPreference, prefs?.enableFountainStrip !== false))
+  const drawerOpen = Boolean(
+    gameState &&
+    shouldShowShoppingDrawer(gameState, drawerPreference, prefs?.enableFountainStrip !== false)
+  )
   useEffect(() => {
     window.hexbuddy.setHudDrawerOpen(drawerOpen)
     return () => window.hexbuddy.setHudDrawerOpen(false)
   }, [drawerOpen])
   const tacticalFingerprint =
-    gameState && heroId
-      ? buildHudStateProjectionKey(gameState, drawerOpen)
-      : ''
+    gameState && heroId ? buildHudStateProjectionKey(gameState, drawerOpen) : ''
   const benchFingerprint = gameState
     ? [
         gameState.myHeroId || '',
@@ -184,7 +205,7 @@ export function useHudSession() {
         gameState.champSelectRefreshRevision || 0,
         gameState.allyHeroIds.join(','),
         gameState.benchHeroIds.join(','),
-        (prefs?.favoriteHeroIds || []).join(','),
+        (prefs?.favoriteHeroIds || []).join(',')
       ].join('|')
     : ''
   useEffect(() => {
@@ -206,13 +227,26 @@ export function useHudSession() {
       lastAdviceContext.current = contextKey
       setAdvice(null)
     }
-    return loadHudRequest(() => window.hexbuddy.getTacticalAdvice(heroId), next => {
-      if (gameState) setAdvice(previous =>
-        buildHudAdviceRenderKey(previous, gameState, drawerOpen) === buildHudAdviceRenderKey(next, gameState, drawerOpen)
-          ? previous : next)
-    }, (_error, willRetry) => showActionError(gameState?.connectionMode === 'lcu-champ-select'
-      ? willRetry ? '选人推荐读取失败，请稍候自动刷新' : '选人推荐暂不可用，请重启助手重试'
-      : '推荐读取失败，可重新识别后重试'))
+    return loadHudRequest(
+      () => window.hexbuddy.getTacticalAdvice(heroId),
+      (next) => {
+        if (gameState)
+          setAdvice((previous) =>
+            buildHudAdviceRenderKey(previous, gameState, drawerOpen) ===
+            buildHudAdviceRenderKey(next, gameState, drawerOpen)
+              ? previous
+              : next
+          )
+      },
+      (_error, willRetry) =>
+        showActionError(
+          gameState?.connectionMode === 'lcu-champ-select'
+            ? willRetry
+              ? '选人推荐读取失败，请稍候自动刷新'
+              : '选人推荐暂不可用，请重启助手重试'
+            : '推荐读取失败，可重新识别后重试'
+        )
+    )
   }, [tacticalFingerprint, contextKey, heroId, heroes, augments, items, showActionError])
 
   useEffect(() => {
@@ -220,19 +254,29 @@ export function useHudSession() {
       setBenchRequestState('idle')
       return
     }
-    setBenchList(previous => reconcileBenchSuggestions(previous, gameState.benchHeroIds))
+    setBenchList((previous) => reconcileBenchSuggestions(previous, gameState.benchHeroIds))
     if (gameState.benchHeroIds.length > 0) {
       setBenchRequestState('loading')
       return loadHudRequest(
-        () => window.hexbuddy.getBenchSuggestions(gameState.myHeroId, gameState.allyHeroIds, gameState.benchHeroIds),
-        next => {
+        () =>
+          window.hexbuddy.getBenchSuggestions(
+            gameState.myHeroId,
+            gameState.allyHeroIds,
+            gameState.benchHeroIds
+          ),
+        (next) => {
           setBenchList(next)
           setBenchRequestState('ready')
         },
         (_error, willRetry) => {
           setBenchRequestState(willRetry ? 'retrying' : 'failed')
-          showActionError(willRetry ? '替补席胜率读取失败，正在自动重试' : gameState.connectionMode === 'lcu-champ-select'
-            ? '替补席胜率暂不可用，请点击「刷新选人 HUD」重试' : '替补席胜率暂不可用，请重启助手重试')
+          showActionError(
+            willRetry
+              ? '替补席胜率读取失败，正在自动重试'
+              : gameState.connectionMode === 'lcu-champ-select'
+                ? '替补席胜率暂不可用，请点击「刷新选人 HUD」重试'
+                : '替补席胜率暂不可用，请重启助手重试'
+          )
         }
       )
     } else {
@@ -258,9 +302,14 @@ export function useHudSession() {
     showActionError(null)
     try {
       const result = await window.hexbuddy.captureScreenOcr()
-      if (!result.matchedAugmentIds.length) showActionError(result.error || '未识别到海克斯卡片，请确认选卡界面完全显示后重试')
-    } catch (error: unknown) { showActionError(ipcErrorMessage(error, '识屏异常，请稍后重试')) }
-    finally { ocrInFlight.current = false; if (hudMounted.current) setOcrBusy(false) }
+      if (!result.matchedAugmentIds.length)
+        showActionError(result.error || '未识别到海克斯卡片，请确认选卡界面完全显示后重试')
+    } catch (error: unknown) {
+      showActionError(ipcErrorMessage(error, '识屏异常，请稍后重试'))
+    } finally {
+      ocrInFlight.current = false
+      if (hudMounted.current) setOcrBusy(false)
+    }
   }
 
   const handleConfirmMayhemMode = async (): Promise<void> => {
@@ -268,9 +317,14 @@ export function useHudSession() {
     modeConfirmInFlight.current = true
     setModeConfirmBusy(true)
     showActionError(null)
-    try { await window.hexbuddy.confirmCurrentMayhemMode() }
-    catch (error: unknown) { showActionError(ipcErrorMessage(error, '本局模式确认失败，请稍后重试')) }
-    finally { modeConfirmInFlight.current = false; if (hudMounted.current) setModeConfirmBusy(false) }
+    try {
+      await window.hexbuddy.confirmCurrentMayhemMode()
+    } catch (error: unknown) {
+      showActionError(ipcErrorMessage(error, '本局模式确认失败，请稍后重试'))
+    } finally {
+      modeConfirmInFlight.current = false
+      if (hudMounted.current) setModeConfirmBusy(false)
+    }
   }
 
   const handleChampSelectRefresh = async (): Promise<void> => {
@@ -303,7 +357,7 @@ export function useHudSession() {
     ocrBusy,
     actionError,
     hudBootstrapError,
-    retryHudBootstrap: () => setHudBootstrapRetry(attempt => attempt + 1),
+    retryHudBootstrap: () => setHudBootstrapRetry((attempt) => attempt + 1),
     handleManualOcr,
     handleConfirmMayhemMode,
     modeConfirmBusy,

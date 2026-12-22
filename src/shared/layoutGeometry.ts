@@ -209,10 +209,30 @@ export function computeGameAugmentCardBoxesForCount(
       slotIndex,
       centerX,
       centerXRatio: centerX / W,
-      cardFrame: { x: Math.round(cardLeft), y: Math.round(frameTop), width: Math.round(cardWidth), height: Math.round(frameBottom - frameTop) },
-      iconRect: { x: Math.round(centerX - iconSize / 2), y: Math.round(iconTop), width: Math.round(iconSize), height: Math.round(iconSize) },
-      titleBand: { x: Math.round(cardLeft), y: Math.round(titleTop), width: Math.round(cardWidth), height: Math.round(titleBottom - titleTop) },
-      rerollRect: { x: Math.round(centerX - rerollW / 2), y: Math.round(rerollTop), width: Math.round(rerollW), height: Math.round(rerollBottom - rerollTop) },
+      cardFrame: {
+        x: Math.round(cardLeft),
+        y: Math.round(frameTop),
+        width: Math.round(cardWidth),
+        height: Math.round(frameBottom - frameTop)
+      },
+      iconRect: {
+        x: Math.round(centerX - iconSize / 2),
+        y: Math.round(iconTop),
+        width: Math.round(iconSize),
+        height: Math.round(iconSize)
+      },
+      titleBand: {
+        x: Math.round(cardLeft),
+        y: Math.round(titleTop),
+        width: Math.round(cardWidth),
+        height: Math.round(titleBottom - titleTop)
+      },
+      rerollRect: {
+        x: Math.round(centerX - rerollW / 2),
+        y: Math.round(rerollTop),
+        width: Math.round(rerollW),
+        height: Math.round(rerollBottom - rerollTop)
+      },
       badgeTopModeBottomY: GAME_BADGE_TOP_MODE_BOTTOM_BY_H * H + dy,
       badgeBottomModeTopY: GAME_BADGE_BOTTOM_MODE_TOP_BY_H * H + dy,
       badgeWidth: Math.round(clamp(cardWidth * 0.94, 176, 560)),
@@ -233,20 +253,24 @@ export function fitAugmentColumnsToLayout(
   gameH: number
 ): { totalSlots: 3 | 4; slotIndices: AugmentOfferSlotIndex[]; residual: number } {
   const H = Math.max(240, gameH)
-  const candidates = ([3, 4] as const).flatMap(totalSlots =>
-    (totalSlots === 4 ? [GAME_CARD_STEP_BY_H, 0.305, 0.275] : [GAME_CARD_STEP_BY_H]).map(step => {
+  const candidates = ([3, 4] as const).flatMap((totalSlots) =>
+    (totalSlots === 4 ? [GAME_CARD_STEP_BY_H, 0.305, 0.275] : [GAME_CARD_STEP_BY_H]).map((step) => {
       const spacing = step * H
       const cols: AugmentOfferSlotIndex[] = []
       let residual = 0
       for (const cx of centersX) {
         const offset = (cx - gameW / 2) / spacing + (totalSlots - 1) / 2
-        const index = Math.max(0, Math.min(totalSlots - 1, Math.round(offset))) as AugmentOfferSlotIndex
+        const index = Math.max(
+          0,
+          Math.min(totalSlots - 1, Math.round(offset))
+        ) as AugmentOfferSlotIndex
         cols.push(index)
         residual = Math.max(residual, Math.abs(offset - index) * spacing)
       }
       if (new Set(cols).size !== cols.length || centersX.length > totalSlots) residual = Infinity
       return { totalSlots, slotIndices: cols, residual: Math.round(residual) }
-    }))
+    })
+  )
   return candidates.sort((a, b) => a.residual - b.residual)[0]
 }
 
@@ -289,8 +313,8 @@ export function computeOcrTitleStripCropRect(imgW: number, imgH: number): Window
   const padX = Math.round(0.02 * imgH)
   const x0 = clamp(boxes4[0].titleBand.x - padX, 0, imgW - 1)
   const x1 = clamp(boxes4[3].titleBand.x + boxes4[3].titleBand.width + padX, x0 + 1, imgW)
-  const y0 = clamp(Math.round(0.350 * imgH), 0, imgH - 1)
-  const y1 = clamp(Math.round(0.470 * imgH), y0 + 1, imgH)
+  const y0 = clamp(Math.round(0.35 * imgH), 0, imgH - 1)
+  const y1 = clamp(Math.round(0.47 * imgH), y0 + 1, imgH)
   return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }
 }
 
@@ -299,7 +323,7 @@ export function computeOcrCardBandCropRect(imgW: number, imgH: number): WindowBo
   const padX = Math.round(0.02 * imgH)
   const x0 = clamp(boxes4[0].titleBand.x - padX, 0, imgW - 1)
   const x1 = clamp(boxes4[3].titleBand.x + boxes4[3].titleBand.width + padX, x0 + 1, imgW)
-  const y0 = clamp(Math.round(0.220 * imgH), 0, imgH - 1)
+  const y0 = clamp(Math.round(0.22 * imgH), 0, imgH - 1)
   const y1 = clamp(Math.round(0.475 * imgH), y0 + 1, imgH)
   return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }
 }
@@ -333,7 +357,12 @@ export function resolveHoveredAugmentSlot(
 export { SIMULATOR_RESOLUTION_PRESETS, type ResolutionPreset } from './resolutionPresets'
 
 export function computeOcrWideFallbackRect(imgW: number, imgH: number): WindowBoundsRect {
-  const x = Math.round(imgW * 0.04), y = Math.round(imgH * 0.18)
-  return { x, y, width: Math.max(1, Math.round(imgW * 0.96) - x),
-    height: Math.max(1, Math.round(imgH * 0.60) - y) }
+  const x = Math.round(imgW * 0.04),
+    y = Math.round(imgH * 0.18)
+  return {
+    x,
+    y,
+    width: Math.max(1, Math.round(imgW * 0.96) - x),
+    height: Math.max(1, Math.round(imgH * 0.6) - y)
+  }
 }

@@ -6,7 +6,11 @@ import type { AugmentMeta } from '@shared/types'
 import { matchWordsAdaptiveColumns, type ParsedOcrPass } from './ocrColumnMatcher'
 import { ensureTesseractLangData } from './tesseractLangData'
 export { ensureTesseractLangData } from './tesseractLangData'
-export { computeSignatureDiff, hasVisualFrameChanged, computeBgraVisualSignature } from '@shared/visualSignature'
+export {
+  computeSignatureDiff,
+  hasVisualFrameChanged,
+  computeBgraVisualSignature
+} from '@shared/visualSignature'
 
 const OCR_IDLE_RELEASE_MS = 18_000
 
@@ -120,9 +124,21 @@ export async function runTesseractPassOnBuffer(
       .flatMap((block) => block.paragraphs)
       .flatMap((paragraph) => paragraph.lines)
       .flatMap((line) => line.words)
-      .filter((w) => w.text?.trim() && w.bbox &&
-        Number.isFinite(w.bbox.x0) && Number.isFinite(w.bbox.x1) && w.bbox.x1 > w.bbox.x0)
-      .map((w) => ({ t: w.text.trim(), x0: w.bbox.x0, x1: w.bbox.x1, y0: w.bbox.y0, y1: w.bbox.y1 }))
+      .filter(
+        (w) =>
+          w.text?.trim() &&
+          w.bbox &&
+          Number.isFinite(w.bbox.x0) &&
+          Number.isFinite(w.bbox.x1) &&
+          w.bbox.x1 > w.bbox.x0
+      )
+      .map((w) => ({
+        t: w.text.trim(),
+        x0: w.bbox.x0,
+        x1: w.bbox.x1,
+        y0: w.bbox.y0,
+        y1: w.bbox.y1
+      }))
 
     return matchWordsAdaptiveColumns(normWords, stripWidthHint, rawLines, augments, geomHint)
   } finally {

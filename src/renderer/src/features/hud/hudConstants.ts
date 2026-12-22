@@ -23,17 +23,12 @@ export function resolveFountainSurface(opacityMode: OverlayOpacityMode): string 
   return 'bg-[#09101D]/95 border-[#C8AA6E]/45'
 }
 
-export function resolveBenchBadgeSurface(
-  opacityMode: OverlayOpacityMode,
-  isHot: boolean
-): string {
+export function resolveBenchBadgeSurface(opacityMode: OverlayOpacityMode, isHot: boolean): string {
   if (opacityMode === 'clear') {
     return isHot ? 'bg-[#071B26]/72 border-[#0AC8B9]' : 'bg-[#070B12]/66 border-white/20'
   }
   if (opacityMode === 'glass') {
-    return isHot
-      ? 'bg-[#07202E]/86 border-[#0AC8B9]'
-      : 'bg-[#090F1A]/84 border-white/25'
+    return isHot ? 'bg-[#07202E]/86 border-[#0AC8B9]' : 'bg-[#090F1A]/84 border-white/25'
   }
   return isHot
     ? 'bg-[#07202E]/95 border-[#0AC8B9] shadow-[0_0_12px_rgba(10,200,185,0.28)]'

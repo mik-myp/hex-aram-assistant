@@ -1,11 +1,6 @@
 import React from 'react'
 import { Crown, Dices, Sparkles } from 'lucide-react'
-import type {
-  AugmentMeta,
-  HudDensityMode,
-  OverlayOpacityMode,
-  TacticalAdvice
-} from '@shared/types'
+import type { AugmentMeta, HudDensityMode, OverlayOpacityMode, TacticalAdvice } from '@shared/types'
 
 interface SpatialCardBadgeProps {
   meta: AugmentMeta
@@ -16,15 +11,15 @@ interface SpatialCardBadgeProps {
   densityMode: HudDensityMode
 }
 
-function formatSampleTag(
-  statistics: SpatialCardBadgeProps['ev']['statistics']
-): { text: string; tone: string } {
+function formatSampleTag(statistics: SpatialCardBadgeProps['ev']['statistics']): {
+  text: string
+  tone: string
+} {
   if (!statistics) {
     return { text: '暂无样本', tone: 'text-amber-300/90 bg-amber-500/15' }
   }
   const sampleGames = statistics.games
-  const numStr =
-    sampleGames >= 1000 ? `${(sampleGames / 1000).toFixed(1)}k场` : `${sampleGames}场`
+  const numStr = sampleGames >= 1000 ? `${(sampleGames / 1000).toFixed(1)}k场` : `${sampleGames}场`
   if (statistics.lowSample) {
     return { text: `${numStr}·低样本`, tone: 'text-amber-300/95 bg-amber-500/15' }
   }
@@ -59,14 +54,23 @@ export const SpatialCardBadge: React.FC<SpatialCardBadgeProps> = ({
             ? 'bg-[#240B15]/96 border border-rose-500/75'
             : 'bg-[#0A111E]/96 border border-[#C8AA6E]/50'
 
-  const statistics = ev.statistics && ev.statistics.games > 0 && Number.isFinite(ev.statistics.deltaFromHero)
-    ? ev.statistics : null
+  const statistics =
+    ev.statistics && ev.statistics.games > 0 && Number.isFinite(ev.statistics.deltaFromHero)
+      ? ev.statistics
+      : null
   const sampleBadge = formatSampleTag(statistics)
   const delta = statistics ? Number((statistics.deltaFromHero * 100).toFixed(1)) : 0
-  const deltaLabel = ev.excluded ? '—' : statistics
-    ? `${delta >= 0 ? '+' : ''}${delta.toFixed(1)}%` : '暂无样本'
-  const deltaTone = ev.excluded || !statistics || delta === 0
-    ? 'text-[#94A3B8]' : delta > 0 ? 'text-[#5CF2E5]' : 'text-rose-300'
+  const deltaLabel = ev.excluded
+    ? '—'
+    : statistics
+      ? `${delta >= 0 ? '+' : ''}${delta.toFixed(1)}%`
+      : '暂无样本'
+  const deltaTone =
+    ev.excluded || !statistics || delta === 0
+      ? 'text-[#94A3B8]'
+      : delta > 0
+        ? 'text-[#5CF2E5]'
+        : 'text-rose-300'
 
   return (
     <div className={`w-full rounded-xl px-3.5 py-1.5 shadow-2xl space-y-0.5 ${surfaceClass}`}>
@@ -95,9 +99,11 @@ export const SpatialCardBadge: React.FC<SpatialCardBadgeProps> = ({
           <span className="text-[13.5px] font-bold text-[#F8FAFC] truncate">{meta.name}</span>
         </div>
 
-        <div data-hud-role="win-rate-delta"
+        <div
+          data-hud-role="win-rate-delta"
           aria-label={statistics && !ev.excluded ? `较英雄基础胜率 ${deltaLabel}` : deltaLabel}
-          className={`text-right tabular-nums shrink-0 font-extrabold text-[15px] ${deltaTone}`}>
+          className={`text-right tabular-nums shrink-0 font-extrabold text-[15px] ${deltaTone}`}
+        >
           {deltaLabel}
         </div>
       </div>
@@ -119,28 +125,40 @@ export const SpatialCardBadge: React.FC<SpatialCardBadgeProps> = ({
         </span>
 
         <div className="flex items-center gap-1 shrink-0">
-          <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium tabular-nums ${sampleBadge.tone}`}>
+          <span
+            className={`text-[10px] px-1.5 py-0.5 rounded font-medium tabular-nums ${sampleBadge.tone}`}
+          >
             {statistics && ev.lowSampleRelative ? '低样本' : sampleBadge.text}
           </span>
         </div>
       </div>
 
       {(ev.funSignal || ev.actionDirective) && (
-        <div data-hud-role="card-feature" className="flex items-center gap-1.5 min-w-0 text-[11px] font-semibold">
-          {ev.funSignal && <span className="shrink-0 rounded bg-amber-500/15 px-1 text-amber-300">
-            {ev.funSignal.label}
-          </span>}
-          {ev.actionDirective && <span className={`truncate ${isTrap ? 'text-rose-200' : 'text-[#5CF2E5]'}`}>
-            {ev.actionDirective}
-          </span>}
+        <div
+          data-hud-role="card-feature"
+          className="flex items-center gap-1.5 min-w-0 text-[11px] font-semibold"
+        >
+          {ev.funSignal && (
+            <span className="shrink-0 rounded bg-amber-500/15 px-1 text-amber-300">
+              {ev.funSignal.label}
+            </span>
+          )}
+          {ev.actionDirective && (
+            <span className={`truncate ${isTrap ? 'text-rose-200' : 'text-[#5CF2E5]'}`}>
+              {ev.actionDirective}
+            </span>
+          )}
         </div>
       )}
       {densityMode === 'detailed' && (ev.situationReasons[0] || ev.routePreview) && (
         <div data-hud-role="card-detail" className="truncate text-[11px] text-[#E2E8F0]">
           {ev.situationReasons[0]}
-          {ev.routePreview && <span className="text-[#5CF2E5]">
-            {ev.situationReasons[0] && ' · '}{ev.routePreview.title}
-          </span>}
+          {ev.routePreview && (
+            <span className="text-[#5CF2E5]">
+              {ev.situationReasons[0] && ' · '}
+              {ev.routePreview.title}
+            </span>
+          )}
         </div>
       )}
     </div>

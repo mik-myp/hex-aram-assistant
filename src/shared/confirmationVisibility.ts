@@ -14,22 +14,36 @@ export type VisibilityEvent =
   | { type: 'timeout'; now: number }
 
 export function createConfirmationVisibility(
-  offerId: string | null, isDead: boolean, now: number
+  offerId: string | null,
+  isDead: boolean,
+  now: number
 ): AugmentConfirmationVisibility {
-  return { offerId, isDead, snoozed: false, hovering: false,
-    deadline: offerId && !isDead ? now + CONFIRM_BAR_COMBAT_HIDE_MS : null }
+  return {
+    offerId,
+    isDead,
+    snoozed: false,
+    hovering: false,
+    deadline: offerId && !isDead ? now + CONFIRM_BAR_COMBAT_HIDE_MS : null
+  }
 }
 
 export function confirmationVisibilityReducer(
-  state: AugmentConfirmationVisibility, event: VisibilityEvent
+  state: AugmentConfirmationVisibility,
+  event: VisibilityEvent
 ): AugmentConfirmationVisibility {
   if (event.type === 'sync') {
-    if (state.offerId !== event.offerId) return createConfirmationVisibility(event.offerId, event.isDead, event.now)
+    if (state.offerId !== event.offerId)
+      return createConfirmationVisibility(event.offerId, event.isDead, event.now)
     if (state.isDead === event.isDead) return state
-    return { ...state, isDead: event.isDead, snoozed: false,
-      deadline: event.offerId && !event.isDead ? event.now + CONFIRM_BAR_COMBAT_HIDE_MS : null }
+    return {
+      ...state,
+      isDead: event.isDead,
+      snoozed: false,
+      deadline: event.offerId && !event.isDead ? event.now + CONFIRM_BAR_COMBAT_HIDE_MS : null
+    }
   }
   const next = event.type === 'hover' ? { ...state, hovering: event.hovering } : state
   return next.deadline !== null && event.now >= next.deadline && !next.hovering
-    ? { ...next, snoozed: true, deadline: null } : next
+    ? { ...next, snoozed: true, deadline: null }
+    : next
 }

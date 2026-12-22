@@ -17,14 +17,20 @@ const champSelectLines: string[] = []
 const MAX_CHAMP_SELECT_LINES = 32
 
 let logWriteChain: Promise<void> = Promise.resolve()
-setPerfTelemetryWriter(snapshot => logDiag('PERF', sanitizeDiagnosticText(JSON.stringify(snapshot))))
+setPerfTelemetryWriter((snapshot) =>
+  logDiag('PERF', sanitizeDiagnosticText(JSON.stringify(snapshot)))
+)
 
 function refreshPerfDisplays(): void {
   const displays = typeof screen?.getAllDisplays === 'function' ? screen.getAllDisplays() : []
-  perfTelemetry.updateEnvironment({ displays: displays.map(display => ({
-    width: display.bounds.width, height: display.bounds.height,
-    scalePercent: Math.round(display.scaleFactor * 100), displayFrequency: display.displayFrequency ?? 0
-  })) })
+  perfTelemetry.updateEnvironment({
+    displays: displays.map((display) => ({
+      width: display.bounds.width,
+      height: display.bounds.height,
+      scalePercent: Math.round(display.scaleFactor * 100),
+      displayFrequency: display.displayFrequency ?? 0
+    }))
+  })
 }
 
 export function startPerfDisplayTracking(): () => void {
@@ -99,7 +105,9 @@ async function diagnosticLogLines(limit: number): Promise<string[]> {
       const content = await readFile(logPath, 'utf-8').catch(() => '')
       const fileLines = content.split(/\r?\n/).filter(Boolean)
       recent = [...new Set([...fileLines.slice(-MAX_MEM_LINES), ...recent])].slice(-MAX_MEM_LINES)
-      selection.unshift(...fileLines.filter(isChampSelectDiagnosticLine).slice(-MAX_CHAMP_SELECT_LINES))
+      selection.unshift(
+        ...fileLines.filter(isChampSelectDiagnosticLine).slice(-MAX_CHAMP_SELECT_LINES)
+      )
     }
   }
   return selectDiagnosticLogLines(recent, selection, limit)
@@ -107,14 +115,18 @@ async function diagnosticLogLines(limit: number): Promise<string[]> {
 
 export async function buildDiagnosticSummary(extra: DiagnosticExtra): Promise<DiagnosticSummary> {
   refreshPerfDisplays()
-  perfTelemetry.updateEnvironment({ exclusiveFullscreenSuspected: Boolean(extra.exclusiveFullscreenSuspected) })
+  perfTelemetry.updateEnvironment({
+    exclusiveFullscreenSuspected: Boolean(extra.exclusiveFullscreenSuspected)
+  })
   const perf = perfTelemetry.snapshot()
   const displays =
     typeof screen?.getAllDisplays === 'function'
-      ? screen.getAllDisplays().map(
-          (d, idx) =>
-            `#${idx + 1}(${d.bounds.width}x${d.bounds.height}@${Math.round(d.scaleFactor * 100)}%, ${d.displayFrequency ?? 0}Hz)`
-        )
+      ? screen
+          .getAllDisplays()
+          .map(
+            (d, idx) =>
+              `#${idx + 1}(${d.bounds.width}x${d.bounds.height}@${Math.round(d.scaleFactor * 100)}%, ${d.displayFrequency ?? 0}Hz)`
+          )
       : []
 
   const tailLines = await diagnosticLogLines(30)
@@ -143,7 +155,7 @@ export async function buildDiagnosticSummary(extra: DiagnosticExtra): Promise<Di
     `性能诊断摘要: HUD=${perf.hudWindowMode} ${perf.hudBounds.width}x${perf.hudBounds.height} autoHide=${perf.autoHideDuringCombat === false ? 'off' : 'on'} | 抓屏=${perf.gdiCaptureCount}(均值/P95=${perf.gdiAvgMs}/${perf.gdiP95Ms}ms) | OCR=${perf.winrtOcrCount}+${perf.tesseractOcrCount} | 广播发送/抑制=${perf.hudBroadcastSentCount}/${perf.hudBroadcastSuppressedCount} | 置顶=${perf.topmostRaiseCount} | 主进程延迟P95=${perf.eventLoopLagP95Ms}ms`,
     `本会话已选感知: 面板核验=${pickPerceptionStats.apiVerified} | 点击推断=${pickPerceptionStats.clickInferred} | 玩家确认=${pickPerceptionStats.userConfirmed} | 待确认兜底生成=${pickPerceptionStats.pendingFallbackShown} | 手动移除=${pickPerceptionStats.manualRemoved}`,
     `--- 运行日志 (${tailLines.length} 条，保留选人关键记录与最新日志；非完整会话) ---`,
-    ...tailLines.map(line => sanitizeDiagnosticText(line))
+    ...tailLines.map((line) => sanitizeDiagnosticText(line))
   ]
 
   return {
@@ -165,37 +177,70 @@ export async function buildDiagnosticSummary(extra: DiagnosticExtra): Promise<Di
   }
 }
 
-export async function buildSanitizedDiagnosticBundle(extra: DiagnosticExtra): Promise<Record<string, unknown>> {
+export async function buildSanitizedDiagnosticBundle(
+  extra: DiagnosticExtra
+): Promise<Record<string, unknown>> {
   await logWriteChain
   const summary = await buildDiagnosticSummary(extra)
   const lines = await diagnosticLogLines(MAX_MEM_LINES)
   const prefs = extra.prefs ?? {}
-  const safePrefs = Object.fromEntries([
-    'uiFontScale', 'overlayOpacity', 'hudScale', 'hudDensity', 'enableBenchBadges',
-    'enableThreePickBadges', 'enableFountainStrip', 'ocrEngineMode', 'autoOcrOnMilestone',
-    'minimizeToTray', 'badgePosition', 'autoHideWhenUnfocused', 'autoHideDuringCombat'
-  ].flatMap(key => {
-    const value = prefs[key as keyof UserPreferences]
-    return key in prefs ? [[key, typeof value === 'string' ? sanitizeDiagnosticText(value) : value]] : []
-  }))
+  const safePrefs = Object.fromEntries(
+    [
+      'uiFontScale',
+      'overlayOpacity',
+      'hudScale',
+      'hudDensity',
+      'enableBenchBadges',
+      'enableThreePickBadges',
+      'enableFountainStrip',
+      'ocrEngineMode',
+      'autoOcrOnMilestone',
+      'minimizeToTray',
+      'badgePosition',
+      'autoHideWhenUnfocused',
+      'autoHideDuringCombat'
+    ].flatMap((key) => {
+      const value = prefs[key as keyof UserPreferences]
+      return key in prefs
+        ? [[key, typeof value === 'string' ? sanitizeDiagnosticText(value) : value]]
+        : []
+    })
+  )
   return {
     schemaVersion: 1,
-    version: sanitizeDiagnosticText(typeof app?.getVersion === 'function' ? app.getVersion() : packageJson.version),
+    version: sanitizeDiagnosticText(
+      typeof app?.getVersion === 'function' ? app.getVersion() : packageJson.version
+    ),
     distribution: process.env.PORTABLE_EXECUTABLE_FILE ? 'portable' : 'setup-or-development',
-    environment: { isWindows: summary.isWindows, platform: process.platform, arch: process.arch,
-      displays: typeof screen?.getAllDisplays === 'function' ? screen.getAllDisplays().map(display => ({
-        width: display.bounds.width, height: display.bounds.height, scalePercent: Math.round(display.scaleFactor * 100),
-        displayFrequency: display.displayFrequency ?? 0
-      })) : [], memoryRssMb: summary.memoryRssMb },
-    runtime: { isSelfElevated: summary.isSelfElevated, leagueElevatedMismatch: summary.leagueElevatedMismatch,
-      exclusiveFullscreenSuspected: summary.exclusiveFullscreenSuspected, connectionMode: summary.connectionMode,
-      trackedWindowSummary: sanitizeDiagnosticText(summary.trackedWindowSummary), ocrEngineSummary: sanitizeDiagnosticText(summary.ocrEngineSummary),
-      datasetSummary: sanitizeDiagnosticText(summary.datasetSummary) },
+    environment: {
+      isWindows: summary.isWindows,
+      platform: process.platform,
+      arch: process.arch,
+      displays:
+        typeof screen?.getAllDisplays === 'function'
+          ? screen.getAllDisplays().map((display) => ({
+              width: display.bounds.width,
+              height: display.bounds.height,
+              scalePercent: Math.round(display.scaleFactor * 100),
+              displayFrequency: display.displayFrequency ?? 0
+            }))
+          : [],
+      memoryRssMb: summary.memoryRssMb
+    },
+    runtime: {
+      isSelfElevated: summary.isSelfElevated,
+      leagueElevatedMismatch: summary.leagueElevatedMismatch,
+      exclusiveFullscreenSuspected: summary.exclusiveFullscreenSuspected,
+      connectionMode: summary.connectionMode,
+      trackedWindowSummary: sanitizeDiagnosticText(summary.trackedWindowSummary),
+      ocrEngineSummary: sanitizeDiagnosticText(summary.ocrEngineSummary),
+      datasetSummary: sanitizeDiagnosticText(summary.datasetSummary)
+    },
     ocrTelemetry: summary.ocrTelemetry,
     perfTelemetry: summary.perfTelemetry,
     preferences: safePrefs,
     logDirectory: summary.logDirPath,
     logsTruncated: true,
-    recentLogs: lines.slice(-80).map(line => sanitizeDiagnosticText(line))
+    recentLogs: lines.slice(-80).map((line) => sanitizeDiagnosticText(line))
   }
 }

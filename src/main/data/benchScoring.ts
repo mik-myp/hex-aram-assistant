@@ -1,9 +1,4 @@
-import type {
-  BenchSuggestion,
-  HeroMeta,
-  SeedBundle,
-  UserPreferences
-} from '@shared/types'
+import type { BenchSuggestion, HeroMeta, SeedBundle, UserPreferences } from '@shared/types'
 import { defaultBuildStyle, ROUTE_LABELS } from '../ai/buildProfiles'
 import { analyzeAllyTeamGaps, evaluateBenchHeroGapFit } from '../ai/allyTeamGapAnalyzer'
 
@@ -72,25 +67,27 @@ export function computeBenchSuggestions(
         if (!isFavorite) shortTag = `${h.tier} 强势`
       }
 
-
       const gapFit = evaluateBenchHeroGapFit(bundle, h, teamReport, otherAllies, myHero)
       reasons.push(...gapFit.reasons)
       const compBonus = gapFit.compBonus
       if (!isFavorite && !isMayhemBonusHero && gapFit.matchedGap) {
-        shortTag = gapFit.matchedGap === 'frontline' ? '补前排'
-          : gapFit.matchedGap === 'engage' ? '补开团'
-            : gapFit.matchedGap === 'ad' ? '补关键AD'
-              : gapFit.matchedGap === 'ap' ? '补关键AP' : '补手长清线'
+        shortTag =
+          gapFit.matchedGap === 'frontline'
+            ? '补前排'
+            : gapFit.matchedGap === 'engage'
+              ? '补开团'
+              : gapFit.matchedGap === 'ad'
+                ? '补关键AD'
+                : gapFit.matchedGap === 'ap'
+                  ? '补关键AP'
+                  : '补手长清线'
       }
 
       if (reasons.length === 0) {
         reasons.push(`胜率 ${(h.smoothedWinRate * 100).toFixed(1)}%`)
       }
 
-      const score =
-        h.smoothedWinRate +
-        (isFavorite ? 0.045 : 0) +
-        compBonus
+      const score = h.smoothedWinRate + (isFavorite ? 0.045 : 0) + compBonus
       const primaryStyle = defaultBuildStyle(h, bundle)
 
       return {

@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { app, BrowserWindow, nativeImage, screen, shell } from 'electron'
+import { app, BrowserWindow, screen, shell } from 'electron'
 import { terminateOcrWorker } from '../ocr/augmentOcr'
 import { perfTelemetry } from '../logger/perfTelemetry'
 import { broadcastGameState, runtime } from '../state/runtimeStore'
@@ -18,7 +18,10 @@ import {
   stopHudCursorHitTestLoop
 } from './hudInteraction'
 import { MANUAL_PEEK_DURATION_MS, shouldRevealCombatHud } from './hudVisibilityMachine'
-import { createSystemTray as createSystemTrayImpl, updateSystemElevationWarning } from './systemTray'
+import {
+  createSystemTray as createSystemTrayImpl,
+  updateSystemElevationWarning
+} from './systemTray'
 
 export {
   ensureHudTopmost,
@@ -168,7 +171,9 @@ export function updateElevationMismatchWarning(active: boolean): void {
 export function createSystemTray(onManualOcr: () => void): void {
   createSystemTrayImpl(resolveIconPath(), {
     showMainWindow,
-    toggleHud: () => { toggleSpatialHud(undefined, true) },
+    toggleHud: () => {
+      toggleSpatialHud(undefined, true)
+    },
     manualOcr: onManualOcr
   })
 }
@@ -191,20 +196,23 @@ function revealSpatialHud(userInitiated = false): void {
 
 export function toggleSpatialHud(forceShow?: boolean, userInitiated = false): boolean {
   clearHudIdleDestroyTimer()
-  const currentHud = runtime.hudWindow && !runtime.hudWindow.isDestroyed() ? runtime.hudWindow : null
+  const currentHud =
+    runtime.hudWindow && !runtime.hudWindow.isDestroyed() ? runtime.hudWindow : null
   const shouldShow = forceShow ?? !currentHud?.isVisible()
   const isDisconnectedIdle =
     runtime.gameState.connectionMode === 'disconnected' && !runtime.simulatorActive
-  const inLiveGame = runtime.gameState.connectionMode === 'live-in-game' &&
-    runtime.latestLive?.inGame === true
+  const inLiveGame =
+    runtime.gameState.connectionMode === 'live-in-game' && runtime.latestLive?.inGame === true
   const liveProgressionComplete = inLiveGame && runtime.liveProgressionComplete === true
-  const combatAutoHideEnabled = inLiveGame && (runtime.currentPrefs.autoHideDuringCombat !== false || liveProgressionComplete)
-  const forcedCombatReveal = runtime.gameState.connectionMode === 'lcu-champ-select' ||
-    runtime.gameState.connectionMode === 'live-in-game' && (
-      (!liveProgressionComplete && (runtime.latestLive?.isDead === true || runtime.gameState.isDead === true)) ||
-      runtime.gameState.cardSlots.length > 0 ||
-      runtime.gameState.candidateAugmentIds.length > 0
-    )
+  const combatAutoHideEnabled =
+    inLiveGame && (runtime.currentPrefs.autoHideDuringCombat !== false || liveProgressionComplete)
+  const forcedCombatReveal =
+    runtime.gameState.connectionMode === 'lcu-champ-select' ||
+    (runtime.gameState.connectionMode === 'live-in-game' &&
+      ((!liveProgressionComplete &&
+        (runtime.latestLive?.isDead === true || runtime.gameState.isDead === true)) ||
+        runtime.gameState.cardSlots.length > 0 ||
+        runtime.gameState.candidateAugmentIds.length > 0))
 
   if (!shouldShow) {
     hudDesiredVisible = false
@@ -290,41 +298,68 @@ export function toggleSpatialHud(forceShow?: boolean, userInitiated = false): bo
   hud.setIgnoreMouseEvents(true)
 
   const canRevealNow = (): boolean => {
-    const latestMode = runtime.gameState.connectionMode === 'live-in-game' && runtime.latestLive?.inGame
-      ? runtime.latestLive.modeSupport : runtime.latestLcu?.modeSupport
-    if (!runtime.simulatorActive && (latestMode?.status === 'unsupported' ||
-        runtime.gameState.modeSupport?.status === 'unsupported')) return false
-    const stateManuallyConfirmed = runtime.gameState.modeSupport?.status === 'supported' &&
+    const latestMode =
+      runtime.gameState.connectionMode === 'live-in-game' && runtime.latestLive?.inGame
+        ? runtime.latestLive.modeSupport
+        : runtime.latestLcu?.modeSupport
+    if (
+      !runtime.simulatorActive &&
+      (latestMode?.status === 'unsupported' ||
+        runtime.gameState.modeSupport?.status === 'unsupported')
+    )
+      return false
+    const stateManuallyConfirmed =
+      runtime.gameState.modeSupport?.status === 'supported' &&
       runtime.gameState.modeSupport.manualConfirmed === true
-    const liveEligible = runtime.latestLive?.inGame &&
+    const liveEligible =
+      runtime.latestLive?.inGame &&
       (runtime.latestLive.modeSupport?.status === 'supported' || stateManuallyConfirmed)
-    const champEligible = runtime.latestLcu?.inChampSelect &&
+    const champEligible =
+      runtime.latestLcu?.inChampSelect &&
       (runtime.latestLcu.modeSupport?.status === 'supported' || stateManuallyConfirmed)
-    const stateEligible = ['live-in-game', 'lcu-champ-select'].includes(runtime.gameState.connectionMode) &&
+    const stateEligible =
+      ['live-in-game', 'lcu-champ-select'].includes(runtime.gameState.connectionMode) &&
       (runtime.gameState.modeSupport?.status === 'supported' || stateManuallyConfirmed)
-    const manualReveal = (userInitiated || runtime.manualChampSelectHudReveal) && latestMode?.status !== 'unsupported' &&
+    const manualReveal =
+      (userInitiated || runtime.manualChampSelectHudReveal) &&
+      latestMode?.status !== 'unsupported' &&
       runtime.gameState.modeSupport?.status !== 'unsupported'
-    const sessionEligible = runtime.simulatorActive || runtime.userPinnedHudWhileDisconnected ||
+    const sessionEligible =
+      runtime.simulatorActive ||
+      runtime.userPinnedHudWhileDisconnected ||
       Boolean(liveEligible || champEligible || stateEligible || manualReveal)
-    const isLiveNow = runtime.gameState.connectionMode === 'live-in-game' && runtime.latestLive?.inGame === true
+    const isLiveNow =
+      runtime.gameState.connectionMode === 'live-in-game' && runtime.latestLive?.inGame === true
     const progressionDone = isLiveNow && runtime.liveProgressionComplete === true
     const revealedCombat = shouldRevealCombatHud({
       inLiveGame: isLiveNow,
       autoHideDuringCombat: runtime.currentPrefs.autoHideDuringCombat !== false,
       liveProgressionComplete: progressionDone,
-      hasAugmentOffer: runtime.gameState.cardSlots.length > 0 || runtime.gameState.candidateAugmentIds.length > 0,
+      hasAugmentOffer:
+        runtime.gameState.cardSlots.length > 0 || runtime.gameState.candidateAugmentIds.length > 0,
       isDead: runtime.gameState.isDead || runtime.latestLive?.isDead === true,
-      lastRespawnedAt: runtime.lastRespawnedAt, manualPeekUntil: runtime.manualCombatPeekUntil,
-      now: Date.now(), drawerOpen: runtime.hudShoppingDrawerOpen, hovered: runtime.hudInteractiveHovered
+      lastRespawnedAt: runtime.lastRespawnedAt,
+      manualPeekUntil: runtime.manualCombatPeekUntil,
+      now: Date.now(),
+      drawerOpen: runtime.hudShoppingDrawerOpen,
+      hovered: runtime.hudInteractiveHovered
     })
-    const hiddenCombat = isLiveNow &&
+    const hiddenCombat =
+      isLiveNow &&
       (runtime.currentPrefs.autoHideDuringCombat !== false || progressionDone) &&
-      !revealedCombat && latestMode?.status !== 'unknown'
+      !revealedCombat &&
+      latestMode?.status !== 'unknown'
     if (hiddenCombat) return false
-    return hudDesiredVisible && !runtime.manuallyHiddenHud && sessionEligible &&
-      (runtime.simulatorActive || runtime.userPinnedHudWhileDisconnected ||
+    return (
+      hudDesiredVisible &&
+      !runtime.manuallyHiddenHud &&
+      sessionEligible &&
+      (runtime.simulatorActive ||
+        runtime.userPinnedHudWhileDisconnected ||
         runtime.manualChampSelectHudReveal ||
-        !runtime.currentPrefs.autoHideWhenUnfocused || isLeagueCurrentlyForeground())
+        !runtime.currentPrefs.autoHideWhenUnfocused ||
+        isLeagueCurrentlyForeground())
+    )
   }
 
   let readinessHandled = false
@@ -373,4 +408,6 @@ export function toggleSpatialHud(forceShow?: boolean, userInitiated = false): bo
   return true
 }
 
-registerHudRecreation(() => { toggleSpatialHud(true, false) })
+registerHudRecreation(() => {
+  toggleSpatialHud(true, false)
+})

@@ -2,12 +2,23 @@ import { getAugmentSelection, shoppingAvailability } from '@shared/augmentSelect
 import type { BenchSuggestion, GameLiveState } from '@shared/types'
 import type { GameAugmentCardBox } from '@shared/layoutGeometry'
 
-export function cardBadgeCssWidth(boxes: GameAugmentCardBox[], slotIndex: number, viewportWidth: number, userScale: number): number {
+export function cardBadgeCssWidth(
+  boxes: GameAugmentCardBox[],
+  slotIndex: number,
+  viewportWidth: number,
+  userScale: number
+): number {
   const box = boxes[slotIndex]
   const gaps = boxes.filter((_, i) => i !== slotIndex).map((b) => Math.abs(b.centerX - box.centerX))
   const available = Math.min(...gaps, 2 * box.centerX, 2 * (viewportWidth - box.centerX)) - 8
-  return Math.max(1, Math.min(304, Math.round(box.badgeWidth / Math.max(0.5, box.uiScale)),
-    Math.floor(available / Math.max(0.1, box.uiScale * userScale))))
+  return Math.max(
+    1,
+    Math.min(
+      304,
+      Math.round(box.badgeWidth / Math.max(0.5, box.uiScale)),
+      Math.floor(available / Math.max(0.1, box.uiScale * userScale))
+    )
+  )
 }
 
 export function unrecognizedCardBadgeTop(box: GameAugmentCardBox, badgeAtBottom: boolean): string {
@@ -27,20 +38,28 @@ type HudSessionAction =
 
 export const INITIAL_HUD_SESSION: HudSessionState = { gameState: null, drawerPreference: 'auto' }
 
-export function hudSessionReducer(state: HudSessionState, action: HudSessionAction): HudSessionState {
+export function hudSessionReducer(
+  state: HudSessionState,
+  action: HudSessionAction
+): HudSessionState {
   if (action.type === 'set-drawer') {
     return { ...state, drawerPreference: action.expanded ? 'expanded' : 'collapsed' }
   }
   return {
     gameState: action.state,
-    drawerPreference: hasActiveAugmentOffer(action.state) && state.drawerPreference === 'expanded'
-      ? 'auto' : state.drawerPreference
+    drawerPreference:
+      hasActiveAugmentOffer(action.state) && state.drawerPreference === 'expanded'
+        ? 'auto'
+        : state.drawerPreference
   }
 }
 
 export function hasActiveAugmentOffer(state: GameLiveState): boolean {
-  return getAugmentSelection(state).phase === 'offered' ||
-    state.candidateAugmentIds.length > 0 || state.cardSlots.length > 0
+  return (
+    getAugmentSelection(state).phase === 'offered' ||
+    state.candidateAugmentIds.length > 0 ||
+    state.cardSlots.length > 0
+  )
 }
 
 export function adviceContextKey(state: GameLiveState | null, heroId: string | null): string {
@@ -59,17 +78,25 @@ export function shouldShowShoppingDrawer(
   preference: HudDrawerPreference,
   enabled: boolean
 ): boolean {
-  const inGame = state.connectionMode === 'live-in-game' ||
+  const inGame =
+    state.connectionMode === 'live-in-game' ||
     (state.connectionMode === 'simulator' && state.simulatorScene !== 'champ-select')
-  return enabled && inGame && !hasActiveAugmentOffer(state) &&
+  return (
+    enabled &&
+    inGame &&
+    !hasActiveAugmentOffer(state) &&
     shoppingAvailability(state).status !== 'blocked' &&
     preference === 'expanded'
+  )
 }
 
 /** Keep only current slots while IPC is pending or transiently unavailable. */
-export function reconcileBenchSuggestions(previous: BenchSuggestion[], heroIds: string[]): BenchSuggestion[] {
+export function reconcileBenchSuggestions(
+  previous: BenchSuggestion[],
+  heroIds: string[]
+): BenchSuggestion[] {
   return heroIds.flatMap((id, benchIndex) => {
-    const row = previous.find(item => item.heroId === id)
+    const row = previous.find((item) => item.heroId === id)
     return row ? [{ ...row, benchIndex }] : []
   })
 }

@@ -37,10 +37,7 @@ import { computeLocalTacticalAdvice } from '../src/main/ai/tacticalEngine'
 import { normalizeIntegerBounds } from '../src/main/window/windowManager'
 import { isPointInsideInteractiveRects } from '../src/main/window/hudInteraction'
 import { buildDiagnosticSummary, logDiag } from '../src/main/logger/diagLogger'
-import {
-  compareSemver,
-  selectMatchingReleaseAsset
-} from '../src/main/updater/updateService'
+import { compareSemver, selectMatchingReleaseAsset } from '../src/main/updater/updateService'
 import {
   buildConfigBackupJson,
   CURRENT_CONFIG_SCHEMA_VERSION,
@@ -48,16 +45,12 @@ import {
   sanitizeAppSettings,
   sanitizeUserPreferences
 } from '../src/shared/configSchema'
-import {
-  extractChangelogSection,
-  parseReleaseNotesMarkdown
-} from '../src/shared/changelogParser'
+import { extractChangelogSection, parseReleaseNotesMarkdown } from '../src/shared/changelogParser'
 import type { AugmentMeta, GameLiveState, SeedBundle } from '../src/shared/types'
 
 import { createMockBundle } from './helpers/engineFixtures'
 
 describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
-
   it('flags suspected exclusive fullscreen and the active OCR backend in diagnostics', async () => {
     const diag = await buildDiagnosticSummary({
       isSelfElevated: false,
@@ -115,10 +108,26 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
     const boxes4_1080 = computeGameAugmentCardBoxesForCount(1920, 1080, 4)
     const ocr4 = matchWordsAdaptiveColumns(
       [
-        { t: '珠光护手', x0: boxes4_1080[0].centerX - titleStrip.x - 60, x1: boxes4_1080[0].centerX - titleStrip.x + 60 },
-        { t: '炼狱导管', x0: boxes4_1080[1].centerX - titleStrip.x - 60, x1: boxes4_1080[1].centerX - titleStrip.x + 60 },
-        { t: '尤里卡', x0: boxes4_1080[2].centerX - titleStrip.x - 50, x1: boxes4_1080[2].centerX - titleStrip.x + 50 },
-        { t: '歌利亚巨人', x0: boxes4_1080[3].centerX - titleStrip.x - 70, x1: boxes4_1080[3].centerX - titleStrip.x + 70 }
+        {
+          t: '珠光护手',
+          x0: boxes4_1080[0].centerX - titleStrip.x - 60,
+          x1: boxes4_1080[0].centerX - titleStrip.x + 60
+        },
+        {
+          t: '炼狱导管',
+          x0: boxes4_1080[1].centerX - titleStrip.x - 60,
+          x1: boxes4_1080[1].centerX - titleStrip.x + 60
+        },
+        {
+          t: '尤里卡',
+          x0: boxes4_1080[2].centerX - titleStrip.x - 50,
+          x1: boxes4_1080[2].centerX - titleStrip.x + 50
+        },
+        {
+          t: '歌利亚巨人',
+          x0: boxes4_1080[3].centerX - titleStrip.x - 70,
+          x1: boxes4_1080[3].centerX - titleStrip.x + 70
+        }
       ],
       titleStrip.width,
       ['珠光护手 炼狱导管 尤里卡 歌利亚巨人'],
@@ -145,7 +154,8 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
     const advice4 = computeLocalTacticalAdvice(
       realBundle,
       {
-        connectionMode: 'live-in-game', modeSupport: verifiedMayhemMode(),
+        connectionMode: 'live-in-game',
+        modeSupport: verifiedMayhemMode(),
         myHeroId: '1',
         allyHeroIds: ['1', '54', '10', '238', '36'],
         benchHeroIds: [],
@@ -176,20 +186,40 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
       .sort((a, b) => a.smoothedWinRate - b.smoothedWinRate)
 
     // A low baseline alone cannot discard a high mechanism signal. Isolate an ordinary weak offer.
-    const evaluated = computeLocalTacticalAdvice(realBundle, makeGameState({ myHeroId: '1', currentLevel: 7,
-      candidateAugmentIds: prismaticStats.map(row => row.augmentId) }), '1').situationalCandidates
-    const highSignals = new Set(evaluated.filter(row => row.funSignal?.level === 'high').map(row => row.augmentId))
-    const weakOfferIds = prismaticStats.filter(row => !highSignals.has(row.augmentId)).slice(0, 3).map(row => row.augmentId)
+    const evaluated = computeLocalTacticalAdvice(
+      realBundle,
+      makeGameState({
+        myHeroId: '1',
+        currentLevel: 7,
+        candidateAugmentIds: prismaticStats.map((row) => row.augmentId)
+      }),
+      '1'
+    ).situationalCandidates
+    const highSignals = new Set(
+      evaluated.filter((row) => row.funSignal?.level === 'high').map((row) => row.augmentId)
+    )
+    const weakOfferIds = prismaticStats
+      .filter((row) => !highSignals.has(row.augmentId))
+      .slice(0, 3)
+      .map((row) => row.augmentId)
     const weakAdvice = computeLocalTacticalAdvice(
       realBundle,
       {
-        connectionMode: 'live-in-game', modeSupport: verifiedMayhemMode(),
+        connectionMode: 'live-in-game',
+        modeSupport: verifiedMayhemMode(),
         myHeroId: '1',
         allyHeroIds: ['1', '54', '10', '238', '36'],
         benchHeroIds: [],
         enemyHeroIds: ['101', '115', '36', '40', '43'], // 2 poke + 2 shield + 1 heavy heal/tank
         enemyPlayers: [
-          { heroId: '36', kills: 6, deaths: 1, assists: 5, itemIds: ['3065', '2504'], isFedBoss: true }
+          {
+            heroId: '36',
+            kills: 6,
+            deaths: 1,
+            assists: 5,
+            itemIds: ['3065', '2504'],
+            isFedBoss: true
+          }
         ],
         currentLevel: 7,
         currentGold: 2400,
@@ -217,7 +247,8 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
     const strongAdvice = computeLocalTacticalAdvice(
       realBundle,
       {
-        connectionMode: 'live-in-game', modeSupport: verifiedMayhemMode(),
+        connectionMode: 'live-in-game',
+        modeSupport: verifiedMayhemMode(),
         myHeroId: '1',
         allyHeroIds: ['1'],
         benchHeroIds: [],

@@ -40,10 +40,7 @@ function DialogContent({
   )
 }
 
-function DialogTitle({
-  className,
-  ...props
-}: DialogPrimitive.Title.Props): React.ReactElement {
+function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props): React.ReactElement {
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
@@ -66,11 +63,4 @@ function DialogDescription({
   )
 }
 
-export {
-  Dialog,
-  DialogTrigger,
-  DialogClose,
-  DialogContent,
-  DialogTitle,
-  DialogDescription
-}
+export { Dialog, DialogTrigger, DialogClose, DialogContent, DialogTitle, DialogDescription }

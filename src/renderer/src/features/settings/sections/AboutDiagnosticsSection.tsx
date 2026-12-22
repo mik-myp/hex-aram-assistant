@@ -50,9 +50,12 @@ export const AboutDiagnosticsSection: React.FC<AboutDiagnosticsSectionProps> = (
   const exportLock = useRef(false)
   const [exporting, setExporting] = useState(false)
 
-  useEffect(() => () => {
-    if (copiedDiagTimer.current) clearTimeout(copiedDiagTimer.current)
-  }, [])
+  useEffect(
+    () => () => {
+      if (copiedDiagTimer.current) clearTimeout(copiedDiagTimer.current)
+    },
+    []
+  )
 
   const parsedChangelog = useMemo(
     () => parseReleaseNotesMarkdown(updateState?.releaseNotes || ''),
@@ -64,7 +67,8 @@ export const AboutDiagnosticsSection: React.FC<AboutDiagnosticsSectionProps> = (
       <div>
         <h1 className="text-base font-bold text-foreground">运行环境自检与版本在线升级</h1>
         <p className="text-xs text-muted-foreground mt-0.5">
-          检查客户端连接、管理员权限对等、显示模式与识屏通道，并支持安装版与便携版更新包的 SHA-256 完整性校验。
+          检查客户端连接、管理员权限对等、显示模式与识屏通道，并支持安装版与便携版更新包的 SHA-256
+          完整性校验。
         </p>
       </div>
 
@@ -98,22 +102,40 @@ export const AboutDiagnosticsSection: React.FC<AboutDiagnosticsSectionProps> = (
                 <FolderOpen data-icon="inline-start" />
                 打开日志目录
               </Button>
-              <Button variant="secondary" size="xs" disabled={exporting} onClick={async () => {
-                if (exportLock.current) return
-                exportLock.current = true
-                setExporting(true)
-                try {
-                  const result = await window.hexbuddy.exportDiagnostics()
-                  onNotify?.(result.message)
-                } catch { onNotify?.('导出诊断包失败，请稍后重试') }
-                finally { exportLock.current = false; setExporting(false) }
-              }}>
+              <Button
+                variant="secondary"
+                size="xs"
+                disabled={exporting}
+                onClick={async () => {
+                  if (exportLock.current) return
+                  exportLock.current = true
+                  setExporting(true)
+                  try {
+                    const result = await window.hexbuddy.exportDiagnostics()
+                    onNotify?.(result.message)
+                  } catch {
+                    onNotify?.('导出诊断包失败，请稍后重试')
+                  } finally {
+                    exportLock.current = false
+                    setExporting(false)
+                  }
+                }}
+              >
                 <Download data-icon="inline-start" />
                 {exporting ? '正在导出…' : '导出脱敏诊断包'}
               </Button>
-              <Button variant="outline" size="xs" onClick={() => window.hexbuddy.openExternal(buildGithubBugReportUrl({
-                version: updateState?.currentVersion, diagnostics: diag.formattedReport
-              }))}>
+              <Button
+                variant="outline"
+                size="xs"
+                onClick={() =>
+                  window.hexbuddy.openExternal(
+                    buildGithubBugReportUrl({
+                      version: updateState?.currentVersion,
+                      diagnostics: diag.formattedReport
+                    })
+                  )
+                }
+              >
                 <ExternalLink data-icon="inline-start" />
                 反馈问题 (GitHub Issue)
               </Button>
@@ -124,7 +146,8 @@ export const AboutDiagnosticsSection: React.FC<AboutDiagnosticsSectionProps> = (
               <Alert variant="destructive" className="md:col-span-2">
                 <AlertTriangle className="text-amber-400 mt-0.5" />
                 <AlertTitle>
-                  检测到游戏可能运行在「独占全屏」模式（局部抓屏返回黑屏）：请在 LoL 视频设置中改为「无边框」模式，以恢复原位 HUD 自动置顶与毫秒级识卡。
+                  检测到游戏可能运行在「独占全屏」模式（局部抓屏返回黑屏）：请在 LoL
+                  视频设置中改为「无边框」模式，以恢复原位 HUD 自动置顶与毫秒级识卡。
                 </AlertTitle>
               </Alert>
             )}
@@ -166,9 +189,14 @@ export const AboutDiagnosticsSection: React.FC<AboutDiagnosticsSectionProps> = (
               <div>
                 <div className="text-xs font-semibold text-foreground">OCR 识屏引擎就绪</div>
                 <p className="text-2xs text-muted-foreground mt-0.5">{diag.ocrEngineSummary}</p>
-                {diag.ocrTelemetry && <p className="text-2xs text-muted-foreground mt-0.5">
-                  本会话：图标直出 {diag.ocrTelemetry.iconFastHit} · 图标融合补全 {diag.ocrTelemetry.iconFusionHit} · WinRT 命中 {diag.ocrTelemetry.winrtHits} · Tesseract 命中 / 触发 {diag.ocrTelemetry.tesseractHits} / {diag.ocrTelemetry.tesseractTriggers}
-                </p>}
+                {diag.ocrTelemetry && (
+                  <p className="text-2xs text-muted-foreground mt-0.5">
+                    本会话：图标直出 {diag.ocrTelemetry.iconFastHit} · 图标融合补全{' '}
+                    {diag.ocrTelemetry.iconFusionHit} · WinRT 命中 {diag.ocrTelemetry.winrtHits} ·
+                    Tesseract 命中 / 触发 {diag.ocrTelemetry.tesseractHits} /{' '}
+                    {diag.ocrTelemetry.tesseractTriggers}
+                  </p>
+                )}
               </div>
             </div>
 
@@ -198,7 +226,9 @@ export const AboutDiagnosticsSection: React.FC<AboutDiagnosticsSectionProps> = (
               <Badge variant="secondary">
                 {updateState.isPortable ? '免安装便携版' : '标准安装版'}
               </Badge>
-              {updateState.phase === 'up-to-date' && <Badge variant="emerald">✓ 已是最新版本</Badge>}
+              {updateState.phase === 'up-to-date' && (
+                <Badge variant="emerald">✓ 已是最新版本</Badge>
+              )}
             </div>
             <CardAction>
               <Button
@@ -242,7 +272,8 @@ export const AboutDiagnosticsSection: React.FC<AboutDiagnosticsSectionProps> = (
                       </span>
                       {updateState.assetSize > 0 && (
                         <span className="ml-2 text-xs text-muted-foreground tabular-nums">
-                          ({(updateState.assetSize / 1024 / 1024).toFixed(1)} MB · SHA-256 完整性校验)
+                          ({(updateState.assetSize / 1024 / 1024).toFixed(1)} MB · SHA-256
+                          完整性校验)
                         </span>
                       )}
                     </div>
@@ -259,7 +290,11 @@ export const AboutDiagnosticsSection: React.FC<AboutDiagnosticsSectionProps> = (
                           }
                         }}
                       >
-                        {updateState.isPortable ? <FolderOpen data-icon="inline-start" /> : <Rocket data-icon="inline-start" />}
+                        {updateState.isPortable ? (
+                          <FolderOpen data-icon="inline-start" />
+                        ) : (
+                          <Rocket data-icon="inline-start" />
+                        )}
                         {updateState.isPortable ? '打开新版本目录（手动替换）' : '立即重启并升级'}
                       </Button>
                     ) : updateState.hasVerifiedDigest === false ? (
@@ -272,7 +307,9 @@ export const AboutDiagnosticsSection: React.FC<AboutDiagnosticsSectionProps> = (
                       </Button>
                     ) : (
                       <Button
-                        disabled={updateState.phase === 'checking' || updateState.phase === 'downloading'}
+                        disabled={
+                          updateState.phase === 'checking' || updateState.phase === 'downloading'
+                        }
                         onClick={async () => {
                           try {
                             await window.hexbuddy.downloadUpdate()
@@ -301,7 +338,8 @@ export const AboutDiagnosticsSection: React.FC<AboutDiagnosticsSectionProps> = (
 
                   {updateState.hasVerifiedDigest === false && (
                     <p className="text-2xs text-amber-200/90">
-                      本次检查未获取到官方 SHA-256 摘要（可能受 GitHub API 限流影响），为保障安全已停用自动安装，请前往发布页手动下载。
+                      本次检查未获取到官方 SHA-256 摘要（可能受 GitHub API
+                      限流影响），为保障安全已停用自动安装，请前往发布页手动下载。
                     </p>
                   )}
 
@@ -314,9 +352,14 @@ export const AboutDiagnosticsSection: React.FC<AboutDiagnosticsSectionProps> = (
                         />
                       </div>
                       <div className="flex justify-between text-2xs text-muted-foreground tabular-nums">
-                        <span>{updateState.downloadSource || '正在选择下载节点'}
-                          {updateState.downloadAttempt ? ` · 第 ${updateState.downloadAttempt} 次尝试` : ''}
-                          {updateState.downloadBytesPerSecond ? ` · ${(updateState.downloadBytesPerSecond / 1024).toFixed(0)} KB/s` : ''}
+                        <span>
+                          {updateState.downloadSource || '正在选择下载节点'}
+                          {updateState.downloadAttempt
+                            ? ` · 第 ${updateState.downloadAttempt} 次尝试`
+                            : ''}
+                          {updateState.downloadBytesPerSecond
+                            ? ` · ${(updateState.downloadBytesPerSecond / 1024).toFixed(0)} KB/s`
+                            : ''}
                           {' · 低速自动切换 · SHA-256 校验'}
                         </span>
                         <span>
@@ -404,7 +447,8 @@ export const AboutDiagnosticsSection: React.FC<AboutDiagnosticsSectionProps> = (
           </CardAction>
         </CardHeader>
         <CardContent className="text-xs text-muted-foreground leading-relaxed">
-          本软件严格遵守 Riot / 腾讯游戏安全红线（仅通过本地只读接口读取对局状态，零内存读取、零模拟按键）。胜率统计数据源自{' '}
+          本软件严格遵守 Riot /
+          腾讯游戏安全红线（仅通过本地只读接口读取对局状态，零内存读取、零模拟按键）。胜率统计数据源自{' '}
           <strong className="text-foreground">czgreat/aramhex-data</strong>（CC BY-NC 4.0
           非商业开源授权）。
         </CardContent>

@@ -25,7 +25,10 @@ import type {
 import { DataSyncService } from '../data/syncService'
 import { CnStatsCollector } from '../data/cnStatsCollector'
 import { DiagnosticReportService } from '../diagnostics/diagnosticReportService'
-import { isAutomaticDiagnosticReportingEligible, isDiagnosticReportNetworkBlocked } from '../diagnostics/reportScheduling'
+import {
+  isAutomaticDiagnosticReportingEligible,
+  isDiagnosticReportNetworkBlocked
+} from '../diagnostics/reportScheduling'
 import { lcuReadOnlyGet } from '../game/lcuWatcher'
 import { hasActiveGameWindow } from '../game/windowTracker'
 import type { LcuChampSelectSnapshot, ReadOnlyLcuWatcher } from '../game/lcuWatcher'
@@ -40,7 +43,9 @@ import { perfTelemetry } from '../logger/perfTelemetry'
 import { createPickTracker } from '../game/augmentPickTracker'
 
 export const syncService = new DataSyncService()
-export const updateService = new AppUpdateService(() => runtime.currentPrefs.cnStatsEndpoint ?? DEFAULT_CN_STATS_ENDPOINT)
+export const updateService = new AppUpdateService(
+  () => runtime.currentPrefs.cnStatsEndpoint ?? DEFAULT_CN_STATS_ENDPOINT
+)
 
 export const runtime = {
   mainWindow: null as BrowserWindow | null,
@@ -125,39 +130,55 @@ export const runtime = {
 
 export const cnStatsCollector = new CnStatsCollector({
   statePath: () => join(app.getPath('userData'), 'cn-stats-state.json'),
-  preferences: () => runtime.currentPrefs, read: (creds, path) => lcuReadOnlyGet(creds, path, 12_000), development: () => !app.isPackaged,
-  networkBlocked: () => runtime.isQuitting || runtime.latestLive?.inGame === true || runtime.gameState.connectionMode === 'live-in-game' ||
-    process.platform === 'win32' && hasActiveGameWindow(),
-  log: message => logDiag('CN-STATS', message)
+  preferences: () => runtime.currentPrefs,
+  read: (creds, path) => lcuReadOnlyGet(creds, path, 12_000),
+  development: () => !app.isPackaged,
+  networkBlocked: () =>
+    runtime.isQuitting ||
+    runtime.latestLive?.inGame === true ||
+    runtime.gameState.connectionMode === 'live-in-game' ||
+    (process.platform === 'win32' && hasActiveGameWindow()),
+  log: (message) => logDiag('CN-STATS', message)
 })
 
 export const diagnosticReports = new DiagnosticReportService({
   directory: () => join(app.getPath('userData'), 'diagnostic-reports'),
   version: () => app.getVersion(),
-  automaticEnabled: () => isAutomaticDiagnosticReportingEligible({
-    enabled: runtime.currentPrefs.enableAutomaticDiagnostics === true,
-    isPackaged: app.isPackaged === true,
-    platform: process.platform
-  }),
-  networkBlocked: () => isDiagnosticReportNetworkBlocked({ quitting: runtime.isQuitting,
-    champSelect: runtime.latestLcu?.inChampSelect === true || isInActiveMatchOrChampSelect(),
-    inGame: runtime.latestLive?.inGame === true,
-    gameWindowActive: process.platform === 'win32' && hasActiveGameWindow(), platform: process.platform }),
+  automaticEnabled: () =>
+    isAutomaticDiagnosticReportingEligible({
+      enabled: runtime.currentPrefs.enableAutomaticDiagnostics === true,
+      isPackaged: app.isPackaged === true,
+      platform: process.platform
+    }),
+  networkBlocked: () =>
+    isDiagnosticReportNetworkBlocked({
+      quitting: runtime.isQuitting,
+      champSelect: runtime.latestLcu?.inChampSelect === true || isInActiveMatchOrChampSelect(),
+      inGame: runtime.latestLive?.inGame === true,
+      gameWindowActive: process.platform === 'win32' && hasActiveGameWindow(),
+      platform: process.platform
+    }),
   buildDiagnostics: async () => {
     const [{ collectDiagnosticExtra }, { buildSanitizedDiagnosticBundle }] = await Promise.all([
-      import('../logger/runtimeDiagnosticContext'), import('../logger/diagLogger')
+      import('../logger/runtimeDiagnosticContext'),
+      import('../logger/diagLogger')
     ])
     return buildSanitizedDiagnosticBundle(collectDiagnosticExtra())
   },
   systemBootAt: () => Date.now() - Math.floor(uptime() * 1000),
-  log: message => logDiag('DIAGNOSTICS', message)
+  log: (message) => logDiag('DIAGNOSTICS', message)
 })
 
 export async function initCnStats(): Promise<void> {
   await cnStatsCollector.init()
-  syncService.configureCnStats({ directory: app.getPath('userData'), preferences: () => runtime.currentPrefs,
-    canSync: () => cnStatsCollector.canSync(), development: !app.isPackaged, onUpdated: broadcastCatalogUpdated,
-    log: reason => logDiag('CN-STATS', `overlay-${reason}; using-local-data`) })
+  syncService.configureCnStats({
+    directory: app.getPath('userData'),
+    preferences: () => runtime.currentPrefs,
+    canSync: () => cnStatsCollector.canSync(),
+    development: !app.isPackaged,
+    onUpdated: broadcastCatalogUpdated,
+    log: (reason) => logDiag('CN-STATS', `overlay-${reason}; using-local-data`)
+  })
 }
 
 function getSettingsPath(): string {
@@ -177,7 +198,10 @@ export async function loadSettingsAndPrefs(): Promise<void> {
       if (JSON.stringify(saved) !== JSON.stringify(runtime.currentSettings)) {
         // Rewrite old settings with the current whitelist, removing obsolete credentials.
         await saveSettingsToDisk(runtime.currentSettings).catch(() => {
-          logDiag('SETTINGS', 'Could not rewrite legacy settings; sanitized shortcut settings remain active')
+          logDiag(
+            'SETTINGS',
+            'Could not rewrite legacy settings; sanitized shortcut settings remain active'
+          )
         })
       }
     } catch {
@@ -189,9 +213,15 @@ export async function loadSettingsAndPrefs(): Promise<void> {
     try {
       const saved: unknown = JSON.parse(await readFile(pp, 'utf-8'))
       runtime.currentPrefs = sanitizeUserPreferences(saved)
-      if (hasOlderConfigSchema(saved) || JSON.stringify(saved) !== JSON.stringify(runtime.currentPrefs)) {
+      if (
+        hasOlderConfigSchema(saved) ||
+        JSON.stringify(saved) !== JSON.stringify(runtime.currentPrefs)
+      ) {
         await writeConfigAtomically(pp, runtime.currentPrefs).catch(() => {
-          logDiag('PREFS', `Could not persist migrated preferences; sanitized v${CURRENT_CONFIG_SCHEMA_VERSION} preferences remain active`)
+          logDiag(
+            'PREFS',
+            `Could not persist migrated preferences; sanitized v${CURRENT_CONFIG_SCHEMA_VERSION} preferences remain active`
+          )
         })
       }
     } catch {
@@ -202,7 +232,9 @@ export async function loadSettingsAndPrefs(): Promise<void> {
     await updateWindowsStartupTask(true)
   }
   await updateService.setChannel(runtime.currentPrefs.updateChannel ?? 'stable', false)
-  perfTelemetry.updateEnvironment({ autoHideDuringCombat: runtime.currentPrefs.autoHideDuringCombat })
+  perfTelemetry.updateEnvironment({
+    autoHideDuringCombat: runtime.currentPrefs.autoHideDuringCombat
+  })
 }
 
 async function writeConfigAtomically(path: string, value: object): Promise<void> {
@@ -219,15 +251,24 @@ export class StartupTaskUpdateError extends Error {
   override name = 'StartupTaskUpdateError'
 }
 
-export function saveSettingsToDisk(next: Partial<AppSettings>, onAfterSave?: () => void): Promise<AppSettings> {
+export function saveSettingsToDisk(
+  next: Partial<AppSettings>,
+  onAfterSave?: () => void
+): Promise<AppSettings> {
   const result = settingsQueue.then(() => persistSettings(next, onAfterSave))
-  settingsQueue = result.then(() => {}, () => {})
+  settingsQueue = result.then(
+    () => {},
+    () => {}
+  )
   return result
 }
 
 export function savePrefsToDisk(next: Partial<UserPreferences>): Promise<UserPreferences> {
   const result = prefsQueue.then(() => persistPrefs(next))
-  prefsQueue = result.then(() => {}, () => {})
+  prefsQueue = result.then(
+    () => {},
+    () => {}
+  )
   return result
 }
 
@@ -273,20 +314,27 @@ async function persistPrefs(next: Partial<UserPreferences>): Promise<UserPrefere
   if (prefs.updateChannel !== previousPrefs.updateChannel) {
     const deferRecheck = isInActiveMatchOrChampSelect()
     runtime.pendingUpdateRecheck = deferRecheck
-    void updateService.setChannel(prefs.updateChannel ?? 'stable', !deferRecheck)
+    void updateService
+      .setChannel(prefs.updateChannel ?? 'stable', !deferRecheck)
       .catch(() => logDiag('UPDATER', 'Channel changed; automatic recheck failed'))
   }
   if (prefs.enableAutomaticDiagnostics !== previousPrefs.enableAutomaticDiagnostics) {
     await diagnosticReports.preferencesChanged()
   }
-  if (next.autoHideDuringCombat !== undefined || next.autoHideWhenUnfocused !== undefined ||
-      next.hudLiveTopBarPos !== undefined) {
+  if (
+    next.autoHideDuringCombat !== undefined ||
+    next.autoHideWhenUnfocused !== undefined ||
+    next.hudLiveTopBarPos !== undefined
+  ) {
     perfTelemetry.updateEnvironment({ autoHideDuringCombat: prefs.autoHideDuringCombat })
     const { syncHudBoundsToLeagueWindow } = await import('../window/hudBoundsSync')
     syncHudBoundsToLeagueWindow()
   }
   cnStatsCollector.preferencesChanged(previousPrefs)
-  if (prefs.enableCnStatsOverlay !== previousPrefs.enableCnStatsOverlay || prefs.cnStatsEndpoint !== previousPrefs.cnStatsEndpoint) {
+  if (
+    prefs.enableCnStatsOverlay !== previousPrefs.enableCnStatsOverlay ||
+    prefs.cnStatsEndpoint !== previousPrefs.cnStatsEndpoint
+  ) {
     await syncService.cnPreferencesChanged()
   }
 
@@ -360,7 +408,9 @@ export function broadcastGameState(options: { forceHud?: boolean } = {}): void {
         continue
       }
       if (!isHud && (!win.isVisible() || win.isMinimized())) continue
-      const key = isHud ? buildHudStateProjectionKey(runtime.gameState, runtime.hudShoppingDrawerOpen) : ''
+      const key = isHud
+        ? buildHudStateProjectionKey(runtime.gameState, runtime.hudShoppingDrawerOpen)
+        : ''
       if (isHud && !options.forceHud && deliveredHud === win && deliveredHudKey === key) {
         perfTelemetry.record('hudBroadcastSuppressedCount')
         continue

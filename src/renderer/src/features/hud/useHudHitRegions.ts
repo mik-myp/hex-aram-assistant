@@ -27,7 +27,12 @@ export function useHudHitRegions(onHostResize: (size: { w: number; h: number }) 
         window.hexbuddy.setHudInteractiveRects(rects)
       }
 
-      const maskRects: Array<{ xRatio: number; yRatio: number; widthRatio: number; heightRatio: number }> = []
+      const maskRects: Array<{
+        xRatio: number
+        yRatio: number
+        widthRatio: number
+        heightRatio: number
+      }> = []
       document.querySelectorAll<HTMLElement>('[data-hud-capture-mask="1"]').forEach((el) => {
         const r = el.getBoundingClientRect()
         const left = Math.max(0, r.left)
@@ -42,7 +47,9 @@ export function useHudHitRegions(onHostResize: (size: { w: number; h: number }) 
           heightRatio: (bottom - top) / Math.max(1, window.innerHeight)
         })
       })
-      const maskKey = maskRects.map((r) => `${r.xRatio},${r.yRatio},${r.widthRatio},${r.heightRatio}`).join(';')
+      const maskKey = maskRects
+        .map((r) => `${r.xRatio},${r.yRatio},${r.widthRatio},${r.heightRatio}`)
+        .join(';')
       if (maskKey !== lastMasksKey) {
         lastMasksKey = maskKey
         window.hexbuddy.setHudCaptureMaskRects(maskRects)
@@ -64,8 +71,12 @@ export function useHudHitRegions(onHostResize: (size: { w: number; h: number }) 
       scheduleSync()
     }
     const mo = new MutationObserver(scheduleSync)
-    mo.observe(document.body, { childList: true, subtree: true, attributes: true,
-      attributeFilter: ['data-hud-interactive', 'data-hud-capture-mask', 'style', 'class'] })
+    mo.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['data-hud-interactive', 'data-hud-capture-mask', 'style', 'class']
+    })
     const ro = new ResizeObserver(() => {
       syncHostSize()
       scheduleSync()
@@ -87,5 +98,4 @@ export function useHudHitRegions(onHostResize: (size: { w: number; h: number }) 
       window.hexbuddy.setHudInteractive(false)
     }
   }, [onHostResize])
-
 }

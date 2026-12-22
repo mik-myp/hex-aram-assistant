@@ -157,20 +157,83 @@ export function createMockBundle(): SeedBundle {
     },
     augments,
     items: {
-      '3084': { id: '3084', name: '心之钢', iconUrl: '', category: 'tank', types: [], totalGold: 3000, brief: '叠加最大生命', fullDesc: '' },
-      '2502': { id: '2502', name: '无终恨意', iconUrl: '', category: 'tank', types: [], totalGold: 2800, brief: '周围吸甲回血', fullDesc: '' },
-      '3075': { id: '3075', name: '荆棘之甲', iconUrl: '', category: 'tank', types: [], totalGold: 2450, brief: '反弹重伤', fullDesc: '' },
-      '3143': { id: '3143', name: '兰顿之兆', iconUrl: '', category: 'tank', types: [], totalGold: 2700, brief: '减暴击伤害', fullDesc: '' },
-      '3118': { id: '3118', name: '残疫', iconUrl: '', category: 'mage', types: [], totalGold: 2700, brief: '大招减魔抗灼烧', fullDesc: '' },
-      '4645': { id: '4645', name: '影焰', iconUrl: '', category: 'mage', types: [], totalGold: 3200, brief: '低血量技能暴击', fullDesc: '' },
-      '3089': { id: '3089', name: '灭世者的死亡之帽', iconUrl: '', category: 'mage', types: [], totalGold: 3500, brief: '大幅提升法强', fullDesc: '' }
+      '3084': {
+        id: '3084',
+        name: '心之钢',
+        iconUrl: '',
+        category: 'tank',
+        types: [],
+        totalGold: 3000,
+        brief: '叠加最大生命',
+        fullDesc: ''
+      },
+      '2502': {
+        id: '2502',
+        name: '无终恨意',
+        iconUrl: '',
+        category: 'tank',
+        types: [],
+        totalGold: 2800,
+        brief: '周围吸甲回血',
+        fullDesc: ''
+      },
+      '3075': {
+        id: '3075',
+        name: '荆棘之甲',
+        iconUrl: '',
+        category: 'tank',
+        types: [],
+        totalGold: 2450,
+        brief: '反弹重伤',
+        fullDesc: ''
+      },
+      '3143': {
+        id: '3143',
+        name: '兰顿之兆',
+        iconUrl: '',
+        category: 'tank',
+        types: [],
+        totalGold: 2700,
+        brief: '减暴击伤害',
+        fullDesc: ''
+      },
+      '3118': {
+        id: '3118',
+        name: '残疫',
+        iconUrl: '',
+        category: 'mage',
+        types: [],
+        totalGold: 2700,
+        brief: '大招减魔抗灼烧',
+        fullDesc: ''
+      },
+      '4645': {
+        id: '4645',
+        name: '影焰',
+        iconUrl: '',
+        category: 'mage',
+        types: [],
+        totalGold: 3200,
+        brief: '低血量技能暴击',
+        fullDesc: ''
+      },
+      '3089': {
+        id: '3089',
+        name: '灭世者的死亡之帽',
+        iconUrl: '',
+        category: 'mage',
+        types: [],
+        totalGold: 3500,
+        brief: '大幅提升法强',
+        fullDesc: ''
+      }
     },
     heroAugments: {
       '54': [
         ['1002', 3000, 1620, 0], // 54% tank
-        ['1006', 1500, 720, 0],  // 48% fragile nuke
+        ['1006', 1500, 720, 0], // 48% fragile nuke
         ['1003', 2000, 1040, 0], // 52% burn
-        ['1005', 1200, 480, 0]   // 40% trap
+        ['1005', 1200, 480, 0] // 40% trap
       ],
       '10': [
         ['1001', 2500, 1450, 0],
@@ -178,7 +241,15 @@ export function createMockBundle(): SeedBundle {
       ]
     },
     coreBuilds: {
-      '54': [{ items: ['3084', '2502', '3075'], ordered: true, games: 5000, winRate: 0.53, pickRate: 0.08 }]
+      '54': [
+        {
+          items: ['3084', '2502', '3075'],
+          ordered: true,
+          games: 5000,
+          winRate: 0.53,
+          pickRate: 0.08
+        }
+      ]
     },
     heroItems: {},
     heroAugmentItems: {},
@@ -187,4 +258,3 @@ export function createMockBundle(): SeedBundle {
     }
   }
 }
-

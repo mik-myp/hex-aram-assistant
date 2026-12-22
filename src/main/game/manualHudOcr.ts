@@ -1,10 +1,18 @@
 import { modeRestriction } from '@shared/gameMode'
 import { hasHudOffer } from '@shared/hudProjection'
 import { selectionToken, observeAugmentOffer } from './augmentSelection'
-import { recordPartialOfferFrame, resolveOfferSlotCount, findMissingOfferSlots } from './midGameRecovery'
+import {
+  recordPartialOfferFrame,
+  resolveOfferSlotCount,
+  findMissingOfferSlots
+} from './midGameRecovery'
 import { trackOffer } from './augmentPickTracker'
 import { logOcrDiagnostic, resetVisionOfferPollingState } from './visionOfferLoop'
-import { captureScreenAndRecognizeAugments, resetAutoOcrVisualCache, type ExtendedOcrResult } from '../ocr/augmentOcr'
+import {
+  captureScreenAndRecognizeAugments,
+  resetAutoOcrVisualCache,
+  type ExtendedOcrResult
+} from '../ocr/augmentOcr'
 import { broadcastGameState, runtime, syncService } from '../state/runtimeStore'
 import { toggleSpatialHud, syncHudBoundsToLeagueWindow } from '../window/windowManager'
 
@@ -24,7 +32,7 @@ export async function triggerManualHudOcr(): Promise<ExtendedOcrResult> {
   assertManualMode()
   const deadline = Date.now() + 3500
   while (runtime.ocrBusy && Date.now() < deadline) {
-    await new Promise<void>(resolve => setTimeout(resolve, 100))
+    await new Promise<void>((resolve) => setTimeout(resolve, 100))
   }
   if (runtime.ocrBusy) throw new Error('后台识卡仍繁忙，请等待当前识别完成后重试')
   assertManualMode()
@@ -38,11 +46,11 @@ export async function triggerManualHudOcr(): Promise<ExtendedOcrResult> {
       bundle.augments,
       runtime.lastTrackedDipBounds,
       runtime.currentPrefs.ocrEngineMode,
-        {
-          mode: 'manual',
-          trackedPhysicalBounds: runtime.lastTrackedPhysicalBounds,
-          hudCaptureMaskRects: hasHudOffer(runtime.gameState) ? runtime.hudCaptureMaskRects : []
-        }
+      {
+        mode: 'manual',
+        trackedPhysicalBounds: runtime.lastTrackedPhysicalBounds,
+        hudCaptureMaskRects: hasHudOffer(runtime.gameState) ? runtime.hudCaptureMaskRects : []
+      }
     )
     if (result.diagnosticReason || result.matchedAugmentIds.length === 0) {
       logOcrDiagnostic(result.diagnosticReason ?? 'manual-no-match', result)
@@ -51,10 +59,15 @@ export async function triggerManualHudOcr(): Promise<ExtendedOcrResult> {
       runtime.emptyOfferScans = 0
       resetVisionOfferPollingState()
       const totalSlots = resolveOfferSlotCount(
-        result.totalSlots, result.cardSlots, result.matchedAugmentIds.length
+        result.totalSlots,
+        result.cardSlots,
+        result.matchedAugmentIds.length
       )
       runtime.midGameRecovery = recordPartialOfferFrame(
-        runtime.midGameRecovery, Date.now(), result.matchedAugmentIds.length, totalSlots
+        runtime.midGameRecovery,
+        Date.now(),
+        result.matchedAugmentIds.length,
+        totalSlots
       )
       // Manual OCR does not update the automatic signature; discard an older empty strip.
       resetAutoOcrVisualCache()
@@ -72,4 +85,3 @@ export async function triggerManualHudOcr(): Promise<ExtendedOcrResult> {
     runtime.ocrBusy = false
   }
 }
-

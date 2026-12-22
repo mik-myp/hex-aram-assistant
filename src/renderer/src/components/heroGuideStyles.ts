@@ -19,4 +19,3 @@ export const VERDICT_STYLE: Record<AugmentVerdict, string> = {
   B: 'bg-slate-800/60 text-slate-400 border-slate-600/25',
   TRAP: 'bg-rose-600/20 text-rose-300 border-rose-500/45'
 }
-

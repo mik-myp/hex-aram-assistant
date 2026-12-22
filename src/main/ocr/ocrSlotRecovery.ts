@@ -47,15 +47,17 @@ export function normalizeOcrAlias(text: string, aliases: Record<string, string>)
 export function computeRecoveryFrameStats(grayValues: readonly number[]): RecoveryFrameStats {
   if (grayValues.length === 0) return { lowPercentile: 0, highPercentile: 0, contrastSpan: 0 }
   const sorted = [...grayValues].sort((a, b) => a - b)
-  const at = (ratio: number): number => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * ratio))]
+  const at = (ratio: number): number =>
+    sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * ratio))]
   const lowPercentile = at(0.02)
   const highPercentile = at(0.98)
   return { lowPercentile, highPercentile, contrastSpan: highPercentile - lowPercentile }
 }
 
 export function stretchGrayValue(value: number, stats: RecoveryFrameStats): number {
-  if (stats.highPercentile <= stats.lowPercentile) return Math.max(0, Math.min(255, Math.round(value)))
-  const scaled = (value - stats.lowPercentile) * 255 / stats.contrastSpan
+  if (stats.highPercentile <= stats.lowPercentile)
+    return Math.max(0, Math.min(255, Math.round(value)))
+  const scaled = ((value - stats.lowPercentile) * 255) / stats.contrastSpan
   return Math.max(0, Math.min(255, Math.round(scaled)))
 }
 
@@ -68,7 +70,9 @@ export function preprocessRecoveryBgra(
   const gray = new Uint8Array(width * height)
   for (let pixel = 0; pixel < gray.length; pixel++) {
     const offset = pixel * 4
-    gray[pixel] = Math.round(bgra[offset] * 0.114 + bgra[offset + 1] * 0.587 + bgra[offset + 2] * 0.299)
+    gray[pixel] = Math.round(
+      bgra[offset] * 0.114 + bgra[offset + 1] * 0.587 + bgra[offset + 2] * 0.299
+    )
   }
   const stats = computeRecoveryFrameStats([...gray])
   const stretched = gray.map((value) => stretchGrayValue(value, stats))
@@ -97,12 +101,12 @@ function resizeGrayBilinear(
 ): Uint8Array {
   const output = new Uint8Array(outputWidth * outputHeight)
   for (let y = 0; y < outputHeight; y++) {
-    const sourceY = (y + 0.5) * inputHeight / outputHeight - 0.5
+    const sourceY = ((y + 0.5) * inputHeight) / outputHeight - 0.5
     const y0 = Math.max(0, Math.floor(sourceY))
     const y1 = Math.min(inputHeight - 1, y0 + 1)
     const fy = Math.max(0, sourceY - y0)
     for (let x = 0; x < outputWidth; x++) {
-      const sourceX = (x + 0.5) * inputWidth / outputWidth - 0.5
+      const sourceX = ((x + 0.5) * inputWidth) / outputWidth - 0.5
       const x0 = Math.max(0, Math.floor(sourceX))
       const x1 = Math.min(inputWidth - 1, x0 + 1)
       const fx = Math.max(0, sourceX - x0)
@@ -119,8 +123,12 @@ function sharpenGray(input: Uint8Array, width: number, height: number): Uint8Arr
   for (let y = 1; y < height - 1; y++) {
     for (let x = 1; x < width - 1; x++) {
       const center = y * width + x
-      const neighbors = input[center - 1] + input[center + 1] + input[center - width] + input[center + width]
-      output[center] = Math.max(0, Math.min(255, Math.round(input[center] * 1.18 - neighbors * 0.045)))
+      const neighbors =
+        input[center - 1] + input[center + 1] + input[center - width] + input[center + width]
+      output[center] = Math.max(
+        0,
+        Math.min(255, Math.round(input[center] * 1.18 - neighbors * 0.045))
+      )
     }
   }
   return output

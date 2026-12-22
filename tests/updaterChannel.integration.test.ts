@@ -4,28 +4,42 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const boundary = vi.hoisted(() => ({ directory: '', spawn: vi.fn(), quit: vi.fn(),
-  afterOpen: undefined as (() => Promise<void>) | undefined }))
+const boundary = vi.hoisted(() => ({
+  directory: '',
+  spawn: vi.fn(),
+  quit: vi.fn(),
+  afterOpen: undefined as (() => Promise<void>) | undefined
+}))
 vi.mock('electron', () => ({
   app: { getVersion: () => '1.0.9', getPath: () => boundary.directory, quit: boundary.quit },
   shell: { openExternal: vi.fn(), showItemInFolder: vi.fn() }
 }))
 vi.mock('node:child_process', () => ({ spawn: boundary.spawn }))
-vi.mock('node:fs/promises', async original => {
+vi.mock('node:fs/promises', async (original) => {
   const filesystem = await original<typeof import('node:fs/promises')>()
-  return { ...filesystem, open: async (...args: Parameters<typeof filesystem.open>) => {
-    const handle = await filesystem.open(...args)
-    await boundary.afterOpen?.()
-    return handle
-  } }
+  return {
+    ...filesystem,
+    open: async (...args: Parameters<typeof filesystem.open>) => {
+      const handle = await filesystem.open(...args)
+      await boundary.afterOpen?.()
+      return handle
+    }
+  }
 })
 import { AppUpdateService } from '../src/main/updater/updateService'
 
 const packageBytes = Buffer.from('channel-switch-verified-package')
 const digest = `sha256:${createHash('sha256').update(packageBytes).digest('hex')}`
 const release = (version: string) => ({
-  tag_name: `v${version}`, assets: [{ name: `HexBuddy-Setup-${version}.exe`, size: packageBytes.length, digest,
-    browser_download_url: `https://github.com/mik-myp/hex-aram-assistant/releases/download/v${version}/HexBuddy-Setup-${version}.exe` }]
+  tag_name: `v${version}`,
+  assets: [
+    {
+      name: `HexBuddy-Setup-${version}.exe`,
+      size: packageBytes.length,
+      digest,
+      browser_download_url: `https://github.com/mik-myp/hex-aram-assistant/releases/download/v${version}/HexBuddy-Setup-${version}.exe`
+    }
+  ]
 })
 
 beforeEach(async () => {
@@ -55,7 +69,8 @@ describe('updater channel isolation on Windows', () => {
     const updater = new AppUpdateService()
     const checking = updater.checkForUpdates()
     await expect(updater.setChannel('prerelease')).resolves.toMatchObject({
-      phase: 'available', latestVersion: '1.1.0-beta.1'
+      phase: 'available',
+      latestVersion: '1.1.0-beta.1'
     })
     await checking
     expect(oldSignal?.aborted).toBe(true)
@@ -63,11 +78,16 @@ describe('updater channel isolation on Windows', () => {
   })
 
   it('cleans an aborted Windows partial file when switching during file creation', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => Response.json(release('1.0.10'))))
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json(release('1.0.10')))
+    )
     const updater = new AppUpdateService()
     await updater.checkForUpdates()
     let finishOpen!: () => void
-    const pendingOpen = new Promise<void>(resolve => { finishOpen = resolve })
+    const pendingOpen = new Promise<void>((resolve) => {
+      finishOpen = resolve
+    })
     const opened = vi.fn(() => pendingOpen)
     boundary.afterOpen = opened
     const downloading = updater.downloadUpdate()
@@ -86,16 +106,25 @@ describe('updater channel isolation on Windows', () => {
 
   it('checks the new channel without waiting for an obsolete implicit download check', async () => {
     let finishOldCheck!: (response: Response) => void
-    const oldCheck = new Promise<Response>(resolve => { finishOldCheck = resolve })
-    const fetchMock = vi.fn(async (url: string) => url.endsWith('/releases/latest')
-      ? oldCheck : Response.json([release('1.1.0-beta.1')]))
+    const oldCheck = new Promise<Response>((resolve) => {
+      finishOldCheck = resolve
+    })
+    const fetchMock = vi.fn(async (url: string) =>
+      url.endsWith('/releases/latest') ? oldCheck : Response.json([release('1.1.0-beta.1')])
+    )
     vi.stubGlobal('fetch', fetchMock)
     const updater = new AppUpdateService()
     const oldDownload = updater.downloadUpdate()
     const switching = updater.setChannel('prerelease')
     try {
-      await vi.waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url.includes('/releases?'))).toBe(true), { timeout: 250 })
-      await expect(switching).resolves.toMatchObject({ phase: 'available', latestVersion: '1.1.0-beta.1' })
+      await vi.waitFor(
+        () => expect(fetchMock.mock.calls.some(([url]) => url.includes('/releases?'))).toBe(true),
+        { timeout: 250 }
+      )
+      await expect(switching).resolves.toMatchObject({
+        phase: 'available',
+        latestVersion: '1.1.0-beta.1'
+      })
     } finally {
       finishOldCheck(Response.json(release('1.0.10')))
       await Promise.all([oldDownload, switching])

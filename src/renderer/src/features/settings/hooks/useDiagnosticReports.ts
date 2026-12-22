@@ -18,7 +18,9 @@ interface FrozenPreview {
 }
 
 function receiptUrl(value: string | undefined): string | undefined {
-  const match = value?.match(/^https:\/\/github\.com\/mik-myp\/hex-aram-assistant\/issues\/[1-9]\d*$/)
+  const match = value?.match(
+    /^https:\/\/github\.com\/mik-myp\/hex-aram-assistant\/issues\/[1-9]\d*$/
+  )
   return match?.[0] === value ? value : undefined
 }
 
@@ -58,22 +60,30 @@ export function useDiagnosticReports({ onPatchPref, onNotify }: Options) {
         const next = await window.hexbuddy.getDiagnosticReportStatus()
         if (active && version === statusVersion.current) setStatus(next)
       } catch {
-        if (active && version === statusVersion.current) setError('读取诊断报告状态失败，请稍后重试')
+        if (active && version === statusVersion.current)
+          setError('读取诊断报告状态失败，请稍后重试')
       } finally {
         refreshing = false
       }
     }
-    const unsubscribe = window.hexbuddy.onGameStateUpdated(state => {
+    const unsubscribe = window.hexbuddy.onGameStateUpdated((state) => {
       gameRevision++
-      if (active) setInMatch(state.connectionMode === 'lcu-champ-select' || state.connectionMode === 'live-in-game')
+      if (active)
+        setInMatch(
+          state.connectionMode === 'lcu-champ-select' || state.connectionMode === 'live-in-game'
+        )
     })
     const initializeMatchState = async (): Promise<void> => {
       try {
         const diagnostics = await window.hexbuddy.getDiagnostics()
-        if (active && gameRevision === 0) setInMatch(diagnostics.connectionMode === 'lcu-champ-select' ||
-          diagnostics.connectionMode === 'live-in-game')
+        if (active && gameRevision === 0)
+          setInMatch(
+            diagnostics.connectionMode === 'lcu-champ-select' ||
+              diagnostics.connectionMode === 'live-in-game'
+          )
       } catch {
-        if (active && gameRevision === 0) setError('对局状态读取失败；服务端发送仍由主进程按局内规则控制')
+        if (active && gameRevision === 0)
+          setError('对局状态读取失败；服务端发送仍由主进程按局内规则控制')
       }
     }
     void refresh()
@@ -90,10 +100,13 @@ export function useDiagnosticReports({ onPatchPref, onNotify }: Options) {
 
   useEffect(() => {
     if (!preview) return
-    const timer = setTimeout(() => {
-      invalidatePreview()
-      setError('预览已过期，请重新预览并确认公开')
-    }, Math.max(0, preview.snapshot.expiresAt - Date.now()))
+    const timer = setTimeout(
+      () => {
+        invalidatePreview()
+        setError('预览已过期，请重新预览并确认公开')
+      },
+      Math.max(0, preview.snapshot.expiresAt - Date.now())
+    )
     return () => clearTimeout(timer)
   }, [preview])
 
@@ -133,9 +146,9 @@ export function useDiagnosticReports({ onPatchPref, onNotify }: Options) {
     }
   }
 
-  const patchAutomatic = (enabled: boolean): Promise<void> => perform(
-    'preferences', '自动诊断设置保存失败，请检查当前开关状态后重试', async isActive => {
-      if (!await onPatchPref({ enableAutomaticDiagnostics: enabled })) {
+  const patchAutomatic = (enabled: boolean): Promise<void> =>
+    perform('preferences', '自动诊断设置保存失败，请检查当前开关状态后重试', async (isActive) => {
+      if (!(await onPatchPref({ enableAutomaticDiagnostics: enabled }))) {
         if (isActive()) {
           setError('自动诊断设置保存失败，请重试')
           onNotify('自动诊断设置保存失败，请重试')
@@ -153,25 +166,33 @@ export function useDiagnosticReports({ onPatchPref, onNotify }: Options) {
   }
 
   const changeConsent = (checked: boolean): void => {
-    const next = checked === true && previewRef.current !== null && previewRef.current.snapshot.expiresAt > Date.now()
+    const next =
+      checked === true &&
+      previewRef.current !== null &&
+      previewRef.current.snapshot.expiresAt > Date.now()
     consentRef.current = next
     setConsent(next)
   }
 
-  const previewReport = (): Promise<void> => perform('preview', '生成脱敏报告预览失败，请稍后重试', async isActive => {
-    const version = descriptionVersion.current
-    invalidatePreview()
-    setResult(null)
-    const snapshot = await window.hexbuddy.previewDiagnosticReport(description)
-    if (!isActive() || version !== descriptionVersion.current) return
-    if (snapshot.expiresAt <= Date.now()) throw new Error('Expired preview')
-    const frozen = {
-      snapshot,
-      json: JSON.stringify({ description: snapshot.description, diagnostics: snapshot.diagnostics }, null, 2)
-    }
-    previewRef.current = frozen
-    setPreview(frozen)
-  })
+  const previewReport = (): Promise<void> =>
+    perform('preview', '生成脱敏报告预览失败，请稍后重试', async (isActive) => {
+      const version = descriptionVersion.current
+      invalidatePreview()
+      setResult(null)
+      const snapshot = await window.hexbuddy.previewDiagnosticReport(description)
+      if (!isActive() || version !== descriptionVersion.current) return
+      if (snapshot.expiresAt <= Date.now()) throw new Error('Expired preview')
+      const frozen = {
+        snapshot,
+        json: JSON.stringify(
+          { description: snapshot.description, diagnostics: snapshot.diagnostics },
+          null,
+          2
+        )
+      }
+      previewRef.current = frozen
+      setPreview(frozen)
+    })
 
   const acceptResult = (next: DiagnosticReportActionResult): void => {
     setResult(next)
@@ -182,40 +203,70 @@ export function useDiagnosticReports({ onPatchPref, onNotify }: Options) {
     onNotify(message)
   }
 
-  const submitReport = (): Promise<void> => perform('submit', '发送结果未确认，请检查待发状态后重试', async isActive => {
-    const frozen = previewRef.current
-    if (!frozen || !consentRef.current || frozen.snapshot.expiresAt <= Date.now()) {
-      invalidatePreview()
-      if (isActive()) setError('请先预览有效的报告并明确同意本次公开')
-      return
-    }
-    const next = await window.hexbuddy.submitDiagnosticReport({ reportId: frozen.snapshot.reportId, consent: true })
-    if (!isActive()) return
-    acceptResult(next)
-    if (next.ok || next.queued) invalidatePreview()
-    await refreshAfterAction(isActive)
-  })
-
-  const queueAction = (kind: 'flush' | 'clear'): Promise<void> => perform(
-    kind, kind === 'flush' ? '重试待发报告失败，请稍后重试' : '清空待发队列失败，请稍后重试', async isActive => {
-      const next = await (kind === 'flush' ? window.hexbuddy.flushDiagnosticReports() : window.hexbuddy.clearDiagnosticReports())
+  const submitReport = (): Promise<void> =>
+    perform('submit', '发送结果未确认，请检查待发状态后重试', async (isActive) => {
+      const frozen = previewRef.current
+      if (!frozen || !consentRef.current || frozen.snapshot.expiresAt <= Date.now()) {
+        invalidatePreview()
+        if (isActive()) setError('请先预览有效的报告并明确同意本次公开')
+        return
+      }
+      const next = await window.hexbuddy.submitDiagnosticReport({
+        reportId: frozen.snapshot.reportId,
+        consent: true
+      })
       if (!isActive()) return
       acceptResult(next)
-      if (kind === 'clear' && next.ok) invalidatePreview()
+      if (next.ok || next.queued) invalidatePreview()
       await refreshAfterAction(isActive)
     })
 
+  const queueAction = (kind: 'flush' | 'clear'): Promise<void> =>
+    perform(
+      kind,
+      kind === 'flush' ? '重试待发报告失败，请稍后重试' : '清空待发队列失败，请稍后重试',
+      async (isActive) => {
+        const next = await (kind === 'flush'
+          ? window.hexbuddy.flushDiagnosticReports()
+          : window.hexbuddy.clearDiagnosticReports())
+        if (!isActive()) return
+        acceptResult(next)
+        if (kind === 'clear' && next.ok) invalidatePreview()
+        await refreshAfterAction(isActive)
+      }
+    )
+
   const issueUrl = receiptUrl(!result?.queued && result?.ok ? result.issueUrl : undefined)
   const lastIssueUrl = receiptUrl(status?.lastIssueUrl)
-  const openReceipt = (url: string): Promise<void> => perform('open', '打开 GitHub Issue 回执失败，请稍后重试', async () => {
-    const safeUrl = receiptUrl(url)
-    if (!safeUrl) throw new Error('Invalid receipt URL')
-    await window.hexbuddy.openExternal(safeUrl)
-  })
+  const openReceipt = (url: string): Promise<void> =>
+    perform('open', '打开 GitHub Issue 回执失败，请稍后重试', async () => {
+      const safeUrl = receiptUrl(url)
+      if (!safeUrl) throw new Error('Invalid receipt URL')
+      await window.hexbuddy.openExternal(safeUrl)
+    })
 
   const busy = operation !== null || status?.isSending === true
   const canSubmit = preview !== null && preview.snapshot.expiresAt > Date.now() && consent && !busy
-  return { status, description, preview, consent, operation, busy, error, result, inMatch, canSubmit,
-    issueUrl, lastIssueUrl, patchAutomatic, changeDescription, changeConsent, previewReport, submitReport,
-    retry: () => queueAction('flush'), clear: () => queueAction('clear'), openReceipt }
+  return {
+    status,
+    description,
+    preview,
+    consent,
+    operation,
+    busy,
+    error,
+    result,
+    inMatch,
+    canSubmit,
+    issueUrl,
+    lastIssueUrl,
+    patchAutomatic,
+    changeDescription,
+    changeConsent,
+    previewReport,
+    submitReport,
+    retry: () => queueAction('flush'),
+    clear: () => queueAction('clear'),
+    openReceipt
+  }
 }

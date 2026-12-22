@@ -1,7 +1,17 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import path, { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { ARAMHEX_BASES, RARITY_FIX, fetchJsonWithFallback, pyIndex, cleanAugmentDesc, extractItemBrief, inferTags, computeTier, fetchHeroMlolExtras } from './seedCatalogHelpers.mjs'
+import {
+  ARAMHEX_BASES,
+  RARITY_FIX,
+  fetchJsonWithFallback,
+  pyIndex,
+  cleanAugmentDesc,
+  extractItemBrief,
+  inferTags,
+  computeTier,
+  fetchHeroMlolExtras
+} from './seedCatalogHelpers.mjs'
 import { enrichSeedBundle } from './seedExtensions.mjs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -12,15 +22,30 @@ const OUT_DIR = resolveSeedOutputDir(__dirname)
 
 /** Keep measured rows authoritative; supplement only the live recognition catalog. */
 export function mergeActiveKiwiAugmentRows(rawAugments, kiwiRows, cdragonCherryRows = []) {
-  const merged = Object.fromEntries(Object.entries(rawAugments)
-    .filter(([, info]) => !/BlankName|^GoH_/i.test(info.name)))
+  const merged = Object.fromEntries(
+    Object.entries(rawAugments).filter(([, info]) => !/BlankName|^GoH_/i.test(info.name))
+  )
   const rarities = { kPrismatic: 'prismatic', kGold: 'gold', kSilver: 'silver' }
   for (const k of Array.isArray(kiwiRows) ? kiwiRows : []) {
-    if (!k || !String(k.mode || '').toUpperCase().includes('KIWI') || Number(k.isPBE || 0) === 1) continue
+    if (
+      !k ||
+      !String(k.mode || '')
+        .toUpperCase()
+        .includes('KIWI') ||
+      Number(k.isPBE || 0) === 1
+    )
+      continue
     const id = String(k.augmentID ?? '')
     const name = typeof k.name_cn === 'string' ? k.name_cn.trim() : ''
     const rarity = rarities[k.level]
-    if (!/^[1-9]\d{0,6}$/.test(id) || !name || /BlankName|^GoH_/i.test(name) || !rarity || merged[id]) continue
+    if (
+      !/^[1-9]\d{0,6}$/.test(id) ||
+      !name ||
+      /BlankName|^GoH_/i.test(name) ||
+      !rarity ||
+      merged[id]
+    )
+      continue
     merged[id] = { name, rarity: RARITY_FIX[id] || rarity }
   }
   for (const c of Array.isArray(cdragonCherryRows) ? cdragonCherryRows : []) {
@@ -28,10 +53,23 @@ export function mergeActiveKiwiAugmentRows(rawAugments, kiwiRows, cdragonCherryR
     const numId = Number(c.id)
     const id = String(c.id ?? '')
     const iconPath = String(c.augmentLargeIconPath || c.augmentSmallIconPath || '')
-    if (!Number.isFinite(numId) || numId < 7000 || numId >= 10000 || !/\/UX\/Kiwi\//i.test(iconPath)) continue
+    if (
+      !Number.isFinite(numId) ||
+      numId < 7000 ||
+      numId >= 10000 ||
+      !/\/UX\/Kiwi\//i.test(iconPath)
+    )
+      continue
     const name = typeof c.nameTRA === 'string' ? c.nameTRA.trim() : ''
     const rarity = rarities[c.rarity]
-    if (!/^[1-9]\d{0,6}$/.test(id) || !name || /BlankName|^GoH_|^ARAM_|Test|Placeholder/i.test(name) || !rarity || merged[id]) continue
+    if (
+      !/^[1-9]\d{0,6}$/.test(id) ||
+      !name ||
+      /BlankName|^GoH_|^ARAM_|Test|Placeholder/i.test(name) ||
+      !rarity ||
+      merged[id]
+    )
+      continue
     merged[id] = { name, rarity: RARITY_FIX[id] || rarity }
   }
   return merged
@@ -46,7 +84,9 @@ async function main() {
     }))
   ])
   const patchPath = latest.path
-  console.log(`   -> Patch ${latest.patch} (${patchPath}, seq=${latest.seq}, matches=${latest.matches})`)
+  console.log(
+    `   -> Patch ${latest.patch} (${patchPath}, seq=${latest.seq}, matches=${latest.matches})`
+  )
 
   const fetchPatchFile = (file) =>
     fetchJsonWithFallback(ARAMHEX_BASES.map((b) => `${b}/${patchPath}/${file}`))
@@ -86,7 +126,9 @@ async function main() {
 
   console.log('3/5 Fetching Q/W/E skill max orders (non-Mayhem fallback) for 173 champions...')
   const heroExtras = await fetchHeroMlolExtras(Object.keys(rawHeroes))
-  console.log(`   -> Enriched ${heroExtras.size}/${Object.keys(rawHeroes).length} champions with fallback skill orders`)
+  console.log(
+    `   -> Enriched ${heroExtras.size}/${Object.keys(rawHeroes).length} champions with fallback skill orders`
+  )
 
   console.log('4/5 Indexing champions, 100% complete augments, items with 1-line briefs...')
   const gtimgById = new Map()
@@ -124,7 +166,9 @@ async function main() {
 
   const augments = {}
   let missingDescCount = 0
-  for (const [id, info] of Object.entries(mergeActiveKiwiAugmentRows(rawAugments, gtimgKiwiAugments, cdragonCherry))) {
+  for (const [id, info] of Object.entries(
+    mergeActiveKiwiAugmentRows(rawAugments, gtimgKiwiAugments, cdragonCherry)
+  )) {
     const name = info.name
     const kiwi = kiwiById.get(id) || kiwiByName.get(name)
     const cherry = cherryById.get(id) || cherryByName.get(name)
@@ -138,7 +182,9 @@ async function main() {
 
     let iconUrl = ''
     if (cherry?.augmentLargeIconPath) {
-      const rel = cherry.augmentLargeIconPath.replace(/^\/lol-game-data\/assets\//i, '').toLowerCase()
+      const rel = cherry.augmentLargeIconPath
+        .replace(/^\/lol-game-data\/assets\//i, '')
+        .toLowerCase()
       iconUrl = `https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/${rel}`
     } else if (arena?.iconLarge) {
       iconUrl = `https://raw.communitydragon.org/latest/game/${arena.iconLarge.toLowerCase()}`
@@ -168,7 +214,9 @@ async function main() {
       pinyinInitials: py.initials
     }
   }
-  console.log(`   -> Augments missing detailed text: ${missingDescCount}/${Object.keys(augments).length}`)
+  console.log(
+    `   -> Augments missing detailed text: ${missingDescCount}/${Object.keys(augments).length}`
+  )
 
   const tempHeroWr = Object.values(rawHeroes)
     .map((h) => (h.wins + 150) / (h.games + 300))
@@ -266,8 +314,13 @@ async function main() {
     const sub = {}
     for (const [augId, obj] of Object.entries(augMap)) {
       if (!obj.items || obj.items.length === 0) continue
-      const top = obj.items.map((it) => [String(it.item), it.name || items[it.item]?.name || '',
-        it.games, it.wins, { style: it.style, styleHolders: it.style_holders, lowSample: it.low_sample }])
+      const top = obj.items.map((it) => [
+        String(it.item),
+        it.name || items[it.item]?.name || '',
+        it.games,
+        it.wins,
+        { style: it.style, styleHolders: it.style_holders, lowSample: it.low_sample }
+      ])
       if (top.length > 0) sub[augId] = top
     }
     if (Object.keys(sub).length > 0) heroAugmentItems[heroId] = sub

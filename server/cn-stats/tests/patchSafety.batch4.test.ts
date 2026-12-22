@@ -12,17 +12,40 @@ import { fixture } from './fixtures.ts'
 it('admits only canonical nearby versions against an injected reference, including season rollover', () => {
   assert(isAcceptedPatch('26.6', '26.6'))
   assert.equal(isAcceptedPatch('99.1', '26.6'), false)
-  for (const patch of ['26.4', '26.5', '26.6', '26.7']) assert(validateMatch(fixture(0, patch), '26.6'), patch)
-  for (const patch of ['99.1', '99.2', '99.3', '50.1', '26.3', '26.8', '25.24', '27.1',
-    '26.06', '26.00', '00.1', '09.1']) assert.equal(validateMatch(fixture(0, patch), '26.6'), null, patch)
-  for (const patch of ['26.18', '26.20', '26.21', '27.1', '27.2']) assert(validateMatch(fixture(0, patch), '26.20'), patch)
-  for (const patch of ['26.17', '26.22', '27.0', '27.3', '28.1']) assert.equal(validateMatch(fixture(0, patch), '26.20'), null, patch)
-  for (const patch of ['26.0', '26.1', '26.2']) assert(validateMatch(fixture(0, patch), '26.1'), patch)
+  for (const patch of ['26.4', '26.5', '26.6', '26.7'])
+    assert(validateMatch(fixture(0, patch), '26.6'), patch)
+  for (const patch of [
+    '99.1',
+    '99.2',
+    '99.3',
+    '50.1',
+    '26.3',
+    '26.8',
+    '25.24',
+    '27.1',
+    '26.06',
+    '26.00',
+    '00.1',
+    '09.1'
+  ])
+    assert.equal(validateMatch(fixture(0, patch), '26.6'), null, patch)
+  for (const patch of ['26.18', '26.20', '26.21', '27.1', '27.2'])
+    assert(validateMatch(fixture(0, patch), '26.20'), patch)
+  for (const patch of ['26.17', '26.22', '27.0', '27.3', '28.1'])
+    assert.equal(validateMatch(fixture(0, patch), '26.20'), null, patch)
+  for (const patch of ['26.0', '26.1', '26.2'])
+    assert(validateMatch(fixture(0, patch), '26.1'), patch)
   assert.equal(validateMatch(fixture(0, '26.6'), '26.06'), null)
 })
 
-function addMatches(db: ReturnType<typeof openDatabase>, patch: string, count: number, start = 0): void {
-  for (let i = start; i < start + count; i++) assert.equal(ingest(db, fixture(i, patch), randomUUID()), 'inserted')
+function addMatches(
+  db: ReturnType<typeof openDatabase>,
+  patch: string,
+  count: number,
+  start = 0
+): void {
+  for (let i = start; i < start + count; i++)
+    assert.equal(ingest(db, fixture(i, patch), randomUUID()), 'inserted')
 }
 
 it('deduplicates numeric versions without publishing legacy leading-zero aliases', () => {
@@ -32,13 +55,18 @@ it('deduplicates numeric versions without publishing legacy leading-zero aliases
     assert.deepEqual(latestPatches(db), ['16.10', '16.9', '16.8'])
     assert.equal(pruneOldMatches(db), 0)
     assert.equal(db.prepare('SELECT count(*) n FROM matches WHERE patch=?').get('16.9')?.n, 40)
-  } finally { db.close() }
+  } finally {
+    db.close()
+  }
 })
 
 it('protects three real sample pools from low-sample nearby versions and legacy forged future rows during publication and pruning', async () => {
-  const db = openDatabase(':memory:'), directory = await mkdtemp(join(tmpdir(), 'cn-patch-safety-'))
+  const db = openDatabase(':memory:'),
+    directory = await mkdtemp(join(tmpdir(), 'cn-patch-safety-'))
   try {
-    addMatches(db, '16.21', 40); addMatches(db, '16.22', 60); addMatches(db, '16.23', 80)
+    addMatches(db, '16.21', 40)
+    addMatches(db, '16.22', 60)
+    addMatches(db, '16.23', 80)
     for (const patch of ['16.24', '17.1', '17.2', '99.1', '99.2']) addMatches(db, patch, 1)
     addMatches(db, '99.3', 35)
     assert.deepEqual(latestPatches(db), ['16.23', '16.22', '16.21'])
@@ -47,18 +75,27 @@ it('protects three real sample pools from low-sample nearby versions and legacy 
     assert.equal(index.activePatch, '16.23')
     assert.equal(index.latestPatch, '16.23')
     assert.equal(index.totalMatchesCount, 180)
-    assert.deepEqual(index.patches.map((row: { patch: string }) => row.patch), ['16.23', '16.22', '16.21'])
+    assert.deepEqual(
+      index.patches.map((row: { patch: string }) => row.patch),
+      ['16.23', '16.22', '16.21']
+    )
     assert.equal(pruneOldMatches(db), 0)
     assert.equal(db.prepare('SELECT count(*) n FROM matches').get()?.n, 220)
     assert.equal(db.prepare('SELECT count(*) n FROM matches WHERE patch=?').get('16.23')?.n, 80)
-  } finally { db.close(); await rm(directory, { recursive: true, force: true }) }
+  } finally {
+    db.close()
+    await rm(directory, { recursive: true, force: true })
+  }
 })
 
 it('requires three qualified retained versions before deletion and preserves a newer accumulating patch', () => {
   const db = openDatabase(':memory:')
   try {
-    addMatches(db, '16.19', 10); addMatches(db, '16.20', 30); addMatches(db, '16.21', 30)
-    addMatches(db, '16.22', 29); addMatches(db, '16.23', 1)
+    addMatches(db, '16.19', 10)
+    addMatches(db, '16.20', 30)
+    addMatches(db, '16.21', 30)
+    addMatches(db, '16.22', 29)
+    addMatches(db, '16.23', 1)
     assert.equal(pruneOldMatches(db), 0)
     assert.equal(db.prepare('SELECT count(*) n FROM matches').get()?.n, 100)
     addMatches(db, '16.22', 1, 29)
@@ -69,7 +106,9 @@ it('requires three qualified retained versions before deletion and preserves a n
     assert.deepEqual(latestPatches(db), ['16.23', '16.22', '16.21'])
     assert.equal(pruneOldMatches(db), 30)
     assert.equal(db.prepare('SELECT count(*) n FROM matches').get()?.n, 90)
-  } finally { db.close() }
+  } finally {
+    db.close()
+  }
 })
 
 for (const minimum of [10, 100]) {
@@ -83,13 +122,18 @@ for (const minimum of [10, 100]) {
       for (const patch of ['16.22', '16.23']) addMatches(db, patch, 1, minimum - 1)
       assert.deepEqual(latestPatches(db, '16.24', minimum), ['16.23', '16.22', '16.21'])
       assert.equal(pruneOldMatches(db, '16.24', minimum), 0)
-      assert.equal(db.prepare('SELECT count(*) n FROM matches WHERE patch=?').get('16.24')?.n, minimum - 1)
+      assert.equal(
+        db.prepare('SELECT count(*) n FROM matches WHERE patch=?').get('16.24')?.n,
+        minimum - 1
+      )
       addMatches(db, '16.24', 1, minimum - 1)
       assert.deepEqual(latestPatches(db, '16.24', minimum), ['16.24', '16.23', '16.22'])
       assert.equal(pruneOldMatches(db, '16.24', minimum), minimum)
       assert.equal(db.prepare('SELECT count(*) n FROM matches WHERE patch=?').get('16.21')?.n, 0)
       assert.equal(db.prepare('SELECT count(*) n FROM matches').get()?.n, minimum * 3)
-    } finally { db.close() }
+    } finally {
+      db.close()
+    }
   })
 }
 
@@ -103,7 +147,9 @@ it('uses a configured one-match threshold without changing the default retention
     assert.deepEqual(latestPatches(db, '16.24', 1), ['16.24', '16.23', '16.22'])
     assert.equal(pruneOldMatches(db, '16.24', 1), 30)
     assert.equal(db.prepare('SELECT count(*) n FROM matches').get()?.n, 3)
-  } finally { db.close() }
+  } finally {
+    db.close()
+  }
 })
 
 it('defaults to the standalone item catalog and permits a canonical environment reference override', () => {

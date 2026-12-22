@@ -48,7 +48,15 @@ export function createSimulatorScene(
 
   const enemyPlayers = [
     { heroId: '36', kills: 11, deaths: 2, assists: 9, itemIds: ['3084', '3065'], isFedBoss: true }, // 11杀蒙多 心之钢+振奋大爹
-    { heroId: '14', kills: 3, deaths: 5, assists: 12, itemIds: ['3084', '3075'], isDead: false, isFedBoss: false },
+    {
+      heroId: '14',
+      kills: 3,
+      deaths: 5,
+      assists: 12,
+      itemIds: ['3084', '3075'],
+      isDead: false,
+      isFedBoss: false
+    },
     { heroId: '16', kills: 1, deaths: 4, assists: 18, itemIds: ['6617'], isFedBoss: false },
     { heroId: '238', kills: 8, deaths: 5, assists: 6, itemIds: ['6692', '3142'], isFedBoss: false }, // 劫
     { heroId: '67', kills: 4, deaths: 6, assists: 5, itemIds: ['3153'], isFedBoss: false }
@@ -76,7 +84,12 @@ export function createSimulatorScene(
       currentItemIds: ['3118'].filter((id) => bundle.items[id]),
       pickedAugmentIds: firstPicked,
       candidateAugmentIds: cands,
-      augmentSelection: { phase: 'offered', milestone: 7, offerId: `sim-${Date.now()}`, candidateIds: cands },
+      augmentSelection: {
+        phase: 'offered',
+        milestone: 7,
+        offerId: `sim-${Date.now()}`,
+        candidateIds: cands
+      },
       cardSlots: makeDefaultCardSlots(cands),
       lastUpdatedAt: Date.now()
     }
@@ -99,7 +112,12 @@ export function createSimulatorScene(
     currentItemIds: ['3118'].filter((id) => bundle.items[id]),
     pickedAugmentIds: pickedTwo,
     candidateAugmentIds: [],
-    augmentSelection: { phase: 'confirmed', milestone: 11, offerId: `sim-${Date.now()}`, candidateIds: [] },
+    augmentSelection: {
+      phase: 'confirmed',
+      milestone: 11,
+      offerId: `sim-${Date.now()}`,
+      candidateIds: []
+    },
     cardSlots: [],
     lastUpdatedAt: Date.now()
   }

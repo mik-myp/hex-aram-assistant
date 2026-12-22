@@ -23,8 +23,12 @@ const MainWorkspace: React.FC = () => {
   const ws = useWorkspaceBootstrap()
   const [mainView, setMainView] = useState<MainViewTab>('heroes')
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId>('general')
-  const [focusHotkeysOcrRequest, setFocusHotkeysOcrRequest] = useState<number | undefined>(undefined)
-  const [focusDiagnosticsRequest, setFocusDiagnosticsRequest] = useState<number | undefined>(undefined)
+  const [focusHotkeysOcrRequest, setFocusHotkeysOcrRequest] = useState<number | undefined>(
+    undefined
+  )
+  const [focusDiagnosticsRequest, setFocusDiagnosticsRequest] = useState<number | undefined>(
+    undefined
+  )
   const [dexFocus, setDexFocus] = useState<{ id: string; seq: number } | null>(null)
   const [commandOpen, setCommandOpen] = useState(false)
   const jumpToAugment = (aid: string): void => {
@@ -33,13 +37,17 @@ const MainWorkspace: React.FC = () => {
   }
   useEffect(() => {
     document.documentElement.dataset.fontScale = ws.prefs?.uiFontScale || 'comfortable'
-    return () => { delete document.documentElement.dataset.fontScale }
+    return () => {
+      delete document.documentElement.dataset.fontScale
+    }
   }, [ws.prefs?.uiFontScale])
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
       if (e.defaultPrevented || document.querySelector('[data-shortcut-recording="true"]')) return
-      if (ws.shortcutStatus?.command?.registered !== false &&
-          matchesShortcut(e, ws.settings?.shortcutCommand || '', navigator.userAgent.includes('Mac'))) {
+      if (
+        ws.shortcutStatus?.command?.registered !== false &&
+        matchesShortcut(e, ws.settings?.shortcutCommand || '', navigator.userAgent.includes('Mac'))
+      ) {
         e.preventDefault()
         setCommandOpen((prev) => !prev)
       }
@@ -51,9 +59,15 @@ const MainWorkspace: React.FC = () => {
   const handleLaunchSimDemo = (
     scene: 'off' | 'champ-select' | 'level-7-pick' | 'fountain-buy'
   ): void => {
-    window.hexbuddy.setSimulator(scene).then(() => {
-      if (scene !== 'off') ws.showNotice('已开启 HUD 位置校准，点击「出装」查看简要建议与可选路线')
-    }).catch((error: unknown) => ws.showNotice(ipcErrorMessage(error, '无法开启 HUD 位置校准，请稍后重试')))
+    window.hexbuddy
+      .setSimulator(scene)
+      .then(() => {
+        if (scene !== 'off')
+          ws.showNotice('已开启 HUD 位置校准，点击「出装」查看简要建议与可选路线')
+      })
+      .catch((error: unknown) =>
+        ws.showNotice(ipcErrorMessage(error, '无法开启 HUD 位置校准，请稍后重试'))
+      )
   }
 
   if (!ws.meta || !ws.gameState || !ws.settings || !ws.prefs) {
@@ -64,9 +78,7 @@ const MainWorkspace: React.FC = () => {
     )
   }
 
-  const isHeroFav = ws.selectedHeroId
-    ? ws.prefs.favoriteHeroIds.includes(ws.selectedHeroId)
-    : false
+  const isHeroFav = ws.selectedHeroId ? ws.prefs.favoriteHeroIds.includes(ws.selectedHeroId) : false
   const isMac = navigator.userAgent.includes('Mac')
   const updatePrefs = async (patch: Partial<typeof ws.prefs>): Promise<boolean> => {
     try {
@@ -157,7 +169,10 @@ const MainWorkspace: React.FC = () => {
           heroes={ws.heroes}
           initialAugmentId={dexFocus?.id ?? null}
           focusSeq={dexFocus?.seq ?? 0}
-          onJumpToHero={(hid) => { ws.setSelectedHeroId(hid); setMainView('heroes') }}
+          onJumpToHero={(hid) => {
+            ws.setSelectedHeroId(hid)
+            setMainView('heroes')
+          }}
         />
       ) : (
         <div className="flex-1 flex min-h-0">
@@ -208,8 +223,8 @@ const MainWorkspace: React.FC = () => {
         onOpenSettings={(section, focus) => {
           setSettingsSection(section)
           setMainView('settings')
-          if (focus === 'ocr') setFocusHotkeysOcrRequest(previous => (previous ?? 0) + 1)
-          if (focus === 'diagnostics') setFocusDiagnosticsRequest(previous => (previous ?? 0) + 1)
+          if (focus === 'ocr') setFocusHotkeysOcrRequest((previous) => (previous ?? 0) + 1)
+          if (focus === 'diagnostics') setFocusDiagnosticsRequest((previous) => (previous ?? 0) + 1)
         }}
       />
     </div>

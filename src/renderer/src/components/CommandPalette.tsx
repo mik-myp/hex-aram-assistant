@@ -1,17 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import {
-  BookMarked, Compass, CornerDownLeft, Search, Settings
-} from 'lucide-react'
+import { BookMarked, Compass, CornerDownLeft, Search, Settings } from 'lucide-react'
 import { matchesSearchQuery, toPinyinIndex } from '@shared/pinyin'
 import type { ItemRecipe } from '@shared/seedExtensions'
 import { searchCommandItems } from './commandItemSearch'
 import { CommandItemDetail } from './CommandItemDetail'
-import type {
-  AugmentMeta,
-  HeroMeta,
-  ItemMeta,
-  SettingsSectionId
-} from '@shared/types'
+import type { AugmentMeta, HeroMeta, ItemMeta, SettingsSectionId } from '@shared/types'
 import { RARITY_BADGE, RARITY_LABEL } from './HeroGuide'
 import { TIER_STYLE } from './TierRadar'
 import { Badge } from '@/components/ui/badge'
@@ -99,13 +92,18 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   itemRecipes = EMPTY_RECIPES,
   onSelectHero,
   onSelectAugment,
-  onSelectSetting,
+  onSelectSetting
 }) => {
   const [query, setQuery] = useState('')
   const [inspectedItemId, setInspectedItemId] = useState<string | null>(null)
-  const indexedItems = useMemo(() => Object.values(items).map(item => ({
-    item, ...toPinyinIndex(item.name)
-  })), [items])
+  const indexedItems = useMemo(
+    () =>
+      Object.values(items).map((item) => ({
+        item,
+        ...toPinyinIndex(item.name)
+      })),
+    [items]
+  )
   const [activeIndex, setActiveIndex] = useState(0)
   const inputRef = useRef<HTMLInputElement | null>(null)
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([])
@@ -129,15 +127,13 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         .slice(0, 5)
         .map((hero): CommandEntry => ({ kind: 'hero', id: `hero-${hero.id}`, hero }))
 
-      const quickSettings = QUICK_SETTINGS_ENTRIES.slice(0, 4).map(
-        (s): CommandEntry => ({
-          kind: 'setting',
-          id: 'set-' + s.section + '-' + s.title,
-          section: s.section,
-          title: s.title,
-          subtitle: s.subtitle
-        })
-      )
+      const quickSettings = QUICK_SETTINGS_ENTRIES.slice(0, 4).map((s): CommandEntry => ({
+        kind: 'setting',
+        id: 'set-' + s.section + '-' + s.title,
+        section: s.section,
+        title: s.title,
+        subtitle: s.subtitle
+      }))
       return [...topHeroes, ...quickSettings]
     }
 
@@ -179,8 +175,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       .slice(0, 8)
       .map((augment) => ({ kind: 'augment', id: `aug-${augment.id}`, augment }))
 
-    const matchedItems: CommandEntry[] = searchCommandItems(q, indexedItems)
-      .map(item => ({ kind: 'item', id: 'item-' + item.id, item }))
+    const matchedItems: CommandEntry[] = searchCommandItems(q, indexedItems).map((item) => ({
+      kind: 'item',
+      id: 'item-' + item.id,
+      item
+    }))
     return [...matchedHeroes, ...matchedAugments, ...matchedItems, ...matchedSettings].slice(0, 20)
   }, [query, heroes, augments, indexedItems])
   const inspectedItem = inspectedItemId ? items[inspectedItemId] : undefined
@@ -227,24 +226,30 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   }
 
   return (
-    <Dialog open={open} onOpenChange={(nextOpen, details) => {
-      if (!nextOpen && inspectedItemId && details.reason === 'escape-key') {
-        details.cancel()
-        setInspectedItemId(null)
-        inputRef.current?.focus()
-        return
-      }
-      onOpenChange(nextOpen)
-    }}>
-      <DialogContent showCloseButton={false} className="max-w-xl p-0"
-        onKeyDownCapture={event => {
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen, details) => {
+        if (!nextOpen && inspectedItemId && details.reason === 'escape-key') {
+          details.cancel()
+          setInspectedItemId(null)
+          inputRef.current?.focus()
+          return
+        }
+        onOpenChange(nextOpen)
+      }}
+    >
+      <DialogContent
+        showCloseButton={false}
+        className="max-w-xl p-0"
+        onKeyDownCapture={(event) => {
           if (inspectedItemId && (event.key === 'Escape' || event.key === 'Backspace')) {
             event.preventDefault()
             event.stopPropagation()
             setInspectedItemId(null)
             inputRef.current?.focus()
           }
-        }}>
+        }}
+      >
         <DialogTitle className="sr-only">全局速查命令面板</DialogTitle>
         <DialogDescription className="sr-only">
           输入中文或拼音首字母快速检索英雄攻略、海克斯符文、装备详情或设置项
@@ -255,7 +260,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           <input
             ref={inputRef}
             value={query}
-            onChange={(e) => { setQuery(e.target.value); setInspectedItemId(null) }}
+            onChange={(e) => {
+              setQuery(e.target.value)
+              setInspectedItemId(null)
+            }}
             onKeyDown={inspectedItem ? undefined : handleKeyDown}
             placeholder="秒搜英雄 / 海克斯 / 装备 / 设置项（支持拼音首字母，如 gl、zghs、wjzr、热键）..."
             className="flex-1 bg-transparent text-xs text-foreground placeholder:text-muted-foreground outline-none select-text"
@@ -264,11 +272,19 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         </div>
 
         <div className="max-h-96 overflow-y-auto p-1.5 flex flex-col gap-0.5">
-          {inspectedItem ? <CommandItemDetail key={inspectedItem.id} item={inspectedItem} items={items}
-            itemRecipes={itemRecipes} onInspect={setInspectedItemId} onBack={() => {
-              setInspectedItemId(null)
-              inputRef.current?.focus()
-            }} /> : results.length === 0 ? (
+          {inspectedItem ? (
+            <CommandItemDetail
+              key={inspectedItem.id}
+              item={inspectedItem}
+              items={items}
+              itemRecipes={itemRecipes}
+              onInspect={setInspectedItemId}
+              onBack={() => {
+                setInspectedItemId(null)
+                inputRef.current?.focus()
+              }}
+            />
+          ) : results.length === 0 ? (
             <div className="py-10 text-center text-xs text-muted-foreground">
               未找到与「{query}」匹配的英雄、海克斯、装备或设置项
             </div>
@@ -279,7 +295,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                 <button
                   key={entry.id}
                   data-command-kind={entry.kind}
-                  ref={(el) => { itemRefs.current[idx] = el }}
+                  ref={(el) => {
+                    itemRefs.current[idx] = el
+                  }}
                   type="button"
                   onMouseEnter={() => setActiveIndex(idx)}
                   onClick={() => executeEntry(entry)}
@@ -307,7 +325,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                             </span>
                           </div>
                           <div className="text-2xs text-muted-foreground truncate">
-                            {entry.hero.title} · 胜率 {(entry.hero.smoothedWinRate * 100).toFixed(1)}%
+                            {entry.hero.title} · 胜率{' '}
+                            {(entry.hero.smoothedWinRate * 100).toFixed(1)}%
                           </div>
                         </div>
                       </div>
@@ -353,20 +372,32 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                     </>
                   )}
 
-                  {entry.kind === 'item' && <>
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      {entry.item.iconUrl && <img src={entry.item.iconUrl} alt="" className="size-7 rounded border border-white/15 shrink-0" />}
-                      <div className="min-w-0">
-                        <div className="text-xs font-semibold flex items-center gap-1.5">
-                          <span className="truncate">{entry.item.name}</span>
-                          <span className="text-2xs text-muted-foreground">{entry.item.category === 'complete_equipment' ? '成装' : '小件'}</span>
-                          <span className="text-2xs text-primary">{entry.item.totalGold} 金</span>
+                  {entry.kind === 'item' && (
+                    <>
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {entry.item.iconUrl && (
+                          <img
+                            src={entry.item.iconUrl}
+                            alt=""
+                            className="size-7 rounded border border-white/15 shrink-0"
+                          />
+                        )}
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold flex items-center gap-1.5">
+                            <span className="truncate">{entry.item.name}</span>
+                            <span className="text-2xs text-muted-foreground">
+                              {entry.item.category === 'complete_equipment' ? '成装' : '小件'}
+                            </span>
+                            <span className="text-2xs text-primary">{entry.item.totalGold} 金</span>
+                          </div>
+                          <p className="text-2xs text-muted-foreground truncate">
+                            {entry.item.brief || entry.item.fullDesc}
+                          </p>
                         </div>
-                        <p className="text-2xs text-muted-foreground truncate">{entry.item.brief || entry.item.fullDesc}</p>
                       </div>
-                    </div>
-                    <Badge variant="cyan">装备详情</Badge>
-                  </>}
+                      <Badge variant="cyan">装备详情</Badge>
+                    </>
+                  )}
 
                   {entry.kind === 'setting' && (
                     <>

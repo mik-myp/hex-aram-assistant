@@ -1,6 +1,21 @@
 import React from 'react'
-import { BookOpen, Camera, ChevronDown, ChevronUp, GripVertical, Loader2, RefreshCw, X } from 'lucide-react'
-import type { GameLiveState, HeroMeta, ItemMeta, OverlayOpacityMode, TacticalAdvice } from '@shared/types'
+import {
+  BookOpen,
+  Camera,
+  ChevronDown,
+  ChevronUp,
+  GripVertical,
+  Loader2,
+  RefreshCw,
+  X
+} from 'lucide-react'
+import type {
+  GameLiveState,
+  HeroMeta,
+  ItemMeta,
+  OverlayOpacityMode,
+  TacticalAdvice
+} from '@shared/types'
 import { shopItemSearchLabel } from '@shared/shopSearch'
 import { resolveTopPillSurface } from '../hudConstants'
 import { HudFountainRoadmap } from './HudFountainRoadmap'
@@ -35,27 +50,65 @@ interface HudTopControlBarProps {
 }
 
 export const HudTopControlBar: React.FC<HudTopControlBarProps> = ({
-  currentHero, gameState, items, advice, isChampSelect, isSimulator,
-  canShowShoppingDrawer, showShoppingDrawer, onToggleShoppingDrawer, hoveredBar, topBarCenterX, topBarTopPx,
-  hudUiScale, maxPanelHeight, opacityMode, ocrBusy, onManualOcr, actionError,
-  champSelectRefreshBusy = false, onChampSelectRefresh = () => {},
-  dragHandleProps, dragging = false, enterInteractive, leaveInteractive
+  currentHero,
+  gameState,
+  items,
+  advice,
+  isChampSelect,
+  isSimulator,
+  canShowShoppingDrawer,
+  showShoppingDrawer,
+  onToggleShoppingDrawer,
+  hoveredBar,
+  topBarCenterX,
+  topBarTopPx,
+  hudUiScale,
+  maxPanelHeight,
+  opacityMode,
+  ocrBusy,
+  onManualOcr,
+  actionError,
+  champSelectRefreshBusy = false,
+  onChampSelectRefresh = () => {},
+  dragHandleProps,
+  dragging = false,
+  enterInteractive,
+  leaveInteractive
 }) => {
   const blocked = hasActiveAugmentOffer(gameState)
   const nextStep = advice?.immediateNextItem || advice?.dynamicBuildPlan.find((step) => !step.owned)
   const nextItem = nextStep ? items[nextStep.itemId] : null
-  const showShoppingControls = canShowShoppingDrawer && !isChampSelect && Boolean(advice) && !blocked
+  const showShoppingControls =
+    canShowShoppingDrawer && !isChampSelect && Boolean(advice) && !blocked
   const containerStyle = blocked
-    ? { right: 12, top: topBarTopPx,
-        transform: `scale(${hudUiScale})`, transformOrigin: 'top right' }
-    : { left: topBarCenterX, top: topBarTopPx,
-        transform: `translateX(-50%) scale(${hudUiScale})`, transformOrigin: 'top center' }
+    ? {
+        right: 12,
+        top: topBarTopPx,
+        transform: `scale(${hudUiScale})`,
+        transformOrigin: 'top right'
+      }
+    : {
+        left: topBarCenterX,
+        top: topBarTopPx,
+        transform: `translateX(-50%) scale(${hudUiScale})`,
+        transformOrigin: 'top center'
+      }
   return (
-    <div style={containerStyle}
-      className={`pointer-events-none absolute z-40 flex flex-col whitespace-nowrap ${blocked ? 'items-end' : 'items-center'}`}>
-      <div data-hud-role="top-capsule" data-hud-capture-mask="1" data-hud-interactive="1" onMouseEnter={enterInteractive} onMouseLeave={leaveInteractive}
-        className={`pointer-events-auto px-2.5 py-1 rounded-full border flex items-center gap-2 shadow-xl ${
-          resolveTopPillSurface(opacityMode, hoveredBar || dragging || gameState.isDead || isSimulator || showShoppingDrawer)}`}>
+    <div
+      style={containerStyle}
+      className={`pointer-events-none absolute z-40 flex flex-col whitespace-nowrap ${blocked ? 'items-end' : 'items-center'}`}
+    >
+      <div
+        data-hud-role="top-capsule"
+        data-hud-capture-mask="1"
+        data-hud-interactive="1"
+        onMouseEnter={enterInteractive}
+        onMouseLeave={leaveInteractive}
+        className={`pointer-events-auto px-2.5 py-1 rounded-full border flex items-center gap-2 shadow-xl ${resolveTopPillSurface(
+          opacityMode,
+          hoveredBar || dragging || gameState.isDead || isSimulator || showShoppingDrawer
+        )}`}
+      >
         {!blocked && dragHandleProps && (
           <button
             type="button"
@@ -70,43 +123,112 @@ export const HudTopControlBar: React.FC<HudTopControlBarProps> = ({
             <GripVertical className="w-3 h-3" />
           </button>
         )}
-        {currentHero && !blocked && <span className="font-semibold text-[#F0E6D2]">{currentHero.name}</span>}
+        {currentHero && !blocked && (
+          <span className="font-semibold text-[#F0E6D2]">{currentHero.name}</span>
+        )}
         {nextItem && nextStep && showShoppingControls && (
-          <div title={`${nextStep.reason}；商店可输入拼音首字母搜索`}
-            className="flex items-center gap-1.5 border-l border-white/15 pl-2">
-            <span className="text-[10px] text-[#94A3B8]">{gameState.isDead ? '下一件' : '预备'}</span>
+          <div
+            title={`${nextStep.reason}；商店可输入拼音首字母搜索`}
+            className="flex items-center gap-1.5 border-l border-white/15 pl-2"
+          >
+            <span className="text-[10px] text-[#94A3B8]">
+              {gameState.isDead ? '下一件' : '预备'}
+            </span>
             <img src={nextItem.iconUrl} alt="" className="w-5 h-5 rounded" />
             <span className="text-[#F0E6D2]">{shopItemSearchLabel(nextItem.name)}</span>
-            {nextStep.sourceTag === '海克斯变阵' && <span className="text-[9px] text-amber-200">海克斯联动</span>}
+            {nextStep.sourceTag === '海克斯变阵' && (
+              <span className="text-[9px] text-amber-200">海克斯联动</span>
+            )}
           </div>
         )}
-        <div className={`flex items-center gap-1 ${blocked || (!currentHero && !showShoppingControls) ? '' : 'border-l border-white/15 pl-1.5'}`}>
-          {isChampSelect && !isSimulator && <button type="button" onClick={onChampSelectRefresh} disabled={champSelectRefreshBusy}
-            title="立即重新读取选人状态并显示原位 HUD" aria-label="刷新选人 HUD"
-            className="flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[#E2C992] hover:bg-white/10 cursor-pointer disabled:opacity-50">
-            <RefreshCw className={champSelectRefreshBusy ? 'w-3 h-3 animate-spin' : 'w-3 h-3'} />
-            <span>刷新选人 HUD</span>
-          </button>}
-          {showShoppingControls && <button type="button" onClick={onToggleShoppingDrawer}
-            aria-label={showShoppingDrawer ? '收起出装' : '展开出装'} title={showShoppingDrawer ? '收起出装' : '展开简要出装'}
-            className="px-1.5 py-0.5 rounded-full hover:bg-white/15 text-[#CBD5E1] flex items-center gap-0.5 cursor-pointer">
-            {showShoppingDrawer ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}出装
-          </button>}
-          {!isChampSelect && <button type="button" onClick={onManualOcr} disabled={ocrBusy} title="重新识别卡片" aria-label="重新识别卡片"
-            className="p-1 rounded-full hover:bg-white/10 text-[#0AC8B9] cursor-pointer disabled:opacity-50">
-            {ocrBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Camera className="w-3.5 h-3.5" />}
-          </button>}
-          <button type="button" onClick={() => window.hexbuddy.showMainWindow()} title="打开完整攻略与设置" aria-label="打开完整攻略与设置"
-            className="p-1 rounded-full hover:bg-white/10 text-[#C8C1B2] cursor-pointer"><BookOpen className="w-3.5 h-3.5" /></button>
-          <button type="button" onClick={() => { leaveInteractive(); void window.hexbuddy.toggleMiniOverlay(false) }} title="隐藏 HUD" aria-label="隐藏 HUD"
-            className="p-1 rounded-full hover:bg-white/10 text-[#94A3B8] cursor-pointer"><X className="w-3.5 h-3.5" /></button>
+        <div
+          className={`flex items-center gap-1 ${blocked || (!currentHero && !showShoppingControls) ? '' : 'border-l border-white/15 pl-1.5'}`}
+        >
+          {isChampSelect && !isSimulator && (
+            <button
+              type="button"
+              onClick={onChampSelectRefresh}
+              disabled={champSelectRefreshBusy}
+              title="立即重新读取选人状态并显示原位 HUD"
+              aria-label="刷新选人 HUD"
+              className="flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[#E2C992] hover:bg-white/10 cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={champSelectRefreshBusy ? 'w-3 h-3 animate-spin' : 'w-3 h-3'} />
+              <span>刷新选人 HUD</span>
+            </button>
+          )}
+          {showShoppingControls && (
+            <button
+              type="button"
+              onClick={onToggleShoppingDrawer}
+              aria-label={showShoppingDrawer ? '收起出装' : '展开出装'}
+              title={showShoppingDrawer ? '收起出装' : '展开简要出装'}
+              className="px-1.5 py-0.5 rounded-full hover:bg-white/15 text-[#CBD5E1] flex items-center gap-0.5 cursor-pointer"
+            >
+              {showShoppingDrawer ? (
+                <ChevronUp className="w-3 h-3" />
+              ) : (
+                <ChevronDown className="w-3 h-3" />
+              )}
+              出装
+            </button>
+          )}
+          {!isChampSelect && (
+            <button
+              type="button"
+              onClick={onManualOcr}
+              disabled={ocrBusy}
+              title="重新识别卡片"
+              aria-label="重新识别卡片"
+              className="p-1 rounded-full hover:bg-white/10 text-[#0AC8B9] cursor-pointer disabled:opacity-50"
+            >
+              {ocrBusy ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Camera className="w-3.5 h-3.5" />
+              )}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => window.hexbuddy.showMainWindow()}
+            title="打开完整攻略与设置"
+            aria-label="打开完整攻略与设置"
+            className="p-1 rounded-full hover:bg-white/10 text-[#C8C1B2] cursor-pointer"
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              leaveInteractive()
+              void window.hexbuddy.toggleMiniOverlay(false)
+            }}
+            title="隐藏 HUD"
+            aria-label="隐藏 HUD"
+            className="p-1 rounded-full hover:bg-white/10 text-[#94A3B8] cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       </div>
-      {actionError && <div role="alert" className="mt-1 rounded bg-[#240B15]/95 px-2 py-1 text-[10px] text-rose-200">{actionError}</div>}
+      {actionError && (
+        <div
+          role="alert"
+          className="mt-1 rounded bg-[#240B15]/95 px-2 py-1 text-[10px] text-rose-200"
+        >
+          {actionError}
+        </div>
+      )}
       {showShoppingDrawer && !isChampSelect && advice && !blocked && (
-        <HudFountainRoadmap advice={advice} items={items} opacityMode={opacityMode}
+        <HudFountainRoadmap
+          advice={advice}
+          items={items}
+          opacityMode={opacityMode}
           maxHeight={maxPanelHeight}
-          enterInteractive={enterInteractive} leaveInteractive={leaveInteractive} />
+          enterInteractive={enterInteractive}
+          leaveInteractive={leaveInteractive}
+        />
       )}
     </div>
   )

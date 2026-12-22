@@ -1,23 +1,47 @@
 import { inflateSync } from 'node:zlib'
-import { compileIconTemplate, decodeFingerprintBytesBase64, ICON_FP_SIZE, matchIconSlotFromBuffer } from '@shared/iconMatcher'
+import {
+  compileIconTemplate,
+  decodeFingerprintBytesBase64,
+  ICON_FP_SIZE,
+  matchIconSlotFromBuffer
+} from '@shared/iconMatcher'
 import type { SerializedIconFingerprintMap } from '@shared/iconMatcher'
 import { computeBgraVisualSignature } from '@shared/visualSignature'
 
-export interface ReplayPixels { width: number; height: number; bgra: Buffer }
-export interface ReplayIconRegion { x: number; y: number; width: number; height: number }
-export interface ReplayImageResult { width: number; height: number; contrastSpan: number; lowContrast: boolean; matchedIds: string[] }
+export interface ReplayPixels {
+  width: number
+  height: number
+  bgra: Buffer
+}
+export interface ReplayIconRegion {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+export interface ReplayImageResult {
+  width: number
+  height: number
+  contrastSpan: number
+  lowContrast: boolean
+  matchedIds: string[]
+}
 
 function paeth(left: number, above: number, diagonal: number): number {
   const prediction = left + above - diagonal
   const leftDistance = Math.abs(prediction - left)
   const aboveDistance = Math.abs(prediction - above)
   const diagonalDistance = Math.abs(prediction - diagonal)
-  return leftDistance <= aboveDistance && leftDistance <= diagonalDistance ? left
-    : aboveDistance <= diagonalDistance ? above : diagonal
+  return leftDistance <= aboveDistance && leftDistance <= diagonalDistance
+    ? left
+    : aboveDistance <= diagonalDistance
+      ? above
+      : diagonal
 }
 
 export function decodeReplayPng(bytes: Buffer): ReplayPixels {
-  if (!bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) throw new Error('Invalid PNG signature')
+  if (!bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])))
+    throw new Error('Invalid PNG signature')
   let width = 0
   let height = 0
   let channels = 0
@@ -34,8 +58,18 @@ export function decodeReplayPng(bytes: Buffer): ReplayPixels {
       if (width || length !== 13 || offset !== 8) throw new Error('Invalid PNG header')
       width = payload.readUInt32BE(0)
       height = payload.readUInt32BE(4)
-      if (!width || !height || width > 8192 || height > 8192 || width * height > 16_777_216 || payload[8] !== 8 ||
-          ![2, 6].includes(payload[9]) || payload[10] !== 0 || payload[11] !== 0 || payload[12] !== 0) {
+      if (
+        !width ||
+        !height ||
+        width > 8192 ||
+        height > 8192 ||
+        width * height > 16_777_216 ||
+        payload[8] !== 8 ||
+        ![2, 6].includes(payload[9]) ||
+        payload[10] !== 0 ||
+        payload[11] !== 0 ||
+        payload[12] !== 0
+      ) {
         throw new Error('Only bounded non-interlaced 8-bit RGB/RGBA PNG is supported')
       }
       channels = payload[9] === 6 ? 4 : 3
@@ -63,8 +97,16 @@ export function decodeReplayPng(bytes: Buffer): ReplayPixels {
       const left = column >= channels ? decoded[position - channels] : 0
       const above = row ? decoded[position - stride] : 0
       const diagonal = row && column >= channels ? decoded[position - stride - channels] : 0
-      const predictor = filter === 0 ? 0 : filter === 1 ? left : filter === 2 ? above
-        : filter === 3 ? Math.floor((left + above) / 2) : paeth(left, above, diagonal)
+      const predictor =
+        filter === 0
+          ? 0
+          : filter === 1
+            ? left
+            : filter === 2
+              ? above
+              : filter === 3
+                ? Math.floor((left + above) / 2)
+                : paeth(left, above, diagonal)
       decoded[position] = (inflated[row * (stride + 1) + column + 1] + predictor) & 255
     }
   }
@@ -79,9 +121,12 @@ export function decodeReplayPng(bytes: Buffer): ReplayPixels {
 }
 
 export function synthesizeReplayCardBand(
-  fingerprints: SerializedIconFingerprintMap, augmentIds: readonly string[], flat = false
+  fingerprints: SerializedIconFingerprintMap,
+  augmentIds: readonly string[],
+  flat = false
 ): { image: ReplayPixels; regions: ReplayIconRegion[] } {
-  if (!augmentIds.length || augmentIds.length > 4 || fingerprints.size !== ICON_FP_SIZE) throw new Error('Invalid synthetic card band')
+  if (!augmentIds.length || augmentIds.length > 4 || fingerprints.size !== ICON_FP_SIZE)
+    throw new Error('Invalid synthetic card band')
   const width = augmentIds.length * ICON_FP_SIZE
   const height = ICON_FP_SIZE
   const bgra = Buffer.alloc(width * height * 4)
@@ -106,7 +151,10 @@ export function synthesizeReplayCardBand(
 }
 
 export function probeReplayImage(
-  image: ReplayPixels, fingerprints: SerializedIconFingerprintMap, regions: readonly ReplayIconRegion[] = [], synthetic = false
+  image: ReplayPixels,
+  fingerprints: SerializedIconFingerprintMap,
+  regions: readonly ReplayIconRegion[] = [],
+  synthetic = false
 ): ReplayImageResult {
   const { width, height, bgra } = image
   const { contrastSpan } = computeBgraVisualSignature(bgra, width, height)
@@ -115,13 +163,28 @@ export function probeReplayImage(
     const template = compileIconTemplate(id, decodeFingerprintBytesBase64(value))
     return template ? [template] : []
   })
-  const matchedIds = lowContrast ? [] : regions.flatMap(region => {
-    if (region.x < 0 || region.y < 0 || region.x + region.width > width || region.y + region.height > height) {
-      throw new Error('Icon region outside replay image')
-    }
-    const match = matchIconSlotFromBuffer(bgra, width, height, region, templates, true, undefined,
-      synthetic ? { scales: [1], offsetRatio: 0 } : {})
-    return match?.confident ? [match.augmentId] : []
-  })
+  const matchedIds = lowContrast
+    ? []
+    : regions.flatMap((region) => {
+        if (
+          region.x < 0 ||
+          region.y < 0 ||
+          region.x + region.width > width ||
+          region.y + region.height > height
+        ) {
+          throw new Error('Icon region outside replay image')
+        }
+        const match = matchIconSlotFromBuffer(
+          bgra,
+          width,
+          height,
+          region,
+          templates,
+          true,
+          undefined,
+          synthetic ? { scales: [1], offsetRatio: 0 } : {}
+        )
+        return match?.confident ? [match.augmentId] : []
+      })
   return { width, height, contrastSpan, lowContrast, matchedIds }
 }

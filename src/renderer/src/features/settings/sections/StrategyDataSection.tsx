@@ -74,7 +74,9 @@ export const StrategyDataSection: React.FC<StrategyDataSectionProps> = ({
         <CardHeader>
           <div>
             <CardTitle>当前生效的全量统计数据</CardTitle>
-            <CardDescription>当前基础数据：{meta.patch} · {meta.modeLabel} · 序列 #{meta.seq}</CardDescription>
+            <CardDescription>
+              当前基础数据：{meta.patch} · {meta.modeLabel} · 序列 #{meta.seq}
+            </CardDescription>
           </div>
           <CardAction>
             <Button variant="secondary" size="sm" disabled={syncing} onClick={onSyncNow}>
@@ -90,7 +92,9 @@ export const StrategyDataSection: React.FC<StrategyDataSectionProps> = ({
           <dl className="grid grid-cols-2 gap-3 text-xs">
             <div>
               <dt className="text-muted-foreground">版本</dt>
-              <dd className="mt-1 font-semibold">{meta.patch} · {meta.modeLabel}</dd>
+              <dd className="mt-1 font-semibold">
+                {meta.patch} · {meta.modeLabel}
+              </dd>
             </div>
             <div>
               <dt className="text-muted-foreground">上游有效对局（当前数据集）</dt>
@@ -103,7 +107,13 @@ export const StrategyDataSection: React.FC<StrategyDataSectionProps> = ({
             <div>
               <dt className="text-muted-foreground">来源</dt>
               <dd className="mt-1">
-                {meta.fromSource === 'bundled' ? '内置种子' : meta.fromSource === 'cache' ? '本地缓存' : meta.fromSource === 'mirror' ? '镜像热更' : 'GitHub 热更'}
+                {meta.fromSource === 'bundled'
+                  ? '内置种子'
+                  : meta.fromSource === 'cache'
+                    ? '本地缓存'
+                    : meta.fromSource === 'mirror'
+                      ? '镜像热更'
+                      : 'GitHub 热更'}
               </dd>
             </div>
             <div>

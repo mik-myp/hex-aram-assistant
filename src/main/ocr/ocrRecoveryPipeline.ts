@@ -2,7 +2,12 @@ import { nativeImage } from 'electron'
 import { matchAugmentsFromOcrText } from '@shared/pinyin'
 import type { AugmentMeta } from '@shared/types'
 import { cropBgraSubRegion } from './win32ScreenCapture'
-import { createOcrSlotRecoveryPlan, DEFAULT_OCR_ALIASES, normalizeOcrAlias, preprocessRecoveryBgra } from './ocrSlotRecovery'
+import {
+  createOcrSlotRecoveryPlan,
+  DEFAULT_OCR_ALIASES,
+  normalizeOcrAlias,
+  preprocessRecoveryBgra
+} from './ocrSlotRecovery'
 import type { ParsedOcrPass } from './ocrColumnMatcher'
 
 export interface OcrRecoveryParams {
@@ -19,8 +24,13 @@ export interface OcrRecoveryParams {
     augments: Record<string, AugmentMeta>,
     geom: { stripOriginX: number; stripScale: number; gameW: number; gameH: number }
   ) => Promise<ParsedOcrPass>
-  runOcrBgra?: (bgra: Buffer, width: number, height: number, augments: Record<string, AugmentMeta>,
-    geom: { stripOriginX: number; stripScale: number; gameW: number; gameH: number }) => Promise<ParsedOcrPass>
+  runOcrBgra?: (
+    bgra: Buffer,
+    width: number,
+    height: number,
+    augments: Record<string, AugmentMeta>,
+    geom: { stripOriginX: number; stripScale: number; gameW: number; gameH: number }
+  ) => Promise<ParsedOcrPass>
 }
 
 function combinePasses(
@@ -40,8 +50,10 @@ function combinePasses(
     const id = slotMap.get(slot as 0 | 1 | 2 | 3)
     if (!id) continue
     matchedIds.push(id)
-    confidenceSum += slotMap.get(slot as 0 | 1 | 2 | 3) === base.slotMap.get(slot as 0 | 1 | 2 | 3)
-      ? base.avgConf : extra.avgConf
+    confidenceSum +=
+      slotMap.get(slot as 0 | 1 | 2 | 3) === base.slotMap.get(slot as 0 | 1 | 2 | 3)
+        ? base.avgConf
+        : extra.avgConf
   }
   return {
     matchedIds,
@@ -56,7 +68,10 @@ function combinePasses(
 export async function recoverMissingOcrSlots(params: OcrRecoveryParams): Promise<ParsedOcrPass> {
   const matchedSlots = [...params.current.slotMap.keys()]
   const plan = createOcrSlotRecoveryPlan(
-    params.totalSlots, matchedSlots, params.gameW, params.gameH
+    params.totalSlots,
+    matchedSlots,
+    params.gameW,
+    params.gameH
   )
   let recovered = params.current
   for (let i = 0; i < plan.missingSlots.length; i++) {
@@ -83,11 +98,22 @@ export async function recoverMissingOcrSlots(params: OcrRecoveryParams): Promise
     const targetSlot = plan.missingSlots[i]
     const pass = params.runOcrBgra
       ? await params.runOcrBgra(enhanced.bgra, width, enhanced.height, params.augments, geometry)
-      : await params.runOcr(nativeImage.createFromBitmap(enhanced.bgra, {
-        width, height: enhanced.height }).toPNG(), width, params.augments, geometry)
+      : await params.runOcr(
+          nativeImage
+            .createFromBitmap(enhanced.bgra, {
+              width,
+              height: enhanced.height
+            })
+            .toPNG(),
+          width,
+          params.augments,
+          geometry
+        )
     let enrichedPass = pass
     if (!pass.slotMap.has(targetSlot) && pass.rawLines.length > 0) {
-      const normalizedLines = pass.rawLines.map((line) => normalizeOcrAlias(line, DEFAULT_OCR_ALIASES))
+      const normalizedLines = pass.rawLines.map((line) =>
+        normalizeOcrAlias(line, DEFAULT_OCR_ALIASES)
+      )
       const joined = normalizedLines.join('')
       const direct = matchAugmentsFromOcrText(
         joined ? [joined, ...normalizedLines] : normalizedLines,

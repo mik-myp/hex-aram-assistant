@@ -1,4 +1,5 @@
-const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][\dA-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][\dA-Za-z-]*))*))?(?:\+[\dA-Za-z-]+(?:\.[\dA-Za-z-]+)*)?$/
+const SEMVER =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][\dA-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][\dA-Za-z-]*))*))?(?:\+[\dA-Za-z-]+(?:\.[\dA-Za-z-]+)*)?$/
 
 function parseVersion(raw: string): RegExpExecArray | null {
   const version = raw.trim().replace(/^[vV]/, '')
@@ -17,7 +18,8 @@ function compareIdentifier(left: string, right: string): -1 | 0 | 1 {
   if (left === right) return 0
   const leftNumeric = /^\d+$/.test(left)
   const rightNumeric = /^\d+$/.test(right)
-  if (leftNumeric && rightNumeric && left.length !== right.length) return left.length > right.length ? 1 : -1
+  if (leftNumeric && rightNumeric && left.length !== right.length)
+    return left.length > right.length ? 1 : -1
   if (leftNumeric !== rightNumeric) return leftNumeric ? -1 : 1
   return left > right ? 1 : -1
 }

@@ -8,11 +8,13 @@ import { recordPickPerceptionStat, recordPickPerceptionTransition } from './pick
 
 function assertLive(): GameLiveState {
   const state = runtime.gameState
-  if (state.connectionMode !== 'live-in-game' || modeRestriction(state)) throw new Error('仅可在本局海克斯实战维护已选记录')
+  if (state.connectionMode !== 'live-in-game' || modeRestriction(state))
+    throw new Error('仅可在本局海克斯实战维护已选记录')
   return state
 }
 function validateId(id: string): void {
-  if (typeof id !== 'string' || !Object.hasOwn(syncService.getBundle().augments, id)) throw new Error('海克斯不存在')
+  if (typeof id !== 'string' || !Object.hasOwn(syncService.getBundle().augments, id))
+    throw new Error('海克斯不存在')
 }
 function publish(state: GameLiveState): GameLiveState {
   recordPickPerceptionTransition(runtime.gameState, state)
@@ -27,13 +29,23 @@ export function confirmLiveAugmentPick(id: string, offerId?: string): GameLiveSt
   const selection = getAugmentSelection(state)
   const currentOffer = pending?.offerId ?? selection.offerId
   const ids = pending?.candidateIds ?? selection.candidateIds
-  if (!offerId || offerId !== currentOffer || !ids.includes(id)) throw new Error('候选已刷新，请确认当前选项')
-  if (state.pickedAugmentIds.includes(id) || state.pickedAugmentIds.length >= 6) throw new Error('记录重复或已满')
+  if (!offerId || offerId !== currentOffer || !ids.includes(id))
+    throw new Error('候选已刷新，请确认当前选项')
+  if (state.pickedAugmentIds.includes(id) || state.pickedAugmentIds.length >= 6)
+    throw new Error('记录重复或已满')
   runtime.pickTracker = createPickTracker()
-  const next = applyTrackedPick(dismissAugmentOffer(state), { augmentId: id,
-    milestone: pending?.milestone ?? selection.milestone, source: 'user-confirmed', confidence: 1,
-    evidence: '玩家点选确认', pickedAt: Date.now() })
-  return publish({ ...next, augmentSelection: { ...selection, phase: 'confirmed', candidateIds: [] } })
+  const next = applyTrackedPick(dismissAugmentOffer(state), {
+    augmentId: id,
+    milestone: pending?.milestone ?? selection.milestone,
+    source: 'user-confirmed',
+    confidence: 1,
+    evidence: '玩家点选确认',
+    pickedAt: Date.now()
+  })
+  return publish({
+    ...next,
+    augmentSelection: { ...selection, phase: 'confirmed', candidateIds: [] }
+  })
 }
 export function removeLiveAugmentPick(id: string): GameLiveState {
   const state = assertLive()
@@ -41,13 +53,22 @@ export function removeLiveAugmentPick(id: string): GameLiveState {
   if (runtime.pickTracker.lastAutoInferredPick?.augmentId === id) {
     runtime.pickTracker = { ...runtime.pickTracker, lastAutoInferredPick: undefined }
   }
-  return publish({ ...state, pickedAugmentIds: state.pickedAugmentIds.filter(aid => aid !== id),
+  return publish({
+    ...state,
+    pickedAugmentIds: state.pickedAugmentIds.filter((aid) => aid !== id),
     suppressedInferredAugmentIds: [...(state.suppressedInferredAugmentIds ?? []), id],
-    pickedAugments: state.pickedAugments?.filter(row => row.augmentId !== id) })
+    pickedAugments: state.pickedAugments?.filter((row) => row.augmentId !== id)
+  })
 }
 export function skipLiveAugmentConfirmation(offerId: string): GameLiveState {
   const state = assertLive()
   if (state.pendingAugmentConfirmation?.offerId !== offerId) throw new Error('候选已刷新')
-  runtime.pickTracker = { ...runtime.pickTracker, offerId: '', candidateIds: [], click: undefined, dismissedAt: 0 }
+  runtime.pickTracker = {
+    ...runtime.pickTracker,
+    offerId: '',
+    candidateIds: [],
+    click: undefined,
+    dismissedAt: 0
+  }
   return publish({ ...state, pendingAugmentConfirmation: undefined })
 }

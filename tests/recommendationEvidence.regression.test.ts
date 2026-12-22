@@ -11,18 +11,32 @@ function fixture(): SeedBundle {
   const bundle = readSeedBundle()
   const ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']
   bundle.heroes['1'] = { ...bundle.heroes['1'], winRate: 0.5, smoothedWinRate: 0.5 }
-  bundle.augments = Object.fromEntries(ids.map((id): [string, AugmentMeta] => [id, {
-    id, name: `测试卡${id}`, rarity: 'gold', desc: '测试机制', tags: ['general'],
-    iconUrl: '', pinyinFull: '', pinyinInitials: ''
-  }]))
+  bundle.augments = Object.fromEntries(
+    ids.map((id): [string, AugmentMeta] => [
+      id,
+      {
+        id,
+        name: `测试卡${id}`,
+        rarity: 'gold',
+        desc: '测试机制',
+        tags: ['general'],
+        iconUrl: '',
+        pinyinFull: '',
+        pinyinInitials: ''
+      }
+    ])
+  )
   bundle.heroAugments = { '1': ids.map((id) => [id, 5000, 2500, 0]) }
   bundle.heroAugmentItems = {}
   return bundle
 }
 
 function adviceFor(bundle: SeedBundle) {
-  return computeLocalTacticalAdvice(bundle, makeGameState({ myHeroId: '1',
-    candidateAugmentIds: ['a', 'b'] }), '1')
+  return computeLocalTacticalAdvice(
+    bundle,
+    makeGameState({ myHeroId: '1', candidateAugmentIds: ['a', 'b'] }),
+    '1'
+  )
 }
 
 describe('recommendation scores and statistical evidence', () => {
@@ -37,24 +51,33 @@ describe('recommendation scores and statistical evidence', () => {
     expect(normal).not.toHaveProperty('situationalScore')
   })
 
-  it.each([false, true])('does not invent a win rate for missing/zero-game statistics (%s)', (zeroGames) => {
-    const bundle = fixture()
-    bundle.heroAugments['1'] = bundle.heroAugments['1'].filter(([id]) => id !== 'a')
-    if (zeroGames) bundle.heroAugments['1'].push(['a', 0, 0, 1])
-    const candidate = adviceFor(bundle).situationalCandidates[0]
-    expect(candidate).toHaveProperty('statistics', null)
-    expect(Number.isFinite(candidate.rankingScore)).toBe(true)
-    expect(candidate.situationReasons.join('')).toContain('暂无')
-  })
+  it.each([false, true])(
+    'does not invent a win rate for missing/zero-game statistics (%s)',
+    (zeroGames) => {
+      const bundle = fixture()
+      bundle.heroAugments['1'] = bundle.heroAugments['1'].filter(([id]) => id !== 'a')
+      if (zeroGames) bundle.heroAugments['1'].push(['a', 0, 0, 1])
+      const candidate = adviceFor(bundle).situationalCandidates[0]
+      expect(candidate).toHaveProperty('statistics', null)
+      expect(Number.isFinite(candidate.rankingScore)).toBe(true)
+      expect(candidate.situationReasons.join('')).toContain('暂无')
+    }
+  )
 
   it('preserves the upstream low-sample warning instead of labeling 2068 games stable', () => {
     const bundle = fixture()
     bundle.heroAugments['1'][0] = ['a', 2068, 1100, 1]
     const candidate = adviceFor(bundle).situationalCandidates[0]
-    const html = renderToStaticMarkup(createElement(SpatialCardBadge, {
-      meta: bundle.augments.a, ev: candidate, isBest: true, isTrap: false,
-      opacityMode: 'glass', densityMode: 'detailed'
-    }))
+    const html = renderToStaticMarkup(
+      createElement(SpatialCardBadge, {
+        meta: bundle.augments.a,
+        ev: candidate,
+        isBest: true,
+        isTrap: false,
+        opacityMode: 'glass',
+        densityMode: 'detailed'
+      })
+    )
     expect(html).toContain('低样本')
     expect(html).not.toContain('·稳')
   })
@@ -63,10 +86,16 @@ describe('recommendation scores and statistical evidence', () => {
     const bundle = fixture()
     bundle.heroAugments['1'][0] = ['a', 5000, 2600, 0]
     const candidate = adviceFor(bundle).situationalCandidates[0]
-    const html = renderToStaticMarkup(createElement(SpatialCardBadge, {
-      meta: bundle.augments.a, ev: candidate, isBest: true, isTrap: false,
-      opacityMode: 'glass', densityMode: 'detailed'
-    }))
+    const html = renderToStaticMarkup(
+      createElement(SpatialCardBadge, {
+        meta: bundle.augments.a,
+        ev: candidate,
+        isBest: true,
+        isTrap: false,
+        opacityMode: 'glass',
+        densityMode: 'detailed'
+      })
+    )
     expect(html).not.toContain('推荐分')
     expect(html).toContain('5.0k场')
     expect(html).toContain('+1.9%')
@@ -103,21 +132,29 @@ describe('recommendation scores and statistical evidence', () => {
     expect(result?.summary).toContain('参考不足')
   })
 
-  it.each([[2999, 0, true], [3000, 0, false], [10000, 1, true]] as const)(
-    'preserves sample warnings at %i games with upstream flag %i', (games, flag, lowSample) => {
+  it.each([
+    [2999, 0, true],
+    [3000, 0, false],
+    [10000, 1, true]
+  ] as const)(
+    'preserves sample warnings at %i games with upstream flag %i',
+    (games, flag, lowSample) => {
       const bundle = fixture()
       bundle.heroAugments['1'][0] = ['a', games, Math.floor(games / 2), flag]
       expect(adviceFor(bundle).situationalCandidates[0].statistics?.lowSample).toBe(lowSample)
     }
   )
 
-  it.each([[100, 101], [100, -1], [Number.NaN, 50], [100, Number.NaN]])(
-    'does not expose invalid match counts (%s games, %s wins) as statistics', (games, wins) => {
-      const bundle = fixture()
-      bundle.heroAugments['1'][0] = ['a', games, wins, 0]
-      expect(adviceFor(bundle).situationalCandidates[0].statistics).toBeNull()
-    }
-  )
+  it.each([
+    [100, 101],
+    [100, -1],
+    [Number.NaN, 50],
+    [100, Number.NaN]
+  ])('does not expose invalid match counts (%s games, %s wins) as statistics', (games, wins) => {
+    const bundle = fixture()
+    bundle.heroAugments['1'][0] = ['a', games, wins, 0]
+    expect(adviceFor(bundle).situationalCandidates[0].statistics).toBeNull()
+  })
 
   it('does not compare a silver candidate to a gold reference just because more gold cards are shown', () => {
     const bundle = fixture()
@@ -135,10 +172,18 @@ describe('recommendation scores and statistical evidence', () => {
   it('excludes conflicting references and recommends a usable card even if a conflict has more points', () => {
     const bundle = fixture()
     bundle.augments.sealed = { ...bundle.augments.a, id: 'sealed', name: '回归基本功' }
-    for (const id of ['a', 'c', 'd', 'e', 'f', 'g', 'h']) bundle.augments[id].desc = '施放终极技能后触发'
+    for (const id of ['a', 'c', 'd', 'e', 'f', 'g', 'h'])
+      bundle.augments[id].desc = '施放终极技能后触发'
     bundle.heroAugments['1'][0][2] = 4500
-    const result = computeLocalTacticalAdvice(bundle, makeGameState({ myHeroId: '1',
-      pickedAugmentIds: ['sealed'], candidateAugmentIds: ['a', 'b'] }), '1')
+    const result = computeLocalTacticalAdvice(
+      bundle,
+      makeGameState({
+        myHeroId: '1',
+        pickedAugmentIds: ['sealed'],
+        candidateAugmentIds: ['a', 'b']
+      }),
+      '1'
+    )
     const [conflict, usable] = result.situationalCandidates
     expect(conflict.rankingScore).toBeGreaterThan(usable.rankingScore)
     expect(conflict.hasConflict).toBe(true)
@@ -151,10 +196,16 @@ describe('recommendation scores and statistical evidence', () => {
     const bundle = fixture()
     bundle.heroAugments['1'] = bundle.heroAugments['1'].filter(([id]) => id !== 'a')
     const candidate = adviceFor(bundle).situationalCandidates[0]
-    const html = renderToStaticMarkup(createElement(SpatialCardBadge, {
-      meta: bundle.augments.a, ev: candidate, isBest: true, isTrap: false,
-      opacityMode: 'glass', densityMode: 'compact'
-    }))
+    const html = renderToStaticMarkup(
+      createElement(SpatialCardBadge, {
+        meta: bundle.augments.a,
+        ev: candidate,
+        isBest: true,
+        isTrap: false,
+        opacityMode: 'glass',
+        densityMode: 'compact'
+      })
+    )
     expect(html).toContain('暂无样本')
     expect(html).not.toContain('%')
   })

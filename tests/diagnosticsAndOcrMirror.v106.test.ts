@@ -9,7 +9,9 @@ import { ensureTesseractLangData } from '../src/main/ocr/tesseractLangData'
 const directories: string[] = []
 afterEach(async () => {
   resetOcrTelemetryStats()
-  await Promise.all(directories.splice(0).map(directory => rm(directory, { recursive: true, force: true })))
+  await Promise.all(
+    directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true }))
+  )
 })
 
 async function makeCachePath(): Promise<string> {
@@ -23,14 +25,21 @@ const gzipBytes = Uint8Array.from([0x1f, 0x8b, 0x08, 0x00, 0x01, 0x02])
 describe('v1.0.6 diagnostics privacy and OCR mirror fallback', () => {
   it('redacts local users, credentials, identity fields, endpoints and embedded images', () => {
     const input = [
-      'C:\\Users\\alice\\AppData\\Local', '/Users/alice/Library/Logs', '/home/alice/.config',
-      '--remoting-auth-token=abc123', 'Basic YWxpY2U6c2VjcmV0', 'riot:private-token',
+      'C:\\Users\\alice\\AppData\\Local',
+      '/Users/alice/Library/Logs',
+      '/home/alice/.config',
+      '--remoting-auth-token=abc123',
+      'Basic YWxpY2U6c2VjcmV0',
+      'riot:private-token',
       'token=abc password: hunter2 authorization: BearerSecret secret=hidden',
       'puuid=player accountId=acct summonerName=alice riotId=Alice#123 installId=local gameId=match',
-      'https://192.168.1.10:1234/private?secret=hidden', 'data:image/png;base64,aGVsbG8='
+      'https://192.168.1.10:1234/private?secret=hidden',
+      'data:image/png;base64,aGVsbG8='
     ].join('\n')
     const clean = sanitizeDiagnosticText(input)
-    expect(clean).not.toMatch(/alice|abc123|YWxpY2U6c2VjcmV0|private-token|hunter2|BearerSecret|hidden|player|acct|match|aGVsbG8=/i)
+    expect(clean).not.toMatch(
+      /alice|abc123|YWxpY2U6c2VjcmV0|private-token|hunter2|BearerSecret|hidden|player|acct|match|aGVsbG8=/i
+    )
     expect(clean).toContain('C:\\Users\\<redacted>')
     expect(clean).toContain('/Users/<redacted>')
     expect(clean).toContain('/home/<redacted>')
@@ -39,9 +48,14 @@ describe('v1.0.6 diagnostics privacy and OCR mirror fallback', () => {
   })
 
   it('builds a sanitized GitHub issue URL no longer than 1800 characters', () => {
-    const url = buildGithubBugReportUrl({ version: '1.0.5', title: 'Crash for C:\\Users\\alice',
-      diagnostics: 'puuid=private ' + '日志'.repeat(1800) })
-    expect(url).toMatch(/^https:\/\/github\.com\/mik-myp\/hex-aram-assistant\/issues\/new\?template=bug_report\.yml&/)
+    const url = buildGithubBugReportUrl({
+      version: '1.0.5',
+      title: 'Crash for C:\\Users\\alice',
+      diagnostics: 'puuid=private ' + '日志'.repeat(1800)
+    })
+    expect(url).toMatch(
+      /^https:\/\/github\.com\/mik-myp\/hex-aram-assistant\/issues\/new\?template=bug_report\.yml&/
+    )
     expect(url.length).toBeLessThanOrEqual(1800)
     const decoded = decodeURIComponent(url)
     expect(decoded).not.toContain('alice')
@@ -52,7 +66,9 @@ describe('v1.0.6 diagnostics privacy and OCR mirror fallback', () => {
   it('uses a valid local gzip cache without network access', async () => {
     const cachePath = await makeCachePath()
     await writeFile(join(cachePath, 'chi_sim.traineddata.gz'), gzipBytes)
-    const fetchImpl = async () => { throw new Error('network should not be used') }
+    const fetchImpl = async () => {
+      throw new Error('network should not be used')
+    }
     await expect(ensureTesseractLangData({ cachePath, fetchImpl })).resolves.toEqual({ gzip: true })
     expect(getOcrTelemetryStats().tesseractLangSource).toBe('local-cache')
   })
@@ -60,8 +76,12 @@ describe('v1.0.6 diagnostics privacy and OCR mirror fallback', () => {
   it('uses an existing uncompressed local language file without network access', async () => {
     const cachePath = await makeCachePath()
     await writeFile(join(cachePath, 'chi_sim.traineddata'), Uint8Array.from([1, 2, 3]))
-    const fetchImpl = async () => { throw new Error('network should not be used') }
-    await expect(ensureTesseractLangData({ cachePath, fetchImpl })).resolves.toEqual({ gzip: false })
+    const fetchImpl = async () => {
+      throw new Error('network should not be used')
+    }
+    await expect(ensureTesseractLangData({ cachePath, fetchImpl })).resolves.toEqual({
+      gzip: false
+    })
     expect(getOcrTelemetryStats().tesseractLangSource).toBe('local-cache')
   })
 
@@ -80,7 +100,9 @@ describe('v1.0.6 diagnostics privacy and OCR mirror fallback', () => {
       'https://hex.000328.xyz/ocr-data/chi_sim.traineddata.gz',
       'https://cdn.jsdelivr.net/npm/@tesseract.js-data/chi_sim/4.0.0_best_int/chi_sim.traineddata.gz'
     ])
-    expect(await readFile(join(cachePath, 'chi_sim.traineddata.gz'))).toEqual(Buffer.from(gzipBytes))
+    expect(await readFile(join(cachePath, 'chi_sim.traineddata.gz'))).toEqual(
+      Buffer.from(gzipBytes)
+    )
     expect(await readdir(cachePath)).toEqual(['chi_sim.traineddata.gz'])
     expect(getOcrTelemetryStats().tesseractLangSource).toBe('jsdelivr')
   })
@@ -107,4 +129,3 @@ describe('v1.0.6 diagnostics privacy and OCR mirror fallback', () => {
     expect(attempts).toBe(6)
   })
 })
-

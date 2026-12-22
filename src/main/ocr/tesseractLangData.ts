@@ -5,7 +5,8 @@ import { setTesseractLangSource } from './ocrTelemetry'
 const LIMIT = 32 * 1024 * 1024
 const failedUntil = new Map<string, number>()
 const pending = new Map<string, Promise<{ gzip: boolean }>>()
-const isGzip = (bytes: Uint8Array): boolean => bytes.length > 2 && bytes[0] === 0x1f && bytes[1] === 0x8b
+const isGzip = (bytes: Uint8Array): boolean =>
+  bytes.length > 2 && bytes[0] === 0x1f && bytes[1] === 0x8b
 type LangOptions = {
   cachePath: string
   mirrorEndpoint?: string
@@ -19,13 +20,24 @@ function mirrorOrigin(endpoint: string): string | null {
   try {
     const url = new URL(endpoint)
     return url.protocol === 'https:' && !url.username && !url.password ? url.origin : null
-  } catch { return null }
+  } catch {
+    return null
+  }
 }
 
-async function prepare({ cachePath, mirrorEndpoint = 'https://hex.000328.xyz', fetchImpl = fetch,
-  fsApi = fs, pathApi = path, now = Date.now }: LangOptions): Promise<{ gzip: boolean }> {
+async function prepare({
+  cachePath,
+  mirrorEndpoint = 'https://hex.000328.xyz',
+  fetchImpl = fetch,
+  fsApi = fs,
+  pathApi = path,
+  now = Date.now
+}: LangOptions): Promise<{ gzip: boolean }> {
   const compressed = pathApi.join(cachePath, 'chi_sim.traineddata.gz')
-  for (const [filename, gzip] of [[compressed, true], [pathApi.join(cachePath, 'chi_sim.traineddata'), false]] as const) {
+  for (const [filename, gzip] of [
+    [compressed, true],
+    [pathApi.join(cachePath, 'chi_sim.traineddata'), false]
+  ] as const) {
     try {
       const bytes = await fsApi.readFile(filename)
       if (bytes.length && (!gzip || isGzip(bytes))) {
@@ -38,7 +50,9 @@ async function prepare({ cachePath, mirrorEndpoint = 'https://hex.000328.xyz', f
   const origin = mirrorOrigin(mirrorEndpoint)
   const suffix = '/npm/@tesseract.js-data/chi_sim/4.0.0_best_int/chi_sim.traineddata.gz'
   const sources = [
-    ...(origin ? [{ url: origin + '/ocr-data/chi_sim.traineddata.gz', source: 'mirror' as const }] : []),
+    ...(origin
+      ? [{ url: origin + '/ocr-data/chi_sim.traineddata.gz', source: 'mirror' as const }]
+      : []),
     { url: 'https://cdn.jsdelivr.net' + suffix, source: 'jsdelivr' as const },
     { url: 'https://fastly.jsdelivr.net' + suffix, source: 'jsdelivr' as const }
   ]
@@ -46,7 +60,8 @@ async function prepare({ cachePath, mirrorEndpoint = 'https://hex.000328.xyz', f
   for (const { url, source } of sources) {
     try {
       const response = await fetchImpl(url, { signal: AbortSignal.timeout(8000) })
-      if (!response.ok || Number(response.headers.get('content-length') ?? 0) > LIMIT) throw new Error('Invalid OCR language response')
+      if (!response.ok || Number(response.headers.get('content-length') ?? 0) > LIMIT)
+        throw new Error('Invalid OCR language response')
       const reader = response.body?.getReader()
       if (!reader) throw new Error('Empty OCR language response')
       const chunks: Uint8Array[] = []
@@ -56,10 +71,15 @@ async function prepare({ cachePath, mirrorEndpoint = 'https://hex.000328.xyz', f
           const chunk = await reader.read()
           if (chunk.done) break
           length += chunk.value.byteLength
-          if (length > LIMIT) { await reader.cancel(); throw new Error('OCR language data too large') }
+          if (length > LIMIT) {
+            await reader.cancel()
+            throw new Error('OCR language data too large')
+          }
           chunks.push(chunk.value)
         }
-      } finally { reader.releaseLock() }
+      } finally {
+        reader.releaseLock()
+      }
       const bytes = Buffer.concat(chunks)
       if (!isGzip(bytes)) throw new Error('Invalid OCR language gzip')
       await fsApi.mkdir(cachePath, { recursive: true })
@@ -68,7 +88,9 @@ async function prepare({ cachePath, mirrorEndpoint = 'https://hex.000328.xyz', f
       failedUntil.delete(cachePath)
       setTesseractLangSource(source)
       return { gzip: true }
-    } catch { await fsApi.unlink(temporary).catch(() => {}) }
+    } catch {
+      await fsApi.unlink(temporary).catch(() => {})
+    }
   }
   setTesseractLangSource('failed')
   failedUntil.set(cachePath, now() + 60_000)

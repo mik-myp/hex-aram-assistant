@@ -9,8 +9,12 @@ import { resolveBundledSeedPath, resolveCachedBundlePath } from './syncHelpers'
 export async function readBundledFromDisk(): Promise<SeedBundle | null> {
   const path = resolveBundledSeedPath()
   if (!existsSync(path)) return null
-  try { return parseSeedBundle(JSON.parse(await readFile(path, 'utf-8'))) }
-  catch (err) { console.warn('[DataSync] Failed to parse bundled seed:', err); return null }
+  try {
+    return parseSeedBundle(JSON.parse(await readFile(path, 'utf-8')))
+  } catch (err) {
+    console.warn('[DataSync] Failed to parse bundled seed:', err)
+    return null
+  }
 }
 
 export async function getCachedBundleBytes(): Promise<number> {
@@ -19,7 +23,8 @@ export async function getCachedBundleBytes(): Promise<number> {
 }
 
 export async function writeCachedBundle(bundle: SeedBundle): Promise<void> {
-  const path = resolveCachedBundlePath(), temporary = `${path}.tmp`
+  const path = resolveCachedBundlePath(),
+    temporary = `${path}.tmp`
   await mkdir(dirname(path), { recursive: true })
   await writeFile(temporary, JSON.stringify(bundle), 'utf-8')
   await rename(temporary, path)

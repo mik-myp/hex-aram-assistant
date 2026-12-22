@@ -1,4 +1,8 @@
-import { confirmLiveAugmentPick, removeLiveAugmentPick, skipLiveAugmentConfirmation } from '../game/liveAugmentActions'
+import {
+  confirmLiveAugmentPick,
+  removeLiveAugmentPick,
+  skipLiveAugmentConfirmation
+} from '../game/liveAugmentActions'
 import { ipcMain, screen } from 'electron'
 import type { AugmentOfferSlotIndex } from '@shared/types'
 import { computeLocalTacticalAdvice } from '../ai/tacticalEngine'
@@ -9,12 +13,14 @@ import {
 } from '../data/synergyEngine'
 import { createSimulatorScene, makeDefaultCardSlots } from '../game/mockSimulator'
 import { observeAugmentOffer, selectionToken } from '../game/augmentSelection'
-import { pickSimulatorAugment, selectBuildArchetype, updateSimulatorState } from '../game/gameplayActions'
+import {
+  pickSimulatorAugment,
+  selectBuildArchetype,
+  updateSimulatorState
+} from '../game/gameplayActions'
 import { recomputeRealGameState, triggerManualHudOcr } from '../game/visionLoop'
 import { modeRestriction } from '@shared/gameMode'
-import {
-  recognizeAugmentsFromDataUrl
-} from '../ocr/augmentOcr'
+import { recognizeAugmentsFromDataUrl } from '../ocr/augmentOcr'
 import { healMissingIconFingerprints } from '../ocr/iconFingerprintStore'
 import {
   broadcastCatalogUpdated,
@@ -37,15 +43,25 @@ const VALID_SIM_SCENES = new Set(['off', 'champ-select', 'level-7-pick', 'founta
 export function registerDataAndGameplayIpc(): void {
   let lastBenchDiagnosticAt: number | null = null
   let lastRenderDiagnosticAt: number | null = null
-  ipcMain.handle('game:confirm-live-augment', (_, id: string, offerId: string) => confirmLiveAugmentPick(id, offerId))
+  ipcMain.handle('game:confirm-live-augment', (_, id: string, offerId: string) =>
+    confirmLiveAugmentPick(id, offerId)
+  )
   ipcMain.handle('game:remove-live-augment', (_, id: string) => removeLiveAugmentPick(id))
-  ipcMain.handle('game:skip-live-confirmation', (_, offerId: string) => skipLiveAugmentConfirmation(offerId))
+  ipcMain.handle('game:skip-live-confirmation', (_, offerId: string) =>
+    skipLiveAugmentConfirmation(offerId)
+  )
   ipcMain.handle('game:confirm-mayhem-mode', () => confirmCurrentMayhemMode())
   ipcMain.handle('game:refresh-champ-select', () => refreshChampSelectHud())
   ipcMain.on('game:champ-select-hud-diagnostics', (event, payload: unknown) => {
-    if (!runtime.hudWindow || runtime.hudWindow.isDestroyed() || event.sender !== runtime.hudWindow.webContents ||
-        runtime.gameState.connectionMode !== 'lcu-champ-select' || event.senderFrame !== event.sender.mainFrame ||
-        event.senderFrame?.detached) return
+    if (
+      !runtime.hudWindow ||
+      runtime.hudWindow.isDestroyed() ||
+      event.sender !== runtime.hudWindow.webContents ||
+      runtime.gameState.connectionMode !== 'lcu-champ-select' ||
+      event.senderFrame !== event.sender.mainFrame ||
+      event.senderFrame?.detached
+    )
+      return
     const now = Date.now()
     if (lastRenderDiagnosticAt !== null && now - lastRenderDiagnosticAt < 500) return
     const diagnostic = formatChampSelectHudDiagnostics(payload)
@@ -97,14 +113,19 @@ export function registerDataAndGameplayIpc(): void {
         : []
       const restriction = modeRestriction(runtime.gameState)
       const bundle = syncService.getBundle()
-      const suggestions = restriction ? [] : computeBenchSuggestions(
-        bundle, safeMyHeroId, safeAllies, safeBench, runtime.currentPrefs
-      )
+      const suggestions = restriction
+        ? []
+        : computeBenchSuggestions(bundle, safeMyHeroId, safeAllies, safeBench, runtime.currentPrefs)
       const now = Date.now()
-      if (runtime.gameState.connectionMode === 'lcu-champ-select' &&
-          (lastBenchDiagnosticAt === null || now - lastBenchDiagnosticAt >= 5000)) {
+      if (
+        runtime.gameState.connectionMode === 'lcu-champ-select' &&
+        (lastBenchDiagnosticAt === null || now - lastBenchDiagnosticAt >= 5000)
+      ) {
         lastBenchDiagnosticAt = now
-        logDiag('HUD-CHAMP', `bench request mode=${runtime.gameState.modeSupport?.status ?? 'unknown'} gate=${restriction ? 'mode' : 'open'} enabled=${runtime.currentPrefs.enableBenchBadges !== false} inputBench=${safeBench.length} knownBench=${safeBench.filter(id => bundle.heroes[id]).length} allies=${safeAllies.length} suggestions=${suggestions.length}`)
+        logDiag(
+          'HUD-CHAMP',
+          `bench request mode=${runtime.gameState.modeSupport?.status ?? 'unknown'} gate=${restriction ? 'mode' : 'open'} enabled=${runtime.currentPrefs.enableBenchBadges !== false} inputBench=${safeBench.length} knownBench=${safeBench.filter((id) => bundle.heroes[id]).length} allies=${safeAllies.length} suggestions=${suggestions.length}`
+        )
       }
       return suggestions
     }
@@ -115,7 +136,13 @@ export function registerDataAndGameplayIpc(): void {
     const b = syncService.getBundle()
     healMissingIconFingerprints(b.augments, syncService.getBackgroundSyncSignal()).catch(() => {})
     broadcastCatalogUpdated()
-    return { ...res, heroes: b.heroes, augments: b.augments, items: b.items, itemRecipes: b.itemRecipes ?? {} }
+    return {
+      ...res,
+      heroes: b.heroes,
+      augments: b.augments,
+      items: b.items,
+      itemRecipes: b.itemRecipes ?? {}
+    }
   })
 
   ipcMain.handle(
@@ -130,7 +157,9 @@ export function registerDataAndGameplayIpc(): void {
         return runtime.gameState
       }
       if (runtime.latestLcu?.inChampSelect) {
-        throw new Error('当前已进入选人界面，无需开启 HUD 位置校准，请点击「开关原位 HUD」查看真实选人贴标')
+        throw new Error(
+          '当前已进入选人界面，无需开启 HUD 位置校准，请点击「开关原位 HUD」查看真实选人贴标'
+        )
       }
       if (runtime.latestLive?.inGame) {
         throw new Error('当前已在实时对局中，HUD 位置校准仅在对局外可用')
@@ -157,8 +186,13 @@ export function registerDataAndGameplayIpc(): void {
   ipcMain.handle('game:set-archetype', (_, id: string | null) => selectBuildArchetype(id))
 
   ipcMain.handle('game:reroll-sim-slot', (_, slotIndex: AugmentOfferSlotIndex) => {
-    if (!runtime.simulatorActive || !Number.isInteger(slotIndex) || slotIndex < 0 ||
-        slotIndex >= runtime.gameState.candidateAugmentIds.length) return runtime.gameState
+    if (
+      !runtime.simulatorActive ||
+      !Number.isInteger(slotIndex) ||
+      slotIndex < 0 ||
+      slotIndex >= runtime.gameState.candidateAugmentIds.length
+    )
+      return runtime.gameState
     const bundle = syncService.getBundle()
     const currentId = runtime.gameState.candidateAugmentIds[slotIndex]
     const targetRarity = bundle.augments[currentId]?.rarity ?? 'prismatic'
@@ -173,16 +207,23 @@ export function registerDataAndGameplayIpc(): void {
     if (!randomPick) return runtime.gameState
     const nextCands = [...runtime.gameState.candidateAugmentIds]
     nextCands[slotIndex] = randomPick.id
-    runtime.gameState = observeAugmentOffer(runtime.gameState, nextCands, makeDefaultCardSlots(nextCands))
+    runtime.gameState = observeAugmentOffer(
+      runtime.gameState,
+      nextCands,
+      makeDefaultCardSlots(nextCands)
+    )
     broadcastGameState()
     return runtime.gameState
   })
 
   ipcMain.handle('game:pick-simulator-augment', (_, augmentId: string, offerId: string) =>
-    pickSimulatorAugment(augmentId, offerId))
+    pickSimulatorAugment(augmentId, offerId)
+  )
 
-  ipcMain.handle('game:update-simulator', (_, payload: Parameters<typeof updateSimulatorState>[0]) =>
-    updateSimulatorState(payload))
+  ipcMain.handle(
+    'game:update-simulator',
+    (_, payload: Parameters<typeof updateSimulatorState>[0]) => updateSimulatorState(payload)
+  )
 
   ipcMain.handle('ocr:capture-screen', () => triggerManualHudOcr())
 
@@ -194,19 +235,25 @@ export function registerDataAndGameplayIpc(): void {
       bundle.augments,
       runtime.currentPrefs.ocrEngineMode
     )
-    if (runtime.simulatorActive && res.matchedAugmentIds.length > 0 && token === selectionToken(runtime.gameState)) {
-      runtime.gameState = observeAugmentOffer(runtime.gameState, res.matchedAugmentIds, res.cardSlots)
+    if (
+      runtime.simulatorActive &&
+      res.matchedAugmentIds.length > 0 &&
+      token === selectionToken(runtime.gameState)
+    ) {
+      runtime.gameState = observeAugmentOffer(
+        runtime.gameState,
+        res.matchedAugmentIds,
+        res.cardSlots
+      )
       broadcastGameState()
     }
     return res
   })
 
   ipcMain.handle('game:get-tactical-advice', (event, selectedHeroId: string | null) =>
-    computeLocalTacticalAdvice(
-      syncService.getBundle(),
-      runtime.gameState,
-      selectedHeroId,
-      { forHud: event.sender === runtime.hudWindow?.webContents, drawerOpen: runtime.hudShoppingDrawerOpen }
-    )
+    computeLocalTacticalAdvice(syncService.getBundle(), runtime.gameState, selectedHeroId, {
+      forHud: event.sender === runtime.hudWindow?.webContents,
+      drawerOpen: runtime.hudShoppingDrawerOpen
+    })
   )
 }

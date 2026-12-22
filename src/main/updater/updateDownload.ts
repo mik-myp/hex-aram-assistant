@@ -15,8 +15,14 @@ interface DownloadOptions {
   onProgress: (transferred: number, total: number) => void
 }
 
-export const DOWNLOAD_TIMEOUTS = { headers: 12_000, idle: 15_000, total: 10 * 60_000,
-  speedGrace: 20_000, speedWindow: 10_000, minimumBytesPerSecond: 32 * 1024 } as const
+export const DOWNLOAD_TIMEOUTS = {
+  headers: 12_000,
+  idle: 15_000,
+  total: 10 * 60_000,
+  speedGrace: 20_000,
+  speedWindow: 10_000,
+  minimumBytesPerSecond: 32 * 1024
+} as const
 
 /** Bound headers, body stalls and the whole attempt; pipeline owns stream error/close cleanup. */
 export async function downloadVerifiedFile(options: DownloadOptions): Promise<void> {
@@ -29,25 +35,35 @@ export async function downloadVerifiedFile(options: DownloadOptions): Promise<vo
     clearTimeout(idleTimer)
     idleTimer = setTimeout(() => abort('更新包传输超时，请重试'), ms)
   }
-  const totalTimer = setTimeout(() => abort('更新包下载超过最长时限，请重试'), DOWNLOAD_TIMEOUTS.total)
+  const totalTimer = setTimeout(
+    () => abort('更新包下载超过最长时限，请重试'),
+    DOWNLOAD_TIMEOUTS.total
+  )
   let transferred = 0
   let windowBytes = 0
   const startedAt = Date.now()
   let windowAt = startedAt
-  const speedTimer = options.allowSlowFallback ? setInterval(() => {
-    const now = Date.now()
-    const elapsed = now - windowAt
-    if (now - startedAt >= DOWNLOAD_TIMEOUTS.speedGrace && elapsed > 0 &&
-        (transferred - windowBytes) * 1000 / elapsed < DOWNLOAD_TIMEOUTS.minimumBytesPerSecond) {
-      abort('当前节点持续低速，正在尝试其他下载节点')
-    }
-    windowAt = now
-    windowBytes = transferred
-  }, DOWNLOAD_TIMEOUTS.speedWindow) : undefined
+  const speedTimer = options.allowSlowFallback
+    ? setInterval(() => {
+        const now = Date.now()
+        const elapsed = now - windowAt
+        if (
+          now - startedAt >= DOWNLOAD_TIMEOUTS.speedGrace &&
+          elapsed > 0 &&
+          ((transferred - windowBytes) * 1000) / elapsed < DOWNLOAD_TIMEOUTS.minimumBytesPerSecond
+        ) {
+          abort('当前节点持续低速，正在尝试其他下载节点')
+        }
+        windowAt = now
+        windowBytes = transferred
+      }, DOWNLOAD_TIMEOUTS.speedWindow)
+    : undefined
   resetIdle(DOWNLOAD_TIMEOUTS.headers)
   try {
     const response = await fetch(options.url, {
-      headers: { 'User-Agent': options.userAgent }, redirect: 'follow', signal
+      headers: { 'User-Agent': options.userAgent },
+      redirect: 'follow',
+      signal
     })
     if (!response.ok || !response.body) {
       void response.body?.cancel().catch(() => {})

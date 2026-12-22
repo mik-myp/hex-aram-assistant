@@ -51,7 +51,10 @@ export interface RawDatasetPayload {
   rawMeta?: unknown
   rawHeroes: Record<string, RawHeroRow>
   rawAugments: Record<string, RawAugmentRow>
-  rawHeroAugments: Record<string, Record<string, { games: number; wins: number; low_sample?: boolean }>>
+  rawHeroAugments: Record<
+    string,
+    Record<string, { games: number; wins: number; low_sample?: boolean }>
+  >
   rawCoreBuilds: Record<string, RawCoreBuildRow[]>
   rawHeroItems: RawHeroItems
   rawHeroAugmentItems: RawHeroAugmentItems
@@ -72,15 +75,25 @@ export async function materializeDatasetTables(
     rawCoreBuilds: raw.rawCoreBuilds
   })
   const nextItems: Record<string, ItemMeta> = { ...refBundle.items }
-  await selfHealMissingCatalogEntries({
-    heroes: mapped.heroes,
-    augments: mapped.augments,
-    items: nextItems,
-    referencedItemIds: collectRecommendedItemIds(raw.rawCoreBuilds, raw.rawHeroItems, raw.rawHeroAugmentItems)
-  }, signal)
+  await selfHealMissingCatalogEntries(
+    {
+      heroes: mapped.heroes,
+      augments: mapped.augments,
+      items: nextItems,
+      referencedItemIds: collectRecommendedItemIds(
+        raw.rawCoreBuilds,
+        raw.rawHeroItems,
+        raw.rawHeroAugmentItems
+      )
+    },
+    signal
+  )
   for (const [heroId, hero] of Object.entries(mapped.heroes)) {
-    hero.topShoes = extractObservedTopShoes(raw.rawHeroItems[heroId] ?? {}, nextItems, hero.games)
-      .map(({ itemId, pickRate, winRate }) => ({ itemId, pickRate, winRate }))
+    hero.topShoes = extractObservedTopShoes(
+      raw.rawHeroItems[heroId] ?? {},
+      nextItems,
+      hero.games
+    ).map(({ itemId, pickRate, winRate }) => ({ itemId, pickRate, winRate }))
   }
   const recommendations = mapRawRecommendationTables(
     raw.rawHeroItems,

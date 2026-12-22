@@ -31,17 +31,22 @@ describe('single-augment equipment mechanism matrix', () => {
     const result = augmentItemSynergy(bundle, state, style)
     expect(result.length).toBeGreaterThan(0)
     expect(result.length).toBeLessThanOrEqual(2)
-    expect(result.every(row => ids.includes(row.itemId) && row.reason.includes(name))).toBe(true)
+    expect(result.every((row) => ids.includes(row.itemId) && row.reason.includes(name))).toBe(true)
   })
   it('uses Bayesian conditional evidence from high samples and a smaller low-sample signal', () => {
     const bundle = withAugment('珠光护手')
     bundle.heroAugmentItems['99'] = { [augmentId]: [['4646', '风暴狂涌', 1000, 900]] }
     const state = makeGameState({ myHeroId: '99', pickedAugmentIds: [augmentId] })
-    expect(augmentItemSynergy(bundle, state, 'AP')[0]).toMatchObject({ itemId: '4646', reason: expect.stringContaining('1000场') })
+    expect(augmentItemSynergy(bundle, state, 'AP')[0]).toMatchObject({
+      itemId: '4646',
+      reason: expect.stringContaining('1000场')
+    })
     bundle.heroAugmentItems['99'][augmentId][0][4] = { lowSample: true }
     bundle.heroAugmentItems['99'][augmentId][0][2] = 20
     bundle.heroAugmentItems['99'][augmentId][0][3] = 17
-    const lowSample = augmentItemSynergy(bundle, state, 'AP').find(row => row.reason.includes('条件装备观测'))
+    const lowSample = augmentItemSynergy(bundle, state, 'AP').find((row) =>
+      row.reason.includes('条件装备观测')
+    )
     expect(lowSample?.reason).toContain('低样本')
     expect(lowSample?.itemId).toBe('4646')
   })
@@ -49,9 +54,11 @@ describe('single-augment equipment mechanism matrix', () => {
     const bundle = withAugment('溢流')
     const state = makeGameState({ myHeroId: '8', pickedAugmentIds: [augmentId] })
     expect(augmentItemSynergy(bundle, state, 'AP')).toEqual([])
-    for (const id of ['3003', '3004', '3110', '3119', '6657', '2503']) expect(canRecommendItem(bundle, state, id)).toBe(false)
+    for (const id of ['3003', '3004', '3110', '3119', '6657', '2503'])
+      expect(canRecommendItem(bundle, state, id)).toBe(false)
     bundle.augments[augmentId].name = '秘术冲拳'
-    state.myHeroId = '99'; state.currentItemIds = ['3078']
+    state.myHeroId = '99'
+    state.currentItemIds = ['3078']
     expect(augmentItemSynergy(bundle, state, 'AP')).toEqual([])
   })
   it('never recommends ranged-only gear after melee transformation', () => {
@@ -64,23 +71,34 @@ describe('single-augment equipment mechanism matrix', () => {
     const state = makeGameState({ myHeroId: '12', pickedAugmentIds: [augmentId] })
     const ctx = analyzeMatchContext(bundle, state, '12')
     const expected = augmentItemSynergy(bundle, state, ctx.route.style)
-    const plan = planDynamicItems(bundle, state, buildHeroDetailGuide(bundle, '12'), ctx).dynamicBuildPlan
-    expect(plan.slice(0, expected.length).map(row => row.itemId)).toEqual(expected.map(row => row.itemId))
-    expect(plan.slice(0, expected.length).every(row => row.sourceTag === '海克斯变阵')).toBe(true)
+    const plan = planDynamicItems(
+      bundle,
+      state,
+      buildHeroDetailGuide(bundle, '12'),
+      ctx
+    ).dynamicBuildPlan
+    expect(plan.slice(0, expected.length).map((row) => row.itemId)).toEqual(
+      expected.map((row) => row.itemId)
+    )
+    expect(plan.slice(0, expected.length).every((row) => row.sourceTag === '海克斯变阵')).toBe(true)
   })
   it('validates every generated mechanism item for every bundled hero', () => {
     const bundle = withAugment('')
-    for (const hero of Object.values(bundle.heroes)) for (const family of AUGMENT_ITEM_FAMILIES) {
-      bundle.augments[augmentId].name = family.names[0]
-      const state = makeGameState({ myHeroId: hero.id, pickedAugmentIds: [augmentId] })
-      const result = augmentItemSynergy(bundle, state, defaultBuildStyle(hero))
-      const planned: string[] = []
-      for (const row of result) {
-        expect(canRecommendItem(bundle, state, row.itemId, planned), `${hero.id}:${family.names[0]}:${row.itemId}`).toBe(true)
-        planned.push(row.itemId)
+    for (const hero of Object.values(bundle.heroes))
+      for (const family of AUGMENT_ITEM_FAMILIES) {
+        bundle.augments[augmentId].name = family.names[0]
+        const state = makeGameState({ myHeroId: hero.id, pickedAugmentIds: [augmentId] })
+        const result = augmentItemSynergy(bundle, state, defaultBuildStyle(hero))
+        const planned: string[] = []
+        for (const row of result) {
+          expect(
+            canRecommendItem(bundle, state, row.itemId, planned),
+            `${hero.id}:${family.names[0]}:${row.itemId}`
+          ).toBe(true)
+          planned.push(row.itemId)
+        }
+        expect(new Set(planned).size).toBe(planned.length)
+        expect(planned.length).toBeLessThanOrEqual(2)
       }
-      expect(new Set(planned).size).toBe(planned.length)
-      expect(planned.length).toBeLessThanOrEqual(2)
-    }
   })
 })

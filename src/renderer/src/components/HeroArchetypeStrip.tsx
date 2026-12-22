@@ -20,13 +20,16 @@ export function HeroArchetypeStrip({
   onOpenInAugmentDex
 }: HeroArchetypeStripProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const selected = archetypes.find(card => card.id === selectedId) ?? archetypes[0]
+  const selected = archetypes.find((card) => card.id === selectedId) ?? archetypes[0]
   if (!selected) return null
 
   const starters = selected.starterAugmentIds ?? selected.coreAugmentIds
 
   return (
-    <section aria-label="单核弹性流派" className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+    <section
+      aria-label="单核弹性流派"
+      className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start"
+    >
       {/* Left Rail: Route Cards */}
       <div aria-label="选择流派" className="lg:col-span-4 flex flex-col gap-2">
         {archetypes.map((card, idx) => {
@@ -45,19 +48,25 @@ export function HeroArchetypeStrip({
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
-                  <span className={`text-[11px] font-mono tabular-nums ${active ? 'text-primary font-bold' : 'text-muted-foreground'}`}>
+                  <span
+                    className={`text-[11px] font-mono tabular-nums ${active ? 'text-primary font-bold' : 'text-muted-foreground'}`}
+                  >
                     0{idx + 1}
                   </span>
-                  <span className={`text-sm font-bold truncate ${active ? 'text-secondary-foreground' : 'text-foreground'}`}>
+                  <span
+                    className={`text-sm font-bold truncate ${active ? 'text-secondary-foreground' : 'text-foreground'}`}
+                  >
                     {card.title}
                   </span>
                 </div>
                 {card.badge && (
-                  <span className={`text-[10px] px-2 py-0.5 rounded-md border shrink-0 font-medium ${
-                    active
-                      ? 'border-accent/40 bg-accent/14 text-[#64f4e8]'
-                      : 'border-white/10 bg-white/[0.04] text-muted-foreground'
-                  }`}>
+                  <span
+                    className={`text-[10px] px-2 py-0.5 rounded-md border shrink-0 font-medium ${
+                      active
+                        ? 'border-accent/40 bg-accent/14 text-[#64f4e8]'
+                        : 'border-white/10 bg-white/[0.04] text-muted-foreground'
+                    }`}
+                  >
                     {card.badge}
                   </span>
                 )}
@@ -78,7 +87,9 @@ export function HeroArchetypeStrip({
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] pb-3.5">
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="font-runeterra text-lg font-bold text-secondary-foreground">{selected.title}</h2>
+                <h2 className="font-runeterra text-lg font-bold text-secondary-foreground">
+                  {selected.title}
+                </h2>
                 {selected.badge && (
                   <span className="text-[11px] px-2 py-0.5 rounded-md border border-accent/35 bg-accent/12 text-[#64f4e8] font-medium">
                     {selected.badge}
@@ -86,10 +97,14 @@ export function HeroArchetypeStrip({
                 )}
               </div>
               {selected.summary && (
-                <p className="mt-1 text-xs text-muted-foreground leading-relaxed">{selected.summary}</p>
+                <p className="mt-1 text-xs text-muted-foreground leading-relaxed">
+                  {selected.summary}
+                </p>
               )}
             </div>
-            <span className="text-[11px] text-muted-foreground/80">机制与单卡参考，未验证组合胜率</span>
+            <span className="text-[11px] text-muted-foreground/80">
+              机制与单卡参考，未验证组合胜率
+            </span>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -103,7 +118,7 @@ export function HeroArchetypeStrip({
                 <span className="text-[11px] text-muted-foreground">任一张即可启动，不必凑齐</span>
               </div>
               <div className="flex flex-col gap-2">
-                {starters.map(id => {
+                {starters.map((id) => {
                   const aug = augments[id]
                   return (
                     <div
@@ -113,16 +128,26 @@ export function HeroArchetypeStrip({
                       onMouseLeave={() => onHoverAugment?.(null)}
                       onClick={() => onOpenInAugmentDex?.(id)}
                       className={`flex items-center gap-3 rounded-lg border border-white/[0.08] bg-[#0e1729] px-3 py-2 transition ${
-                        onOpenInAugmentDex ? 'cursor-pointer hover:border-primary/45 hover:bg-[#132038]' : 'cursor-help'
+                        onOpenInAugmentDex
+                          ? 'cursor-pointer hover:border-primary/45 hover:bg-[#132038]'
+                          : 'cursor-help'
                       }`}
                     >
                       {aug?.iconUrl && (
-                        <img src={aug.iconUrl} alt="" className="size-8 rounded-md bg-black/50 p-0.5 border border-white/15 shrink-0" />
+                        <img
+                          src={aug.iconUrl}
+                          alt=""
+                          className="size-8 rounded-md bg-black/50 p-0.5 border border-white/15 shrink-0"
+                        />
                       )}
                       <div className="min-w-0 flex-1">
-                        <div className="text-xs font-semibold text-foreground truncate">{aug?.name ?? id}</div>
+                        <div className="text-xs font-semibold text-foreground truncate">
+                          {aug?.name ?? id}
+                        </div>
                         {aug?.desc && (
-                          <p className="text-[11px] text-muted-foreground truncate mt-0.5">{aug.desc}</p>
+                          <p className="text-[11px] text-muted-foreground truncate mt-0.5">
+                            {aug.desc}
+                          </p>
                         )}
                       </div>
                     </div>
@@ -141,7 +166,7 @@ export function HeroArchetypeStrip({
                 <span className="text-[11px] text-muted-foreground">按实际对局灵活调整</span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2" title={selected.itemPivotTip}>
-                {selected.recommendedItems.map(id => {
+                {selected.recommendedItems.map((id) => {
                   const item = items[id]
                   return (
                     <div
@@ -152,12 +177,20 @@ export function HeroArchetypeStrip({
                       className="flex items-center gap-2.5 rounded-lg border border-primary/20 bg-[#0e1729] hover:border-primary/45 px-2.5 py-2 transition cursor-help"
                     >
                       {item?.iconUrl && (
-                        <img src={item.iconUrl} alt="" className="size-8 rounded-md border border-primary/30 shrink-0" />
+                        <img
+                          src={item.iconUrl}
+                          alt=""
+                          className="size-8 rounded-md border border-primary/30 shrink-0"
+                        />
                       )}
                       <div className="min-w-0">
-                        <div className="text-xs font-semibold text-foreground truncate">{item?.name ?? id}</div>
+                        <div className="text-xs font-semibold text-foreground truncate">
+                          {item?.name ?? id}
+                        </div>
                         {item?.totalGold ? (
-                          <div className="text-[11px] text-muted-foreground tabular-nums">{item.totalGold} 金币</div>
+                          <div className="text-[11px] text-muted-foreground tabular-nums">
+                            {item.totalGold} 金币
+                          </div>
                         ) : null}
                       </div>
                     </div>
@@ -170,7 +203,9 @@ export function HeroArchetypeStrip({
           {/* Tactical Notes Footer */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
             <div className="rounded-xl border border-white/[0.07] bg-[#080e1a] px-3.5 py-2.5 text-xs">
-              <div className="text-[11px] font-semibold text-secondary-foreground mb-1">优选词条</div>
+              <div className="text-[11px] font-semibold text-secondary-foreground mb-1">
+                优选词条
+              </div>
               <p className="text-muted-foreground leading-relaxed">
                 {selected.flexTagPool?.join(' / ') || '英雄适配属性'}
               </p>

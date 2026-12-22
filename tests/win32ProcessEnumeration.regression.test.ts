@@ -11,18 +11,25 @@ afterEach(() => {
 beforeEach(() => vi.clearAllMocks())
 
 describe('read-only Win32 League process enumeration', () => {
-  it.each([0n, -1n, 0xffff_ffffn, 0xffff_ffff_ffff_ffffn])('does not iterate or close invalid snapshot %s', invalid => {
-    const nativeApi = {
-      CreateToolhelp32Snapshot: () => invalid,
-      Process32FirstW: api.first,
-      Process32NextW: api.next,
-      CloseHandle: api.close
-    }
+  it.each([0n, -1n, 0xffff_ffffn, 0xffff_ffff_ffff_ffffn])(
+    'does not iterate or close invalid snapshot %s',
+    (invalid) => {
+      const nativeApi = {
+        CreateToolhelp32Snapshot: () => invalid,
+        Process32FirstW: api.first,
+        Process32NextW: api.next,
+        CloseHandle: api.close
+      }
 
-    expect(enumerateProcessEntriesWithApi(nativeApi, 568, handle => typeof handle === 'bigint' ? handle : 0n)).toEqual([])
-    expect(api.first).not.toHaveBeenCalled()
-    expect(api.close).not.toHaveBeenCalled()
-  })
+      expect(
+        enumerateProcessEntriesWithApi(nativeApi, 568, (handle) =>
+          typeof handle === 'bigint' ? handle : 0n
+        )
+      ).toEqual([])
+      expect(api.first).not.toHaveBeenCalled()
+      expect(api.close).not.toHaveBeenCalled()
+    }
+  )
 
   it('enumerates the process snapshot, decodes UTF-16 executable names and closes the snapshot', () => {
     vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
@@ -31,7 +38,7 @@ describe('read-only Win32 League process enumeration', () => {
       { th32ProcessID: 202, szExeFile: 'RiotClientUx.exe' }
     ]
     let index = -1
-    const fillEntry = (entry: Win32ProcessEntry, value: typeof entries[number]): void => {
+    const fillEntry = (entry: Win32ProcessEntry, value: (typeof entries)[number]): void => {
       entry.th32ProcessID = value.th32ProcessID
       for (let character = 0; character < value.szExeFile.length; character++) {
         entry.szExeFile[character] = value.szExeFile.charCodeAt(character)
@@ -57,10 +64,14 @@ describe('read-only Win32 League process enumeration', () => {
       Process32FirstW: api.first,
       Process32NextW: api.next,
       CloseHandle: api.close
-    } as unknown as Pick<Win32Bindings,
-      'CreateToolhelp32Snapshot' | 'Process32FirstW' | 'Process32NextW' | 'CloseHandle'>
+    } as unknown as Pick<
+      Win32Bindings,
+      'CreateToolhelp32Snapshot' | 'Process32FirstW' | 'Process32NextW' | 'CloseHandle'
+    >
 
-    const result = enumerateProcessEntriesWithApi(nativeApi, 568, handle => handle === null ? 0n : 55n)
+    const result = enumerateProcessEntriesWithApi(nativeApi, 568, (handle) =>
+      handle === null ? 0n : 55n
+    )
 
     expect(api.snapshot).toHaveBeenCalledWith(0x00000002, 0)
     expect(api.first.mock.calls[0][1]).toMatchObject({ dwSize: 568 })
@@ -74,13 +85,19 @@ describe('read-only Win32 League process enumeration', () => {
   it('closes the snapshot if process iteration throws', () => {
     const nativeApi = {
       CreateToolhelp32Snapshot: () => 56n,
-      Process32FirstW: () => { throw new Error('transient') },
+      Process32FirstW: () => {
+        throw new Error('transient')
+      },
       Process32NextW: vi.fn(),
       CloseHandle: api.close
-    } as unknown as Pick<Win32Bindings,
-      'CreateToolhelp32Snapshot' | 'Process32FirstW' | 'Process32NextW' | 'CloseHandle'>
+    } as unknown as Pick<
+      Win32Bindings,
+      'CreateToolhelp32Snapshot' | 'Process32FirstW' | 'Process32NextW' | 'CloseHandle'
+    >
 
-    expect(enumerateProcessEntriesWithApi(nativeApi, 568, handle => handle === null ? 0n : 56n)).toEqual([])
+    expect(
+      enumerateProcessEntriesWithApi(nativeApi, 568, (handle) => (handle === null ? 0n : 56n))
+    ).toEqual([])
     expect(api.close).toHaveBeenCalledWith(56n)
   })
 
@@ -90,8 +107,10 @@ describe('read-only Win32 League process enumeration', () => {
       Process32FirstW: api.first,
       Process32NextW: api.next,
       CloseHandle: api.close
-    } as unknown as Pick<Win32Bindings,
-      'CreateToolhelp32Snapshot' | 'Process32FirstW' | 'Process32NextW' | 'CloseHandle'>
+    } as unknown as Pick<
+      Win32Bindings,
+      'CreateToolhelp32Snapshot' | 'Process32FirstW' | 'Process32NextW' | 'CloseHandle'
+    >
 
     expect(enumerateProcessEntriesWithApi(nativeApi, 0, () => 0n)).toEqual([])
     expect(api.snapshot).not.toHaveBeenCalled()

@@ -7,13 +7,20 @@ const mocks = vi.hoisted(() => ({
 vi.mock('electron', () => ({ screen: { getCursorScreenPoint: mocks.cursor } }))
 vi.mock('../src/main/state/runtimeStore', () => ({ runtime: mocks.runtime }))
 import {
-  isHudDragActive, resetHudInteractiveState, setHudDragActive, setHudInteractiveRects, setHudRendererHover,
-  startHudCursorHitTestLoop, stopHudCursorHitTestLoop, syncHudInteractiveFromCursor
+  isHudDragActive,
+  resetHudInteractiveState,
+  setHudDragActive,
+  setHudInteractiveRects,
+  setHudRendererHover,
+  startHudCursorHitTestLoop,
+  stopHudCursorHitTestLoop,
+  syncHudInteractiveFromCursor
 } from '../src/main/window/hudInteraction'
 
 function windowFixture() {
   return {
-    isDestroyed: vi.fn(() => false), isVisible: vi.fn(() => true),
+    isDestroyed: vi.fn(() => false),
+    isVisible: vi.fn(() => true),
     getBounds: vi.fn(() => ({ x: 100, y: 50, width: 1280, height: 720 })),
     setIgnoreMouseEvents: vi.fn()
   }
@@ -27,7 +34,10 @@ beforeEach(() => {
   mocks.runtime.hudWindow = win
   mocks.cursor.mockReturnValue({ x: 0, y: 0 })
 })
-afterEach(() => { resetHudInteractiveState(); vi.useRealTimers() })
+afterEach(() => {
+  resetHudInteractiveState()
+  vi.useRealTimers()
+})
 
 describe('WIN-P0-1 native HUD mouse passthrough', () => {
   it('uses no forwarding hook and applies native state only when the cursor crosses a boundary', () => {
@@ -85,29 +95,34 @@ describe('WIN-P0-1 native HUD mouse passthrough', () => {
     syncHudInteractiveFromCursor()
     expect(replacement.setIgnoreMouseEvents.mock.calls).toEqual([[true]])
   })
-  it.each([true, false])('clears hover on repeated stop calls with an active timer=%s', hasTimer => {
-    if (hasTimer) {
-      mocks.cursor.mockReturnValue({ x: 130, y: 70 })
-      setHudInteractiveRects([{ x: 10, y: 10, width: 100, height: 32 }])
-    } else {
+  it.each([true, false])(
+    'clears hover on repeated stop calls with an active timer=%s',
+    (hasTimer) => {
+      if (hasTimer) {
+        mocks.cursor.mockReturnValue({ x: 130, y: 70 })
+        setHudInteractiveRects([{ x: 10, y: 10, width: 100, height: 32 }])
+      } else {
+        mocks.runtime.hudInteractiveHovered = true
+      }
+      expect(mocks.runtime.hudInteractiveHovered).toBe(true)
+      expect(vi.getTimerCount()).toBe(hasTimer ? 1 : 0)
+
+      stopHudCursorHitTestLoop()
+
+      expect(mocks.runtime.hudInteractiveHovered).toBe(false)
+      expect(vi.getTimerCount()).toBe(0)
       mocks.runtime.hudInteractiveHovered = true
+
+      stopHudCursorHitTestLoop()
+
+      expect(mocks.runtime.hudInteractiveHovered).toBe(false)
+      expect(vi.getTimerCount()).toBe(0)
     }
-    expect(mocks.runtime.hudInteractiveHovered).toBe(true)
-    expect(vi.getTimerCount()).toBe(hasTimer ? 1 : 0)
-
-    stopHudCursorHitTestLoop()
-
-    expect(mocks.runtime.hudInteractiveHovered).toBe(false)
-    expect(vi.getTimerCount()).toBe(0)
-    mocks.runtime.hudInteractiveHovered = true
-
-    stopHudCursorHitTestLoop()
-
-    expect(mocks.runtime.hudInteractiveHovered).toBe(false)
-    expect(vi.getTimerCount()).toBe(0)
-  })
+  )
   it('retries a failed native call rather than caching an unapplied state', () => {
-    win.setIgnoreMouseEvents.mockImplementationOnce(() => { throw new Error('window teardown') })
+    win.setIgnoreMouseEvents.mockImplementationOnce(() => {
+      throw new Error('window teardown')
+    })
     setHudInteractiveRects([{ x: 10, y: 10, width: 100, height: 32 }])
     syncHudInteractiveFromCursor()
     expect(win.setIgnoreMouseEvents.mock.calls).toEqual([[true], [true]])

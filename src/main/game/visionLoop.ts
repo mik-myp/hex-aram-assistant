@@ -2,18 +2,26 @@ import { analyzeTeamComposition } from '../ai/teamCompAnalyzer'
 import { trackBuildPath } from '../ai/buildPathTracker'
 import { updateItemAcquisitionOrder } from './itemAcquisitionTracker'
 import { syncAugmentClickObserver } from './augmentClickObserver'
-import { createPickTracker, inferredPick, applyTrackedPick, refreshPreDismissBaseline,
-  rememberAutoInferredPick, observeLiveRangeStability, needsMeleeRangeConfirmation } from './augmentPickTracker'
-import { augmentMilestone as currentActiveMilestone, getAugmentSelection } from '@shared/augmentSelection'
+import {
+  createPickTracker,
+  inferredPick,
+  applyTrackedPick,
+  refreshPreDismissBaseline,
+  rememberAutoInferredPick,
+  observeLiveRangeStability,
+  needsMeleeRangeConfirmation
+} from './augmentPickTracker'
+import {
+  augmentMilestone as currentActiveMilestone,
+  getAugmentSelection
+} from '@shared/augmentSelection'
 import { unknownGameMode } from '@shared/gameMode'
 import { isNewChampSelectMatch } from '@shared/matchSession'
 import { unobservedSelection } from './augmentSelection'
 import { logDiag } from '../logger/diagLogger'
 import { observeMidGameProgress, createMidGameRecoveryState } from './midGameRecovery'
 import { resetVisionOfferPollingState, tickSpatialOfferRecognition } from './visionOfferLoop'
-import {
-  resetAutoOcrVisualCache
-} from '../ocr/augmentOcr'
+import { resetAutoOcrVisualCache } from '../ocr/augmentOcr'
 import { broadcastGameState, runtime, syncService, updateService } from '../state/runtimeStore'
 import { prewarmWindowsNativeOcr } from '../ocr/ocrEngineRouter'
 import { cachedWindowsElevationMismatch } from './elevationParityCache'
@@ -31,7 +39,10 @@ import { internalLiveState } from './internalLiveState'
 import type { LiveMatchSnapshot } from './liveWatcher'
 import { perfTelemetry } from '../logger/perfTelemetry'
 import { resetHudBoundsSyncState } from '../window/hudBoundsSync'
-import { isLiveProgressionComplete, RESPAWN_MANUAL_PEEK_PROTECTION_MS } from '../window/hudVisibilityMachine'
+import {
+  isLiveProgressionComplete,
+  RESPAWN_MANUAL_PEEK_PROTECTION_MS
+} from '../window/hudVisibilityMachine'
 
 let lastSeenMilestone = 0
 let lastProcessedLive: LiveMatchSnapshot | null = null
@@ -64,9 +75,17 @@ function observeInternalPickSignals(now: number): void {
   if (inferred && inferred.confidence >= 0.82) {
     const previous = runtime.gameState
     runtime.gameState = applyTrackedPick(previous, inferred)
-    recordPickPerceptionTransition(previous, runtime.gameState, runtime.pickTracker.click?.augmentId)
-    runtime.pickTracker = rememberAutoInferredPick(runtime.pickTracker, inferred,
-      runtime.pickTracker.offerId, runtime.pickTracker.candidateIds)
+    recordPickPerceptionTransition(
+      previous,
+      runtime.gameState,
+      runtime.pickTracker.click?.augmentId
+    )
+    runtime.pickTracker = rememberAutoInferredPick(
+      runtime.pickTracker,
+      inferred,
+      runtime.pickTracker.offerId,
+      runtime.pickTracker.candidateIds
+    )
   }
 }
 
@@ -74,8 +93,11 @@ export function onInternalLiveTick(snapshot: LiveMatchSnapshot): void {
   if (!runtime.wasLiveInGame || runtime.simulatorActive) return
   const previousDead = runtime.latestLive?.isDead ?? runtime.gameState.isDead
   runtime.latestLive = snapshot
-  runtime.midGameRecovery = observeMidGameProgress(runtime.midGameRecovery, { now: Date.now(),
-    level: snapshot.currentLevel, currentItemIds: snapshot.currentItemIds })
+  runtime.midGameRecovery = observeMidGameProgress(runtime.midGameRecovery, {
+    now: Date.now(),
+    level: snapshot.currentLevel,
+    currentItemIds: snapshot.currentItemIds
+  })
   const previous = runtime.gameState
   observeInternalPickSignals(Date.now())
   const completionChanged = updateLiveProgressionComplete()
@@ -90,9 +112,17 @@ export function onInternalLiveTick(snapshot: LiveMatchSnapshot): void {
 export { triggerManualHudOcr } from './manualHudOcr'
 
 export function shouldTrackPreciseLiveStats(now = Date.now()): boolean {
-  return runtime.gameState.cardSlots.length > 0 || runtime.gameState.candidateAugmentIds.length > 0 ||
-    runtime.pickTracker.dismissedAt > 0 && now - runtime.pickTracker.dismissedAt <= 6000 ||
-    needsMeleeRangeConfirmation(syncService.getBundle(), runtime.gameState, runtime.pickTracker, now)
+  return (
+    runtime.gameState.cardSlots.length > 0 ||
+    runtime.gameState.candidateAugmentIds.length > 0 ||
+    (runtime.pickTracker.dismissedAt > 0 && now - runtime.pickTracker.dismissedAt <= 6000) ||
+    needsMeleeRangeConfirmation(
+      syncService.getBundle(),
+      runtime.gameState,
+      runtime.pickTracker,
+      now
+    )
+  )
 }
 
 export async function tickSpatialVisionAndCursor(): Promise<void> {
@@ -106,14 +136,15 @@ export function recomputeRealGameState(): void {
   let resetHudSessionState = false
   let runPendingUpdateRecheck = false
   const previous = runtime.gameState
-  const confirmedLiveAfterChampSelect = previous.connectionMode === 'lcu-champ-select' &&
-    runtime.latestLive?.inGame === true && runtime.latestLive.modeSupport?.status === 'supported' &&
+  const confirmedLiveAfterChampSelect =
+    previous.connectionMode === 'lcu-champ-select' &&
+    runtime.latestLive?.inGame === true &&
+    runtime.latestLive.modeSupport?.status === 'supported' &&
     runtime.latestLive.allyHeroIds.length + runtime.latestLive.enemyHeroIds.length >= 6
   if (confirmedLiveAfterChampSelect) runtime.latestLcu = null
-  const newChampSelectMatch = runtime.gameState.connectionMode === 'live-in-game' &&
-    isNewChampSelectMatch(
-    runtime.latestLive, runtime.latestLcu, runtime.liveGameId
-  )
+  const newChampSelectMatch =
+    runtime.gameState.connectionMode === 'live-in-game' &&
+    isNewChampSelectMatch(runtime.latestLive, runtime.latestLcu, runtime.liveGameId)
   if (newChampSelectMatch) runtime.latestLive = null
   if (!runtime.latestLcu?.inChampSelect || runtime.latestLive?.inGame || runtime.simulatorActive) {
     runtime.manualChampModeSignature = ''
@@ -125,7 +156,9 @@ export function recomputeRealGameState(): void {
 
   if (runtime.latestLive?.inGame) {
     perfTelemetry.setActive(true)
-    perfTelemetry.updateEnvironment({ autoHideDuringCombat: runtime.currentPrefs.autoHideDuringCombat })
+    perfTelemetry.updateEnvironment({
+      autoHideDuringCombat: runtime.currentPrefs.autoHideDuringCombat
+    })
     clearHudIdleDestroyTimer()
     runtime.manualChampSelectHudReveal = false
     runtime.userPinnedHudWhileDisconnected = false
@@ -137,9 +170,15 @@ export function recomputeRealGameState(): void {
       resetAutoOcrVisualCache()
     }
 
-    const support = resolveManualMode(runtime.latestLive, runtime.latestLive.modeSupport || unknownGameMode())
-    const becameSupported = support.status === 'supported' && runtime.gameState.modeSupport?.status !== 'supported'
-    const enteredNewMatch = !runtime.wasLiveInGame || runtime.gameState.connectionMode === 'simulator' ||
+    const support = resolveManualMode(
+      runtime.latestLive,
+      runtime.latestLive.modeSupport || unknownGameMode()
+    )
+    const becameSupported =
+      support.status === 'supported' && runtime.gameState.modeSupport?.status !== 'supported'
+    const enteredNewMatch =
+      !runtime.wasLiveInGame ||
+      runtime.gameState.connectionMode === 'simulator' ||
       Boolean(support.gameId && runtime.liveGameId && support.gameId !== runtime.liveGameId)
     const now = Date.now()
     if (enteredNewMatch) {
@@ -159,8 +198,10 @@ export function recomputeRealGameState(): void {
       runtime.hudShoppingDrawerOpen = false
       runtime.manualModeSignature = ''
       runtime.pickTracker = createPickTracker()
-      runtime.liveGameId = previous.connectionMode === 'lcu-champ-select'
-        ? runtime.latestLcu?.gameId ?? previous.modeSupport?.gameId ?? null : null
+      runtime.liveGameId =
+        previous.connectionMode === 'lcu-champ-select'
+          ? (runtime.latestLcu?.gameId ?? previous.modeSupport?.gameId ?? null)
+          : null
       runtime.lastOcrScanAt = 0
       runtime.emptyOfferScans = 0
       runtime.lastRespawnedAt = 0
@@ -173,7 +214,9 @@ export function recomputeRealGameState(): void {
       runtime.closedOfferAt.clear()
       runtime.milestoneAttempts.clear()
       runtime.midGameRecovery = createMidGameRecoveryState(
-        now, runtime.latestLive.currentLevel, runtime.latestLive.currentItemIds
+        now,
+        runtime.latestLive.currentLevel,
+        runtime.latestLive.currentItemIds
       )
       resetAutoOcrVisualCache(true)
       logDiag(
@@ -187,10 +230,15 @@ export function recomputeRealGameState(): void {
       currentItemIds: runtime.latestLive.currentItemIds,
       enteredNewMatch
     })
-    const elevationMismatch = cachedWindowsElevationMismatch(enteredNewMatch || becameSupported, now)
+    const elevationMismatch = cachedWindowsElevationMismatch(
+      enteredNewMatch || becameSupported,
+      now
+    )
     updateElevationMismatchWarning(elevationMismatch)
-    if (support.status === 'supported' &&
-      (enteredNewMatch || becameSupported || [6, 10, 14].includes(runtime.latestLive.currentLevel))) {
+    if (
+      support.status === 'supported' &&
+      (enteredNewMatch || becameSupported || [6, 10, 14].includes(runtime.latestLive.currentLevel))
+    ) {
       prewarmWindowsNativeOcr()
     }
     if (
@@ -211,9 +259,12 @@ export function recomputeRealGameState(): void {
       runtime.lastOcrScanAt = 0
       resetAutoOcrVisualCache()
     }
-    if (runtime.wasDeadInLive && !runtime.latestLive.isDead &&
-        !runtime.hudShoppingDrawerOpen &&
-        Date.now() - runtime.manualCombatPeekOpenedAt > RESPAWN_MANUAL_PEEK_PROTECTION_MS) {
+    if (
+      runtime.wasDeadInLive &&
+      !runtime.latestLive.isDead &&
+      !runtime.hudShoppingDrawerOpen &&
+      Date.now() - runtime.manualCombatPeekOpenedAt > RESPAWN_MANUAL_PEEK_PROTECTION_MS
+    ) {
       runtime.manualCombatPeekActive = false
       runtime.manualCombatPeekUntil = 0
       runtime.manualCombatPeekInteractionActive = false
@@ -223,10 +274,16 @@ export function recomputeRealGameState(): void {
     runtime.wasLiveInGame = true
 
     if (support.gameId) runtime.liveGameId = support.gameId
-    if (support.status === 'supported' && (enteredNewMatch || becameSupported || !runtime.hudWindow || runtime.hudWindow.isDestroyed())) {
+    if (
+      support.status === 'supported' &&
+      (enteredNewMatch || becameSupported || !runtime.hudWindow || runtime.hudWindow.isDestroyed())
+    ) {
       hudVisibilityAction = 'show'
       synchronizeHudBounds = true
-    } else if (support.status === 'unsupported' && (enteredNewMatch || runtime.gameState.modeSupport?.status !== 'unsupported')) {
+    } else if (
+      support.status === 'unsupported' &&
+      (enteredNewMatch || runtime.gameState.modeSupport?.status !== 'unsupported')
+    ) {
       hudVisibilityAction = 'hide'
     }
 
@@ -235,17 +292,24 @@ export function recomputeRealGameState(): void {
       connectionMode: 'live-in-game',
       modeSupport: support,
       simulatorScene: undefined,
-      ...(enteredNewMatch || support.status === 'unsupported' ? {
-        augmentSelection: unobservedSelection(runtime.latestLive.currentLevel),
-        selectedArchetypeId: null, buildPathId: undefined, resistanceFocus: undefined,
-        pickedAugmentIds: [],
-        pickedAugments: [], suppressedInferredAugmentIds: [], pendingAugmentConfirmation: undefined,
-        candidateAugmentIds: [],
-        cardSlots: [],
-        unrecognizedCardSlots: [],
-        offerTotalSlots: undefined
-      } : {}),
-      myHeroId: runtime.latestLive.myHeroId || (enteredNewMatch ? null : runtime.gameState.myHeroId),
+      ...(enteredNewMatch || support.status === 'unsupported'
+        ? {
+            augmentSelection: unobservedSelection(runtime.latestLive.currentLevel),
+            selectedArchetypeId: null,
+            buildPathId: undefined,
+            resistanceFocus: undefined,
+            pickedAugmentIds: [],
+            pickedAugments: [],
+            suppressedInferredAugmentIds: [],
+            pendingAugmentConfirmation: undefined,
+            candidateAugmentIds: [],
+            cardSlots: [],
+            unrecognizedCardSlots: [],
+            offerTotalSlots: undefined
+          }
+        : {}),
+      myHeroId:
+        runtime.latestLive.myHeroId || (enteredNewMatch ? null : runtime.gameState.myHeroId),
       allyHeroIds: runtime.latestLive.allyHeroIds,
       benchHeroIds: [],
       enemyHeroIds: runtime.latestLive.enemyHeroIds,
@@ -258,18 +322,34 @@ export function recomputeRealGameState(): void {
       isAugmentMilestone: runtime.latestLive.isAugmentMilestone,
       liveStats: runtime.latestLive.liveStats,
       isMelee: runtime.latestLive.isMelee,
-      itemAcquisitionOrder: updateItemAcquisitionOrder(enteredNewMatch ? undefined : runtime.gameState.itemAcquisitionOrder,
-        runtime.gameState.currentItemIds, runtime.latestLive.currentItemIds),
+      itemAcquisitionOrder: updateItemAcquisitionOrder(
+        enteredNewMatch ? undefined : runtime.gameState.itemAcquisitionOrder,
+        runtime.gameState.currentItemIds,
+        runtime.latestLive.currentItemIds
+      ),
       currentItemIds: runtime.latestLive.currentItemIds
     }
     observeInternalPickSignals(now)
     if (updateLiveProgressionComplete()) synchronizeHudBounds = true
-    runtime.gameState.resistanceFocus = analyzeTeamComposition(syncService.getBundle(), runtime.gameState).resistanceFocus
+    runtime.gameState.resistanceFocus = analyzeTeamComposition(
+      syncService.getBundle(),
+      runtime.gameState
+    ).resistanceFocus
     runtime.gameState.buildPathId = runtime.gameState.myHeroId
-      ? trackBuildPath(syncService.getBundle(), runtime.gameState, runtime.gameState.myHeroId, runtime.gameState.buildPathId)?.id : undefined
+      ? trackBuildPath(
+          syncService.getBundle(),
+          runtime.gameState,
+          runtime.gameState.myHeroId,
+          runtime.gameState.buildPathId
+        )?.id
+      : undefined
     if (support.status !== 'supported') {
-      runtime.gameState = { ...runtime.gameState, candidateAugmentIds: [], cardSlots: [],
-        augmentSelection: unobservedSelection(runtime.latestLive.currentLevel) }
+      runtime.gameState = {
+        ...runtime.gameState,
+        candidateAugmentIds: [],
+        cardSlots: [],
+        augmentSelection: unobservedSelection(runtime.latestLive.currentLevel)
+      }
       resetVisionOfferPollingState()
       runtime.emptyOfferScans = 0
       resetAutoOcrVisualCache()
@@ -309,16 +389,32 @@ export function recomputeRealGameState(): void {
     runtime.wasInChampSelect = true
     clearHudIdleDestroyTimer()
     runtime.userPinnedHudWhileDisconnected = false
-    const champSupport = resolveManualChampSelectMode(runtime.latestLcu, runtime.latestLcu.modeSupport || unknownGameMode())
-    const champBecameSupported = champSupport.status === 'supported' && runtime.gameState.modeSupport?.status !== 'supported'
-    if (champSupport.status === 'supported' && (enteredChampSelect || champBecameSupported || !runtime.hudWindow || runtime.hudWindow.isDestroyed())) {
+    const champSupport = resolveManualChampSelectMode(
+      runtime.latestLcu,
+      runtime.latestLcu.modeSupport || unknownGameMode()
+    )
+    const champBecameSupported =
+      champSupport.status === 'supported' && runtime.gameState.modeSupport?.status !== 'supported'
+    if (
+      champSupport.status === 'supported' &&
+      (enteredChampSelect ||
+        champBecameSupported ||
+        !runtime.hudWindow ||
+        runtime.hudWindow.isDestroyed())
+    ) {
       hudVisibilityAction = 'show'
       synchronizeHudBounds = true
-    } else if (champSupport.status === 'unsupported' && (enteredChampSelect || runtime.gameState.modeSupport?.status !== 'unsupported')) {
+    } else if (
+      champSupport.status === 'unsupported' &&
+      (enteredChampSelect || runtime.gameState.modeSupport?.status !== 'unsupported')
+    ) {
       hudVisibilityAction = 'hide'
     }
     if (enteredChampSelect || champSupport.status !== runtime.gameState.modeSupport?.status) {
-      logDiag('LCU', `ChampSelect mode=${champSupport.status}, queue=${champSupport.queueId ?? 'unknown'}, gameId=${champSupport.gameId ? 'present' : 'missing'}`)
+      logDiag(
+        'LCU',
+        `ChampSelect mode=${champSupport.status}, queue=${champSupport.queueId ?? 'unknown'}, gameId=${champSupport.gameId ? 'present' : 'missing'}`
+      )
     }
     runtime.gameState = {
       ...runtime.gameState,
@@ -333,14 +429,22 @@ export function recomputeRealGameState(): void {
       champSelectBenchEnabled: runtime.latestLcu.benchEnabled,
       champSelectBenchPayloadState: runtime.latestLcu.benchPayloadState,
       enemyHeroIds: [],
-      enemyPlayers: [], allyPlayers: [], lastKillerHeroId: null, liveStats: undefined, resistanceFocus: undefined, buildPathId: undefined,
+      enemyPlayers: [],
+      allyPlayers: [],
+      lastKillerHeroId: null,
+      liveStats: undefined,
+      resistanceFocus: undefined,
+      buildPathId: undefined,
       currentLevel: 3,
       currentGold: 1400,
       isDead: false,
       isAugmentMilestone: false,
-      currentItemIds: [], itemAcquisitionOrder: undefined,
+      currentItemIds: [],
+      itemAcquisitionOrder: undefined,
       pickedAugmentIds: [],
-      pickedAugments: [], suppressedInferredAugmentIds: [], pendingAugmentConfirmation: undefined,
+      pickedAugments: [],
+      suppressedInferredAugmentIds: [],
+      pendingAugmentConfirmation: undefined,
       candidateAugmentIds: [],
       cardSlots: []
     }
@@ -375,15 +479,26 @@ export function recomputeRealGameState(): void {
       ...runtime.gameState,
       connectionMode: 'disconnected',
       lcuClientConnected: runtime.lcuClientConnected,
-      enemyPlayers: [], allyPlayers: [], lastKillerHeroId: null, liveStats: undefined, resistanceFocus: undefined, buildPathId: undefined,
-      myHeroId: null, allyHeroIds: [], enemyHeroIds: [], currentItemIds: [], itemAcquisitionOrder: undefined,
+      enemyPlayers: [],
+      allyPlayers: [],
+      lastKillerHeroId: null,
+      liveStats: undefined,
+      resistanceFocus: undefined,
+      buildPathId: undefined,
+      myHeroId: null,
+      allyHeroIds: [],
+      enemyHeroIds: [],
+      currentItemIds: [],
+      itemAcquisitionOrder: undefined,
       modeSupport: undefined,
       simulatorScene: undefined,
       benchHeroIds: [],
       cardSlots: [],
       candidateAugmentIds: [],
       pickedAugmentIds: [],
-      pickedAugments: [], suppressedInferredAugmentIds: [], pendingAugmentConfirmation: undefined,
+      pickedAugments: [],
+      suppressedInferredAugmentIds: [],
+      pendingAugmentConfirmation: undefined,
       selectedArchetypeId: null,
       augmentSelection: undefined,
       isDead: false
@@ -403,6 +518,8 @@ export function recomputeRealGameState(): void {
     syncHudBoundsToLeagueWindow(true)
   }
   if (runPendingUpdateRecheck) {
-    updateService.checkForUpdates().catch(() => logDiag('UPDATER', 'Deferred channel recheck failed'))
+    updateService
+      .checkForUpdates()
+      .catch(() => logDiag('UPDATER', 'Deferred channel recheck failed'))
   }
 }

@@ -26,9 +26,21 @@ const MODIFIER_CODES = {
   super: [0x5b, 0x5c]
 }
 const NAMED_KEY_CODES: Record<string, number> = {
-  backspace: 0x08, tab: 0x09, enter: 0x0d, escape: 0x1b, space: 0x20,
-  pageup: 0x21, pagedown: 0x22, end: 0x23, home: 0x24,
-  left: 0x25, up: 0x26, right: 0x27, down: 0x28, insert: 0x2d, delete: 0x2e,
+  backspace: 0x08,
+  tab: 0x09,
+  enter: 0x0d,
+  escape: 0x1b,
+  space: 0x20,
+  pageup: 0x21,
+  pagedown: 0x22,
+  end: 0x23,
+  home: 0x24,
+  left: 0x25,
+  up: 0x26,
+  right: 0x27,
+  down: 0x28,
+  insert: 0x2d,
+  delete: 0x2e,
   plus: 0xbb
 }
 
@@ -38,7 +50,7 @@ export function parseForegroundHotkey(accelerator: string): ParsedForegroundHotk
   if (!accelerator.trim()) return null
   const tokens = canonicalShortcut(accelerator, false).split('+')
   const modifiers = Object.keys(MODIFIER_CODES)
-  const keys = tokens.filter(token => !modifiers.includes(token))
+  const keys = tokens.filter((token) => !modifiers.includes(token))
   if (keys.length !== 1 || new Set(tokens).size !== tokens.length) return null
   const key = keys[0]
   let keyCode: number | undefined
@@ -56,17 +68,22 @@ export function parseForegroundHotkey(accelerator: string): ParsedForegroundHotk
 }
 
 function hotkeyIsDown(key: ParsedForegroundHotkey, isDown: (keyCode: number) => boolean): boolean {
-  return isDown(key.keyCode) && key.alt === MODIFIER_CODES.alt.some(isDown) &&
+  return (
+    isDown(key.keyCode) &&
+    key.alt === MODIFIER_CODES.alt.some(isDown) &&
     key.control === MODIFIER_CODES.control.some(isDown) &&
     key.shift === MODIFIER_CODES.shift.some(isDown) &&
     key.super === MODIFIER_CODES.super.some(isDown)
+  )
 }
 
 export function isWin32ForegroundHotkeyDown(accelerator: string): boolean {
   if (process.platform !== 'win32' || !getActiveLeagueWindow()?.isForeground) return false
   const key = parseForegroundHotkey(accelerator)
   const api = getWin32()
-  return Boolean(key && api && hotkeyIsDown(key, code => (api.GetAsyncKeyState(code) & 0x8000) !== 0))
+  return Boolean(
+    key && api && hotkeyIsDown(key, (code) => (api.GetAsyncKeyState(code) & 0x8000) !== 0)
+  )
 }
 
 export function stopWin32ForegroundHotkeyFallback(): void {
@@ -82,7 +99,7 @@ export function startWin32ForegroundHotkeyFallback(
 ): void {
   stopWin32ForegroundHotkeyFallback()
   if (process.platform !== 'win32' || runtime.shortcutRecordingPaused || runtime.isQuitting) return
-  const parsed = bindings.flatMap(binding => {
+  const parsed = bindings.flatMap((binding) => {
     const key = parseForegroundHotkey(binding.accelerator)
     if (!key) {
       logDiag('SHORTCUT', `fallback slot=${binding.slot} enabled=false reason=unsupported-binding`)

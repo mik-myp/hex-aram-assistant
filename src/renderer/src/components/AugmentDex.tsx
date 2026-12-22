@@ -3,12 +3,7 @@ import { AlertTriangle, Crown, Search, Sparkles } from 'lucide-react'
 import { matchesSearchQuery } from '@shared/pinyin'
 import { RARITY_BADGE, RARITY_LABEL } from './HeroGuide'
 import { TIER_STYLE } from './TierRadar'
-import type {
-  AugmentMeta,
-  AugmentRarity,
-  AugmentReverseDetail,
-  HeroMeta
-} from '@shared/types'
+import type { AugmentMeta, AugmentRarity, AugmentReverseDetail, HeroMeta } from '@shared/types'
 
 interface AugmentDexProps {
   augments: Record<string, AugmentMeta>
@@ -58,10 +53,17 @@ export const AugmentDex: React.FC<AugmentDexProps> = ({
     if (!selectedId) return
     let current = true
     setDetail(null)
-    window.hexbuddy.getAugmentReverse(selectedId)
-      .then((next) => { if (current) setDetail(next) })
-      .catch(() => { if (current) setDetail(null) })
-    return () => { current = false }
+    window.hexbuddy
+      .getAugmentReverse(selectedId)
+      .then((next) => {
+        if (current) setDetail(next)
+      })
+      .catch(() => {
+        if (current) setDetail(null)
+      })
+    return () => {
+      current = false
+    }
   }, [selectedId, augments])
 
   return (
@@ -135,8 +137,12 @@ export const AugmentDex: React.FC<AugmentDexProps> = ({
                 )}
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
-                    <span className="text-xs font-semibold text-foreground truncate">{aug.name}</span>
-                    <span className={`text-[10px] px-1.5 rounded border shrink-0 ${RARITY_BADGE[aug.rarity]}`}>
+                    <span className="text-xs font-semibold text-foreground truncate">
+                      {aug.name}
+                    </span>
+                    <span
+                      className={`text-[10px] px-1.5 rounded border shrink-0 ${RARITY_BADGE[aug.rarity]}`}
+                    >
                       {RARITY_LABEL[aug.rarity]}
                     </span>
                   </div>
@@ -191,7 +197,9 @@ export const AugmentDex: React.FC<AugmentDexProps> = ({
                 <div>
                   <div className="text-[11px] text-muted-foreground">全英雄合并观测胜率</div>
                   <div className="text-xl font-bold text-accent mt-0.5">
-                    {detail.avgWinRate === null ? '暂无样本' : `${(detail.avgWinRate * 100).toFixed(1)}%`}
+                    {detail.avgWinRate === null
+                      ? '暂无样本'
+                      : `${(detail.avgWinRate * 100).toFixed(1)}%`}
                   </div>
                 </div>
                 <div className="h-9 w-px bg-white/10" />
@@ -212,7 +220,9 @@ export const AugmentDex: React.FC<AugmentDexProps> = ({
                     <Crown className="w-4 h-4 text-accent" />
                     <span>Top 10 天选适配英雄（拿到直接质变 · 点击跳转英雄出装）</span>
                   </h2>
-                  <span className="text-[11px] text-muted-foreground">按平滑胜率及相对英雄基准差排序，非选择收益；pp 为百分点</span>
+                  <span className="text-[11px] text-muted-foreground">
+                    按平滑胜率及相对英雄基准差排序，非选择收益；pp 为百分点
+                  </span>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
@@ -226,13 +236,15 @@ export const AugmentDex: React.FC<AugmentDexProps> = ({
                         className="p-2.5 rounded-lg bg-[#0d1627] hover:bg-[#14223a] border border-primary/18 hover:border-accent/45 flex items-center justify-between gap-2.5 text-left cursor-pointer transition"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <span className={`text-xs font-bold w-5 text-center tabular-nums rounded py-0.5 ${
-                            idx === 0
-                              ? 'bg-primary/20 text-secondary-foreground'
-                              : idx < 3
-                                ? 'text-primary'
-                                : 'text-muted-foreground'
-                          }`}>
+                          <span
+                            className={`text-xs font-bold w-5 text-center tabular-nums rounded py-0.5 ${
+                              idx === 0
+                                ? 'bg-primary/20 text-secondary-foreground'
+                                : idx < 3
+                                  ? 'text-primary'
+                                  : 'text-muted-foreground'
+                            }`}
+                          >
                             {idx + 1}
                           </span>
                           <img

@@ -11,22 +11,31 @@ const mocks = vi.hoisted(() => ({
   foreground: true,
   getActiveLeagueWindow: vi.fn(() => ({ isForeground: mocks.foreground })),
   nativeAvailable: true,
-  getAsyncKeyState: vi.fn((keyCode: number): number => mocks.lowBitOnly ? 1 : mocks.down.has(keyCode) ? 0x8000 : 0),
+  getAsyncKeyState: vi.fn((keyCode: number): number =>
+    mocks.lowBitOnly ? 1 : mocks.down.has(keyCode) ? 0x8000 : 0
+  ),
   runtime: {} as typeof import('../src/main/state/runtimeStore').runtime
 }))
-vi.mock('electron', () => ({ globalShortcut: { register: mocks.register, unregisterAll: mocks.unregisterAll } }))
+vi.mock('electron', () => ({
+  globalShortcut: { register: mocks.register, unregisterAll: mocks.unregisterAll }
+}))
 vi.mock('../src/main/state/runtimeStore', () => ({ runtime: mocks.runtime }))
 vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: mocks.logDiag }))
 vi.mock('../src/main/game/win32Native', () => ({
-  getWin32: () => mocks.nativeAvailable ? { GetAsyncKeyState: mocks.getAsyncKeyState } : null
+  getWin32: () => (mocks.nativeAvailable ? { GetAsyncKeyState: mocks.getAsyncKeyState } : null)
 }))
 vi.mock('../src/main/game/windowTracker', () => ({
   getActiveLeagueWindow: mocks.getActiveLeagueWindow
 }))
 import {
-  registerGlobalShortcuts, setShortcutRecordingPaused, stopGlobalShortcuts
+  registerGlobalShortcuts,
+  setShortcutRecordingPaused,
+  stopGlobalShortcuts
 } from '../src/main/shortcuts/shortcutManager'
-import { parseForegroundHotkey, startWin32ForegroundHotkeyFallback } from '../src/main/shortcuts/win32ForegroundHotkeyFallback'
+import {
+  parseForegroundHotkey,
+  startWin32ForegroundHotkeyFallback
+} from '../src/main/shortcuts/win32ForegroundHotkeyFallback'
 
 const handlers = { onToggleHud: vi.fn(() => true), onManualOcr: vi.fn(() => Promise.resolve()) }
 
@@ -40,7 +49,9 @@ beforeEach(() => {
   mocks.foreground = true
   mocks.nativeAvailable = true
   Object.assign(mocks.runtime, {
-    currentSettings: { ...DEFAULT_APP_SETTINGS }, shortcutRecordingPaused: false, isQuitting: false
+    currentSettings: { ...DEFAULT_APP_SETTINGS },
+    shortcutRecordingPaused: false,
+    isQuitting: false
   })
 })
 afterEach(() => {
@@ -60,14 +71,17 @@ function press(...codes: number[]): void {
 }
 
 describe('read-only foreground hotkeys on Windows', () => {
-  it.each([true, false])('samples idle key state without querying the foreground when foreground=%s', foreground => {
-    mocks.foreground = foreground
-    primeFallback()
-    vi.advanceTimersByTime(1000)
-    expect(mocks.getAsyncKeyState).toHaveBeenCalled()
-    expect(mocks.getActiveLeagueWindow).not.toHaveBeenCalled()
-    expect(handlers.onToggleHud).not.toHaveBeenCalled()
-  })
+  it.each([true, false])(
+    'samples idle key state without querying the foreground when foreground=%s',
+    (foreground) => {
+      mocks.foreground = foreground
+      primeFallback()
+      vi.advanceTimersByTime(1000)
+      expect(mocks.getAsyncKeyState).toHaveBeenCalled()
+      expect(mocks.getActiveLeagueWindow).not.toHaveBeenCalled()
+      expect(handlers.onToggleHud).not.toHaveBeenCalled()
+    }
+  )
 
   it('queries the foreground once on a rising edge and skips it while held or released', () => {
     primeFallback()
@@ -89,7 +103,11 @@ describe('read-only foreground hotkeys on Windows', () => {
   it('continues background release tracking and queries the foreground only for a new press', () => {
     const onTrigger = vi.fn()
     const onRelease = vi.fn()
-    startWin32ForegroundHotkeyFallback([{ slot: 'overlay', accelerator: 'Alt+H' }], onTrigger, onRelease)
+    startWin32ForegroundHotkeyFallback(
+      [{ slot: 'overlay', accelerator: 'Alt+H' }],
+      onTrigger,
+      onRelease
+    )
     vi.advanceTimersByTime(50)
     onRelease.mockClear()
     mocks.getActiveLeagueWindow.mockClear()
@@ -114,10 +132,14 @@ describe('read-only foreground hotkeys on Windows', () => {
 
   it('shares a single foreground query across simultaneous rising slots', () => {
     const onTrigger = vi.fn()
-    startWin32ForegroundHotkeyFallback([
-      { slot: 'overlay', accelerator: 'Alt+H' },
-      { slot: 'ocr', accelerator: 'Alt+G' }
-    ], onTrigger, vi.fn())
+    startWin32ForegroundHotkeyFallback(
+      [
+        { slot: 'overlay', accelerator: 'Alt+H' },
+        { slot: 'ocr', accelerator: 'Alt+G' }
+      ],
+      onTrigger,
+      vi.fn()
+    )
     vi.advanceTimersByTime(50)
     mocks.getActiveLeagueWindow.mockClear()
     press(0x12, 0x48, 0x47)
@@ -136,11 +158,14 @@ describe('read-only foreground hotkeys on Windows', () => {
     expect(parseForegroundHotkey(binding)).toMatchObject({ keyCode, ...flags })
   })
 
-  it.each(['', 'Alt', 'Alt+F13', 'Alt+猫', 'Alt+H+J', 'Control+Ctrl+H'])('rejects unsupported or malformed %s', binding => {
-    expect(parseForegroundHotkey(binding)).toBeNull()
-  })
+  it.each(['', 'Alt', 'Alt+F13', 'Alt+猫', 'Alt+H+J', 'Control+Ctrl+H'])(
+    'rejects unsupported or malformed %s',
+    (binding) => {
+      expect(parseForegroundHotkey(binding)).toBeNull()
+    }
+  )
 
-  it.each([0x12, 0xa4, 0xa5])('detects Alt code %i only on a rising edge', altCode => {
+  it.each([0x12, 0xa4, 0xa5])('detects Alt code %i only on a rising edge', (altCode) => {
     primeFallback()
     press(altCode, 0x48)
     expect(handlers.onToggleHud).toHaveBeenCalledOnce()
@@ -149,10 +174,17 @@ describe('read-only foreground hotkeys on Windows', () => {
     press()
     press(altCode, 0x48)
     expect(handlers.onToggleHud).toHaveBeenCalledTimes(2)
-    expect(mocks.logDiag).toHaveBeenCalledWith('SHORTCUT', expect.stringContaining('source=win32-fallback'))
+    expect(mocks.logDiag).toHaveBeenCalledWith(
+      'SHORTCUT',
+      expect.stringContaining('source=win32-fallback')
+    )
   })
 
-  it.each([[0x11, 0x10], [0xa2, 0xa0], [0xa3, 0xa1]])('accepts Control/Shift codes %i/%i with a function key', (control, shift) => {
+  it.each([
+    [0x11, 0x10],
+    [0xa2, 0xa0],
+    [0xa3, 0xa1]
+  ])('accepts Control/Shift codes %i/%i with a function key', (control, shift) => {
     mocks.runtime.currentSettings.shortcutOverlay = 'Ctrl+Shift+F12'
     primeFallback()
     press(control, shift, 0x7b)
@@ -173,7 +205,7 @@ describe('read-only foreground hotkeys on Windows', () => {
   })
 
   it('accepts signed int16 key states and preserves the same press when switching Alt sides', () => {
-    mocks.getAsyncKeyState.mockImplementation(key => mocks.down.has(key) ? -32768 : 0)
+    mocks.getAsyncKeyState.mockImplementation((key) => (mocks.down.has(key) ? -32768 : 0))
     primeFallback()
     press(0xa4, 0x48)
     vi.advanceTimersByTime(700)
@@ -199,56 +231,78 @@ describe('read-only foreground hotkeys on Windows', () => {
     expect(handlers.onToggleHud).toHaveBeenCalledOnce()
   })
 
-  it.each(['global-first', 'fallback-first'])('deduplicates both sources in %s order with independent slots', order => {
-    primeFallback()
-    const global = mocks.register.mock.calls.find(call => call[0] === 'Alt+H')![1]
-    if (order === 'global-first') global()
-    press(0x12, 0x48)
-    if (order === 'fallback-first') global()
-    expect(handlers.onToggleHud).toHaveBeenCalledOnce()
-    const ocrGlobal = mocks.register.mock.calls.find(call => call[0] === DEFAULT_APP_SETTINGS.shortcutOcr)![1]
-    ocrGlobal()
-    expect(handlers.onManualOcr).toHaveBeenCalledOnce()
-    press()
-    vi.advanceTimersByTime(350)
-    press(0x12, 0x48)
-    expect(handlers.onToggleHud).toHaveBeenCalledTimes(2)
-  })
+  it.each(['global-first', 'fallback-first'])(
+    'deduplicates both sources in %s order with independent slots',
+    (order) => {
+      primeFallback()
+      const global = mocks.register.mock.calls.find((call) => call[0] === 'Alt+H')![1]
+      if (order === 'global-first') global()
+      press(0x12, 0x48)
+      if (order === 'fallback-first') global()
+      expect(handlers.onToggleHud).toHaveBeenCalledOnce()
+      const ocrGlobal = mocks.register.mock.calls.find(
+        (call) => call[0] === DEFAULT_APP_SETTINGS.shortcutOcr
+      )![1]
+      ocrGlobal()
+      expect(handlers.onManualOcr).toHaveBeenCalledOnce()
+      press()
+      vi.advanceTimersByTime(350)
+      press(0x12, 0x48)
+      expect(handlers.onToggleHud).toHaveBeenCalledTimes(2)
+    }
+  )
 
-  it.each(['global-first', 'fallback-first'])('suppresses OS auto-repeat while a physical chord is held in %s order', order => {
-    primeFallback()
-    const global = mocks.register.mock.calls[0][1]
-    mocks.down = new Set([0x12, 0x48])
-    if (order === 'global-first') global()
-    vi.advanceTimersByTime(50)
-    if (order === 'fallback-first') global()
-    vi.advanceTimersByTime(700)
-    global()
-    expect(handlers.onToggleHud).toHaveBeenCalledOnce()
-    press()
-    mocks.down = new Set([0xa5, 0x48])
-    global()
-    vi.advanceTimersByTime(50)
-    expect(handlers.onToggleHud).toHaveBeenCalledTimes(2)
-  })
+  it.each(['global-first', 'fallback-first'])(
+    'suppresses OS auto-repeat while a physical chord is held in %s order',
+    (order) => {
+      primeFallback()
+      const global = mocks.register.mock.calls[0][1]
+      mocks.down = new Set([0x12, 0x48])
+      if (order === 'global-first') global()
+      vi.advanceTimersByTime(50)
+      if (order === 'fallback-first') global()
+      vi.advanceTimersByTime(700)
+      global()
+      expect(handlers.onToggleHud).toHaveBeenCalledOnce()
+      press()
+      mocks.down = new Set([0xa5, 0x48])
+      global()
+      vi.advanceTimersByTime(50)
+      expect(handlers.onToggleHud).toHaveBeenCalledTimes(2)
+    }
+  )
 
   it('keeps the fallback available when RegisterHotKey refuses the configured binding', () => {
     mocks.register.mockReturnValue(false)
     primeFallback()
     expect(mocks.runtime.shortcutStatus.overlay.registered).toBe(false)
-    expect(mocks.logDiag).toHaveBeenCalledWith('SHORTCUT', 'register slot=overlay registered=false reason=os-refused')
+    expect(mocks.logDiag).toHaveBeenCalledWith(
+      'SHORTCUT',
+      'register slot=overlay registered=false reason=os-refused'
+    )
     press(0x12, 0x48)
     expect(handlers.onToggleHud).toHaveBeenCalledOnce()
   })
 
   it('logs invalid registration, disabled, duplicate and local shortcut outcomes without raw exception data', () => {
-    mocks.register.mockImplementationOnce(() => { throw new Error('private exception data') })
+    mocks.register.mockImplementationOnce(() => {
+      throw new Error('private exception data')
+    })
     mocks.runtime.currentSettings.shortcutOcr = ''
     mocks.runtime.currentSettings.shortcutCommand = 'Alt+H'
     registerGlobalShortcuts(handlers)
-    expect(mocks.logDiag).toHaveBeenCalledWith('SHORTCUT', 'register slot=overlay registered=false reason=registration-threw')
-    expect(mocks.logDiag).toHaveBeenCalledWith('SHORTCUT', 'register slot=ocr registered=true active=false reason=disabled')
-    expect(mocks.logDiag).toHaveBeenCalledWith('SHORTCUT', 'register slot=command registered=false reason=duplicate-binding')
+    expect(mocks.logDiag).toHaveBeenCalledWith(
+      'SHORTCUT',
+      'register slot=overlay registered=false reason=registration-threw'
+    )
+    expect(mocks.logDiag).toHaveBeenCalledWith(
+      'SHORTCUT',
+      'register slot=ocr registered=true active=false reason=disabled'
+    )
+    expect(mocks.logDiag).toHaveBeenCalledWith(
+      'SHORTCUT',
+      'register slot=command registered=false reason=duplicate-binding'
+    )
     expect(JSON.stringify(mocks.logDiag.mock.calls)).not.toContain('private exception data')
   })
 
@@ -300,7 +354,9 @@ describe('read-only foreground hotkeys on Windows', () => {
     primeFallback()
     press(0x12, 0x48)
     expect(handlers.onToggleHud).not.toHaveBeenCalled()
-    expect(mocks.logDiag.mock.calls.filter(call => call[1].includes('win32-unavailable'))).toHaveLength(1)
+    expect(
+      mocks.logDiag.mock.calls.filter((call) => call[1].includes('win32-unavailable'))
+    ).toHaveLength(1)
     mocks.runtime.shortcutRecordingPaused = true
     vi.advanceTimersByTime(50)
     expect(vi.getTimerCount()).toBe(0)
@@ -327,16 +383,27 @@ describe('read-only foreground hotkeys on Windows', () => {
     const global = mocks.register.mock.calls[0][1]
     global()
     await Promise.resolve()
-    expect(mocks.logDiag).toHaveBeenCalledWith('SHORTCUT', 'result slot=overlay source=globalShortcut outcome=true')
+    expect(mocks.logDiag).toHaveBeenCalledWith(
+      'SHORTCUT',
+      'result slot=overlay source=globalShortcut outcome=true'
+    )
     handlers.onManualOcr.mockRejectedValueOnce(new Error('private rejection data'))
     const ocrGlobal = mocks.register.mock.calls[1][1]
     ocrGlobal()
     await Promise.resolve()
-    expect(mocks.logDiag).toHaveBeenCalledWith('SHORTCUT', 'result slot=ocr source=globalShortcut outcome=failed reason=action-rejected')
-    handlers.onToggleHud.mockImplementationOnce(() => { throw new Error('private thrown data') })
+    expect(mocks.logDiag).toHaveBeenCalledWith(
+      'SHORTCUT',
+      'result slot=ocr source=globalShortcut outcome=failed reason=action-rejected'
+    )
+    handlers.onToggleHud.mockImplementationOnce(() => {
+      throw new Error('private thrown data')
+    })
     vi.advanceTimersByTime(350)
     press(0x12, 0x48)
-    expect(mocks.logDiag).toHaveBeenCalledWith('SHORTCUT', 'result slot=overlay source=win32-fallback outcome=failed reason=action-threw')
+    expect(mocks.logDiag).toHaveBeenCalledWith(
+      'SHORTCUT',
+      'result slot=overlay source=win32-fallback outcome=failed reason=action-threw'
+    )
     expect(JSON.stringify(mocks.logDiag.mock.calls)).not.toContain('private rejection data')
     expect(JSON.stringify(mocks.logDiag.mock.calls)).not.toContain('private thrown data')
   })

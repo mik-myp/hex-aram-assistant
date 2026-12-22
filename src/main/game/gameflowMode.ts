@@ -18,7 +18,8 @@ export interface LobbyModeEvidence {
 
 function record(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? value as Record<string, unknown> : {}
+    ? (value as Record<string, unknown>)
+    : {}
 }
 
 function positiveId(value: unknown): string | null {
@@ -28,17 +29,32 @@ function positiveId(value: unknown): string | null {
 
 /** Retain only mode fields. Never retain names, account IDs, passwords or client credentials. */
 export function parseGameflowMode(value: unknown, now = Date.now()): GameflowModeEvidence | null {
-  const session = record(value), data = record(session.gameData), queue = record(data.queue)
-  if (typeof session.phase !== 'string' || typeof queue.id !== 'number' ||
-      !Number.isSafeInteger(queue.id) || queue.id < 0 || queue.id > 100_000) return null
+  const session = record(value),
+    data = record(session.gameData),
+    queue = record(data.queue)
+  if (
+    typeof session.phase !== 'string' ||
+    typeof queue.id !== 'number' ||
+    !Number.isSafeInteger(queue.id) ||
+    queue.id < 0 ||
+    queue.id > 100_000
+  )
+    return null
   const selections = data.playerChampionSelections
   return {
-    observedAt: now, phase: session.phase, queueId: queue.id, gameId: positiveId(data.gameId),
+    observedAt: now,
+    phase: session.phase,
+    queueId: queue.id,
+    gameId: positiveId(data.gameId),
     clientRunning: record(session.gameClient).running === true,
     customGame: typeof data.isCustomGame === 'boolean' ? data.isCustomGame : null,
-    championIds: Array.isArray(selections) && selections.length <= 20
-      ? selections.map(entry => positiveId(record(entry).championId)).filter((id): id is string => id !== null).sort()
-      : []
+    championIds:
+      Array.isArray(selections) && selections.length <= 20
+        ? selections
+            .map((entry) => positiveId(record(entry).championId))
+            .filter((id): id is string => id !== null)
+            .sort()
+        : []
   }
 }
 
@@ -46,30 +62,50 @@ export function parseGameflowMode(value: unknown, now = Date.now()): GameflowMod
 export function parseLobbyMode(value: unknown, now = Date.now()): LobbyModeEvidence | null {
   const config = record(record(value).gameConfig)
   const queueId = config.queueId
-  if (typeof queueId !== 'number' || !Number.isSafeInteger(queueId) || queueId < 0 || queueId > 100_000) return null
-  return { observedAt: now, queueId, customGame: typeof config.isCustom === 'boolean' ? config.isCustom : null }
+  if (
+    typeof queueId !== 'number' ||
+    !Number.isSafeInteger(queueId) ||
+    queueId < 0 ||
+    queueId > 100_000
+  )
+    return null
+  return {
+    observedAt: now,
+    queueId,
+    customGame: typeof config.isCustom === 'boolean' ? config.isCustom : null
+  }
 }
 
 function classify(evidence: GameflowModeEvidence): GameModeSupport {
   const supported = evidence.queueId === 2400
   return {
-    status: supported ? 'supported' : 'unsupported', queueId: evidence.queueId,
-    gameId: evidence.gameId, ruleset: 'unverified',
-    reason: supported ? '已核验海克斯大乱斗；活动规则未核验，统计仅按所选资料参考'
+    status: supported ? 'supported' : 'unsupported',
+    queueId: evidence.queueId,
+    gameId: evidence.gameId,
+    ruleset: 'unverified',
+    reason: supported
+      ? '已核验海克斯大乱斗；活动规则未核验，统计仅按所选资料参考'
       : '当前模式不支持海克斯推荐，已暂停局内识屏与推荐'
   }
 }
 
-function fresh(evidence: GameflowModeEvidence | null, now: number): evidence is GameflowModeEvidence {
+function fresh(
+  evidence: GameflowModeEvidence | null,
+  now: number
+): evidence is GameflowModeEvidence {
   return evidence !== null && now >= evidence.observedAt && now - evidence.observedAt <= 6000
 }
 
 export function assessChampSelectMode(
-  evidence: GameflowModeEvidence | null, gameId: unknown, now = Date.now()
+  evidence: GameflowModeEvidence | null,
+  gameId: unknown,
+  now = Date.now()
 ): GameModeSupport {
-  if (!fresh(evidence, now) || evidence.phase !== 'ChampSelect' || evidence.customGame !== false) return unknownGameMode()
+  if (!fresh(evidence, now) || evidence.phase !== 'ChampSelect' || evidence.customGame !== false)
+    return unknownGameMode()
   const sessionGameId = positiveId(gameId)
-  if (sessionGameId !== null && evidence.gameId !== null && sessionGameId !== evidence.gameId) return unknownGameMode()
+  if (sessionGameId !== null && evidence.gameId !== null && sessionGameId !== evidence.gameId)
+    return unknownGameMode()
   return classify(evidence)
 }
 
@@ -81,47 +117,90 @@ export function assessChampSelectModeWithFallback(
   lobbyMaxAgeMs = 15_000
 ): GameModeSupport {
   const sessionGameId = positiveId(gameId)
-  const freshMayhemLobby = lobby !== null && now >= lobby.observedAt &&
-    now - lobby.observedAt <= lobbyMaxAgeMs && lobby.queueId === 2400 && lobby.customGame === false
+  const freshMayhemLobby =
+    lobby !== null &&
+    now >= lobby.observedAt &&
+    now - lobby.observedAt <= lobbyMaxAgeMs &&
+    lobby.queueId === 2400 &&
+    lobby.customGame === false
   let currentFlow = fresh(flow, now) ? flow : null
   if (currentFlow && sessionGameId && currentFlow.gameId && sessionGameId !== currentFlow.gameId) {
     if (currentFlow.phase === 'ChampSelect') {
-      const flowConflictsWithMayhem = currentFlow.customGame === true ||
-        currentFlow.queueId > 0 && currentFlow.queueId !== 2400
+      const flowConflictsWithMayhem =
+        currentFlow.customGame === true || (currentFlow.queueId > 0 && currentFlow.queueId !== 2400)
       if (flowConflictsWithMayhem || !freshMayhemLobby) return unknownGameMode()
-      return { status: 'supported', queueId: 2400, gameId: sessionGameId, ruleset: 'unverified',
-        reason: '已通过选人会话及独立海克斯队列证据交叉核验' }
+      return {
+        status: 'supported',
+        queueId: 2400,
+        gameId: sessionGameId,
+        ruleset: 'unverified',
+        reason: '已通过选人会话及独立海克斯队列证据交叉核验'
+      }
     }
     currentFlow = null
   }
   if (currentFlow) {
-    if (currentFlow.customGame === true || currentFlow.queueId > 0 && currentFlow.queueId !== 2400) {
-      return { status: 'unsupported', queueId: currentFlow.queueId, gameId: currentFlow.gameId,
-        ruleset: 'unverified', reason: '当前模式不支持海克斯推荐，已暂停局内识屏与推荐' }
+    if (
+      currentFlow.customGame === true ||
+      (currentFlow.queueId > 0 && currentFlow.queueId !== 2400)
+    ) {
+      return {
+        status: 'unsupported',
+        queueId: currentFlow.queueId,
+        gameId: currentFlow.gameId,
+        ruleset: 'unverified',
+        reason: '当前模式不支持海克斯推荐，已暂停局内识屏与推荐'
+      }
     }
     const assessed = assessChampSelectMode(currentFlow, gameId, now)
     if (assessed.status !== 'unknown') return assessed
     const delayedPhase = ['ReadyCheck', 'Matchmaking', 'Lobby'].includes(currentFlow.phase)
     const incomplete = currentFlow.queueId === 0 || currentFlow.customGame === null
-    const omittedCustomFlag = currentFlow.phase === 'ChampSelect' && currentFlow.queueId === 2400 && currentFlow.customGame === null
+    const omittedCustomFlag =
+      currentFlow.phase === 'ChampSelect' &&
+      currentFlow.queueId === 2400 &&
+      currentFlow.customGame === null
     if (omittedCustomFlag) {
-      const lobbyFresh = Boolean(lobby && now >= lobby.observedAt && now - lobby.observedAt <= lobbyMaxAgeMs)
+      const lobbyFresh = Boolean(
+        lobby && now >= lobby.observedAt && now - lobby.observedAt <= lobbyMaxAgeMs
+      )
       if (lobbyFresh && lobby!.customGame === true) {
-        return { status: 'unsupported', queueId: lobby!.queueId, gameId: currentFlow.gameId,
-          ruleset: 'unverified', reason: '当前模式不支持海克斯推荐，已暂停局内识屏与推荐' }
+        return {
+          status: 'unsupported',
+          queueId: lobby!.queueId,
+          gameId: currentFlow.gameId,
+          ruleset: 'unverified',
+          reason: '当前模式不支持海克斯推荐，已暂停局内识屏与推荐'
+        }
       }
       if (!lobbyFresh || lobby!.queueId === 2400) {
-        return { status: 'supported', queueId: 2400, gameId: sessionGameId ?? currentFlow.gameId,
-          ruleset: 'unverified', reason: '已核验海克斯大乱斗队列，房间未标记为自定义模式' }
+        return {
+          status: 'supported',
+          queueId: 2400,
+          gameId: sessionGameId ?? currentFlow.gameId,
+          ruleset: 'unverified',
+          reason: '已核验海克斯大乱斗队列，房间未标记为自定义模式'
+        }
       }
       return unknownGameMode()
     }
     if (!delayedPhase && !incomplete && !omittedCustomFlag) return assessed
   }
-  if (!lobby || now < lobby.observedAt || now - lobby.observedAt > lobbyMaxAgeMs ||
-      lobby.queueId !== 2400 || lobby.customGame !== false) return unknownGameMode()
-  return { status: 'supported', queueId: 2400, gameId: sessionGameId ?? currentFlow?.gameId ?? null,
-    ruleset: 'unverified', reason: '已通过房间队列 2400 核验海克斯大乱斗' }
+  if (
+    !lobby ||
+    now < lobby.observedAt ||
+    now - lobby.observedAt > lobbyMaxAgeMs ||
+    lobby.queueId !== 2400 ||
+    lobby.customGame !== false
+  )
+    return unknownGameMode()
+  return {
+    status: 'supported',
+    queueId: 2400,
+    gameId: sessionGameId ?? currentFlow?.gameId ?? null,
+    ruleset: 'unverified',
+    reason: '已通过房间队列 2400 核验海克斯大乱斗'
+  }
 }
 
 const MAYHEM_LIVE_MODES = new Set(['KIWI', 'ARAM'])
@@ -138,7 +217,8 @@ function isMultisetSubset(subset: readonly string[], superset: readonly string[]
 }
 
 export function assessLiveMode(
-  before: GameflowModeEvidence | null, after: GameflowModeEvidence | null,
+  before: GameflowModeEvidence | null,
+  after: GameflowModeEvidence | null,
   live: {
     heroIds: readonly string[]
     playerCount?: number
@@ -149,24 +229,55 @@ export function assessLiveMode(
   now = Date.now()
 ): GameModeSupport {
   const playerCount = live.playerCount ?? live.heroIds.length
-  const liveValid = live.mapNumber === 12 && live.activePlayerMatched && playerCount === 10 &&
-    live.heroIds.length >= 6 && Boolean(live.gameMode && MAYHEM_LIVE_MODES.has(live.gameMode))
+  const liveValid =
+    live.mapNumber === 12 &&
+    live.activePlayerMatched &&
+    playerCount === 10 &&
+    live.heroIds.length >= 6 &&
+    Boolean(live.gameMode && MAYHEM_LIVE_MODES.has(live.gameMode))
   if (!liveValid) return unknownGameMode()
   const brackets = [before, after].filter((entry): entry is GameflowModeEvidence => entry !== null)
-  const explicitOtherQueue = brackets.find(entry => fresh(entry, now) && entry.phase === 'InProgress' &&
-    entry.clientRunning && entry.customGame === false && entry.gameId !== null && entry.queueId > 0 && entry.queueId !== 2400)
+  const explicitOtherQueue = brackets.find(
+    (entry) =>
+      fresh(entry, now) &&
+      entry.phase === 'InProgress' &&
+      entry.clientRunning &&
+      entry.customGame === false &&
+      entry.gameId !== null &&
+      entry.queueId > 0 &&
+      entry.queueId !== 2400
+  )
   if (explicitOtherQueue) return classify(explicitOtherQueue)
   // KIWI plus a complete live player count is authoritative when LCU is absent or reconnecting.
-  if (live.gameMode === 'KIWI') return {
-    status: 'supported', queueId: 2400, gameId: brackets.find(entry => fresh(entry, now))?.gameId ?? null,
-    ruleset: 'unverified', reason: '已按实时模式 KIWI 识别海克斯大乱斗；活动规则未核验'
-  }
-  const activeBrackets = brackets.filter(entry => fresh(entry, now) && entry.phase === 'InProgress')
-  if (activeBrackets.some(entry => !entry.clientRunning || entry.customGame !== false || !entry.gameId)) return unknownGameMode()
-  if (activeBrackets.length > 1 && (activeBrackets[0].gameId !== activeBrackets[1].gameId ||
+  if (live.gameMode === 'KIWI')
+    return {
+      status: 'supported',
+      queueId: 2400,
+      gameId: brackets.find((entry) => fresh(entry, now))?.gameId ?? null,
+      ruleset: 'unverified',
+      reason: '已按实时模式 KIWI 识别海克斯大乱斗；活动规则未核验'
+    }
+  const activeBrackets = brackets.filter(
+    (entry) => fresh(entry, now) && entry.phase === 'InProgress'
+  )
+  if (
+    activeBrackets.some(
+      (entry) => !entry.clientRunning || entry.customGame !== false || !entry.gameId
+    )
+  )
+    return unknownGameMode()
+  if (
+    activeBrackets.length > 1 &&
+    (activeBrackets[0].gameId !== activeBrackets[1].gameId ||
       activeBrackets[0].queueId !== activeBrackets[1].queueId ||
-      activeBrackets[0].championIds.join(',') !== activeBrackets[1].championIds.join(','))) return unknownGameMode()
-  if (activeBrackets.some(entry => entry.championIds.length < 6 || !isMultisetSubset(live.heroIds, entry.championIds))) {
+      activeBrackets[0].championIds.join(',') !== activeBrackets[1].championIds.join(','))
+  )
+    return unknownGameMode()
+  if (
+    activeBrackets.some(
+      (entry) => entry.championIds.length < 6 || !isMultisetSubset(live.heroIds, entry.championIds)
+    )
+  ) {
     return unknownGameMode('当前对局与模式信息尚未对应，已暂停局内识屏与推荐')
   }
   if (activeBrackets.length) return classify(activeBrackets[0])

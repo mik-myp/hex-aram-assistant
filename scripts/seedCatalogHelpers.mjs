@@ -6,10 +6,10 @@ export const ARAMHEX_BASES = [
 ]
 
 export const RARITY_FIX = {
-  '2078': 'gold'
+  2078: 'gold'
 }
 
-const KEY_MAP = { '1': 'Q', '2': 'W', '3': 'E', '4': 'R' }
+const KEY_MAP = { 1: 'Q', 2: 'W', 3: 'E', 4: 'R' }
 
 export async function fetchJsonWithFallback(urls, headers = {}) {
   let lastErr = null
@@ -38,9 +38,7 @@ export function pyIndex(text) {
 
 export function cleanAugmentDesc(rawDesc, dataValues = {}) {
   if (!rawDesc) return ''
-  let text = rawDesc
-    .replace(/<br\s*\/?>/gi, ' ')
-    .replace(/<\/?[^>]+>/g, '')
+  let text = rawDesc.replace(/<br\s*\/?>/gi, ' ').replace(/<\/?[^>]+>/g, '')
 
   text = text.replace(/@([A-Za-z0-9_]+)(\*100)?@/g, (_, key, mult100) => {
     const rawVal = dataValues[key]
@@ -70,9 +68,7 @@ export function extractItemBrief(itemDesc = '', plaintext = '') {
 
   // Separate stat lines (like "400生命值") from passive effect lines
   const statLines = lines.filter((l) => /^\d+%?\s*[\u4e00-\u9fa5]+$/.test(l))
-  const effectLines = lines.filter(
-    (l) => !/^\d+%?\s*[\u4e00-\u9fa5]+$/.test(l) && l.length >= 6
-  )
+  const effectLines = lines.filter((l) => !/^\d+%?\s*[\u4e00-\u9fa5]+$/.test(l) && l.length >= 6)
 
   if (effectLines.length > 0) {
     const firstSentence = effectLines[0].split(/[。；]/)[0]
@@ -118,7 +114,7 @@ export function computeTier(smoothedWr, pickRate, allHeroWrSorted) {
   const pct = idx === -1 ? 1 : idx / Math.max(1, allHeroWrSorted.length)
   const adjusted = pct - (pickRate > 0.01 ? 0.03 : 0)
   if (adjusted <= 0.12) return 'T0'
-  if (adjusted <= 0.30) return 'T1'
+  if (adjusted <= 0.3) return 'T1'
   if (adjusted <= 0.62) return 'T2'
   if (adjusted <= 0.85) return 'T3'
   return 'T4'
@@ -169,4 +165,3 @@ export async function fetchHeroMlolExtras(heroIds) {
   await Promise.all(workers)
   return extras
 }
-

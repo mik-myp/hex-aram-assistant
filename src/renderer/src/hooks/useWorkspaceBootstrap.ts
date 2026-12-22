@@ -45,9 +45,12 @@ export function useWorkspaceBootstrap() {
     }, 3200)
   }
 
-  useEffect(() => () => {
-    if (toastTimer.current) clearTimeout(toastTimer.current)
-  }, [])
+  useEffect(
+    () => () => {
+      if (toastTimer.current) clearTimeout(toastTimer.current)
+    },
+    []
+  )
 
   useEffect(() => {
     let mounted = true
@@ -65,8 +68,14 @@ export function useWorkspaceBootstrap() {
       setAugments(catalog.augments)
       setItems(catalog.items)
       setItemRecipes(catalog.itemRecipes ?? {})
-      setSelectedHeroId(previous => previous || Object.values(catalog.heroes)
-        .sort((left, right) => right.smoothedWinRate - left.smoothedWinRate)[0]?.id || null)
+      setSelectedHeroId(
+        (previous) =>
+          previous ||
+          Object.values(catalog.heroes).sort(
+            (left, right) => right.smoothedWinRate - left.smoothedWinRate
+          )[0]?.id ||
+          null
+      )
     }
     window.hexbuddy
       .getBootstrap()
@@ -100,9 +109,12 @@ export function useWorkspaceBootstrap() {
       updated.settings = true
       setSettings(nextSettings)
       const request = ++shortcutRequest
-      window.hexbuddy.getShortcutStatus().then((status) => {
-        if (mounted && request === shortcutRequest) setShortcutStatus(status)
-      }).catch(() => {})
+      window.hexbuddy
+        .getShortcutStatus()
+        .then((status) => {
+          if (mounted && request === shortcutRequest) setShortcutStatus(status)
+        })
+        .catch(() => {})
     })
     const unsubUpdater = window.hexbuddy.onUpdateStateChanged((nextState) => {
       if (!mounted) return
@@ -113,7 +125,7 @@ export function useWorkspaceBootstrap() {
       if (!mounted) return
       updated.catalog = true
       applyCatalog(cat)
-      setCatalogRevision(revision => revision + 1)
+      setCatalogRevision((revision) => revision + 1)
     })
 
     return () => {
@@ -130,10 +142,17 @@ export function useWorkspaceBootstrap() {
     if (!selectedHeroId) return
     let current = true
     setHeroGuide(null)
-    window.hexbuddy.getHeroGuide(selectedHeroId)
-      .then((guide) => { if (current) setHeroGuide(guide) })
-      .catch(() => { if (current) showNotice('攻略读取失败，请重新选择英雄后重试') })
-    return () => { current = false }
+    window.hexbuddy
+      .getHeroGuide(selectedHeroId)
+      .then((guide) => {
+        if (current) setHeroGuide(guide)
+      })
+      .catch(() => {
+        if (current) showNotice('攻略读取失败，请重新选择英雄后重试')
+      })
+    return () => {
+      current = false
+    }
   }, [selectedHeroId, meta?.patch, meta?.seq, meta?.mode, meta?.activeBand, catalogRevision])
 
   const handleSyncNow = async (): Promise<void> => {
@@ -147,7 +166,7 @@ export function useWorkspaceBootstrap() {
       setAugments(res.augments)
       setItems(res.items)
       setItemRecipes(res.itemRecipes ?? {})
-      setCatalogRevision(revision => revision + 1)
+      setCatalogRevision((revision) => revision + 1)
       showNotice(res.message)
     } catch (err) {
       if (seq === syncSeqRef.current) {
@@ -170,7 +189,7 @@ export function useWorkspaceBootstrap() {
     setAugments(payload.augments)
     setItems(payload.items)
     setItemRecipes(payload.itemRecipes ?? {})
-    setCatalogRevision(revision => revision + 1)
+    setCatalogRevision((revision) => revision + 1)
   }
 
   const handleToggleFavoriteHero = async (hid: string): Promise<void> => {

@@ -1,14 +1,35 @@
 import { createHash, randomUUID } from 'node:crypto'
 import {
-  DIAGNOSTIC_REPORT_FLUSH_INTERVAL_MS, DIAGNOSTIC_REPORT_MAX_JSON_BYTES, DIAGNOSTIC_REPORT_PREVIEW_TTL_MS,
-  DIAGNOSTIC_REPORT_QUEUE_LIMIT, DIAGNOSTIC_REPORT_RETRY_BASE_MS, DIAGNOSTIC_REPORT_RETRY_MAX_MS,
-  DIAGNOSTIC_REPORT_TTL_MS, diagnosticReportUtf8Bytes, sanitizeDiagnosticReportDiagnostics, sanitizeDiagnosticReportText,
-  type DiagnosticReportActionResult, type DiagnosticReportCategory, type DiagnosticReportDiagnostics,
-  type DiagnosticReportManualSubmission, type DiagnosticReportPayload, type DiagnosticReportPreview,
-  type DiagnosticReportServiceOptions, type DiagnosticReportStatus
+  DIAGNOSTIC_REPORT_FLUSH_INTERVAL_MS,
+  DIAGNOSTIC_REPORT_MAX_JSON_BYTES,
+  DIAGNOSTIC_REPORT_PREVIEW_TTL_MS,
+  DIAGNOSTIC_REPORT_QUEUE_LIMIT,
+  DIAGNOSTIC_REPORT_RETRY_BASE_MS,
+  DIAGNOSTIC_REPORT_RETRY_MAX_MS,
+  DIAGNOSTIC_REPORT_TTL_MS,
+  diagnosticReportUtf8Bytes,
+  sanitizeDiagnosticReportDiagnostics,
+  sanitizeDiagnosticReportText,
+  type DiagnosticReportActionResult,
+  type DiagnosticReportCategory,
+  type DiagnosticReportDiagnostics,
+  type DiagnosticReportManualSubmission,
+  type DiagnosticReportPayload,
+  type DiagnosticReportPreview,
+  type DiagnosticReportServiceOptions,
+  type DiagnosticReportStatus
 } from '@shared/diagnosticReports'
-import { DiagnosticReportStore, reportVersion, type DiagnosticReportHistory, type QueuedDiagnosticReport } from './reportStore'
-import { DiagnosticTransportError, isDiagnosticReportIssueUrl, sendDiagnosticReport } from './reportTransport'
+import {
+  DiagnosticReportStore,
+  reportVersion,
+  type DiagnosticReportHistory,
+  type QueuedDiagnosticReport
+} from './reportStore'
+import {
+  DiagnosticTransportError,
+  isDiagnosticReportIssueUrl,
+  sendDiagnosticReport
+} from './reportTransport'
 
 export type { DiagnosticReportServiceOptions } from '@shared/diagnosticReports'
 
@@ -30,7 +51,10 @@ function frozenClone<Value>(value: Value): Value {
   return clone
 }
 
-export function diagnosticReportFingerprint(category: DiagnosticReportCategory, reason?: unknown): string {
+export function diagnosticReportFingerprint(
+  category: DiagnosticReportCategory,
+  reason?: unknown
+): string {
   let message = ''
   try {
     if (reason instanceof Error) message = reason.name + ': ' + reason.message
@@ -39,11 +63,15 @@ export function diagnosticReportFingerprint(category: DiagnosticReportCategory, 
       .replace(/\b\d{4}-\d{2}-\d{2}[T ][\d:.+-]+Z?\b/g, '<time>')
       .replace(/\b0x[\da-f]+\b/gi, '<address>')
       .replace(/\d+/g, '#')
-      .replace(/\s+/g, ' ').trim().toLowerCase()
+      .replace(/\s+/g, ' ')
+      .trim()
+      .toLowerCase()
   } catch {
     message = ''
   }
-  return createHash('sha256').update(category + '\n' + message).digest('hex')
+  return createHash('sha256')
+    .update(category + '\n' + message)
+    .digest('hex')
 }
 
 const SYSTEM_BOOT_MARGIN_MS = 5_000
@@ -76,29 +104,47 @@ export class DiagnosticReportService {
   async init(): Promise<void> {
     if (this.ready || this.stopped) return
     if (this.initialization) return this.initialization
-    this.initialization = this.initialize().finally(() => { this.initialization = null })
+    this.initialization = this.initialize().finally(() => {
+      this.initialization = null
+    })
     return this.initialization
   }
 
   private async initialize(): Promise<void> {
     const lifecycle = this.lifecycle
     try {
-      const store = new DiagnosticReportStore(this.options.directory(), message => this.log(message))
+      const store = new DiagnosticReportStore(this.options.directory(), (message) =>
+        this.log(message)
+      )
       const saved = store.load(this.now())
       this.store = store
       this.currentVersion = reportVersion(this.options.version())
       this.automaticConsent = this.enabled()
-      this.queue = saved.queue.filter(entry => entry.payload.kind === 'manual' || this.automaticConsent)
-      const interruptedReport = this.automaticConsent && saved.marker &&
+      this.queue = saved.queue.filter(
+        (entry) => entry.payload.kind === 'manual' || this.automaticConsent
+      )
+      const interruptedReport =
+        this.automaticConsent &&
+        saved.marker &&
         !this.shouldIgnoreStaleUncleanExit(saved.marker, saved.markerUpdatedAt)
-        ? saved.marker : null
-      if (isDiagnosticReportIssueUrl(saved.history.lastIssueUrl)) this.history.lastIssueUrl = saved.history.lastIssueUrl
-      if (typeof saved.history.lastSubmittedAt === 'number' && Number.isFinite(saved.history.lastSubmittedAt) &&
-          saved.history.lastSubmittedAt >= 0 && saved.history.lastSubmittedAt <= this.now()) {
+          ? saved.marker
+          : null
+      if (isDiagnosticReportIssueUrl(saved.history.lastIssueUrl))
+        this.history.lastIssueUrl = saved.history.lastIssueUrl
+      if (
+        typeof saved.history.lastSubmittedAt === 'number' &&
+        Number.isFinite(saved.history.lastSubmittedAt) &&
+        saved.history.lastSubmittedAt >= 0 &&
+        saved.history.lastSubmittedAt <= this.now()
+      ) {
         this.history.lastSubmittedAt = saved.history.lastSubmittedAt
       }
-      if (typeof saved.history.logsTruncated === 'boolean') this.history.logsTruncated = saved.history.logsTruncated
-      if (interruptedReport && !this.queue.some(entry => entry.payload.reportId === interruptedReport.payload.reportId)) {
+      if (typeof saved.history.logsTruncated === 'boolean')
+        this.history.logsTruncated = saved.history.logsTruncated
+      if (
+        interruptedReport &&
+        !this.queue.some((entry) => entry.payload.reportId === interruptedReport.payload.reportId)
+      ) {
         this.queue.push(interruptedReport)
       }
       this.prune()
@@ -129,11 +175,18 @@ export class DiagnosticReportService {
 
   status(): DiagnosticReportStatus {
     if (this.previewEntry && this.previewEntry.expiresAt <= this.now()) this.previewEntry = null
-    const pending = this.queue.filter(entry => this.now() - entry.createdAt < DIAGNOSTIC_REPORT_TTL_MS &&
-      (entry.payload.kind === 'manual' || this.enabled()))
-    return { ...this.history, pendingCount: pending.length,
-      automaticPendingCount: pending.filter(entry => entry.payload.kind === 'automatic').length,
-      ...(this.lastError ? { lastError: this.lastError } : {}), isSending: this.inFlight !== null }
+    const pending = this.queue.filter(
+      (entry) =>
+        this.now() - entry.createdAt < DIAGNOSTIC_REPORT_TTL_MS &&
+        (entry.payload.kind === 'manual' || this.enabled())
+    )
+    return {
+      ...this.history,
+      pendingCount: pending.length,
+      automaticPendingCount: pending.filter((entry) => entry.payload.kind === 'automatic').length,
+      ...(this.lastError ? { lastError: this.lastError } : {}),
+      isSending: this.inFlight !== null
+    }
   }
 
   async preview(description: string): Promise<DiagnosticReportPreview> {
@@ -148,47 +201,89 @@ export class DiagnosticReportService {
     } catch {
       throw new Error('无法生成诊断预览，请稍后重试。')
     }
-    if (!this.ready || this.stopped || lifecycle !== this.lifecycle || revision !== this.previewRevision) {
+    if (
+      !this.ready ||
+      this.stopped ||
+      lifecycle !== this.lifecycle ||
+      revision !== this.previewRevision
+    ) {
       throw new Error('诊断预览已失效，请重新预览。')
     }
-    const entry = this.makeEntry('manual', 'user-report', diagnostics,
-      typeof description === 'string' ? sanitizeDiagnosticReportText(description, 2000) : '')
+    const entry = this.makeEntry(
+      'manual',
+      'user-report',
+      diagnostics,
+      typeof description === 'string' ? sanitizeDiagnosticReportText(description, 2000) : ''
+    )
     const expiresAt = createdAt + DIAGNOSTIC_REPORT_PREVIEW_TTL_MS
     this.previewEntry = { payload: frozenClone(entry.payload), expiresAt }
-    return frozenClone({ reportId: entry.payload.reportId, description: entry.payload.description ?? '',
-      diagnostics: { ...entry.payload.diagnostics }, expiresAt })
+    return frozenClone({
+      reportId: entry.payload.reportId,
+      description: entry.payload.description ?? '',
+      diagnostics: { ...entry.payload.diagnostics },
+      expiresAt
+    })
   }
 
-  async submitManual(input: DiagnosticReportManualSubmission): Promise<DiagnosticReportActionResult> {
+  async submitManual(
+    input: DiagnosticReportManualSubmission
+  ): Promise<DiagnosticReportActionResult> {
     if (!this.ready || this.stopped) return { ok: false, message: '诊断服务尚未就绪，请稍后重试。' }
-    if (!input || input.consent !== true) return { ok: false, message: '请明确同意公开提交本次诊断后再发送。' }
+    if (!input || input.consent !== true)
+      return { ok: false, message: '请明确同意公开提交本次诊断后再发送。' }
     const preview = this.previewEntry
-    if (!preview || preview.payload.reportId !== input.reportId || preview.expiresAt <= this.now()) {
+    if (
+      !preview ||
+      preview.payload.reportId !== input.reportId ||
+      preview.expiresAt <= this.now()
+    ) {
       return { ok: false, message: '诊断预览已失效，请重新预览并确认。' }
     }
     this.previewEntry = null
-    const entry = { payload: JSON.parse(JSON.stringify(preview.payload)) as DiagnosticReportPayload,
-      createdAt: this.now(), attempts: 0, nextAttemptAt: 0 }
-    this.enqueue(entry)
-    if (!this.persist()) return { ok: false, message: '诊断未能保存，请重新预览后重试。', queued: true }
-    const result = await this.flush()
-    return this.completed.get(input.reportId) ?? {
-      ok: result.ok, queued: this.queue.some(pending => pending.payload.reportId === input.reportId),
-      message: this.queue.some(pending => pending.payload.reportId === input.reportId)
-        ? '本次诊断已保存在本地，待允许联网时自动重试。' : result.message
+    const entry = {
+      payload: JSON.parse(JSON.stringify(preview.payload)) as DiagnosticReportPayload,
+      createdAt: this.now(),
+      attempts: 0,
+      nextAttemptAt: 0
     }
+    this.enqueue(entry)
+    if (!this.persist())
+      return { ok: false, message: '诊断未能保存，请重新预览后重试。', queued: true }
+    const result = await this.flush()
+    return (
+      this.completed.get(input.reportId) ?? {
+        ok: result.ok,
+        queued: this.queue.some((pending) => pending.payload.reportId === input.reportId),
+        message: this.queue.some((pending) => pending.payload.reportId === input.reportId)
+          ? '本次诊断已保存在本地，待允许联网时自动重试。'
+          : result.message
+      }
+    )
   }
 
   capture(category: DiagnosticReportCategory, reason?: unknown): void {
-    if (!this.ready || this.stopped || !this.enabled() || category === 'user-report' ||
-        !['unclean-exit', 'renderer-crash', 'uncaught-exception', 'unhandled-rejection'].includes(category)) return
+    if (
+      !this.ready ||
+      this.stopped ||
+      !this.enabled() ||
+      category === 'user-report' ||
+      !['unclean-exit', 'renderer-crash', 'uncaught-exception', 'unhandled-rejection'].includes(
+        category
+      )
+    )
+      return
     try {
       this.applyPreferences()
       this.prune()
       const diagnostics = sanitizeDiagnosticReportDiagnostics(this.snapshot)
       diagnostics.summary = { fingerprint: diagnosticReportFingerprint(category, reason) }
-      const duplicate = this.queue.find(entry => entry.payload.kind === 'automatic' && entry.payload.category === category &&
-        entry.payload.version === this.currentVersion && entry.payload.diagnostics.summary.fingerprint === diagnostics.summary.fingerprint)
+      const duplicate = this.queue.find(
+        (entry) =>
+          entry.payload.kind === 'automatic' &&
+          entry.payload.category === category &&
+          entry.payload.version === this.currentVersion &&
+          entry.payload.diagnostics.summary.fingerprint === diagnostics.summary.fingerprint
+      )
       if (duplicate) {
         this.session = duplicate
         this.saveMarker()
@@ -225,7 +320,9 @@ export class DiagnosticReportService {
   async flush(): Promise<DiagnosticReportActionResult> {
     if (!this.ready || this.stopped) return { ok: false, message: '诊断服务尚未就绪，上报已暂停。' }
     if (this.flushPromise) return this.flushPromise
-    this.flushPromise = this.flushQueue().finally(() => { this.flushPromise = null })
+    this.flushPromise = this.flushQueue().finally(() => {
+      this.flushPromise = null
+    })
     return this.flushPromise
   }
 
@@ -246,7 +343,8 @@ export class DiagnosticReportService {
       this.session = this.makeEntry('automatic', 'unclean-exit', this.snapshot)
       this.saveMarker()
     }
-    if (!saved || this.lastError !== undefined) return { ok: false, message: '本地诊断记录未能完全清理，请检查目录权限后重试。' }
+    if (!saved || this.lastError !== undefined)
+      return { ok: false, message: '本地诊断记录未能完全清理，请检查目录权限后重试。' }
     return { ok: true, message: '本地待发队列已清空，已公开的 Issue 不受影响。', queued: false }
   }
 
@@ -284,13 +382,22 @@ export class DiagnosticReportService {
   private async flushQueue(): Promise<DiagnosticReportActionResult> {
     this.applyPreferences()
     this.prune()
-    if (!this.persist()) return { ok: false, message: '本地诊断队列无法保存，上报已暂停。', queued: this.queue.length > 0 }
-    let result: DiagnosticReportActionResult = { ok: true,
-      message: this.queue.length ? '诊断已保存在本地，将按退避计划重试。' : '暂无待上报的诊断。', queued: this.queue.length > 0 }
+    if (!this.persist())
+      return {
+        ok: false,
+        message: '本地诊断队列无法保存，上报已暂停。',
+        queued: this.queue.length > 0
+      }
+    let result: DiagnosticReportActionResult = {
+      ok: true,
+      message: this.queue.length ? '诊断已保存在本地，将按退避计划重试。' : '暂无待上报的诊断。',
+      queued: this.queue.length > 0
+    }
     for (const entry of [...this.queue]) {
       if (!this.ready || this.stopped) break
       if (!this.queue.includes(entry) || entry.nextAttemptAt > this.now()) continue
-      if (this.blocked()) return { ok: false, message: '选人或对局中已暂停诊断上报，报告保存在本地。', queued: true }
+      if (this.blocked())
+        return { ok: false, message: '选人或对局中已暂停诊断上报，报告保存在本地。', queued: true }
       if (entry.payload.kind === 'automatic' && !this.enabled()) {
         this.applyPreferences()
         continue
@@ -298,33 +405,61 @@ export class DiagnosticReportService {
       const request: InFlightReport = { entry, controller: new AbortController() }
       this.inFlight = request
       try {
-        const receipt = await sendDiagnosticReport(this.options.fetcher ?? fetch, entry.payload, request.controller, this.now())
+        const receipt = await sendDiagnosticReport(
+          this.options.fetcher ?? fetch,
+          entry.payload,
+          request.controller,
+          this.now()
+        )
         this.suspendIfBlocked()
-        if (request.cancellation || request.controller.signal.aborted || !this.queue.includes(entry) || !this.ready) {
+        if (
+          request.cancellation ||
+          request.controller.signal.aborted ||
+          !this.queue.includes(entry) ||
+          !this.ready
+        ) {
           return this.cancelledResult(request)
         }
-        this.queue = this.queue.filter(pending => pending !== entry)
-        this.history = { lastIssueUrl: receipt.issueUrl, lastSubmittedAt: this.now(),
-          logsTruncated: receipt.logsTruncated || entry.payload.diagnostics.logsTruncated === true }
+        this.queue = this.queue.filter((pending) => pending !== entry)
+        this.history = {
+          lastIssueUrl: receipt.issueUrl,
+          lastSubmittedAt: this.now(),
+          logsTruncated: receipt.logsTruncated || entry.payload.diagnostics.logsTruncated === true
+        }
         this.lastError = undefined
-        result = { ok: true, issueUrl: receipt.issueUrl, queued: false,
-          message: receipt.duplicate ? '已归并至已有 Issue，未追加本次日志。'
-            : this.history.logsTruncated ? '诊断已提交，日志已截断，已保留摘要与较新日志。' : '诊断已提交至 GitHub Issue。' }
+        result = {
+          ok: true,
+          issueUrl: receipt.issueUrl,
+          queued: false,
+          message: receipt.duplicate
+            ? '已归并至已有 Issue，未追加本次日志。'
+            : this.history.logsTruncated
+              ? '诊断已提交，日志已截断，已保留摘要与较新日志。'
+              : '诊断已提交至 GitHub Issue。'
+        }
         this.completed.set(entry.payload.reportId, result)
-        while (this.completed.size > DIAGNOSTIC_REPORT_QUEUE_LIMIT) this.completed.delete(this.completed.keys().next().value!)
+        while (this.completed.size > DIAGNOSTIC_REPORT_QUEUE_LIMIT)
+          this.completed.delete(this.completed.keys().next().value!)
         if (this.session?.payload.reportId === entry.payload.reportId && this.enabled()) {
           this.session = this.makeEntry('automatic', 'unclean-exit', this.snapshot)
           this.saveMarker()
         }
         this.persist()
       } catch (error) {
-        if (request.cancellation || !this.queue.includes(entry) || !this.ready) return this.cancelledResult(request)
+        if (request.cancellation || !this.queue.includes(entry) || !this.ready)
+          return this.cancelledResult(request)
         entry.attempts = Math.min(20, entry.attempts + 1)
         const retryAfter = error instanceof DiagnosticTransportError ? error.retryAfterMs : 0
-        const delay = Math.min(DIAGNOSTIC_REPORT_RETRY_MAX_MS, Math.max(retryAfter,
-          DIAGNOSTIC_REPORT_RETRY_BASE_MS * 2 ** Math.min(16, entry.attempts - 1)))
+        const delay = Math.min(
+          DIAGNOSTIC_REPORT_RETRY_MAX_MS,
+          Math.max(
+            retryAfter,
+            DIAGNOSTIC_REPORT_RETRY_BASE_MS * 2 ** Math.min(16, entry.attempts - 1)
+          )
+        )
         entry.nextAttemptAt = this.now() + delay
-        this.lastError = error instanceof DiagnosticTransportError ? error.feedback : '诊断上报失败，将稍后重试。'
+        this.lastError =
+          error instanceof DiagnosticTransportError ? error.feedback : '诊断上报失败，将稍后重试。'
         this.log(this.lastError)
         this.persist()
         return { ok: false, message: this.lastError, queued: true }
@@ -336,24 +471,42 @@ export class DiagnosticReportService {
   }
 
   private cancelledResult(request: InFlightReport): DiagnosticReportActionResult {
-    const message = request.cancellation === 'revoked' ? '自动诊断授权已关闭，自动报告已删除。'
-      : request.cancellation === 'cleared' ? '本地诊断报告已清除。'
-        : request.cancellation === 'stopped' ? '诊断上报已停止，待发送报告保留在本地。' : '选人或对局中已暂停诊断上报。'
+    const message =
+      request.cancellation === 'revoked'
+        ? '自动诊断授权已关闭，自动报告已删除。'
+        : request.cancellation === 'cleared'
+          ? '本地诊断报告已清除。'
+          : request.cancellation === 'stopped'
+            ? '诊断上报已停止，待发送报告保留在本地。'
+            : '选人或对局中已暂停诊断上报。'
     return { ok: false, message, queued: this.queue.length > 0 }
   }
 
-  private makeEntry(kind: DiagnosticReportPayload['kind'], category: DiagnosticReportCategory,
-    diagnostics: DiagnosticReportDiagnostics, description?: string): QueuedDiagnosticReport {
+  private makeEntry(
+    kind: DiagnosticReportPayload['kind'],
+    category: DiagnosticReportCategory,
+    diagnostics: DiagnosticReportDiagnostics,
+    description?: string
+  ): QueuedDiagnosticReport {
     if (!this.store) throw new Error('本地诊断队列尚未就绪。')
-    const payload: DiagnosticReportPayload = { reportId: randomUUID(), installationId: this.store.installationId,
-      kind, category, version: this.currentVersion, diagnostics: sanitizeDiagnosticReportDiagnostics(diagnostics),
-      ...(description !== undefined ? { description } : {}) }
-    const isChampSelectLog = (line: string): boolean => /\[HUD-CHAMP\]|\[LCU\] ChampSelect\b/.test(line)
+    const payload: DiagnosticReportPayload = {
+      reportId: randomUUID(),
+      installationId: this.store.installationId,
+      kind,
+      category,
+      version: this.currentVersion,
+      diagnostics: sanitizeDiagnosticReportDiagnostics(diagnostics),
+      ...(description !== undefined ? { description } : {})
+    }
+    const isChampSelectLog = (line: string): boolean =>
+      /\[HUD-CHAMP\]|\[LCU\] ChampSelect\b/.test(line)
     const champSelectLogs = payload.diagnostics.recentLogs.filter(isChampSelectLog)
-    const ordinaryLogs = payload.diagnostics.recentLogs.filter(line => !isChampSelectLog(line))
+    const ordinaryLogs = payload.diagnostics.recentLogs.filter((line) => !isChampSelectLog(line))
     payload.diagnostics.recentLogs = [...champSelectLogs, ...ordinaryLogs]
-    while (diagnosticReportUtf8Bytes(JSON.stringify(payload)) >= DIAGNOSTIC_REPORT_MAX_JSON_BYTES &&
-        (ordinaryLogs.length > 0 || champSelectLogs.length > 0)) {
+    while (
+      diagnosticReportUtf8Bytes(JSON.stringify(payload)) >= DIAGNOSTIC_REPORT_MAX_JSON_BYTES &&
+      (ordinaryLogs.length > 0 || champSelectLogs.length > 0)
+    ) {
       if (ordinaryLogs.length) ordinaryLogs.shift()
       else champSelectLogs.shift()
       payload.diagnostics.recentLogs = [...champSelectLogs, ...ordinaryLogs]
@@ -366,15 +519,18 @@ export class DiagnosticReportService {
     this.prune()
     this.queue.push(entry)
     while (this.queue.length > DIAGNOSTIC_REPORT_QUEUE_LIMIT) {
-      let index = this.queue.findIndex(pending => pending !== this.inFlight?.entry && pending.payload.kind === 'automatic')
-      if (index < 0) index = this.queue.findIndex(pending => pending !== this.inFlight?.entry)
+      let index = this.queue.findIndex(
+        (pending) => pending !== this.inFlight?.entry && pending.payload.kind === 'automatic'
+      )
+      if (index < 0) index = this.queue.findIndex((pending) => pending !== this.inFlight?.entry)
       this.queue.splice(Math.max(0, index), 1)
     }
   }
 
   private prune(): void {
     const now = this.now()
-    this.queue = this.queue.filter(entry => entry.createdAt <= now && now - entry.createdAt < DIAGNOSTIC_REPORT_TTL_MS)
+    this.queue = this.queue
+      .filter((entry) => entry.createdAt <= now && now - entry.createdAt < DIAGNOSTIC_REPORT_TTL_MS)
       .slice(-DIAGNOSTIC_REPORT_QUEUE_LIMIT)
   }
 
@@ -385,7 +541,7 @@ export class DiagnosticReportService {
     this.consentRevision++
     if (!enabled) {
       if (this.inFlight?.entry.payload.kind === 'automatic') this.cancel('revoked')
-      this.queue = this.queue.filter(entry => entry.payload.kind === 'manual')
+      this.queue = this.queue.filter((entry) => entry.payload.kind === 'manual')
       this.session = null
       this.removeMarker()
     } else if (this.store) {
@@ -402,14 +558,26 @@ export class DiagnosticReportService {
     const consentRevision = this.consentRevision
     const refresh = async (): Promise<void> => {
       try {
-        const diagnostics = sanitizeDiagnosticReportDiagnostics(await this.options.buildDiagnostics())
-        if (this.stopped || lifecycle !== this.lifecycle || consentRevision !== this.consentRevision) return
+        const diagnostics = sanitizeDiagnosticReportDiagnostics(
+          await this.options.buildDiagnostics()
+        )
+        if (
+          this.stopped ||
+          lifecycle !== this.lifecycle ||
+          consentRevision !== this.consentRevision
+        )
+          return
         this.snapshot = diagnostics
         if (this.automaticConsent && this.enabled()) {
           if (!this.session) this.session = this.makeEntry('automatic', 'unclean-exit', diagnostics)
-          if (this.session.payload.category === 'unclean-exit' && !this.queue.includes(this.session)) {
+          if (
+            this.session.payload.category === 'unclean-exit' &&
+            !this.queue.includes(this.session)
+          ) {
             this.session.payload.diagnostics = sanitizeDiagnosticReportDiagnostics(diagnostics)
-            this.session.payload.diagnostics.summary = { fingerprint: diagnosticReportFingerprint('unclean-exit') }
+            this.session.payload.diagnostics.summary = {
+              fingerprint: diagnosticReportFingerprint('unclean-exit')
+            }
           }
           this.saveMarker()
         }
@@ -417,19 +585,32 @@ export class DiagnosticReportService {
         this.log('诊断摘要暂不可用，将保留已有脱敏快照。')
       }
     }
-    this.snapshotRefresh = refresh().finally(() => { this.snapshotRefresh = null })
+    this.snapshotRefresh = refresh().finally(() => {
+      this.snapshotRefresh = null
+    })
     return this.snapshotRefresh
   }
 
-  private shouldIgnoreStaleUncleanExit(marker: QueuedDiagnosticReport, markerUpdatedAt: number | null): boolean {
+  private shouldIgnoreStaleUncleanExit(
+    marker: QueuedDiagnosticReport,
+    markerUpdatedAt: number | null
+  ): boolean {
     if (marker.payload.category !== 'unclean-exit') return false
     const markerPlatform = marker.payload.diagnostics.environment?.platform
-    if (typeof markerPlatform === 'string' && markerPlatform.length > 0 && markerPlatform !== 'win32') {
-      this.log(`已忽略非 Windows 开发环境残留退出标记（platform=${markerPlatform}），不作为闪退上报。`)
+    if (
+      typeof markerPlatform === 'string' &&
+      markerPlatform.length > 0 &&
+      markerPlatform !== 'win32'
+    ) {
+      this.log(
+        `已忽略非 Windows 开发环境残留退出标记（platform=${markerPlatform}），不作为闪退上报。`
+      )
       return true
     }
     if (marker.payload.version !== this.currentVersion) {
-      this.log(`已忽略跨版本残留退出标记（${marker.payload.version} -> ${this.currentVersion}），不作为闪退上报。`)
+      this.log(
+        `已忽略跨版本残留退出标记（${marker.payload.version} -> ${this.currentVersion}），不作为闪退上报。`
+      )
       return true
     }
     const systemBootAt = this.systemBootAt()
@@ -444,7 +625,9 @@ export class DiagnosticReportService {
   private systemBootAt(): number | null {
     try {
       const value = this.options.systemBootAt?.()
-      return typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= this.now() ? value : null
+      return typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= this.now()
+        ? value
+        : null
     } catch {
       return null
     }
@@ -453,14 +636,18 @@ export class DiagnosticReportService {
   private saveMarker(): void {
     if (!this.session || !this.store || !this.enabled() || this.stopped) return
     if (this.suspended && this.session.payload.category === 'unclean-exit') return
-    try { this.store.saveMarker(this.session, this.now()) } catch {
+    try {
+      this.store.saveMarker(this.session, this.now())
+    } catch {
       this.lastError = '本地故障恢复标记无法保存。'
       this.log(this.lastError)
     }
   }
 
   private removeMarker(): void {
-    try { this.store?.removeMarker() } catch {
+    try {
+      this.store?.removeMarker()
+    } catch {
       this.lastError = '本地故障恢复标记无法删除，请检查目录权限。'
       this.log(this.lastError)
     }
@@ -485,11 +672,19 @@ export class DiagnosticReportService {
   }
 
   private enabled(): boolean {
-    try { return this.options.automaticEnabled() === true } catch { return false }
+    try {
+      return this.options.automaticEnabled() === true
+    } catch {
+      return false
+    }
   }
 
   private blocked(): boolean {
-    try { return this.options.networkBlocked() !== false } catch { return true }
+    try {
+      return this.options.networkBlocked() !== false
+    } catch {
+      return true
+    }
   }
 
   private now(): number {
@@ -497,6 +692,8 @@ export class DiagnosticReportService {
   }
 
   private log(message: string): void {
-    try { this.options.log(message) } catch {}
+    try {
+      this.options.log(message)
+    } catch {}
   }
 }

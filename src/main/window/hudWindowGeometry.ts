@@ -1,9 +1,18 @@
-import type { GameLiveState, HudAnchorPosition, HudCaptureMaskRect, WindowBoundsRect } from '@shared/types'
+import type {
+  GameLiveState,
+  HudAnchorPosition,
+  HudCaptureMaskRect,
+  WindowBoundsRect
+} from '@shared/types'
 import { hasHudOffer, hudUiScaleForClientHeight } from '@shared/hudProjection'
 
-export function normalizeIntegerBounds(rect: WindowBoundsRect, minimumHeight = 240): WindowBoundsRect | null {
+export function normalizeIntegerBounds(
+  rect: WindowBoundsRect,
+  minimumHeight = 240
+): WindowBoundsRect | null {
   if (!rect || ![rect.x, rect.y, rect.width, rect.height].every(Number.isFinite)) return null
-  const width = Math.round(rect.width), height = Math.round(rect.height)
+  const width = Math.round(rect.width),
+    height = Math.round(rect.height)
   if (width < 320 || height < minimumHeight || width > 16384 || height > 16384) return null
   return { x: Math.round(rect.x), y: Math.round(rect.y), width, height }
 }
@@ -37,14 +46,22 @@ export function computeCompactBarAnchorFromBounds(
 }
 
 export function computeHudWindowGeometry(
-  dipRect: WindowBoundsRect, state: GameLiveState, simulatorActive: boolean, drawerOpen: boolean,
-  userScale: number, coversFullMonitor: boolean, liveTopBarPos: HudAnchorPosition | null = null
+  dipRect: WindowBoundsRect,
+  state: GameLiveState,
+  simulatorActive: boolean,
+  drawerOpen: boolean,
+  userScale: number,
+  coversFullMonitor: boolean,
+  liveTopBarPos: HudAnchorPosition | null = null
 ): { mode: 'compact-bar' | 'full-canvas'; bounds: WindowBoundsRect } | null {
   const client = normalizeIntegerBounds(dipRect)
   if (!client) return null
   const compact = !simulatorActive && state.connectionMode === 'live-in-game' && !hasHudOffer(state)
   if (!compact) {
-    const bounds = normalizeIntegerBounds({ ...client, height: client.height - (coversFullMonitor ? 1 : 0) })
+    const bounds = normalizeIntegerBounds({
+      ...client,
+      height: client.height - (coversFullMonitor ? 1 : 0)
+    })
     return bounds ? { mode: 'full-canvas', bounds } : null
   }
   const scale = hudUiScaleForClientHeight(client.height, userScale)
@@ -55,7 +72,10 @@ export function computeHudWindowGeometry(
   const maxX = client.x + Math.max(0, client.width - width)
   const maxY = client.y + Math.max(0, client.height - height)
   const x = liveTopBarPos
-    ? Math.max(client.x, Math.min(maxX, Math.round(client.x + liveTopBarPos.x * client.width - width / 2)))
+    ? Math.max(
+        client.x,
+        Math.min(maxX, Math.round(client.x + liveTopBarPos.x * client.width - width / 2))
+      )
     : defaultX
   const y = liveTopBarPos
     ? Math.max(client.y, Math.min(maxY, Math.round(client.y + liveTopBarPos.y * client.height)))
@@ -65,15 +85,31 @@ export function computeHudWindowGeometry(
 }
 
 export function hudMasksToClient(
-  masks: HudCaptureMaskRect[], hudBounds: WindowBoundsRect, client: WindowBoundsRect
+  masks: HudCaptureMaskRect[],
+  hudBounds: WindowBoundsRect,
+  client: WindowBoundsRect
 ): HudCaptureMaskRect[] {
   if (client.width <= 0 || client.height <= 0) return []
-  return masks.flatMap(mask => {
+  return masks.flatMap((mask) => {
     const left = Math.max(0, hudBounds.x - client.x + mask.xRatio * hudBounds.width)
     const top = Math.max(0, hudBounds.y - client.y + mask.yRatio * hudBounds.height)
-    const right = Math.min(client.width, hudBounds.x - client.x + (mask.xRatio + mask.widthRatio) * hudBounds.width)
-    const bottom = Math.min(client.height, hudBounds.y - client.y + (mask.yRatio + mask.heightRatio) * hudBounds.height)
-    return right > left && bottom > top ? [{ xRatio: left / client.width, yRatio: top / client.height,
-      widthRatio: (right - left) / client.width, heightRatio: (bottom - top) / client.height }] : []
+    const right = Math.min(
+      client.width,
+      hudBounds.x - client.x + (mask.xRatio + mask.widthRatio) * hudBounds.width
+    )
+    const bottom = Math.min(
+      client.height,
+      hudBounds.y - client.y + (mask.yRatio + mask.heightRatio) * hudBounds.height
+    )
+    return right > left && bottom > top
+      ? [
+          {
+            xRatio: left / client.width,
+            yRatio: top / client.height,
+            widthRatio: (right - left) / client.width,
+            heightRatio: (bottom - top) / client.height
+          }
+        ]
+      : []
   })
 }

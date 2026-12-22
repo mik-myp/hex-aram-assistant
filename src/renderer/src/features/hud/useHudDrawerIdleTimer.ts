@@ -4,7 +4,10 @@ import { hasActiveAugmentOffer, type HudDrawerPreference } from './hudPresentati
 
 /** Respawn starts an idle grace period; hovering restarts the full eight seconds. */
 export function useHudDrawerIdleTimer(
-  state: GameLiveState | null, preference: HudDrawerPreference, hovered: boolean, collapse: () => void
+  state: GameLiveState | null,
+  preference: HudDrawerPreference,
+  hovered: boolean,
+  collapse: () => void
 ): void {
   const wasDead = useRef(false)
   const armed = useRef(false)

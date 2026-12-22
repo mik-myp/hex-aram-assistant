@@ -193,8 +193,12 @@ async function main() {
     // First build has no local fingerprint cache.
   }
   if (!previous.iconUrls || typeof previous.iconUrls !== 'object') previous.iconUrls = {}
-  const reusable = augments.filter((a) => a.iconUrl && typeof previous.entries?.[a.id] === 'string' &&
-    previous.iconUrls[a.id] === a.iconUrl)
+  const reusable = augments.filter(
+    (a) =>
+      a.iconUrl &&
+      typeof previous.entries?.[a.id] === 'string' &&
+      previous.iconUrls[a.id] === a.iconUrl
+  )
   const queue = augments.filter((a) => a.iconUrl && !reusable.some((cached) => cached.id === a.id))
   const entries = {}
   const iconUrls = {}
@@ -206,7 +210,9 @@ async function main() {
   let failed = 0
 
   const total = augments.filter((a) => a.iconUrl).length
-  console.log(`Building 16x16 silhouette fingerprints for ${total} augments (${reusable.length} cached)...`)
+  console.log(
+    `Building 16x16 silhouette fingerprints for ${total} augments (${reusable.length} cached)...`
+  )
   const workers = Array.from({ length: DOWNLOAD_CONCURRENCY }, async () => {
     while (queue.length > 0) {
       const aug = queue.shift()
@@ -233,7 +239,9 @@ async function main() {
       }
       if (failure) {
         failed++
-        console.warn(`  [SKIP] ${aug.id} (${aug.name}): ${failure instanceof Error ? failure.message : failure}`)
+        console.warn(
+          `  [SKIP] ${aug.id} (${aug.name}): ${failure instanceof Error ? failure.message : failure}`
+        )
       }
     }
   })

@@ -1,17 +1,7 @@
 import React from 'react'
-import type {
-  HudDensityMode,
-  OverlayOpacityMode,
-  UserPreferences
-} from '@shared/types'
+import type { HudDensityMode, OverlayOpacityMode, UserPreferences } from '@shared/types'
 import { Button } from '@/components/ui/button'
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle
-} from '@/components/ui/card'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Slider } from '@/components/ui/slider'
 import { Switch } from '@/components/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
@@ -65,9 +55,7 @@ export const HudAppearanceSection: React.FC<HudAppearanceSectionProps> = ({
               max={1.3}
               step={0.05}
               value={prefs.hudScale}
-              onValueChange={(val) =>
-                onPatchPref({ hudScale: Number((val as number).toFixed(2)) })
-              }
+              onValueChange={(val) => onPatchPref({ hudScale: Number((val as number).toFixed(2)) })}
             />
             <div className="flex justify-between text-2xs text-muted-foreground tabular-nums">
               <span>80% (紧凑小屏)</span>
@@ -150,18 +138,26 @@ export const HudAppearanceSection: React.FC<HudAppearanceSectionProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
             <div className="p-3 rounded-lg bg-[#0d1627] border border-primary/22 flex items-center justify-between gap-3 md:col-span-2">
               <div>
-                <div className="text-xs font-semibold text-foreground">对线团战自动隐藏 HUD（高刷满帧模式，推荐开启）</div>
+                <div className="text-xs font-semibold text-foreground">
+                  对线团战自动隐藏 HUD（高刷满帧模式，推荐开启）
+                </div>
                 <p className="text-2xs text-muted-foreground mt-0.5">
-                  存活战斗期间隐藏；选人、选卡、阵亡及复活后 7 秒泉水缓冲期间自动弹出，海克斯与六神装全部完成后不再自动弹出；局内随时可按快捷键呼出，12 秒无交互后自动收起。
+                  存活战斗期间隐藏；选人、选卡、阵亡及复活后 7
+                  秒泉水缓冲期间自动弹出，海克斯与六神装全部完成后不再自动弹出；局内随时可按快捷键呼出，12
+                  秒无交互后自动收起。
                 </p>
               </div>
-              <Switch checked={prefs.autoHideDuringCombat !== false}
-                onCheckedChange={(checked) => onPatchPref({ autoHideDuringCombat: checked })} />
+              <Switch
+                checked={prefs.autoHideDuringCombat !== false}
+                onCheckedChange={(checked) => onPatchPref({ autoHideDuringCombat: checked })}
+              />
             </div>
 
             <div className="p-3 rounded-lg bg-[#0d1627] border border-white/[0.08] flex items-center justify-between gap-3">
               <div>
-                <div className="text-xs font-semibold text-foreground">切出游戏 (Alt+Tab) 自动隐藏</div>
+                <div className="text-xs font-semibold text-foreground">
+                  切出游戏 (Alt+Tab) 自动隐藏
+                </div>
                 <p className="text-2xs text-muted-foreground mt-0.5">看桌面/浏览器时不遮挡视线</p>
               </div>
               <Switch
@@ -173,7 +169,9 @@ export const HudAppearanceSection: React.FC<HudAppearanceSectionProps> = ({
             <div className="p-3 rounded-lg bg-[#0d1627] border border-white/[0.08] flex items-center justify-between gap-3">
               <div>
                 <div className="text-xs font-semibold text-foreground">选人替补席头像贴标</div>
-                <p className="text-2xs text-muted-foreground mt-0.5">10 槽替补英雄胜率、悬停预览与本命高亮</p>
+                <p className="text-2xs text-muted-foreground mt-0.5">
+                  10 槽替补英雄胜率、悬停预览与本命高亮
+                </p>
               </div>
               <Switch
                 checked={prefs.enableBenchBadges}
@@ -184,7 +182,9 @@ export const HudAppearanceSection: React.FC<HudAppearanceSectionProps> = ({
             <div className="p-3 rounded-lg bg-[#0d1627] border border-white/[0.08] flex items-center justify-between gap-3">
               <div>
                 <div className="text-xs font-semibold text-foreground">局内三选一海克斯贴标</div>
-                <p className="text-2xs text-muted-foreground mt-0.5">3/7/11/15 级原位胜率差、首选与避坑</p>
+                <p className="text-2xs text-muted-foreground mt-0.5">
+                  3/7/11/15 级原位胜率差、首选与避坑
+                </p>
               </div>
               <Switch
                 checked={prefs.enableThreePickBadges}
@@ -195,7 +195,9 @@ export const HudAppearanceSection: React.FC<HudAppearanceSectionProps> = ({
             <div className="p-3 rounded-lg bg-[#0d1627] border border-white/[0.08] flex items-center justify-between gap-3">
               <div>
                 <div className="text-xs font-semibold text-foreground">阵亡泉水动态出装路线</div>
-                <p className="text-2xs text-muted-foreground mt-0.5">阵亡逛商店自动展开下件大件与敌方针对建议</p>
+                <p className="text-2xs text-muted-foreground mt-0.5">
+                  阵亡逛商店自动展开下件大件与敌方针对建议
+                </p>
               </div>
               <Switch
                 checked={prefs.enableFountainStrip}
@@ -212,7 +214,9 @@ export const HudAppearanceSection: React.FC<HudAppearanceSectionProps> = ({
           <div>
             <CardTitle>原位坐标偏移微调</CardTitle>
             <CardDescription>
-              默认自适应 16:9 / 16:10 / 21:9 全分辨率；如需对照游戏画面微调，请点击主窗口右上角「位置校准」，真实选人或对局中可直接使用标题栏的「开关原位 HUD」。
+              默认自适应 16:9 / 16:10 / 21:9
+              全分辨率；如需对照游戏画面微调，请点击主窗口右上角「位置校准」，真实选人或对局中可直接使用标题栏的「开关原位
+              HUD」。
             </CardDescription>
           </div>
         </CardHeader>
@@ -220,8 +224,9 @@ export const HudAppearanceSection: React.FC<HudAppearanceSectionProps> = ({
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between text-xs">
               <span className="font-medium text-foreground">
-                原位坐标偏移微调（横向 {prefs.hudOffsetX >= 0 ? `+${prefs.hudOffsetX}` : prefs.hudOffsetX}% ·
-                纵向 {prefs.hudOffsetY >= 0 ? `+${prefs.hudOffsetY}` : prefs.hudOffsetY}%）
+                原位坐标偏移微调（横向{' '}
+                {prefs.hudOffsetX >= 0 ? `+${prefs.hudOffsetX}` : prefs.hudOffsetX}% · 纵向{' '}
+                {prefs.hudOffsetY >= 0 ? `+${prefs.hudOffsetY}` : prefs.hudOffsetY}%）
               </span>
               {(prefs.hudOffsetX !== 0 || prefs.hudOffsetY !== 0) && (
                 <Button

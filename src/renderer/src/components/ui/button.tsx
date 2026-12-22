@@ -8,18 +8,13 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default:
-          'bg-primary text-primary-foreground font-semibold hover:bg-[#e2c992] shadow-sm',
-        cyan:
-          'bg-accent/20 text-[#5cf2e5] border border-accent/45 hover:bg-accent/30 font-semibold',
-        cyanSolid:
-          'bg-accent text-accent-foreground font-bold hover:bg-[#3ce6d8] shadow-sm',
-        secondary:
-          'bg-secondary text-foreground border border-border hover:bg-[#17243a]',
+        default: 'bg-primary text-primary-foreground font-semibold hover:bg-[#e2c992] shadow-sm',
+        cyan: 'bg-accent/20 text-[#5cf2e5] border border-accent/45 hover:bg-accent/30 font-semibold',
+        cyanSolid: 'bg-accent text-accent-foreground font-bold hover:bg-[#3ce6d8] shadow-sm',
+        secondary: 'bg-secondary text-foreground border border-border hover:bg-[#17243a]',
         outline:
           'bg-transparent text-[#d8e1ee] border border-border hover:bg-secondary hover:text-foreground',
-        ghost:
-          'text-muted-foreground hover:bg-white/8 hover:text-foreground',
+        ghost: 'text-muted-foreground hover:bg-white/8 hover:text-foreground',
         destructive:
           'bg-destructive/20 text-rose-200 border border-destructive/50 hover:bg-destructive/35'
       },
@@ -39,16 +34,9 @@ const buttonVariants = cva(
   }
 )
 
-export interface ButtonProps
-  extends ButtonPrimitive.Props,
-    VariantProps<typeof buttonVariants> {}
+export interface ButtonProps extends ButtonPrimitive.Props, VariantProps<typeof buttonVariants> {}
 
-function Button({
-  className,
-  variant,
-  size,
-  ...props
-}: ButtonProps): React.ReactElement {
+function Button({ className, variant, size, ...props }: ButtonProps): React.ReactElement {
   return (
     <ButtonPrimitive
       data-slot="button"

@@ -27,7 +27,7 @@ export function levenshteinDistance(a: string, b: string): number {
   if (b.length === 0) return a.length
 
   const dp: number[][] = Array.from({ length: a.length + 1 }, () =>
-    new Array<number>(b.length + 1).fill(0)
+    Array.from({ length: b.length + 1 }, () => 0)
   )
   for (let i = 0; i <= a.length; i++) dp[i][0] = i
   for (let j = 0; j <= b.length; j++) dp[0][j] = j
@@ -143,14 +143,12 @@ export function matchAugmentsFromOcrText(
           } else if (line.length === 2 && levenshteinDistance(line, item.norm) === 1) {
             const wPy = toPinyinIndex(line).full
             if (wPy && item.py) {
-              const pySim = 1 - levenshteinDistance(wPy, item.py) / Math.max(wPy.length, item.py.length)
+              const pySim =
+                1 - levenshteinDistance(wPy, item.py) / Math.max(wPy.length, item.py.length)
               if (pySim >= 0.72) score = 0.82
             }
           }
-        } else if (
-          line.includes(item.norm) &&
-          item.norm.length >= 3
-        ) {
+        } else if (line.includes(item.norm) && item.norm.length >= 3) {
           score = 0.94
         } else if (item.norm.includes(line) && line.length >= 3) {
           score = 0.86

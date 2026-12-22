@@ -3,8 +3,13 @@ import { resolve } from 'node:path'
 import type { GameLiveState, GameModeSupport, SeedBundle } from '../../src/shared/types'
 
 export function verifiedMayhemMode(): GameModeSupport {
-  return { status: 'supported', queueId: 2400, gameId: '123', ruleset: 'unverified',
-    reason: 'Test fixture: verified Mayhem queue, unverified rotating rules' }
+  return {
+    status: 'supported',
+    queueId: 2400,
+    gameId: '123',
+    ruleset: 'unverified',
+    reason: 'Test fixture: verified Mayhem queue, unverified rotating rules'
+  }
 }
 
 export function readSeedBundle(): SeedBundle {
@@ -30,9 +35,12 @@ export function makeGameState(overrides: Partial<GameLiveState> = {}): GameLiveS
     candidateAugmentIds: [],
     cardSlots: [],
     lastUpdatedAt: 0,
-    ...(overrides.connectionMode === 'live-in-game' || overrides.connectionMode === 'lcu-champ-select' ? {
-      modeSupport: verifiedMayhemMode()
-    } : {}),
+    ...(overrides.connectionMode === 'live-in-game' ||
+    overrides.connectionMode === 'lcu-champ-select'
+      ? {
+          modeSupport: verifiedMayhemMode()
+        }
+      : {}),
     ...overrides
   }
 }

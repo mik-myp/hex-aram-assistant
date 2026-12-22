@@ -23,13 +23,8 @@ import {
 import { runBestAvailableOcrOnBuffer, runBestAvailableOcrOnBgra } from './ocrEngineRouter'
 import { recoverMissingOcrSlots } from './ocrRecoveryPipeline'
 import { maskHudPixelsFromCapture } from './ocrCaptureMask'
-import {
-  computeBgraVisualSignature,
-  hasVisualFrameChanged
-} from './tesseractOcrAdapter'
-import {
-  cropBgraSubRegion
-} from './win32ScreenCapture'
+import { computeBgraVisualSignature, hasVisualFrameChanged } from './tesseractOcrAdapter'
+import { cropBgraSubRegion } from './win32ScreenCapture'
 import { isTwoCharacterAugmentName } from '@shared/pinyin'
 import { perfTelemetry } from '../logger/perfTelemetry'
 import { logDiag } from '../logger/diagLogger'
@@ -46,7 +41,9 @@ const OFFER_OPEN_TEXT_RETRY_MS = 350
 const COLD_EVIDENCE_TEXT_RETRY_MS = 1_500
 const COLD_TEXT_RETRY_MS = 5_000
 const ICON_SHADOW_LOG_INTERVAL_MS = 10_000
-export function getLastOcrStatsSummary(): string { return lastOcrStatsSummary }
+export function getLastOcrStatsSummary(): string {
+  return lastOcrStatsSummary
+}
 export function resetAutoOcrVisualCache(resetSession = false): void {
   lastAutoStripSig = null
   if (resetSession) {
@@ -68,8 +65,7 @@ export function buildResultFromPass(
   isAutoPoll: boolean,
   iconEvidence?: { count: number; confidence: number }
 ): ExtendedOcrResult {
-  const totalSlots: 2 | 3 | 4 =
-    finalPass.totalSlots ?? (finalPass.matchedIds.length >= 4 ? 4 : 3)
+  const totalSlots: 2 | 3 | 4 = finalPass.totalSlots ?? (finalPass.matchedIds.length >= 4 ? 4 : 3)
   const boxes = computeGameAugmentCardBoxesForCount(gameW, gameH, totalSlots)
   const cardSlots: CardSlotAnchor[] = []
   if (finalPass.slotMap.size > 0) {
@@ -83,8 +79,12 @@ export function buildResultFromPass(
         slotIndex: colIdx,
         totalSlots,
         augmentId: aid,
-        xRatio: Number((finalPass.matchedIds.length >= 3 && Number.isFinite(finalPass.slotCentersRatio?.[colIdx])
-          ? Math.max(0.04, Math.min(0.96, finalPass.slotCentersRatio![colIdx]!)) : box.centerXRatio).toFixed(4)),
+        xRatio: Number(
+          (finalPass.matchedIds.length >= 3 && Number.isFinite(finalPass.slotCentersRatio?.[colIdx])
+            ? Math.max(0.04, Math.min(0.96, finalPass.slotCentersRatio![colIdx]!))
+            : box.centerXRatio
+          ).toFixed(4)
+        ),
         yRatio: 0.208,
         cardWidthRatio: Number((box.cardFrame.width / gameW).toFixed(4))
       })
@@ -158,7 +158,13 @@ export async function recognizeFromCardBandBgra(params: {
   const preOfferHotWindow = !offerCurrentlyOpen && hotWindowKey !== ''
   const coldCombatProbe = !offerCurrentlyOpen && !preOfferHotWindow
   const bandBgra = maskHudPixelsFromCapture(
-    capturedBandBgra, bandRect.width, bandRect.height, bandRect, gameW, gameH, hudCaptureMaskRects
+    capturedBandBgra,
+    bandRect.width,
+    bandRect.height,
+    bandRect,
+    gameW,
+    gameH,
+    hudCaptureMaskRects
   )
   const now = Date.now()
   const elapsedSinceText = now - lastTextFallbackAt
@@ -167,14 +173,22 @@ export async function recognizeFromCardBandBgra(params: {
   let autoStripSig: Uint8Array | null = null
   let textRetryDue = false
   if (isAutoPoll) {
-    const { sig, contrastSpan } = computeBgraVisualSignature(bandBgra, bandRect.width, bandRect.height)
+    const { sig, contrastSpan } = computeBgraVisualSignature(
+      bandBgra,
+      bandRect.width,
+      bandRect.height
+    )
     visualChanged = hasVisualFrameChanged(lastAutoStripSig, sig)
     combatFrameFirstAt ??= now
     if (offerCurrentlyOpen) {
       const knownVisualChange = lastAutoStripSig !== null && visualChanged
-      textRetryDue = prioritizeOpenOfferTextOcr || knownVisualChange || elapsedSinceText >= OFFER_OPEN_TEXT_RETRY_MS
+      textRetryDue =
+        prioritizeOpenOfferTextOcr ||
+        knownVisualChange ||
+        elapsedSinceText >= OFFER_OPEN_TEXT_RETRY_MS
     } else if (preOfferHotWindow) {
-      textRetryDue = hotWindowKey !== lastHotWindowKey || elapsedSinceText >= HOT_WINDOW_TEXT_RETRY_MS
+      textRetryDue =
+        hotWindowKey !== lastHotWindowKey || elapsedSinceText >= HOT_WINDOW_TEXT_RETRY_MS
     } else {
       const coldRetryMs = textRetryIntervalMs ?? COLD_TEXT_RETRY_MS
       textRetryDue = now - combatFrameFirstAt >= coldRetryMs && elapsedSinceText >= coldRetryMs
@@ -210,9 +224,13 @@ export async function recognizeFromCardBandBgra(params: {
 
   // An unsuccessful engine pass must leave the frame eligible for a static retry.
   const commitCompletedResult = (result: ExtendedOcrResult): ExtendedOcrResult => {
-    if (autoStripSig && (result.matchedAugmentIds.length > 0 ||
-        result.diagnosticReason !== 'ocr-error' && result.diagnosticReason !== 'timeout' &&
-        result.diagnosticReason !== 'short-name-only-guard')) {
+    if (
+      autoStripSig &&
+      (result.matchedAugmentIds.length > 0 ||
+        (result.diagnosticReason !== 'ocr-error' &&
+          result.diagnosticReason !== 'timeout' &&
+          result.diagnosticReason !== 'short-name-only-guard'))
+    ) {
       lastAutoStripSig = autoStripSig
     }
     return result
@@ -234,33 +252,75 @@ export async function recognizeFromCardBandBgra(params: {
 
   // Fast exit ONLY when every offered slot matched with ultra-high icon confidence (prevents combat false positives & shimmer flips)
   const expectedFull = iconPass.totalSlots
-  const iconConfidence = Math.max(0, ...[...iconPass.slotMatches.values()].map(match => match.score))
-  if (isAutoPoll && skipOcrOnEmptyClickCheck && visualChanged && iconPass.matchedIds.length === 0 &&
-      !iconPass.hasCardEvidence) {
-    return commitCompletedResult(buildResultFromPass(mergeIconAndOcrPasses(iconPass, null),
-      gameW, gameH, startMs, `${sourceTag}点击后图标快判`, visualChanged, isAutoPoll,
-      { count: 0, confidence: 0 }))
+  const iconConfidence = Math.max(
+    0,
+    ...[...iconPass.slotMatches.values()].map((match) => match.score)
+  )
+  if (
+    isAutoPoll &&
+    skipOcrOnEmptyClickCheck &&
+    visualChanged &&
+    iconPass.matchedIds.length === 0 &&
+    !iconPass.hasCardEvidence
+  ) {
+    return commitCompletedResult(
+      buildResultFromPass(
+        mergeIconAndOcrPasses(iconPass, null),
+        gameW,
+        gameH,
+        startMs,
+        `${sourceTag}点击后图标快判`,
+        visualChanged,
+        isAutoPoll,
+        { count: 0, confidence: 0 }
+      )
+    )
   }
   if (isAutoPoll && isFullIconOffer(iconPass)) {
     recordOcrTelemetry('iconFastHit')
     const fused = mergeIconAndOcrPasses(iconPass, null)
-    return commitCompletedResult({ ...buildResultFromPass(fused, gameW, gameH, startMs, `${sourceTag}图标秒识`, visualChanged, isAutoPoll,
-      { count: iconPass.matchedIds.length, confidence: iconConfidence }), cardEvidence: true })
+    return commitCompletedResult({
+      ...buildResultFromPass(
+        fused,
+        gameW,
+        gameH,
+        startMs,
+        `${sourceTag}图标秒识`,
+        visualChanged,
+        isAutoPoll,
+        { count: iconPass.matchedIds.length, confidence: iconConfidence }
+      ),
+      cardEvidence: true
+    })
   }
 
   let textRescueAttempted = false
   if (isAutoPoll && iconPass.matchedIds.length < expectedFull) {
     // Card-like structure (including shared-icon silhouettes) justifies a fast title probe
     // on changed frames while non-card combat frames remain on the cold retry budget.
-    const coldEvidenceDue = coldCombatProbe && iconPass.hasCardEvidence && visualChanged &&
+    const coldEvidenceDue =
+      coldCombatProbe &&
+      iconPass.hasCardEvidence &&
+      visualChanged &&
       elapsedSinceText >= COLD_EVIDENCE_TEXT_RETRY_MS
     if (!textRetryDue && !coldEvidenceDue) {
       perfTelemetry.record('iconShortCircuitCount')
-      const iconOnly = buildResultFromPass(mergeIconAndOcrPasses(iconPass, null), gameW, gameH, startMs,
-        `${sourceTag}图标短路`, visualChanged, isAutoPoll, { count: iconPass.matchedIds.length, confidence: iconConfidence })
-      return commitCompletedResult({ ...iconOnly, textOcrDeferred: true,
+      const iconOnly = buildResultFromPass(
+        mergeIconAndOcrPasses(iconPass, null),
+        gameW,
+        gameH,
+        startMs,
+        `${sourceTag}图标短路`,
+        visualChanged,
+        isAutoPoll,
+        { count: iconPass.matchedIds.length, confidence: iconConfidence }
+      )
+      return commitCompletedResult({
+        ...iconOnly,
+        textOcrDeferred: true,
         cardEvidence: iconPass.hasCardEvidence,
-        partialIconEvidence: iconPass.confidentCount > 0 && iconPass.confidentCount < expectedFull })
+        partialIconEvidence: iconPass.confidentCount > 0 && iconPass.confidentCount < expectedFull
+      })
     }
     textRescueAttempted = true
   } else {
@@ -288,10 +348,12 @@ export async function recognizeFromCardBandBgra(params: {
     if (subTitle.height < 92) {
       stripScale = 104 / Math.max(1, subTitle.height)
       stripWidth = Math.round(subTitle.width * stripScale)
-      const resized = nativeImage.createFromBitmap(subTitle.bgra, {
-        width: subTitle.width,
-        height: subTitle.height
-      }).resize({ width: stripWidth, height: 104, quality: 'good' })
+      const resized = nativeImage
+        .createFromBitmap(subTitle.bgra, {
+          width: subTitle.width,
+          height: subTitle.height
+        })
+        .resize({ width: stripWidth, height: 104, quality: 'good' })
       stripBitmap = resized.toBitmap()
       stripHeight = resized.getSize().height
     }
@@ -305,33 +367,66 @@ export async function recognizeFromCardBandBgra(params: {
       { stripOriginX: titleRect.x, stripScale, gameW, gameH }
     )
   }
-  if (textRescueAttempted && ocrPass && ocrPass.diagnosticReason !== 'timeout' &&
-      ocrPass.diagnosticReason !== 'ocr-error') {
+  if (
+    textRescueAttempted &&
+    ocrPass &&
+    ocrPass.diagnosticReason !== 'timeout' &&
+    ocrPass.diagnosticReason !== 'ocr-error'
+  ) {
     lastTextFallbackAt = Date.now()
     lastHotWindowKey = preOfferHotWindow ? hotWindowKey : ''
   }
 
   let fused = mergeIconAndOcrPasses(iconPass, ocrPass)
   let iconFusionContributed = fused.iconFilledCount > 0
-  const shortNameOnly = isAutoPoll && fused.matchedIds.length === 1 &&
-    iconPass.matchedIds.length === 0 && iconPass.bestScore < 0.78 &&
-    fused.matchedIds.every(id => isTwoCharacterAugmentName(augments[id]?.name))
-  if (shortNameOnly) return {
-    success: false, visualChanged, matchedAugmentIds: [], cardSlots: [], rawTexts: [], confidence: 0,
-    totalSlots: fused.totalSlots ?? 3, elapsedMs: Date.now() - startMs,
-    error: '候选仅有短名 OCR 命中，已拦截文字噪声', diagnosticReason: 'short-name-only-guard',
-    iconMatchCount: 0, iconConfidence: 0
-  }
+  const shortNameOnly =
+    isAutoPoll &&
+    fused.matchedIds.length === 1 &&
+    iconPass.matchedIds.length === 0 &&
+    iconPass.bestScore < 0.78 &&
+    fused.matchedIds.every((id) => isTwoCharacterAugmentName(augments[id]?.name))
+  if (shortNameOnly)
+    return {
+      success: false,
+      visualChanged,
+      matchedAugmentIds: [],
+      cardSlots: [],
+      rawTexts: [],
+      confidence: 0,
+      totalSlots: fused.totalSlots ?? 3,
+      elapsedMs: Date.now() - startMs,
+      error: '候选仅有短名 OCR 命中，已拦截文字噪声',
+      diagnosticReason: 'short-name-only-guard',
+      iconMatchCount: 0,
+      iconConfidence: 0
+    }
   const totalSlots = fused.totalSlots ?? 3
-  if ((totalSlots === 3 || totalSlots === 4) && fused.matchedIds.length > 0 && fused.matchedIds.length < totalSlots) {
-    const unresolved = Array.from({ length: totalSlots }, (_, index) => index)
-      .filter((index) => !fused.slotMap.has(index as 0 | 1 | 2 | 3))
+  if (
+    (totalSlots === 3 || totalSlots === 4) &&
+    fused.matchedIds.length > 0 &&
+    fused.matchedIds.length < totalSlots
+  ) {
+    const unresolved = Array.from({ length: totalSlots }, (_, index) => index).filter(
+      (index) => !fused.slotMap.has(index as 0 | 1 | 2 | 3)
+    )
     const recoveredIcons = rerunIconMatchForCardCount(
-      bandBgra, bandRect.width, bandRect.height, bandRect.x, bandRect.y,
-      gameW, gameH, totalSlots, augments, true, unresolved
+      bandBgra,
+      bandRect.width,
+      bandRect.height,
+      bandRect.x,
+      bandRect.y,
+      gameW,
+      gameH,
+      totalSlots,
+      augments,
+      true,
+      unresolved
     )
     const recovery = await recoverMissingOcrSlots({
-      bandBgra, bandRect, gameW, gameH,
+      bandBgra,
+      bandRect,
+      gameW,
+      gameH,
       totalSlots,
       current: fused,
       augments,
@@ -347,11 +442,18 @@ export async function recognizeFromCardBandBgra(params: {
     }
   }
   if (iconFusionContributed) recordOcrTelemetry('iconFusionHit')
-  if (ocrPass && ocrPass.matchedIds.length > 0 && !isFullIconOffer(iconPass) &&
-      Date.now() - lastIconShadowAt >= ICON_SHADOW_LOG_INTERVAL_MS) {
+  if (
+    ocrPass &&
+    ocrPass.matchedIds.length > 0 &&
+    !isFullIconOffer(iconPass) &&
+    Date.now() - lastIconShadowAt >= ICON_SHADOW_LOG_INTERVAL_MS
+  ) {
     lastIconShadowAt = Date.now()
-    logDiag('OCR', `iconShadow matched=${iconPass.matchedIds.length}/${iconPass.totalSlots} ` +
-      `best=${iconPass.bestScore.toFixed(2)} slots=${[...iconPass.slotMatches.keys()].join(',') || '-'}`)
+    logDiag(
+      'OCR',
+      `iconShadow matched=${iconPass.matchedIds.length}/${iconPass.totalSlots} ` +
+        `best=${iconPass.bestScore.toFixed(2)} slots=${[...iconPass.slotMatches.keys()].join(',') || '-'}`
+    )
   }
   const tag =
     iconPass.confidentCount > 0 && (ocrPass?.matchedIds.length ?? 0) > 0
@@ -359,12 +461,18 @@ export async function recognizeFromCardBandBgra(params: {
       : iconPass.matchedIds.length > 0
         ? `${sourceTag}图标`
         : `${sourceTag}OCR`
-  const result = buildResultFromPass(fused, gameW, gameH, startMs, tag, visualChanged, isAutoPoll,
-    { count: iconPass.matchedIds.length, confidence: iconConfidence })
-  return commitCompletedResult({ ...result,
+  const result = buildResultFromPass(fused, gameW, gameH, startMs, tag, visualChanged, isAutoPoll, {
+    count: iconPass.matchedIds.length,
+    confidence: iconConfidence
+  })
+  return commitCompletedResult({
+    ...result,
     cardEvidence: iconPass.hasCardEvidence,
-    diagnosticReason: ocrPass?.diagnosticReason ?? (ocrPass?.residual !== undefined && ocrPass.residual > Math.max(52, gameH * 0.13)
-      ? 'residual-too-high' : undefined),
-    partialIconEvidence: iconPass.matchedIds.length > 0 && iconPass.matchedIds.length < expectedFull })
+    diagnosticReason:
+      ocrPass?.diagnosticReason ??
+      (ocrPass?.residual !== undefined && ocrPass.residual > Math.max(52, gameH * 0.13)
+        ? 'residual-too-high'
+        : undefined),
+    partialIconEvidence: iconPass.matchedIds.length > 0 && iconPass.matchedIds.length < expectedFull
+  })
 }
-

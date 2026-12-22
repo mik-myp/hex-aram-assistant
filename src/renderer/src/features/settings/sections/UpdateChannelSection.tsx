@@ -9,7 +9,11 @@ interface UpdateChannelSectionProps {
   onNotify: (message: string) => void
 }
 
-export const UpdateChannelSection: React.FC<UpdateChannelSectionProps> = ({ prefs, onPatchPref, onNotify }) => {
+export const UpdateChannelSection: React.FC<UpdateChannelSectionProps> = ({
+  prefs,
+  onPatchPref,
+  onNotify
+}) => {
   const [saving, setSaving] = useState(false)
   const saveLock = useRef(false)
   const channel = prefs.updateChannel ?? 'stable'
@@ -35,15 +39,21 @@ export const UpdateChannelSection: React.FC<UpdateChannelSectionProps> = ({ pref
       <CardHeader>
         <div>
           <CardTitle>软件更新渠道</CardTitle>
-          <CardDescription>默认仅接收正式版；预发布渠道同时接收正式版和 Beta / RC 中的较新版本。</CardDescription>
+          <CardDescription>
+            默认仅接收正式版；预发布渠道同时接收正式版和 Beta / RC 中的较新版本。
+          </CardDescription>
         </div>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        <ToggleGroup aria-label="软件更新渠道" value={[channel]} disabled={saving}
-          onValueChange={values => {
+        <ToggleGroup
+          aria-label="软件更新渠道"
+          value={[channel]}
+          disabled={saving}
+          onValueChange={(values) => {
             const next = values[0]
             if (next === 'stable' || next === 'prerelease') void changeChannel(next)
-          }}>
+          }}
+        >
           <ToggleGroupItem value="stable">正式版（推荐）</ToggleGroupItem>
           <ToggleGroupItem value="prerelease">预发布版（尝鲜）</ToggleGroupItem>
         </ToggleGroup>

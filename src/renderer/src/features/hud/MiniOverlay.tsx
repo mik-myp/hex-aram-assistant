@@ -56,8 +56,15 @@ export const MiniOverlay: React.FC = () => {
 
   const clientEffective = resolveClientEffectiveRect(viewportW, viewportH)
   const hudUiScale =
-    clamp((isChampSelect ? clientEffective.height : !isSimulator
-      ? gameState?.hudWindowContext?.clientDipHeight ?? viewportH : viewportH) / 1080, 0.66, 2.15) * userHudScale
+    clamp(
+      (isChampSelect
+        ? clientEffective.height
+        : !isSimulator
+          ? (gameState?.hudWindowContext?.clientDipHeight ?? viewportH)
+          : viewportH) / 1080,
+      0.66,
+      2.15
+    ) * userHudScale
 
   const baseTopBarCenterX = isCompactWindow
     ? Math.round(viewportW / 2)
@@ -78,32 +85,49 @@ export const MiniOverlay: React.FC = () => {
         ? prefs.hudLiveTopBarPos.y * viewportH
         : 8
 
-  const commitTopBarCanvasDelta = useCallback((dx: number, dy: number) => {
-    if (isChampSelect) {
-      const nextCenterX = clamp(
-        baseTopBarCenterX + dx,
-        clientEffective.x + 48,
-        Math.max(clientEffective.x + 48, clientEffective.x + clientEffective.width - 48)
-      )
-      const nextTopY = clamp(
-        baseTopBarTopPx + dy,
-        clientEffective.y + 4,
-        Math.max(clientEffective.y + 4, clientEffective.y + clientEffective.height - 36)
-      )
-      const x = Number(clamp((nextCenterX - clientEffective.x) / Math.max(1, clientEffective.width), 0.05, 0.95).toFixed(4))
-      const y = Number(clamp((nextTopY - clientEffective.y) / Math.max(1, clientEffective.height), 0, 0.92).toFixed(4))
-      void window.hexbuddy.savePrefs({ hudChampTopBarPos: { x, y } })
-      return
-    }
-    const nextCenterX = clamp(baseTopBarCenterX + dx, 48, Math.max(48, viewportW - 48))
-    const nextTopY = clamp(baseTopBarTopPx + dy, 4, Math.max(4, viewportH - 36))
-    const x = Number(clamp(nextCenterX / Math.max(1, viewportW), 0.05, 0.95).toFixed(4))
-    const y = Number(clamp(nextTopY / Math.max(1, viewportH), 0, 0.92).toFixed(4))
-    void window.hexbuddy.savePrefs({ hudLiveTopBarPos: { x, y } })
-  }, [baseTopBarCenterX, baseTopBarTopPx, clientEffective, isChampSelect, viewportH, viewportW])
+  const commitTopBarCanvasDelta = useCallback(
+    (dx: number, dy: number) => {
+      if (isChampSelect) {
+        const nextCenterX = clamp(
+          baseTopBarCenterX + dx,
+          clientEffective.x + 48,
+          Math.max(clientEffective.x + 48, clientEffective.x + clientEffective.width - 48)
+        )
+        const nextTopY = clamp(
+          baseTopBarTopPx + dy,
+          clientEffective.y + 4,
+          Math.max(clientEffective.y + 4, clientEffective.y + clientEffective.height - 36)
+        )
+        const x = Number(
+          clamp(
+            (nextCenterX - clientEffective.x) / Math.max(1, clientEffective.width),
+            0.05,
+            0.95
+          ).toFixed(4)
+        )
+        const y = Number(
+          clamp(
+            (nextTopY - clientEffective.y) / Math.max(1, clientEffective.height),
+            0,
+            0.92
+          ).toFixed(4)
+        )
+        void window.hexbuddy.savePrefs({ hudChampTopBarPos: { x, y } })
+        return
+      }
+      const nextCenterX = clamp(baseTopBarCenterX + dx, 48, Math.max(48, viewportW - 48))
+      const nextTopY = clamp(baseTopBarTopPx + dy, 4, Math.max(4, viewportH - 36))
+      const x = Number(clamp(nextCenterX / Math.max(1, viewportW), 0.05, 0.95).toFixed(4))
+      const y = Number(clamp(nextTopY / Math.max(1, viewportH), 0, 0.92).toFixed(4))
+      void window.hexbuddy.savePrefs({ hudLiveTopBarPos: { x, y } })
+    },
+    [baseTopBarCenterX, baseTopBarTopPx, clientEffective, isChampSelect, viewportH, viewportW]
+  )
 
   const resetTopBarPosition = useCallback(() => {
-    void window.hexbuddy.savePrefs(isChampSelect ? { hudChampTopBarPos: null } : { hudLiveTopBarPos: null })
+    void window.hexbuddy.savePrefs(
+      isChampSelect ? { hudChampTopBarPos: null } : { hudLiveTopBarPos: null }
+    )
   }, [isChampSelect])
 
   const topBarDrag = useHudDraggable({
@@ -115,17 +139,24 @@ export const MiniOverlay: React.FC = () => {
     leaveInteractive: session.leaveInteractive
   })
 
-  const commitChampBriefDelta = useCallback((dx: number, dy: number) => {
-    const { left, top } = computeChampSelectBriefCoords(
-      clientEffective,
-      hudUiScale,
-      prefs?.hudChampBriefPos,
-      { dx, dy }
-    )
-    const x = Number(clamp((left - clientEffective.x) / Math.max(1, clientEffective.width), 0, 0.9).toFixed(4))
-    const y = Number(clamp((top - clientEffective.y) / Math.max(1, clientEffective.height), 0, 0.9).toFixed(4))
-    void window.hexbuddy.savePrefs({ hudChampBriefPos: { x, y } })
-  }, [clientEffective, hudUiScale, prefs?.hudChampBriefPos])
+  const commitChampBriefDelta = useCallback(
+    (dx: number, dy: number) => {
+      const { left, top } = computeChampSelectBriefCoords(
+        clientEffective,
+        hudUiScale,
+        prefs?.hudChampBriefPos,
+        { dx, dy }
+      )
+      const x = Number(
+        clamp((left - clientEffective.x) / Math.max(1, clientEffective.width), 0, 0.9).toFixed(4)
+      )
+      const y = Number(
+        clamp((top - clientEffective.y) / Math.max(1, clientEffective.height), 0, 0.9).toFixed(4)
+      )
+      void window.hexbuddy.savePrefs({ hudChampBriefPos: { x, y } })
+    },
+    [clientEffective, hudUiScale, prefs?.hudChampBriefPos]
+  )
 
   const resetChampBriefPosition = useCallback(() => {
     void window.hexbuddy.savePrefs({ hudChampBriefPos: null })
@@ -140,48 +171,79 @@ export const MiniOverlay: React.FC = () => {
     leaveInteractive: session.leaveInteractive
   })
 
-  if (!gameState) return <HudBootstrapFallback
-    message={session.hudBootstrapError ?? session.actionError}
-    onRetry={session.retryHudBootstrap}
-    onOpenMain={() => { void window.hexbuddy.showMainWindow() }}
-    onHideHud={() => { session.leaveInteractive(); void window.hexbuddy.toggleMiniOverlay(false) }}
-  />
+  if (!gameState)
+    return (
+      <HudBootstrapFallback
+        message={session.hudBootstrapError ?? session.actionError}
+        onRetry={session.retryHudBootstrap}
+        onOpenMain={() => {
+          void window.hexbuddy.showMainWindow()
+        }}
+        onHideHud={() => {
+          session.leaveInteractive()
+          void window.hexbuddy.toggleMiniOverlay(false)
+        }}
+      />
+    )
   const restriction = modeRestriction(gameState)
-  if (restriction) return (
-    <div className="pointer-events-none fixed inset-0 text-xs text-[#AEBCD0]">
-      <div
-        role="status"
-        data-hud-interactive="1"
-        onMouseEnter={session.enterInteractive}
-        onMouseLeave={session.leaveInteractive}
-        className="pointer-events-auto absolute top-2 left-1/2 -translate-x-1/2 rounded-full bg-[#0B1424]/95 border border-white/15 pl-3 pr-1.5 py-1 flex items-center gap-1.5"
-      >
-        <span>{restriction}</span>
-        {gameState.connectionMode === 'lcu-champ-select' && <button type="button" disabled={session.champSelectRefreshBusy}
-          className="text-[#E2C992] px-2 cursor-pointer disabled:opacity-50"
-          onClick={() => { void session.handleChampSelectRefresh() }}>
-          {session.champSelectRefreshBusy ? '刷新中…' : '刷新选人 HUD'}</button>}
-        {(gameState.connectionMode === 'live-in-game' || gameState.connectionMode === 'lcu-champ-select') && gameState.modeSupport?.status === 'unknown' &&
-          <button type="button" disabled={session.modeConfirmBusy} className="text-amber-200 px-2 cursor-pointer disabled:opacity-50"
-            onClick={() => { void session.handleConfirmMayhemMode() }}>
-            本局确认海克斯模式</button>}
-        {session.actionError && <span role="alert" className="text-rose-200">{session.actionError}</span>}
-        <button
-          type="button"
-          data-hud-role="restriction-close"
-          onClick={() => {
-            session.leaveInteractive()
-            void window.hexbuddy.toggleMiniOverlay(false)
-          }}
-          title="隐藏 HUD"
-          aria-label="隐藏 HUD"
-          className="p-0.5 rounded-full hover:bg-white/15 text-[#94A3B8] hover:text-white cursor-pointer"
+  if (restriction)
+    return (
+      <div className="pointer-events-none fixed inset-0 text-xs text-[#AEBCD0]">
+        <div
+          role="status"
+          data-hud-interactive="1"
+          onMouseEnter={session.enterInteractive}
+          onMouseLeave={session.leaveInteractive}
+          className="pointer-events-auto absolute top-2 left-1/2 -translate-x-1/2 rounded-full bg-[#0B1424]/95 border border-white/15 pl-3 pr-1.5 py-1 flex items-center gap-1.5"
         >
-          <X className="w-3 h-3" />
-        </button>
+          <span>{restriction}</span>
+          {gameState.connectionMode === 'lcu-champ-select' && (
+            <button
+              type="button"
+              disabled={session.champSelectRefreshBusy}
+              className="text-[#E2C992] px-2 cursor-pointer disabled:opacity-50"
+              onClick={() => {
+                void session.handleChampSelectRefresh()
+              }}
+            >
+              {session.champSelectRefreshBusy ? '刷新中…' : '刷新选人 HUD'}
+            </button>
+          )}
+          {(gameState.connectionMode === 'live-in-game' ||
+            gameState.connectionMode === 'lcu-champ-select') &&
+            gameState.modeSupport?.status === 'unknown' && (
+              <button
+                type="button"
+                disabled={session.modeConfirmBusy}
+                className="text-amber-200 px-2 cursor-pointer disabled:opacity-50"
+                onClick={() => {
+                  void session.handleConfirmMayhemMode()
+                }}
+              >
+                本局确认海克斯模式
+              </button>
+            )}
+          {session.actionError && (
+            <span role="alert" className="text-rose-200">
+              {session.actionError}
+            </span>
+          )}
+          <button
+            type="button"
+            data-hud-role="restriction-close"
+            onClick={() => {
+              session.leaveInteractive()
+              void window.hexbuddy.toggleMiniOverlay(false)
+            }}
+            title="隐藏 HUD"
+            aria-label="隐藏 HUD"
+            className="p-0.5 rounded-full hover:bg-white/15 text-[#94A3B8] hover:text-white cursor-pointer"
+          >
+            <X className="w-3 h-3" />
+          </button>
+        </div>
       </div>
-    </div>
-  )
+    )
 
   const hasThreePick = hasActiveAugmentOffer(gameState)
 
@@ -198,7 +260,11 @@ export const MiniOverlay: React.FC = () => {
     enableFountainStrip &&
     !isChampSelect &&
     (gameState.connectionMode === 'live-in-game' || isSimulator)
-  const showShoppingDrawer = shouldShowShoppingDrawer(gameState, session.drawerPreference, enableFountainStrip)
+  const showShoppingDrawer = shouldShowShoppingDrawer(
+    gameState,
+    session.drawerPreference,
+    enableFountainStrip
+  )
   const handleToggleShoppingDrawer = (): void => session.setShoppingDrawerOpen(!showShoppingDrawer)
 
   const offerCardCount: 2 | 3 | 4 =
@@ -219,21 +285,29 @@ export const MiniOverlay: React.FC = () => {
   const topBarCenterX = isCompactWindow
     ? Math.round(viewportW / 2)
     : isChampSelect
-      ? Math.round(clamp(
-          baseTopBarCenterX + topBarDrag.canvasOffset.dx,
-          clientEffective.x + 48,
-          Math.max(clientEffective.x + 48, clientEffective.x + clientEffective.width - 48)
-        ))
-      : Math.round(clamp(baseTopBarCenterX + topBarDrag.canvasOffset.dx, 48, Math.max(48, viewportW - 48)))
+      ? Math.round(
+          clamp(
+            baseTopBarCenterX + topBarDrag.canvasOffset.dx,
+            clientEffective.x + 48,
+            Math.max(clientEffective.x + 48, clientEffective.x + clientEffective.width - 48)
+          )
+        )
+      : Math.round(
+          clamp(baseTopBarCenterX + topBarDrag.canvasOffset.dx, 48, Math.max(48, viewportW - 48))
+        )
   const topBarTopPx = isCompactWindow
     ? 8
     : isChampSelect
-      ? Math.round(clamp(
-          baseTopBarTopPx + topBarDrag.canvasOffset.dy,
-          clientEffective.y + 4,
-          Math.max(clientEffective.y + 4, clientEffective.y + clientEffective.height - 36)
-        ))
-      : Math.round(clamp(baseTopBarTopPx + topBarDrag.canvasOffset.dy, 4, Math.max(4, viewportH - 36)))
+      ? Math.round(
+          clamp(
+            baseTopBarTopPx + topBarDrag.canvasOffset.dy,
+            clientEffective.y + 4,
+            Math.max(clientEffective.y + 4, clientEffective.y + clientEffective.height - 36)
+          )
+        )
+      : Math.round(
+          clamp(baseTopBarTopPx + topBarDrag.canvasOffset.dy, 4, Math.max(4, viewportH - 36))
+        )
 
   return (
     <div
@@ -306,7 +380,9 @@ export const MiniOverlay: React.FC = () => {
           ocrBusy={session.ocrBusy}
           onManualOcr={session.handleManualOcr}
           champSelectRefreshBusy={session.champSelectRefreshBusy}
-          onChampSelectRefresh={() => { void session.handleChampSelectRefresh() }}
+          onChampSelectRefresh={() => {
+            void session.handleChampSelectRefresh()
+          }}
           actionError={session.actionError}
           maxPanelHeight={Math.max(140, viewportH / hudUiScale - 76)}
           dragHandleProps={topBarDrag.dragHandleProps}
@@ -340,7 +416,9 @@ export const MiniOverlay: React.FC = () => {
           champBriefDragOffset={champBriefDrag.canvasOffset}
           champBriefDragHandleProps={champBriefDrag.dragHandleProps}
           champBriefDragging={champBriefDrag.dragging}
-          onRescan={() => { void session.handleManualOcr() }}
+          onRescan={() => {
+            void session.handleManualOcr()
+          }}
           enterInteractive={session.enterInteractive}
           leaveInteractive={session.leaveInteractive}
         />

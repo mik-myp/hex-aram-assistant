@@ -18,7 +18,13 @@ const BAYES_K = 300
 const MIN_AUGMENT_SAMPLE = 3000
 
 function hasValidCounts(games: number, wins: number): boolean {
-  return Number.isSafeInteger(games) && games > 0 && Number.isSafeInteger(wins) && wins >= 0 && wins <= games
+  return (
+    Number.isSafeInteger(games) &&
+    games > 0 &&
+    Number.isSafeInteger(wins) &&
+    wins >= 0 &&
+    wins <= games
+  )
 }
 
 const SPELL_NAMES: Record<string, string> = {
@@ -44,7 +50,10 @@ export function classifyAugmentVerdict(
   if (deltaWr <= -0.032 && games >= 220) {
     return { verdict: 'TRAP', label: '避坑 · 胜率倒挂' }
   }
-  if (!isLowSample && ((deltaWr >= 0.042 && games >= MIN_AUGMENT_SAMPLE) || (rankIndex < 3 && deltaWr >= 0.028))) {
+  if (
+    !isLowSample &&
+    ((deltaWr >= 0.042 && games >= MIN_AUGMENT_SAMPLE) || (rankIndex < 3 && deltaWr >= 0.028))
+  ) {
     return { verdict: 'S+', label: 'S+ 单卡观测较高' }
   }
   if (deltaWr >= 0.018) {
@@ -86,8 +95,14 @@ export function buildHeroDetailGuide(bundle: SeedBundle, heroId: string): HeroDe
       const augMeta = bundle.augments[augId]
       if (!augMeta || excluded.has(augId) || !hasValidCounts(games, wins)) return null
       const provisional = bundle.provisionalAugments?.[augId]
-      const prior = provisional ? smoothWinRate(provisional.wins, provisional.games, hero.smoothedWinRate) : hero.smoothedWinRate
-      const swr = cnRate(bundle, `augment:${heroId}:${augId}`, smoothWinRate(wins, games, prior, BAYES_K))
+      const prior = provisional
+        ? smoothWinRate(provisional.wins, provisional.games, hero.smoothedWinRate)
+        : hero.smoothedWinRate
+      const swr = cnRate(
+        bundle,
+        `augment:${heroId}:${augId}`,
+        smoothWinRate(wins, games, prior, BAYES_K)
+      )
       const delta = swr - hero.smoothedWinRate
       const boundRaw = boundMap[augId] || []
       const boundItems = boundRaw.map(([itemId, name, bGames, bWins, evidence]) => ({
@@ -95,7 +110,13 @@ export function buildHeroDetailGuide(bundle: SeedBundle, heroId: string): HeroDe
         itemId,
         name: name || bundle.items[itemId]?.name || itemId,
         games: bGames,
-        winRate: Number(cnRate(bundle, `augment-item:${heroId}:${augId}:${itemId}`, bWins / Math.max(1, bGames)).toFixed(4))
+        winRate: Number(
+          cnRate(
+            bundle,
+            `augment-item:${heroId}:${augId}:${itemId}`,
+            bWins / Math.max(1, bGames)
+          ).toFixed(4)
+        )
       }))
       return {
         augmentId: augId,
@@ -136,7 +157,13 @@ export function buildHeroDetailGuide(bundle: SeedBundle, heroId: string): HeroDe
         itemId,
         name: name || bundle.items[itemId]?.name || itemId,
         games: bGames,
-        winRate: Number(cnRate(bundle, `augment-item:${heroId}:${augId}:${itemId}`, bWins / Math.max(1, bGames)).toFixed(4))
+        winRate: Number(
+          cnRate(
+            bundle,
+            `augment-item:${heroId}:${augId}:${itemId}`,
+            bWins / Math.max(1, bGames)
+          ).toFixed(4)
+        )
       }))
     }))
     .filter((p) => p.items.length > 0 && bundle.augments[p.augmentId])
@@ -145,7 +172,10 @@ export function buildHeroDetailGuide(bundle: SeedBundle, heroId: string): HeroDe
 
   const spellRows = bundle.heroSpells[heroId] || []
   const bestSpells = spellRows.map(([combo, games, wins]) => {
-    const ids = combo.split(/[+_]/).map((id) => id.trim()).filter(Boolean)
+    const ids = combo
+      .split(/[+_]/)
+      .map((id) => id.trim())
+      .filter(Boolean)
     const label = ids.map((id) => SPELL_NAMES[id] || `技能${id}`).join(' + ')
     return {
       spellIds: ids,
@@ -156,13 +186,22 @@ export function buildHeroDetailGuide(bundle: SeedBundle, heroId: string): HeroDe
   })
 
   const coreBuilds = bundle.coreBuilds[heroId] || []
-  const referenceBootIds = [...new Set((bundle.heroBuildPaths?.[heroId] ?? []).flatMap(buildPath => buildPath.boots))]
-    .filter(itemId => itemId !== '1001' && bundle.items[itemId]?.types.includes('Boots') === true &&
-      bundle.items[itemId].totalGold >= 900)
+  const referenceBootIds = [
+    ...new Set((bundle.heroBuildPaths?.[heroId] ?? []).flatMap((buildPath) => buildPath.boots))
+  ].filter(
+    (itemId) =>
+      itemId !== '1001' &&
+      bundle.items[itemId]?.types.includes('Boots') === true &&
+      bundle.items[itemId].totalGold >= 900
+  )
   const coreItemSet = new Set(coreBuilds[0]?.items || [])
   const situationalItems = (bundle.heroItems[heroId] || [])
     .map(([itemId, games, wins]) => {
-      const wr = cnRate(bundle, `item:${heroId}:${itemId}`, smoothWinRate(wins, games, hero.smoothedWinRate, 200))
+      const wr = cnRate(
+        bundle,
+        `item:${heroId}:${itemId}`,
+        smoothWinRate(wins, games, hero.smoothedWinRate, 200)
+      )
       return {
         itemId,
         games,
@@ -211,7 +250,11 @@ export function buildAugmentReverseDetail(
     totalWins += wins
     if (games < 80) continue
 
-    const swr = cnRate(bundle, `augment:${heroId}:${augmentId}`, smoothWinRate(wins, games, hero.smoothedWinRate, BAYES_K))
+    const swr = cnRate(
+      bundle,
+      `augment:${heroId}:${augmentId}`,
+      smoothWinRate(wins, games, hero.smoothedWinRate, BAYES_K)
+    )
     const delta = swr - hero.smoothedWinRate
     const { verdict } = classifyAugmentVerdict(delta, games, 5, Boolean(hit[3]))
     fits.push({

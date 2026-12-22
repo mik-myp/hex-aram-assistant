@@ -61,7 +61,15 @@ export const AUGMENT_ITEM_FAMILIES: Family[] = [
     }
   },
   {
-    names: ['歌利亚巨人', '钢化你心', '坦克引擎', '巨像的勇气', '重量级打击手', '蛋白粉奶昔', '死亡之环'],
+    names: [
+      '歌利亚巨人',
+      '钢化你心',
+      '坦克引擎',
+      '巨像的勇气',
+      '重量级打击手',
+      '蛋白粉奶昔',
+      '死亡之环'
+    ],
     reason: '生命、治疗或护盾转化机制强化持续承伤与续航',
     items: {
       TANK: ['3084', '3083', '2501', '3748'],
@@ -116,40 +124,51 @@ export function augmentItemSynergy(
   const heroId = state.myHeroId
   if (!heroId) return []
   const observed = new Set([
-    ...(bundle.heroItems[heroId] ?? []).map(row => row[0]),
-    ...(bundle.heroBuildPaths?.[heroId] ?? []).flatMap(path => [
+    ...(bundle.heroItems[heroId] ?? []).map((row) => row[0]),
+    ...(bundle.heroBuildPaths?.[heroId] ?? []).flatMap((path) => [
       ...path.coreItems,
-      ...path.laterItems.map(row => row.itemId)
+      ...path.laterItems.map((row) => row.itemId)
     ])
   ])
-  const candidates: Array<AugmentItemSynergy & {
-    conditional: boolean
-    observed: boolean
-    score: number
-  }> = []
+  const candidates: Array<
+    AugmentItemSynergy & {
+      conditional: boolean
+      observed: boolean
+      score: number
+    }
+  > = []
   for (const augmentId of state.pickedAugmentIds) {
     const augment = bundle.augments[augmentId]
     if (!augment) continue
-    const families = AUGMENT_ITEM_FAMILIES.filter(family =>
-      family.names.some(name => normalizeName(name) === normalizeName(augment.name)))
-    const conditional = (bundle.heroAugmentItems[heroId]?.[augmentId] ?? [])
-      .filter(row => {
-        if (row[2] < 20) return false
-        const rowStyle = row[4]?.style
-        return !rowStyle || rowStyle === '不拆' ||
-          rowStyle === 'AP' && style === 'AP' ||
-          rowStyle === 'AD' && style.startsWith('AD_') ||
-          rowStyle === '坦克' && style === 'TANK'
-      })
+    const families = AUGMENT_ITEM_FAMILIES.filter((family) =>
+      family.names.some((name) => normalizeName(name) === normalizeName(augment.name))
+    )
+    const conditional = (bundle.heroAugmentItems[heroId]?.[augmentId] ?? []).filter((row) => {
+      if (row[2] < 20) return false
+      const rowStyle = row[4]?.style
+      return (
+        !rowStyle ||
+        rowStyle === '不拆' ||
+        (rowStyle === 'AP' && style === 'AP') ||
+        (rowStyle === 'AD' && style.startsWith('AD_')) ||
+        (rowStyle === '坦克' && style === 'TANK')
+      )
+    })
     const compatible = (id: string): boolean =>
-      itemFitsStyle(bundle, id, style, true) || families.some(family => family.items[style]?.includes(id))
-    const legalConditional = conditional.filter(row =>
-      compatible(row[0]) && canRecommendItem(bundle, state, row[0]))
+      itemFitsStyle(bundle, id, style, true) ||
+      families.some((family) => family.items[style]?.includes(id))
+    const legalConditional = conditional.filter(
+      (row) => compatible(row[0]) && canRecommendItem(bundle, state, row[0])
+    )
     for (const row of legalConditional) {
       const prior = bundle.heroes[heroId]?.smoothedWinRate ?? 0.5
       const evidenceWeight = row[2] / (row[2] + 80)
-      const conditionalLift = cnRate(bundle, `augment-item:${heroId}:${augmentId}:${row[0]}`,
-        smoothWinRate(row[3], row[2], prior, 80)) - prior
+      const conditionalLift =
+        cnRate(
+          bundle,
+          `augment-item:${heroId}:${augmentId}:${row[0]}`,
+          smoothWinRate(row[3], row[2], prior, 80)
+        ) - prior
       candidates.push({
         itemId: row[0],
         augmentId,
@@ -161,18 +180,24 @@ export function augmentItemSynergy(
     }
     if (!legalConditional.length) {
       const styleRows = bundle.styleAugmentItems?.[style]?.[augmentId] ?? []
-      const maximum = Math.max(1, ...styleRows.map(row => row[1]))
-      const prior = bundle.heroes[heroId]?.smoothedWinRate ?? .5
+      const maximum = Math.max(1, ...styleRows.map((row) => row[1]))
+      const prior = bundle.heroes[heroId]?.smoothedWinRate ?? 0.5
       for (const [itemId, games, wins] of styleRows) {
-        if (games < 20 || (wins / games <= prior && games / maximum < .35) ||
+        if (
+          games < 20 ||
+          (wins / games <= prior && games / maximum < 0.35) ||
           !itemFitsStyle(bundle, itemId, style, true) ||
-          !canRecommendItem(bundle, state, itemId)) continue
+          !canRecommendItem(bundle, state, itemId)
+        )
+          continue
         candidates.push({
           itemId,
           augmentId,
           conditional: true,
           observed: observed.has(itemId),
-          score: heroItemScore(bundle, heroId, itemId) + (smoothWinRate(wins, games, prior, 200) - prior) * .5,
+          score:
+            heroItemScore(bundle, heroId, itemId) +
+            (smoothWinRate(wins, games, prior, 200) - prior) * 0.5,
           reason: `【${augment.name}】国服同流派实测常见搭配（${games}场）`
         })
       }
@@ -191,19 +216,25 @@ export function augmentItemSynergy(
       }
     }
   }
-  candidates.sort((a, b) =>
-    Number(b.conditional) - Number(a.conditional) ||
-    Number(b.observed) - Number(a.observed) ||
-    b.score - a.score)
+  candidates.sort(
+    (a, b) =>
+      Number(b.conditional) - Number(a.conditional) ||
+      Number(b.observed) - Number(a.observed) ||
+      b.score - a.score
+  )
   const result: AugmentItemSynergy[] = []
   for (const row of candidates) {
     if (result.length >= 2) break
     if (
       planned.includes(row.itemId) ||
-      result.some(existing => existing.itemId === row.itemId) ||
+      result.some((existing) => existing.itemId === row.itemId) ||
       ownsItemOrEvolution(bundle, state.currentItemIds, row.itemId) ||
-      !canRecommendItem(bundle, state, row.itemId, [...planned, ...result.map(existing => existing.itemId)])
-    ) continue
+      !canRecommendItem(bundle, state, row.itemId, [
+        ...planned,
+        ...result.map((existing) => existing.itemId)
+      ])
+    )
+      continue
     result.push({ itemId: row.itemId, augmentId: row.augmentId, reason: row.reason })
   }
   return result

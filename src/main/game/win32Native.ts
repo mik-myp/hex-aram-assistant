@@ -35,7 +35,12 @@ export interface Win32Bindings {
   GetAsyncKeyState: (key: number) => number
   GetCursorPos: (point: { x: number; y: number }) => number
   FindWindowW: (lpClassName: string | null, lpWindowName: string | null) => unknown
-  FindWindowExW: (parent: unknown, after: unknown, className: string | null, title: string | null) => unknown
+  FindWindowExW: (
+    parent: unknown,
+    after: unknown,
+    className: string | null,
+    title: string | null
+  ) => unknown
   GetClientRect: (
     hWnd: unknown,
     lpRect: { left: number; top: number; right: number; bottom: number }
@@ -117,9 +122,16 @@ export function getWin32(): Win32Bindings | null {
       koffi.struct('WIN32_RECT', { left: 'int32', top: 'int32', right: 'int32', bottom: 'int32' })
       koffi.struct('WIN32_POINT', { x: 'int32', y: 'int32' })
       processEntryType = koffi.struct('HEXBUDDY_PROCESSENTRY32W', {
-        dwSize: 'uint32', cntUsage: 'uint32', th32ProcessID: 'uint32', th32DefaultHeapID: 'uintptr_t',
-        th32ModuleID: 'uint32', cntThreads: 'uint32', th32ParentProcessID: 'uint32', pcPriClassBase: 'int32',
-        dwFlags: 'uint32', szExeFile: koffi.array('uint16_t', 260)
+        dwSize: 'uint32',
+        cntUsage: 'uint32',
+        th32ProcessID: 'uint32',
+        th32DefaultHeapID: 'uintptr_t',
+        th32ModuleID: 'uint32',
+        cntThreads: 'uint32',
+        th32ParentProcessID: 'uint32',
+        pcPriClassBase: 'int32',
+        dwFlags: 'uint32',
+        szExeFile: koffi.array('uint16_t', 260)
       })
       structsDefined = true
     }
@@ -139,8 +151,12 @@ export function getWin32(): Win32Bindings | null {
     }
 
     win32 = {
-      GetAsyncKeyState: user32.func('int16 __stdcall GetAsyncKeyState(int32 vKey)') as Win32Bindings['GetAsyncKeyState'],
-      GetCursorPos: user32.func('int32 __stdcall GetCursorPos(_Out_ WIN32_POINT *point)') as Win32Bindings['GetCursorPos'],
+      GetAsyncKeyState: user32.func(
+        'int16 __stdcall GetAsyncKeyState(int32 vKey)'
+      ) as Win32Bindings['GetAsyncKeyState'],
+      GetCursorPos: user32.func(
+        'int32 __stdcall GetCursorPos(_Out_ WIN32_POINT *point)'
+      ) as Win32Bindings['GetCursorPos'],
       FindWindowW: user32.func(
         'void * __stdcall FindWindowW(str16 lpClassName, str16 lpWindowName)'
       ) as Win32Bindings['FindWindowW'],
@@ -209,7 +225,10 @@ export function enumerateProcessEntries(): Win32ProcessInfo[] {
 }
 
 export function enumerateProcessEntriesWithApi(
-  api: Pick<Win32Bindings, 'CreateToolhelp32Snapshot' | 'Process32FirstW' | 'Process32NextW' | 'CloseHandle'>,
+  api: Pick<
+    Win32Bindings,
+    'CreateToolhelp32Snapshot' | 'Process32FirstW' | 'Process32NextW' | 'CloseHandle'
+  >,
   processEntrySize: number,
   addressOf: (handle: unknown) => bigint
 ): Win32ProcessInfo[] {
@@ -220,12 +239,24 @@ export function enumerateProcessEntriesWithApi(
   try {
     snapshot = api.CreateToolhelp32Snapshot(0x00000002, 0)
     const snapshotAddress = addressOf(snapshot)
-    if (snapshotAddress <= 0n || snapshotAddress === 0xffff_ffffn || snapshotAddress === 0xffff_ffff_ffff_ffffn) return []
+    if (
+      snapshotAddress <= 0n ||
+      snapshotAddress === 0xffff_ffffn ||
+      snapshotAddress === 0xffff_ffff_ffff_ffffn
+    )
+      return []
     validSnapshot = true
 
     const entry: Win32ProcessEntry = {
-      dwSize: processEntrySize, cntUsage: 0, th32ProcessID: 0, th32DefaultHeapID: 0n,
-      th32ModuleID: 0, cntThreads: 0, th32ParentProcessID: 0, pcPriClassBase: 0, dwFlags: 0,
+      dwSize: processEntrySize,
+      cntUsage: 0,
+      th32ProcessID: 0,
+      th32DefaultHeapID: 0n,
+      th32ModuleID: 0,
+      cntThreads: 0,
+      th32ParentProcessID: 0,
+      pcPriClassBase: 0,
+      dwFlags: 0,
       szExeFile: new Uint16Array(260)
     }
     const processes: Win32ProcessInfo[] = []
@@ -236,7 +267,10 @@ export function enumerateProcessEntriesWithApi(
         const end = entry.szExeFile.indexOf(0)
         const length = end === -1 ? entry.szExeFile.length : end
         if (length > 0) {
-          processes.push({ pid: entry.th32ProcessID, exeName: String.fromCharCode(...entry.szExeFile.subarray(0, length)) })
+          processes.push({
+            pid: entry.th32ProcessID,
+            exeName: String.fromCharCode(...entry.szExeFile.subarray(0, length))
+          })
         }
       }
       if (api.Process32NextW(snapshot, entry) === 0) break
@@ -246,7 +280,9 @@ export function enumerateProcessEntriesWithApi(
     return []
   } finally {
     if (validSnapshot) {
-      try { api.CloseHandle(snapshot) } catch {}
+      try {
+        api.CloseHandle(snapshot)
+      } catch {}
     }
   }
 }

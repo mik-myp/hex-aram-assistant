@@ -1,4 +1,9 @@
-import type { GameLiveState, HeroDetailGuide, SeedBundle, SituationalAugmentEval } from '@shared/types'
+import type {
+  GameLiveState,
+  HeroDetailGuide,
+  SeedBundle,
+  SituationalAugmentEval
+} from '@shared/types'
 import { SHEEN_COMPLETE_ITEM_IDS } from '@shared/seedMechanics'
 import { selectBoundFirstItem } from '../data/boundItemSelection'
 import { ROUTE_LABELS } from './buildProfiles'
@@ -12,14 +17,14 @@ const compact = (text: string): string => Array.from(text.trim()).slice(0, 22).j
 
 function conflictText(bundle: SeedBundle, id: string, ctx: GlobalMatchContext): string {
   const candidate = bundle.augments[id]?.name ?? ''
-  const picked = ctx.pickedMetas.map(row => row.name)
-  if (candidate.includes('纯粹主义者') || picked.some(name => name.includes('纯粹主义者'))) {
+  const picked = ctx.pickedMetas.map((row) => row.name)
+  if (candidate.includes('纯粹主义者') || picked.some((name) => name.includes('纯粹主义者'))) {
     return '冲突别选：攻速转化冲突'
   }
-  if (candidate.includes('亮出你的剑') || picked.some(name => name.includes('亮出你的剑'))) {
+  if (candidate.includes('亮出你的剑') || picked.some((name) => name.includes('亮出你的剑'))) {
     return '冲突别选：近战与射程冲突'
   }
-  if (candidate.includes('回归基本功') || picked.some(name => name.includes('回归基本功'))) {
+  if (candidate.includes('回归基本功') || picked.some((name) => name.includes('回归基本功'))) {
     return '冲突别选：终极技能互斥'
   }
   return '冲突别选：与已选海克斯互斥'
@@ -58,8 +63,11 @@ export function buildAugmentActionDirective(
       ? itemToAugmentSynergy(bundle, state, candidateAugment)
       : undefined
     if (owned) return owned.reason
-    const before = augmentItemSynergy(bundle, state, ctx.effectiveStyle).map(row => row.itemId)
-    const afterState = { ...state, pickedAugmentIds: [...new Set([...state.pickedAugmentIds, ev.augmentId])] }
+    const before = augmentItemSynergy(bundle, state, ctx.effectiveStyle).map((row) => row.itemId)
+    const afterState = {
+      ...state,
+      pickedAugmentIds: [...new Set([...state.pickedAugmentIds, ev.augmentId])]
+    }
     const style = ev.routePreview?.style ?? ctx.effectiveStyle
     const required = pickedItemRequirements(
       bundle,
@@ -71,22 +79,25 @@ export function buildAugmentActionDirective(
       ...required,
       ...augmentItemSynergy(bundle, { ...afterState, pickedAugmentIds: [ev.augmentId] }, style)
     ]
-      .map(row => row.itemId)
-      .filter((id, index, all) =>
-        all.indexOf(id) === index &&
-        !before.includes(id) &&
-        !ownsItemOrEvolution(bundle, state.currentItemIds, id) &&
-        canRecommendItem(bundle, afterState, id)
+      .map((row) => row.itemId)
+      .filter(
+        (id, index, all) =>
+          all.indexOf(id) === index &&
+          !before.includes(id) &&
+          !ownsItemOrEvolution(bundle, state.currentItemIds, id) &&
+          canRecommendItem(bundle, afterState, id)
       )
       .slice(0, 2)
     if (increments.length) {
-      const names = increments.map(id => bundle.items[id]?.name ?? id).join('+')
+      const names = increments.map((id) => bundle.items[id]?.name ?? id).join('+')
       const comboPrefix = ev.comboName ? `连招【${ev.comboName}】· ` : ''
       return `${comboPrefix}选后补【${names}】`
     }
   }
   if (ev.comboName) {
-    const partner = ev.comboPartnerName ? `配已拿【${ev.comboPartnerName}】质变` : '已成型，放大联动'
+    const partner = ev.comboPartnerName
+      ? `配已拿【${ev.comboPartnerName}】质变`
+      : '已成型，放大联动'
     return compact(`连招【${ev.comboName}】：${partner}`)
   }
 
@@ -94,7 +105,8 @@ export function buildAugmentActionDirective(
   const effect = augmentEffect(bundle, ev.augmentId)
   if (effect.combinesInto) {
     const required = [...(effect.requiredItems ?? []), ...(effect.anyOfItems ?? [])]
-      .map(id => bundle.items[id]?.name).filter((name): name is string => Boolean(name))
+      .map((id) => bundle.items[id]?.name)
+      .filter((name): name is string => Boolean(name))
     const task = bundle.items[effect.combinesInto]?.name ?? '任务神装'
     if (required.length) return compact(`拿后凑齐【${required.join('+')}】合成【${task}】`)
     return compact(`拿后合成任务神装【${task}】`)
@@ -106,7 +118,9 @@ export function buildAugmentActionDirective(
     return compact(`拿后直奔【${itemName}】`)
   }
   if (augment?.name === '升级：耀光') {
-    const names = SHEEN_COMPLETE_ITEM_IDS.map(id => bundle.items[id]?.name).filter((name): name is string => Boolean(name))
+    const names = SHEEN_COMPLETE_ITEM_IDS.map((id) => bundle.items[id]?.name).filter(
+      (name): name is string => Boolean(name)
+    )
     return compact(`拿后必出【${names.join('/')}】任一件`)
   }
   const requiredItems = effect.requiredItems ?? []
@@ -118,12 +132,19 @@ export function buildAugmentActionDirective(
   const routeStyle = ev.routePreview?.style
   const previewStyle = routeStyle && routeStyle !== ctx.effectiveStyle ? routeStyle : undefined
   const targetStyle = effect.shiftsStyleTo ?? previewStyle
-  if (targetStyle && targetStyle !== ctx.effectiveStyle) return compact(`拿后转【${ROUTE_LABELS[targetStyle]}】路线`)
+  if (targetStyle && targetStyle !== ctx.effectiveStyle)
+    return compact(`拿后转【${ROUTE_LABELS[targetStyle]}】路线`)
   const afterBoundState = state
     ? { ...state, pickedAugmentIds: [...new Set([...state.pickedAugmentIds, ev.augmentId])] }
     : null
-  const boundRows = [...(guide?.augments.find(row => row.augmentId === ev.augmentId)?.boundItems ?? [])]
-    .filter(row => row.games >= 500 && (!afterBoundState || canRecommendItem(bundle, afterBoundState, row.itemId)))
+  const boundRows = [
+    ...(guide?.augments.find((row) => row.augmentId === ev.augmentId)?.boundItems ?? [])
+  ]
+    .filter(
+      (row) =>
+        row.games >= 500 &&
+        (!afterBoundState || canRecommendItem(bundle, afterBoundState, row.itemId))
+    )
     .sort((a, b) => b.games - a.games)
   const bound = selectBoundFirstItem(boundRows, ctx.effectiveStyle, bundle)
   if (bound) return compact(`拿后首件优先【${bound.name}】`)
