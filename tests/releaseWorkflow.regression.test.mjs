@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -531,6 +531,11 @@ describe('release workflow safety contracts', () => {
     )
     expect(dispatcher).toContain('sudo -n /usr/bin/systemctl restart hexbuddy-cn-stats')
     expect(dispatcher).toContain('exec 8</tmp/.hexbuddy-site-deploy.lock')
+    for (const png of readdirSync(new URL('../site/screenshots', import.meta.url)).filter((name) =>
+      name.endsWith('.png')
+    )) {
+      expect(dispatcher).toContain(`'site/screenshots/${png}'`)
+    }
     const caddy = readFileSync(
       new URL('../server/cn-stats/Caddyfile.example', import.meta.url),
       'utf8'

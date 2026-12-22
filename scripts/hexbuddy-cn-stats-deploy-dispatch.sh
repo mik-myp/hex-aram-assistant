@@ -79,6 +79,7 @@ allowed_files = {
     'site/screenshots/hud-fountain.png',
     'site/screenshots/hud-3pick.png',
     'site/screenshots/hud-bench.png',
+    'site/screenshots/main-guide.png',
 }
 allowed_directories = {
     'server/cn-stats/src',
@@ -87,6 +88,7 @@ allowed_directories = {
     'site/screenshots',
 }
 allowed_prefixes = ('server/cn-stats/src/',)
+screenshot_prefix = 'site/screenshots/'
 required_files = allowed_files | {'server/cn-stats/src/server.ts'}
 for directory in ('/opt/hexbuddy-cn-stats', '/srv/hexbuddy/site', '/srv/hexbuddy/site/screenshots'):
     if not stat.S_ISDIR(os.lstat(directory).st_mode):
@@ -113,7 +115,11 @@ with tarfile.open(archive_path, 'r:gz') as archive:
             if name not in allowed_directories:
                 raise SystemExit('Deployment archive contains an unexpected directory.')
         elif member.isfile():
-            allowed = name in allowed_files or any(name.startswith(prefix) and re.fullmatch(r'[A-Za-z0-9_.-]+\.ts', name[len(prefix):]) for prefix in allowed_prefixes)
+            allowed = (
+                name in allowed_files
+                or any(name.startswith(prefix) and re.fullmatch(r'[A-Za-z0-9_.-]+\.ts', name[len(prefix):]) for prefix in allowed_prefixes)
+                or (name.startswith(screenshot_prefix) and re.fullmatch(r'[a-z0-9-]+\.png', name[len(screenshot_prefix):]))
+            )
             if not allowed:
                 raise SystemExit('Deployment archive contains an unexpected file.')
             total_size += member.size
