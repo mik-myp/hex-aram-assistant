@@ -81,6 +81,7 @@ allowed_files = {
     'site/screenshots/hud-3pick.png',
     'site/screenshots/hud-bench.png',
     'site/screenshots/main-guide.png',
+    'site/screenshots/qq-group-qr.png',
 }
 allowed_directories = {
     'server/cn-stats/src',

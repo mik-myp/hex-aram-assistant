@@ -161,7 +161,8 @@ describe('standalone site security and contract rendering', () => {
       'hud-3pick.png',
       'hud-bench.png',
       'hud-fountain.png',
-      'main-guide.png'
+      'main-guide.png',
+      'qq-group-qr.png'
     ])
     for (const name of readdirSync(screenshots)) {
       expect(name).toMatch(/\.png$/)

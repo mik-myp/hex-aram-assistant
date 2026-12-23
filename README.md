@@ -24,6 +24,8 @@
   &nbsp;·&nbsp;
   <a href="https://hex.vectio.cc/#community"><strong>📊 国服众包看板</strong></a>
   &nbsp;·&nbsp;
+  <a href="#qq-group"><strong>💬 QQ 交流群 (1135890962)</strong></a>
+  &nbsp;·&nbsp;
   <a href="./CHANGELOG.md"><strong>📝 更新日志</strong></a>
   &nbsp;·&nbsp;
   <a href="#faq"><strong>❓ 常见问题</strong></a>
@@ -106,13 +108,36 @@
 
 ## 🛡️ 100% 纯只读安全与隐私边界
 
-| 维度 | HexBuddy 的硬红线 |
-| :--- | :--- |
-| **游戏通信** | LCU 仅执行 `GET` 查询与只读事件订阅；局内仅读拳头官方本地只读接口 `https://127.0.0.1:2999/liveclientdata/allgamedata`，**零 `POST / PUT / PATCH`** |
-| **进程与文件** | **绝不**读写游戏进程内存、**绝不**注入 DLL、**绝不**修改 `game.cfg` 等游戏文件、**绝不**模拟键鼠操作 |
-| **视觉识别** | 100% 在本机完成，**绝不**上传游戏截图或原始识别文本 |
-| **国服众包统计** | 默认开启纯匿名统计，局外上传脱敏对局数据至 [`https://hex.vectio.cc`](https://hex.vectio.cc/)，**彻底剥离账号、昵称、QQ、Riot ID、PUUID、Account ID、原始对局 ID、精确时间与聊天记录**；设置页可随时预览脱敏 JSON 并一键关闭（关闭或离线仍可只读使用聚合数据与本地种子） |
-| **更新完整性** | 优先通过 GitHub Releases API 校验摘要，下载按「自有镜像 → GitHub 官方 → 第三方代理」回退，安装前强制校验**文件名、精确字节大小与 SHA-256** |
+<table>
+  <thead>
+    <tr>
+      <th align="left" width="140">维度</th>
+      <th align="left">HexBuddy 的硬红线</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td width="140"><strong>游戏通信</strong></td>
+      <td>LCU 仅执行 <code>GET</code> 查询与只读事件订阅；局内仅读拳头官方本地只读接口 <code>https://127.0.0.1:2999/liveclientdata/allgamedata</code>，<strong>零 <code>POST / PUT / PATCH</code></strong></td>
+    </tr>
+    <tr>
+      <td width="140"><strong>进程与文件</strong></td>
+      <td><strong>绝不</strong>读写游戏进程内存、<strong>绝不</strong>注入 DLL、<strong>绝不</strong>修改 <code>game.cfg</code> 等游戏文件、<strong>绝不</strong>模拟键鼠操作</td>
+    </tr>
+    <tr>
+      <td width="140"><strong>视觉识别</strong></td>
+      <td>100% 在本机完成，<strong>绝不</strong>上传游戏截图或原始识别文本</td>
+    </tr>
+    <tr>
+      <td width="140"><strong>国服众包统计</strong></td>
+      <td>默认开启纯匿名统计，局外上传脱敏对局数据至 <a href="https://hex.vectio.cc/"><code>https://hex.vectio.cc</code></a>，<strong>彻底剥离账号、昵称、QQ、Riot ID、PUUID、Account ID、原始对局 ID、精确时间与聊天记录</strong>；<br />设置页可随时预览脱敏 JSON 并一键关闭（关闭或离线仍可只读使用聚合数据与本地种子）</td>
+    </tr>
+    <tr>
+      <td width="140"><strong>更新完整性</strong></td>
+      <td>优先通过 GitHub Releases API 校验摘要，下载按「自有镜像 → GitHub 官方 → 第三方代理」回退，安装前强制校验<strong>文件名、精确字节大小与 SHA-256</strong></td>
+    </tr>
+  </tbody>
+</table>
 
 ---
 
@@ -198,13 +223,22 @@ pnpm manifest:release                     # 生成 release/latest.json 镜像校
 
 ---
 
+<a id="qq-group"></a>
+
 ## 🤝 参与贡献与反馈
 
 欢迎任何形式的反馈、Bug 报告与 Pull Request！
 
+- **玩家交流群（QQ）**：**`1135890962`**（扫码或搜群号加入，反馈识别/推荐问题、聊海斗套路、获取新版通知）
 - **使用中遇到问题**：可直接在软件内「设置 → 诊断与更新」预览脱敏诊断并一键提交（无需 GitHub 账号），或前往 [GitHub Issues](https://github.com/mik-myp/hex-aram-assistant/issues) 反馈。
 - **提交代码**：请先阅读 [CONTRIBUTING.md](./CONTRIBUTING.md) 与 [AGENTS.md](./AGENTS.md)，确保本地完整通过 `pnpm check:win`。
 - **安全漏洞上报**：请遵循 [SECURITY.md](./SECURITY.md) 通过 GitHub 私密漏洞通道提交，勿公开敏感复现信息。
+
+<p align="left">
+  <img src="./docs/screenshots/qq-group-qr.png" alt="HexBuddy 海斗军师 QQ 交流群二维码（群号：1135890962）" width="200" />
+  <br />
+  <sub>扫码加入 HexBuddy（海斗军师）QQ 交流群 · 群号 <code>1135890962</code></sub>
+</p>
 
 如果 HexBuddy 帮你在海克斯大乱斗里少踩了坑、多爽了几把，欢迎点一个 **Star ⭐** 支持持续维护！
 
