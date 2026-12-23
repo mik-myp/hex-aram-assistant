@@ -19,6 +19,9 @@ const mocks = vi.hoisted(() => {
     stopShortcuts: vi.fn(),
     toggle: vi.fn(() => true),
     manualOcr: vi.fn().mockResolvedValue({ matchedAugmentIds: [] }),
+    appendSwitch: vi.fn(),
+    logDiag: vi.fn(),
+    captureDiagnostic: vi.fn(),
     appEvents: createBus(),
     powerEvents: createBus(),
     createBus,
@@ -39,7 +42,7 @@ const mocks = vi.hoisted(() => {
 })
 vi.mock('electron', () => ({
   app: {
-    commandLine: { appendSwitch: vi.fn() },
+    commandLine: { appendSwitch: mocks.appendSwitch },
     requestSingleInstanceLock: () => true,
     whenReady: () => Promise.resolve(),
     on: (event: string, listener: (...args: unknown[]) => void) => {
@@ -82,7 +85,7 @@ vi.mock('../src/main/game/windowTracker', () => ({
 }))
 vi.mock('../src/main/ipc/registerIpcHandlers', () => ({ registerIpcHandlers: vi.fn() }))
 vi.mock('../src/main/logger/diagLogger', () => ({
-  logDiag: vi.fn(),
+  logDiag: mocks.logDiag,
   buildSanitizedDiagnosticBundle: vi.fn(),
   startPerfDisplayTracking: () => vi.fn()
 }))
@@ -104,7 +107,7 @@ vi.mock('../src/main/state/runtimeStore', () => ({
   diagnosticReports: {
     init: diagnosticInit,
     stop: mocks.stopDiagnostics,
-    capture: vi.fn(),
+    capture: mocks.captureDiagnostic,
     suspendIfBlocked: vi.fn(),
     suspendMarker: mocks.suspendMarker,
     resumeMarker: mocks.resumeMarker
@@ -166,11 +169,38 @@ it('registers the initial global HUD shortcut as a manual invocation and stops d
   await import('../src/main/index')
   for (let i = 0; i < 8; i++) await Promise.resolve()
   expect(mocks.register).toHaveBeenCalledOnce()
+  if (process.platform === 'win32') {
+    expect(mocks.appendSwitch).toHaveBeenCalledWith('disable-gpu-sandbox')
+  }
   expect(mocks.register.mock.calls[0][0].onToggleHud()).toBe(true)
   expect(mocks.toggle).toHaveBeenCalledWith(undefined, true)
   await expect(mocks.register.mock.calls[0][0].onManualOcr()).resolves.toEqual({
     matchedAugmentIds: []
   })
+
+  mocks.logDiag.mockClear()
+  mocks.appEvents.emit('child-process-gone', {}, { type: 'GPU', reason: 'clean-exit', exitCode: 0 })
+  expect(mocks.logDiag).not.toHaveBeenCalled()
+  mocks.appEvents.emit(
+    'child-process-gone',
+    {},
+    { type: 'GPU', reason: 'launch-failed', exitCode: 18 }
+  )
+  expect(mocks.logDiag).toHaveBeenCalledWith(
+    'CHILD-PROCESS',
+    'type=GPU reason=launch-failed exitCode=18'
+  )
+
+  const fakeContents = mocks.createBus()
+  mocks.runtime.mainWindow = { webContents: fakeContents } as never
+  mocks.appEvents.emit('web-contents-created', {}, fakeContents)
+  fakeContents.emit('render-process-gone', {}, { reason: 'crashed', exitCode: -1 })
+  expect(mocks.logDiag).toHaveBeenCalledWith(
+    'RENDERER',
+    'render-process-gone target=main reason=crashed exitCode=-1'
+  )
+  expect(mocks.captureDiagnostic).toHaveBeenCalledWith('renderer-crash', 'crashed')
+  mocks.runtime.mainWindow = null
 
   mocks.powerEvents.emit('suspend')
   expect(mocks.suspendMarker).toHaveBeenCalledOnce()

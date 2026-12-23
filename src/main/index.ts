@@ -57,6 +57,13 @@ app.commandLine.appendSwitch(
 )
 app.commandLine.appendSwitch('renderer-process-limit', '2')
 app.commandLine.appendSwitch('js-flags', '--max-old-space-size=384')
+// HexBuddy runs elevated (requireAdministrator) to avoid UIPI HUD occlusion over LOL/WeGame.
+// On Windows, Chromium's GPU AppContainer sandbox fails with SBOX_ERROR_CREATE_PROCESS (18)
+// when an elevated binary lives under user-private folders (e.g. Desktop) or built-in Admin accounts,
+// causing an immediate fatal "GPU process isn't usable. Goodbye." crash on launch.
+if (process.platform === 'win32') {
+  app.commandLine.appendSwitch('disable-gpu-sandbox')
+}
 
 // Prevent fatal crash dialogs on edge-case OS/driver/LCU transient errors
 process.on('uncaughtException', (err) => {
@@ -281,6 +288,14 @@ app.on('browser-window-created', (_, win) => {
   })
 })
 
+app.on('child-process-gone', (_, details) => {
+  if (runtime.isQuitting || details.reason === 'clean-exit') return
+  logDiag(
+    'CHILD-PROCESS',
+    `type=${details.type} reason=${details.reason} exitCode=${details.exitCode}`
+  )
+})
+
 app.on('web-contents-created', (_, contents) => {
   contents.on('render-process-gone', (_, details) => {
     if (
@@ -289,6 +304,11 @@ app.on('web-contents-created', (_, contents) => {
       ![runtime.mainWindow?.webContents, runtime.hudWindow?.webContents].includes(contents)
     )
       return
+    const target = contents === runtime.hudWindow?.webContents ? 'hud' : 'main'
+    logDiag(
+      'RENDERER',
+      `render-process-gone target=${target} reason=${details.reason} exitCode=${details.exitCode}`
+    )
     diagnosticReports.capture('renderer-crash', details.reason)
   })
 })
