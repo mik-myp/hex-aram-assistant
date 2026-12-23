@@ -1,5 +1,7 @@
 export function isChampSelectDiagnosticLine(line: string): boolean {
-  return /\[HUD-CHAMP\]|\[LCU\] ChampSelect\b/.test(line)
+  return /\[HUD-CHAMP\]|\[LCU\] ChampSelect\b|\[LCU-CATALOG\]|\[EXP-(?:LCU|SPELL|ITEMS|FLOW|BENCH|SNIPE)\]/.test(
+    line
+  )
 }
 
 export function selectDiagnosticLogLines(

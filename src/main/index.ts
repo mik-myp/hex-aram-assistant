@@ -19,6 +19,7 @@ import { collectDiagnosticExtra } from './logger/runtimeDiagnosticContext'
 import { perfTelemetry, setPerfReadinessListener } from './logger/perfTelemetry'
 import { setOcrReadinessListener } from './ocr/ocrTelemetry'
 import { releaseLcuAgent } from './game/lcuReadOnly'
+import { releaseExperimentalWriteAgent } from './game/lcuExperimentalWrite'
 import { releaseCaptureBuffers } from './ocr/win32ScreenCapture'
 let stopPerfDisplayTracking = (): void => {}
 import { terminateOcrWorker } from './ocr/augmentOcr'
@@ -29,6 +30,7 @@ import {
   broadcastGameState,
   cnStatsCollector,
   diagnosticReports,
+  experimentalController,
   initCnStats,
   isInActiveMatchOrChampSelect,
   loadSettingsAndPrefs,
@@ -150,9 +152,11 @@ if (!gotSingleInstanceLock) {
     runtime.lcuWatcher = new ReadOnlyLcuWatcher(
       (snap) => {
         runtime.latestLcu = snap
+        experimentalController.onChampSelectUpdate(snap)
         recomputeRealGameState()
       },
       (phase, credentials) => {
+        runtime.latestLcuCredentials = credentials
         const nextConnected = Boolean(credentials)
         if (runtime.lcuClientConnected !== nextConnected) {
           runtime.lcuClientConnected = nextConnected
@@ -166,6 +170,7 @@ if (!gotSingleInstanceLock) {
             broadcastGameState()
           }
         }
+        experimentalController.onPhase(phase, credentials)
         if (
           credentials &&
           phase !== 'InProgress' &&
@@ -301,11 +306,13 @@ app.on('will-quit', (event) => {
   clearHudIdleDestroyTimer()
   if (runtime.hudLoopTimer) clearInterval(runtime.hudLoopTimer)
   stopLeagueWindowTracker()
+  experimentalController.stop()
   runtime.lcuWatcher?.stop()
   cnStatsCollector.stop()
   syncService.suspendCnStats()
   runtime.liveWatcher?.stop()
   releaseLcuAgent()
+  releaseExperimentalWriteAgent()
   releaseCaptureBuffers()
   stopPerfDisplayTracking()
   perfTelemetry.setActive(false)

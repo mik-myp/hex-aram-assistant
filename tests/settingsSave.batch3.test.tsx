@@ -357,12 +357,13 @@ it('switches among five focused settings sections with clean functional grouping
   const nav = nodes(general).filter((node) => node.type === 'button') as React.ReactElement<
     React.ComponentProps<'button'>
   >[]
-  expect(nav).toHaveLength(5)
+  expect(nav).toHaveLength(6)
   expect(nav.map((node) => text(node.props.children))).toEqual([
     expect.stringContaining('常规与系统'),
     expect.stringContaining('原位 HUD'),
     expect.stringContaining('快捷键与识屏'),
     expect.stringContaining('数据与隐私'),
+    expect.stringContaining('实验性交互'),
     expect.stringContaining('诊断与更新')
   ])
   nav[1].props.onClick?.({} as React.MouseEvent<HTMLButtonElement>)

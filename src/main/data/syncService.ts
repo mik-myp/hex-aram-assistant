@@ -32,6 +32,7 @@ export class DataSyncService {
   private syncController = new AbortController()
   private lcuHealedPort: string | null = null
   private lcuPerksCatalog: LcuPerksCatalog | null = null
+  private lcuHealSummary: LcuCatalogHealSummary | null = null
 
   configureCnStats(options: Parameters<CnOverlayCoordinator['configure']>[0]): void {
     this.cnStats.configure(options)
@@ -127,6 +128,10 @@ export class DataSyncService {
     return this.lcuPerksCatalog
   }
 
+  getLcuCatalogHealSummary(): LcuCatalogHealSummary | null {
+    return this.lcuHealSummary
+  }
+
   resetLcuCatalogHealState(): void {
     this.lcuHealedPort = null
   }
@@ -142,6 +147,7 @@ export class DataSyncService {
       const base = this.getSeedBundle()
       const result = await readAndMergeLcuStaticCatalog(base, readJson)
       this.lcuHealedPort = creds.port
+      this.lcuHealSummary = result.summary
       if (result.summary.perksCount > 0 || result.summary.perkStylesCount > 0) {
         this.lcuPerksCatalog = result.perksCatalog
       }

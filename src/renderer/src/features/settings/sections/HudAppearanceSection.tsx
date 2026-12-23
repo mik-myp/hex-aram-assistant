@@ -269,7 +269,10 @@ export const HudAppearanceSection: React.FC<HudAppearanceSectionProps> = ({
                 按住顶部浮窗或选人速览卡左侧手柄（⋮⋮）即可拖动并自动记住位置，双击手柄可一键回正
               </p>
             </div>
-            {(prefs.hudLiveTopBarPos || prefs.hudChampTopBarPos || prefs.hudChampBriefPos) && (
+            {(prefs.hudLiveTopBarPos ||
+              prefs.hudChampTopBarPos ||
+              prefs.hudChampBriefPos ||
+              prefs.hudChampActionPanelPos) && (
               <Button
                 variant="outline"
                 size="xs"
@@ -277,7 +280,8 @@ export const HudAppearanceSection: React.FC<HudAppearanceSectionProps> = ({
                   onPatchPref({
                     hudLiveTopBarPos: null,
                     hudChampTopBarPos: null,
-                    hudChampBriefPos: null
+                    hudChampBriefPos: null,
+                    hudChampActionPanelPos: null
                   })
                 }
               >

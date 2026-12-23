@@ -10,6 +10,7 @@ import type {
   AppSettings,
   AppUpdateState,
   AugmentMeta,
+  BenchSnipeTargetKind,
   ChampSelectHudDiagnostics,
   AugmentOfferSlotIndex,
   AugmentReverseDetail,
@@ -17,6 +18,7 @@ import type {
   CacheStatsInfo,
   DatasetMetadata,
   DiagnosticSummary,
+  ExperimentalWriteActionResult,
   GameLiveState,
   HudCaptureMaskRect,
   HeroDetailGuide,
@@ -73,6 +75,17 @@ export interface HexBuddyApi {
     allyIds: string[],
     subsetIds: string[]
   ) => Promise<SubsetCardCandidate[]>
+  applyRecommendedSpells: () => Promise<ExperimentalWriteActionResult>
+  syncHeroItemSets: () => Promise<ExperimentalWriteActionResult>
+  clearHeroItemSets: () => Promise<ExperimentalWriteActionResult>
+  manualBenchSwap: (heroId: string) => Promise<ExperimentalWriteActionResult>
+  startBenchSnipe: (
+    heroId: string,
+    targetKind: BenchSnipeTargetKind
+  ) => Promise<ExperimentalWriteActionResult>
+  cancelBenchSnipe: () => Promise<ExperimentalWriteActionResult>
+  skipAutoAccept: () => Promise<ExperimentalWriteActionResult>
+  cancelAutoPlayAgain: () => Promise<ExperimentalWriteActionResult>
   syncNow: (force?: boolean) => Promise<{
     updated: boolean
     meta: DatasetMetadata
@@ -197,6 +210,15 @@ const api: HexBuddyApi = {
     ipcRenderer.invoke('data:get-bench-suggestions', myHeroId, allyIds, benchIds),
   getSubsetCardComparison: (allyIds, subsetIds) =>
     ipcRenderer.invoke('data:get-subset-card-comparison', allyIds, subsetIds),
+  applyRecommendedSpells: () => ipcRenderer.invoke('exp:apply-recommended-spells'),
+  syncHeroItemSets: () => ipcRenderer.invoke('exp:sync-item-sets'),
+  clearHeroItemSets: () => ipcRenderer.invoke('exp:clear-item-sets'),
+  manualBenchSwap: (heroId) => ipcRenderer.invoke('exp:manual-bench-swap', heroId),
+  startBenchSnipe: (heroId, targetKind) =>
+    ipcRenderer.invoke('exp:start-bench-snipe', heroId, targetKind),
+  cancelBenchSnipe: () => ipcRenderer.invoke('exp:cancel-bench-snipe'),
+  skipAutoAccept: () => ipcRenderer.invoke('exp:skip-auto-accept'),
+  cancelAutoPlayAgain: () => ipcRenderer.invoke('exp:cancel-auto-play-again'),
   syncNow: (force) => ipcRenderer.invoke('data:sync-now', force),
   setSimulator: (scene) => ipcRenderer.invoke('game:set-simulator', scene),
   confirmLiveAugmentPick: (id, offerId) =>

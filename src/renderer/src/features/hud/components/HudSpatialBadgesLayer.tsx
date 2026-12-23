@@ -3,7 +3,9 @@ import { Dices, ShieldCheck } from 'lucide-react'
 import { computeClientBenchSlotLayout, type GameAugmentCardBox } from '@shared/layoutGeometry'
 import type {
   AugmentMeta,
+  BenchSnipeTargetKind,
   BenchSuggestion,
+  ExperimentalClientWritePreferences,
   GameLiveState,
   HeroMeta,
   HudAnchorPosition,
@@ -18,6 +20,7 @@ import { resolveBenchBadgeSurface } from '../hudConstants'
 import { SpatialCardBadge } from './SpatialCardBadge'
 import { HudChampSelectBriefCard } from './HudChampSelectBriefCard'
 import { HudSubsetCardCompare } from './HudSubsetCardCompare'
+import { HudChampSelectActionPanel } from './HudChampSelectActionPanel'
 import { cardBadgeCssWidth, unrecognizedCardBadgeTop } from '../hudPresentation'
 import type { HudDragHandleProps, HudDragOffset } from '../useHudDraggable'
 
@@ -47,6 +50,19 @@ interface HudSpatialBadgesLayerProps {
   champBriefDragOffset?: HudDragOffset
   champBriefDragHandleProps?: HudDragHandleProps
   champBriefDragging?: boolean
+  experimentalPrefs?: ExperimentalClientWritePreferences
+  champActionPanelPos?: HudAnchorPosition | null
+  champActionPanelDragOffset?: HudDragOffset
+  champActionPanelDragHandleProps?: HudDragHandleProps
+  champActionPanelDragging?: boolean
+  expBusyHeroId?: string | null
+  expPrepBusy?: 'spells' | 'items' | null
+  expFeedback?: string | null
+  onManualBenchSwap?: (heroId: string) => void
+  onStartBenchSnipe?: (heroId: string, kind: BenchSnipeTargetKind) => void
+  onCancelBenchSnipe?: () => void
+  onApplyRecommendedSpells?: () => void
+  onSyncHeroItemSets?: () => void
   onRescan: () => void
   enterInteractive: () => void
   leaveInteractive: () => void
@@ -86,6 +102,19 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
   champBriefDragOffset,
   champBriefDragHandleProps,
   champBriefDragging,
+  experimentalPrefs,
+  champActionPanelPos,
+  champActionPanelDragOffset,
+  champActionPanelDragHandleProps,
+  champActionPanelDragging,
+  expBusyHeroId,
+  expPrepBusy,
+  expFeedback,
+  onManualBenchSwap,
+  onStartBenchSnipe,
+  onCancelBenchSnipe,
+  onApplyRecommendedSpells,
+  onSyncHeroItemSets,
   onRescan,
   enterInteractive,
   leaveInteractive
@@ -107,10 +136,17 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
     sessionKey: champSelectSessionKey,
     collapsed: false
   })
+  const [actionPanelCollapseState, setActionPanelCollapseState] = useState({
+    sessionKey: champSelectSessionKey,
+    collapsed: false
+  })
   const briefCollapsed =
     briefCollapseState.sessionKey === champSelectSessionKey && briefCollapseState.collapsed
   const subsetCollapsed =
     subsetCollapseState.sessionKey === champSelectSessionKey && subsetCollapseState.collapsed
+  const actionPanelCollapsed =
+    actionPanelCollapseState.sessionKey === champSelectSessionKey &&
+    actionPanelCollapseState.collapsed
   const interaction = useRef({ active: false, leave: leaveInteractive })
   interaction.current.leave = leaveInteractive
   const enterChampSelectInteractive = (): void => {
@@ -125,6 +161,7 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
     setHoveredBenchSlot(null)
     setBriefCollapseState({ sessionKey: champSelectSessionKey, collapsed: false })
     setSubsetCollapseState({ sessionKey: champSelectSessionKey, collapsed: false })
+    setActionPanelCollapseState({ sessionKey: champSelectSessionKey, collapsed: false })
     return () => {
       if (interaction.current.active) {
         interaction.current.active = false
@@ -344,6 +381,43 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
           dragOffset={champBriefDragOffset}
           dragHandleProps={champBriefDragHandleProps}
           dragging={champBriefDragging}
+          enterInteractive={enterChampSelectInteractive}
+          leaveInteractive={leaveChampSelectInteractive}
+        />
+      )}
+
+      {isChampSelect && (
+        <HudChampSelectActionPanel
+          experimentalPrefs={experimentalPrefs}
+          myHeroId={gameState.myHeroId}
+          benchHeroIds={gameState.benchHeroIds}
+          waitingBenchHeroIds={gameState.waitingBenchHeroIds ?? []}
+          teammateHeroIds={gameState.teammateHeroIds ?? []}
+          mySpellIds={gameState.mySpellIds}
+          recommendedSpellsLabel={advice?.champSelectBrief?.recommendedSpells}
+          heroes={heroes}
+          flowState={gameState.experimentalFlow}
+          clientEffective={clientEffective}
+          hudUiScale={hudUiScale}
+          collapsed={actionPanelCollapsed}
+          onToggleCollapsed={() =>
+            setActionPanelCollapseState((current) => ({
+              sessionKey: champSelectSessionKey,
+              collapsed: current.sessionKey === champSelectSessionKey ? !current.collapsed : true
+            }))
+          }
+          customPosition={champActionPanelPos}
+          dragOffset={champActionPanelDragOffset}
+          dragHandleProps={champActionPanelDragHandleProps}
+          dragging={champActionPanelDragging}
+          busyHeroId={expBusyHeroId}
+          prepBusy={expPrepBusy}
+          feedbackText={expFeedback}
+          onManualSwap={onManualBenchSwap ?? (() => {})}
+          onStartSnipe={onStartBenchSnipe ?? (() => {})}
+          onCancelSnipe={onCancelBenchSnipe ?? (() => {})}
+          onApplySpells={onApplyRecommendedSpells ?? (() => {})}
+          onSyncItemSets={onSyncHeroItemSets ?? (() => {})}
           enterInteractive={enterChampSelectInteractive}
           leaveInteractive={leaveChampSelectInteractive}
         />

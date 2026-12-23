@@ -13,6 +13,7 @@ import { HudSimulatorUnderlay } from './components/HudSimulatorUnderlay'
 import { HudSpatialBadgesLayer } from './components/HudSpatialBadgesLayer'
 import { HudTopControlBar } from './components/HudTopControlBar'
 import { computeChampSelectBriefCoords } from './components/HudChampSelectBriefCard'
+import { computeChampSelectActionPanelCoords } from './components/HudChampSelectActionPanel'
 import { HudBootstrapFallback } from './components/HudBootstrapFallback'
 import { useHudSession, type CustomScreenshotState } from './useHudSession'
 import { useHudDraggable } from './useHudDraggable'
@@ -172,6 +173,38 @@ export const MiniOverlay: React.FC = () => {
     stageScale: stageFitScale,
     onCommitCanvasDelta: commitChampBriefDelta,
     onReset: resetChampBriefPosition,
+    enterInteractive: session.enterInteractive,
+    leaveInteractive: session.leaveInteractive
+  })
+
+  const commitChampActionPanelDelta = useCallback(
+    (dx: number, dy: number) => {
+      const { left, top } = computeChampSelectActionPanelCoords(
+        clientEffective,
+        hudUiScale,
+        prefs?.hudChampActionPanelPos,
+        { dx, dy }
+      )
+      const x = Number(
+        clamp((left - clientEffective.x) / Math.max(1, clientEffective.width), 0, 0.9).toFixed(4)
+      )
+      const y = Number(
+        clamp((top - clientEffective.y) / Math.max(1, clientEffective.height), 0, 0.9).toFixed(4)
+      )
+      void window.hexbuddy.savePrefs({ hudChampActionPanelPos: { x, y } })
+    },
+    [clientEffective, hudUiScale, prefs?.hudChampActionPanelPos]
+  )
+
+  const resetChampActionPanelPosition = useCallback(() => {
+    void window.hexbuddy.savePrefs({ hudChampActionPanelPos: null })
+  }, [])
+
+  const champActionPanelDrag = useHudDraggable({
+    mode: 'canvas',
+    stageScale: stageFitScale,
+    onCommitCanvasDelta: commitChampActionPanelDelta,
+    onReset: resetChampActionPanelPosition,
     enterInteractive: session.enterInteractive,
     leaveInteractive: session.leaveInteractive
   })
@@ -422,6 +455,29 @@ export const MiniOverlay: React.FC = () => {
           champBriefDragOffset={champBriefDrag.canvasOffset}
           champBriefDragHandleProps={champBriefDrag.dragHandleProps}
           champBriefDragging={champBriefDrag.dragging}
+          experimentalPrefs={prefs?.experimentalClientWrite}
+          champActionPanelPos={prefs?.hudChampActionPanelPos}
+          champActionPanelDragOffset={champActionPanelDrag.canvasOffset}
+          champActionPanelDragHandleProps={champActionPanelDrag.dragHandleProps}
+          champActionPanelDragging={champActionPanelDrag.dragging}
+          expBusyHeroId={session.expBusyHeroId}
+          expPrepBusy={session.expPrepBusy}
+          expFeedback={session.expFeedback}
+          onManualBenchSwap={(id) => {
+            void session.handleManualBenchSwap(id)
+          }}
+          onStartBenchSnipe={(id, kind) => {
+            void session.handleStartBenchSnipe(id, kind)
+          }}
+          onCancelBenchSnipe={() => {
+            void session.handleCancelBenchSnipe()
+          }}
+          onApplyRecommendedSpells={() => {
+            void session.handleApplyRecommendedSpells()
+          }}
+          onSyncHeroItemSets={() => {
+            void session.handleSyncHeroItemSets()
+          }}
           onRescan={() => {
             void session.handleManualOcr()
           }}

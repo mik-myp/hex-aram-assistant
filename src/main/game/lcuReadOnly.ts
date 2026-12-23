@@ -80,7 +80,7 @@ export function lcuReadOnlyGet<T>(
 export interface RawChampSelectSession {
   gameId?: number | string
   localPlayerCellId?: number
-  myTeam?: Array<{ cellId: number; championId: number }>
+  myTeam?: Array<{ cellId: number; championId: number; spell1Id?: number; spell2Id?: number }>
   benchEnabled?: boolean
   benchChampions?: Array<{ championId: number }>
   benchChampionIds?: number[]
@@ -120,19 +120,28 @@ export function parseSession(value: unknown): LcuChampSelectSnapshot {
     return { inChampSelect: false, myHeroId: null, allyHeroIds: [], benchHeroIds: [] }
   }
   let myHeroId: string | null = null
+  let mySpellIds: [number, number] | null = null
   const allyHeroIds: string[] = []
+  const teammateHeroIds: string[] = []
 
   for (const member of session.myTeam) {
+    if (!member || typeof member !== 'object') continue
+    const isSelf = member.cellId === session.localPlayerCellId
     if (
-      !member ||
-      typeof member !== 'object' ||
-      !Number.isSafeInteger(member.championId) ||
-      member.championId <= 0
-    )
-      continue
+      isSelf &&
+      Number.isSafeInteger(member.spell1Id) &&
+      (member.spell1Id as number) > 0 &&
+      Number.isSafeInteger(member.spell2Id) &&
+      (member.spell2Id as number) > 0
+    ) {
+      mySpellIds = [member.spell1Id as number, member.spell2Id as number]
+    }
+    if (!Number.isSafeInteger(member.championId) || member.championId <= 0) continue
     const idStr = String(member.championId)
-    if (member.cellId === session.localPlayerCellId) {
+    if (isSelf) {
       myHeroId = idStr
+    } else {
+      teammateHeroIds.push(idStr)
     }
     allyHeroIds.push(idStr)
   }
@@ -176,6 +185,8 @@ export function parseSession(value: unknown): LcuChampSelectSnapshot {
       ? { allowSubsetChampionPicks: session.allowSubsetChampionPicks }
       : {}),
     ...(timerPhase ? { timerPhase } : {}),
+    ...(mySpellIds ? { mySpellIds } : {}),
+    ...(teammateHeroIds.length > 0 ? { teammateHeroIds } : {}),
     myHeroId,
     allyHeroIds,
     benchHeroIds

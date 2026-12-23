@@ -1,0 +1,782 @@
+import {
+  DEFAULT_BENCH_SNIPE_TASK,
+  DEFAULT_EXPERIMENTAL_FLOW_STATE,
+  isExperimentalWriteMasterActive
+} from '@shared/experimentalTypes'
+import type {
+  BenchSnipeTargetKind,
+  BenchSnipeTaskState,
+  ExperimentalClientWritePreferences,
+  ExperimentalFlowState,
+  ExperimentalWriteActionResult,
+  SeedBundle
+} from '@shared/types'
+import { logDiag } from '../logger/diagLogger'
+import type { LcuCredentials } from './lcuCredentials'
+import { lcuReadOnlyGet } from './lcuReadOnly'
+import type { LcuChampSelectSnapshot } from './lcuWatcher'
+import {
+  assertExperimentalWriteAllowed,
+  lcuExperimentalWrite,
+  type ExperimentalWriteFeature,
+  type ExperimentalWriteTransport
+} from './lcuExperimentalWrite'
+import {
+  applyRecommendedSpellsToClient,
+  clearHexBuddyItemSetsFromClient,
+  syncHeroItemSetsToClient
+} from './experimentalPrepService'
+
+export interface ExperimentalAutomationDeps {
+  getPrefs: () => ExperimentalClientWritePreferences | undefined
+  getBundle: () => SeedBundle
+  getCredentials: () => LcuCredentials | null
+  getChampSelectSnapshot: () => LcuChampSelectSnapshot | null
+  refreshChampSelect?: () => Promise<unknown>
+  onFlowStateChanged: (state: ExperimentalFlowState) => void
+  readJson?: <T>(creds: LcuCredentials, path: string) => Promise<T | null>
+  transport?: ExperimentalWriteTransport
+}
+
+export class ExperimentalAutomationController {
+  private flowState: ExperimentalFlowState = {
+    ...DEFAULT_EXPERIMENTAL_FLOW_STATE,
+    snipeTask: { ...DEFAULT_BENCH_SNIPE_TASK }
+  }
+  private currentPhase: string | null = null
+  private latestCreds: LcuCredentials | null = null
+  private lastChampHeroId: string | null = null
+  private lastChampGameId: string | null = null
+
+  private autoAcceptTimer: NodeJS.Timeout | null = null
+  private readyCheckEpoch = 0
+  private autoAcceptHandledEpoch = -1
+
+  private honorTimer: NodeJS.Timeout | null = null
+  private playAgainTimer: NodeJS.Timeout | null = null
+  private postGameEpoch = 0
+  private honorHandledEpoch = -1
+  private playAgainHandledEpoch = -1
+
+  private autoItemSetTimer: NodeJS.Timeout | null = null
+  private autoItemSetKey = ''
+
+  private benchSwapInFlight = false
+  private snipeTimeoutTimer: NodeJS.Timeout | null = null
+  private snipeExecuteTimer: NodeJS.Timeout | null = null
+  private snipeExecuteTargetId: string | null = null
+  private snipeWaitingUnlocked = false
+
+  constructor(private deps: ExperimentalAutomationDeps) {}
+
+  getFlowState(): ExperimentalFlowState {
+    return {
+      ...this.flowState,
+      snipeTask: { ...this.flowState.snipeTask }
+    }
+  }
+
+  private emit(): void {
+    this.deps.onFlowStateChanged(this.getFlowState())
+  }
+
+  private readJson<T>(creds: LcuCredentials, path: string): Promise<T | null> {
+    return this.deps.readJson
+      ? this.deps.readJson<T>(creds, path)
+      : lcuReadOnlyGet<T>(creds, path, 2500)
+  }
+
+  private activeCreds(): LcuCredentials | null {
+    return this.deps.getCredentials() ?? this.latestCreds
+  }
+
+  private heroName(heroId: string | null): string {
+    if (!heroId) return ''
+    return this.deps.getBundle().heroes[heroId]?.name ?? heroId
+  }
+
+  stop(): void {
+    this.clearAutoAccept()
+    this.clearPostGameTimers()
+    this.clearAutoItemSetTimer()
+    this.clearSnipeTimers()
+    this.latestCreds = null
+    this.currentPhase = null
+    this.lastChampHeroId = null
+    this.lastChampGameId = null
+    this.flowState = {
+      ...DEFAULT_EXPERIMENTAL_FLOW_STATE,
+      snipeTask: { ...DEFAULT_BENCH_SNIPE_TASK }
+    }
+    this.emit()
+  }
+
+  onPreferencesChanged(): void {
+    const prefs = this.deps.getPrefs()
+    if (!isExperimentalWriteMasterActive(prefs) || !prefs) {
+      this.clearAutoAccept()
+      this.clearPostGameTimers()
+      this.clearAutoItemSetTimer()
+      if (this.flowState.snipeTask.status === 'watching') {
+        this.finishSnipeTask('cancelled', '实验性客户端交互已关闭')
+      }
+      this.emit()
+      return
+    }
+    if (!prefs.enableAutoAccept) this.clearAutoAccept()
+    if (!prefs.enableAutoSkipHonor && this.honorTimer) {
+      clearTimeout(this.honorTimer)
+      this.honorTimer = null
+    }
+    if (!prefs.enableAutoPlayAgain) this.clearPlayAgainTimer()
+    if (!prefs.enableItemSets || !prefs.autoSyncItemSetsOnHeroChange) {
+      this.clearAutoItemSetTimer()
+    }
+    if (!prefs.enableBenchAutoSnipe || !prefs.benchAutoSnipeAcknowledged) {
+      if (this.flowState.snipeTask.status === 'watching') {
+        this.finishSnipeTask('cancelled', '自动抢替补席已关闭')
+      }
+    }
+    if (this.currentPhase && this.activeCreds()) {
+      this.onPhase(this.currentPhase, this.activeCreds())
+    }
+    this.emit()
+  }
+
+  // ==================== L2: ReadyCheck & Post-Game Flow ====================
+
+  onPhase(phase: string | null, credentials: LcuCredentials | null): void {
+    this.latestCreds = credentials
+    const prevPhase = this.currentPhase
+    this.currentPhase = phase
+
+    if (!credentials) {
+      this.clearAutoAccept()
+      this.clearPostGameTimers()
+      this.clearAutoItemSetTimer()
+      if (this.flowState.snipeTask.status === 'watching') {
+        this.finishSnipeTask('cancelled', '客户端连接已断开')
+      }
+      return
+    }
+
+    if (phase === 'ReadyCheck' && prevPhase !== 'ReadyCheck') {
+      this.readyCheckEpoch++
+    }
+    if (phase !== 'ReadyCheck') {
+      this.clearAutoAccept()
+    } else {
+      this.scheduleAutoAccept(credentials)
+    }
+
+    if (
+      (phase === 'PreEndOfGame' || phase === 'EndOfGame' || phase === 'WaitingForStats') &&
+      prevPhase !== 'PreEndOfGame' &&
+      prevPhase !== 'EndOfGame' &&
+      prevPhase !== 'WaitingForStats'
+    ) {
+      this.postGameEpoch++
+    }
+    if (phase !== 'PreEndOfGame' && phase !== 'EndOfGame' && phase !== 'WaitingForStats') {
+      this.clearPostGameTimers()
+    } else {
+      this.schedulePostGameFlow(phase, credentials)
+    }
+  }
+
+  private clearAutoAccept(): void {
+    if (this.autoAcceptTimer) {
+      clearTimeout(this.autoAcceptTimer)
+      this.autoAcceptTimer = null
+    }
+    if (this.flowState.pendingAutoAcceptAt !== null) {
+      this.flowState.pendingAutoAcceptAt = null
+      this.emit()
+    }
+  }
+
+  private scheduleAutoAccept(creds: LcuCredentials): void {
+    const prefs = this.deps.getPrefs()
+    const gate = assertExperimentalWriteAllowed(prefs, 'auto-accept')
+    if (!gate.allowed || !prefs) return
+    const epoch = this.readyCheckEpoch
+    if (this.autoAcceptHandledEpoch === epoch || this.autoAcceptTimer) return
+
+    const delayMs = Math.max(2000, Math.min(5000, prefs.autoAcceptDelayMs))
+    this.flowState.pendingAutoAcceptAt = Date.now() + delayMs
+    this.emit()
+    logDiag('EXP-FLOW', `auto-accept scheduled delayMs=${delayMs}`)
+
+    this.autoAcceptTimer = setTimeout(() => {
+      this.autoAcceptTimer = null
+      this.flowState.pendingAutoAcceptAt = null
+      this.emit()
+      if (this.currentPhase !== 'ReadyCheck' || this.readyCheckEpoch !== epoch) return
+      const latestPrefs = this.deps.getPrefs()
+      if (!assertExperimentalWriteAllowed(latestPrefs, 'auto-accept').allowed) return
+      this.autoAcceptHandledEpoch = epoch
+      void this.executeAutoAccept(creds, epoch)
+    }, delayMs)
+    this.autoAcceptTimer.unref()
+  }
+
+  private async executeAutoAccept(creds: LcuCredentials, epoch: number): Promise<void> {
+    const ready = await this.readJson<Record<string, unknown>>(
+      creds,
+      '/lol-matchmaking/v1/ready-check'
+    )
+    if (this.currentPhase !== 'ReadyCheck' || this.readyCheckEpoch !== epoch) return
+    if (ready && (ready.state !== 'InProgress' || ready.playerResponse !== 'None')) {
+      logDiag('EXP-FLOW', 'auto-accept skipped reason=already-responded')
+      return
+    }
+    const res = await lcuExperimentalWrite({
+      creds,
+      prefs: this.deps.getPrefs(),
+      feature: 'auto-accept',
+      path: '/lol-matchmaking/v1/ready-check/accept',
+      method: 'POST',
+      transport: this.deps.transport
+    })
+    logDiag('EXP-FLOW', `auto-accept executed ok=${res.ok} status=${res.statusCode}`)
+  }
+
+  skipPendingAutoAccept(): ExperimentalWriteActionResult {
+    this.autoAcceptHandledEpoch = this.readyCheckEpoch
+    this.clearAutoAccept()
+    logDiag('EXP-FLOW', 'auto-accept skipped-by-user')
+    return { ok: true, message: '已跳过本次自动接受' }
+  }
+
+  private clearPlayAgainTimer(): void {
+    if (this.playAgainTimer) {
+      clearTimeout(this.playAgainTimer)
+      this.playAgainTimer = null
+    }
+    if (this.flowState.pendingAutoPlayAgainAt !== null) {
+      this.flowState.pendingAutoPlayAgainAt = null
+      this.emit()
+    }
+  }
+
+  private clearPostGameTimers(): void {
+    if (this.honorTimer) {
+      clearTimeout(this.honorTimer)
+      this.honorTimer = null
+    }
+    this.clearPlayAgainTimer()
+  }
+
+  private schedulePostGameFlow(phase: string, creds: LcuCredentials): void {
+    const prefs = this.deps.getPrefs()
+    const epoch = this.postGameEpoch
+
+    if (
+      phase === 'PreEndOfGame' &&
+      assertExperimentalWriteAllowed(prefs, 'auto-skip-honor').allowed &&
+      this.honorHandledEpoch !== epoch &&
+      !this.honorTimer
+    ) {
+      this.honorTimer = setTimeout(() => {
+        this.honorTimer = null
+        if (this.currentPhase !== 'PreEndOfGame' || this.postGameEpoch !== epoch) return
+        this.honorHandledEpoch = epoch
+        void lcuExperimentalWrite({
+          creds,
+          prefs: this.deps.getPrefs(),
+          feature: 'auto-skip-honor',
+          path: '/lol-honor-v2/v1/ballot',
+          method: 'POST',
+          body: { gameId: 0, honorCategory: '', summonerId: 0 },
+          transport: this.deps.transport
+        }).then((res) => {
+          logDiag('EXP-FLOW', `auto-skip-honor executed ok=${res.ok} status=${res.statusCode}`)
+        })
+      }, 600)
+      this.honorTimer.unref()
+    }
+
+    if (
+      (phase === 'EndOfGame' || phase === 'WaitingForStats') &&
+      assertExperimentalWriteAllowed(prefs, 'auto-play-again').allowed &&
+      prefs &&
+      this.playAgainHandledEpoch !== epoch &&
+      !this.playAgainTimer
+    ) {
+      const delayMs = Math.max(3000, Math.min(10000, prefs.autoPlayAgainDelayMs))
+      this.flowState.pendingAutoPlayAgainAt = Date.now() + delayMs
+      this.emit()
+      logDiag('EXP-FLOW', `auto-play-again scheduled delayMs=${delayMs}`)
+      this.playAgainTimer = setTimeout(() => {
+        this.playAgainTimer = null
+        this.flowState.pendingAutoPlayAgainAt = null
+        this.emit()
+        if (
+          (this.currentPhase !== 'EndOfGame' && this.currentPhase !== 'WaitingForStats') ||
+          this.postGameEpoch !== epoch
+        )
+          return
+        this.playAgainHandledEpoch = epoch
+        void lcuExperimentalWrite({
+          creds,
+          prefs: this.deps.getPrefs(),
+          feature: 'auto-play-again',
+          path: '/lol-lobby/v2/play-again',
+          method: 'POST',
+          transport: this.deps.transport
+        }).then((res) => {
+          logDiag('EXP-FLOW', `auto-play-again executed ok=${res.ok} status=${res.statusCode}`)
+        })
+      }, delayMs)
+      this.playAgainTimer.unref()
+    }
+  }
+
+  cancelPendingAutoPlayAgain(): ExperimentalWriteActionResult {
+    this.playAgainHandledEpoch = this.postGameEpoch
+    this.clearPlayAgainTimer()
+    logDiag('EXP-FLOW', 'auto-play-again cancelled-by-user')
+    return { ok: true, message: '已取消自动回房，留在结算页' }
+  }
+
+  // ==================== L1: Spells & Multi-Build Item Sets ====================
+
+  async applyRecommendedSpells(): Promise<ExperimentalWriteActionResult> {
+    const snap = this.deps.getChampSelectSnapshot()
+    if (!snap?.inChampSelect || !snap.myHeroId) {
+      return { ok: false, code: 'NO_HERO', message: '请在选人阶段选定英雄后再同步技能' }
+    }
+    const res = await applyRecommendedSpellsToClient({
+      creds: this.activeCreds(),
+      prefs: this.deps.getPrefs(),
+      bundle: this.deps.getBundle(),
+      heroId: snap.myHeroId,
+      transport: this.deps.transport
+    })
+    if (res.ok) void this.deps.refreshChampSelect?.().catch(() => {})
+    return res
+  }
+
+  async syncCurrentHeroItemSets(): Promise<ExperimentalWriteActionResult> {
+    const snap = this.deps.getChampSelectSnapshot()
+    const heroId = snap?.inChampSelect ? snap.myHeroId : null
+    const creds = this.activeCreds()
+    const res = await syncHeroItemSetsToClient({
+      creds,
+      prefs: this.deps.getPrefs(),
+      bundle: this.deps.getBundle(),
+      heroId,
+      readJson: creds ? (path) => this.readJson(creds, path) : undefined,
+      transport: this.deps.transport
+    })
+    if (res.ok && heroId) {
+      this.flowState.lastSyncedItemSetHeroId = heroId
+      this.flowState.lastSyncedItemSetCount = res.syncedCount ?? 0
+      this.emit()
+    }
+    return res
+  }
+
+  async clearItemSets(): Promise<ExperimentalWriteActionResult> {
+    const creds = this.activeCreds()
+    const res = await clearHexBuddyItemSetsFromClient({
+      creds,
+      prefs: this.deps.getPrefs(),
+      readJson: creds ? (path) => this.readJson(creds, path) : undefined,
+      transport: this.deps.transport
+    })
+    if (res.ok) {
+      this.flowState.lastSyncedItemSetHeroId = null
+      this.flowState.lastSyncedItemSetCount = 0
+      this.emit()
+    }
+    return res
+  }
+
+  private clearAutoItemSetTimer(): void {
+    if (this.autoItemSetTimer) {
+      clearTimeout(this.autoItemSetTimer)
+      this.autoItemSetTimer = null
+    }
+  }
+
+  private scheduleAutoItemSetsIfNeeded(snap: LcuChampSelectSnapshot): void {
+    const prefs = this.deps.getPrefs()
+    if (
+      !assertExperimentalWriteAllowed(prefs, 'item-sets').allowed ||
+      !prefs?.autoSyncItemSetsOnHeroChange ||
+      snap.modeSupport?.status !== 'supported' ||
+      !snap.myHeroId
+    ) {
+      return
+    }
+    const key = `${snap.gameId ?? ''}:${snap.myHeroId}:${prefs.focusItemSetByDefault}`
+    if (key === this.autoItemSetKey) return
+    this.clearAutoItemSetTimer()
+    this.autoItemSetTimer = setTimeout(() => {
+      this.autoItemSetTimer = null
+      const latest = this.deps.getChampSelectSnapshot()
+      if (!latest?.inChampSelect || latest.myHeroId !== snap.myHeroId) return
+      this.autoItemSetKey = key
+      void this.syncCurrentHeroItemSets()
+    }, 650)
+    this.autoItemSetTimer.unref()
+  }
+
+  // ==================== L3: Manual Instant Swap & Single-Target One-Shot Snipe ====================
+
+  private clearSnipeTimers(): void {
+    if (this.snipeTimeoutTimer) {
+      clearTimeout(this.snipeTimeoutTimer)
+      this.snipeTimeoutTimer = null
+    }
+    if (this.snipeExecuteTimer) {
+      clearTimeout(this.snipeExecuteTimer)
+      this.snipeExecuteTimer = null
+    }
+    this.snipeExecuteTargetId = null
+  }
+
+  private finishSnipeTask(status: BenchSnipeTaskState['status'], message: string | null): void {
+    const prevTarget = this.flowState.snipeTask.targetHeroId
+    this.clearSnipeTimers()
+    this.snipeWaitingUnlocked = false
+    this.flowState.snipeTask = {
+      status,
+      targetHeroId: status === 'idle' ? null : prevTarget,
+      targetKind: null,
+      startedAt: null,
+      expiresAt: null,
+      message
+    }
+    if (prevTarget) {
+      logDiag('EXP-SNIPE', `end target=${prevTarget} status=${status}`)
+    }
+    this.emit()
+  }
+
+  private resolveManualSwapFeature(
+    prefs: ExperimentalClientWritePreferences | undefined
+  ): ExperimentalWriteFeature | null {
+    if (assertExperimentalWriteAllowed(prefs, 'bench-instant-swap').allowed) {
+      return 'bench-instant-swap'
+    }
+    if (assertExperimentalWriteAllowed(prefs, 'bench-auto-snipe').allowed) {
+      return 'bench-auto-snipe'
+    }
+    return null
+  }
+
+  async manualBenchSwap(heroId: string): Promise<ExperimentalWriteActionResult> {
+    if (!/^[1-9]\d{0,6}$/.test(heroId)) {
+      return { ok: false, code: 'INVALID_HERO', message: '无效的英雄 ID' }
+    }
+    const prefs = this.deps.getPrefs()
+    const feature = this.resolveManualSwapFeature(prefs)
+    if (!feature) {
+      return {
+        ok: false,
+        code: 'FEATURE_DISABLED',
+        message: '请先在设置中确认风险并开启「手动 CD 内直换」'
+      }
+    }
+    const snap = this.deps.getChampSelectSnapshot()
+    if (!snap?.inChampSelect || snap.modeSupport?.status !== 'supported') {
+      return { ok: false, code: 'INVALID_PHASE', message: '仅在海克斯大乱斗选人阶段可用' }
+    }
+    if (!snap.myHeroId) {
+      return {
+        ok: false,
+        code: 'PICK_CARD_FIRST',
+        message: '请先在客户端完成开局英雄卡片选择'
+      }
+    }
+    if (snap.myHeroId === heroId) {
+      return { ok: false, code: 'ALREADY_OWNED', message: '当前已持有该英雄' }
+    }
+    if ((snap.waitingBenchHeroIds ?? []).includes(heroId)) {
+      return {
+        ok: false,
+        code: 'WAITING_LOCKED',
+        message: '该英雄处于开局选卡锁定阶段，暂不可换用'
+      }
+    }
+    if (!snap.benchHeroIds.includes(heroId)) {
+      return { ok: false, code: 'NOT_ON_BENCH', message: '该英雄当前不在可换备选席中' }
+    }
+    if (this.benchSwapInFlight) {
+      return { ok: false, code: 'SWAP_BUSY', message: '正在执行换人请求，请稍候' }
+    }
+
+    // Manual action always overrides any active snipe task so the app never fights the player.
+    if (this.flowState.snipeTask.status === 'watching') {
+      this.finishSnipeTask('cancelled', '已由手动换人接管')
+    }
+
+    this.benchSwapInFlight = true
+    try {
+      const res = await lcuExperimentalWrite({
+        creds: this.activeCreds(),
+        prefs,
+        feature,
+        path: `/lol-champ-select/v1/session/bench/swap/${heroId}`,
+        method: 'POST',
+        transport: this.deps.transport
+      })
+      logDiag('EXP-BENCH', `manual-swap hero=${heroId} ok=${res.ok} status=${res.statusCode}`)
+      if (res.ok) {
+        void this.deps.refreshChampSelect?.().catch(() => {})
+        return { ok: true, message: `已换用 ${this.heroName(heroId)}` }
+      }
+      return {
+        ok: false,
+        code: res.errorCode,
+        message: res.errorMessage ?? '换用备选席英雄未成功'
+      }
+    } finally {
+      this.benchSwapInFlight = false
+    }
+  }
+
+  startSingleTargetSnipe(
+    heroId: string,
+    targetKind: BenchSnipeTargetKind
+  ): ExperimentalWriteActionResult {
+    if (!/^[1-9]\d{0,6}$/.test(heroId)) {
+      return { ok: false, code: 'INVALID_HERO', message: '无效的英雄 ID' }
+    }
+    const prefs = this.deps.getPrefs()
+    const gate = assertExperimentalWriteAllowed(prefs, 'bench-auto-snipe')
+    if (!gate.allowed) {
+      return { ok: false, code: gate.code, message: gate.reason }
+    }
+    if (!prefs) {
+      return { ok: false, code: 'EXPERIMENTAL_DISABLED', message: '实验性客户端交互未开启' }
+    }
+    const snap = this.deps.getChampSelectSnapshot()
+    if (!snap?.inChampSelect || snap.modeSupport?.status !== 'supported') {
+      return { ok: false, code: 'INVALID_PHASE', message: '仅在海克斯大乱斗选人阶段可用' }
+    }
+    if (!snap.myHeroId) {
+      return {
+        ok: false,
+        code: 'PICK_CARD_FIRST',
+        message: '请先在客户端完成开局英雄卡片选择，再开启自动盯防'
+      }
+    }
+    if (snap.myHeroId === heroId) {
+      return { ok: false, code: 'ALREADY_OWNED', message: '当前已持有该英雄' }
+    }
+
+    // Clicking the active target toggles it off cleanly.
+    if (
+      this.flowState.snipeTask.status === 'watching' &&
+      this.flowState.snipeTask.targetHeroId === heroId
+    ) {
+      this.finishSnipeTask('cancelled', `已取消盯防 ${this.heroName(heroId)}`)
+      return { ok: true, message: `已取消盯防 ${this.heroName(heroId)}` }
+    }
+
+    this.clearSnipeTimers()
+    this.snipeWaitingUnlocked = false
+    const now = Date.now()
+    const timeoutSec = prefs.benchAutoSnipeTimeoutSec
+    const expiresAt = targetKind === 'ally' && timeoutSec > 0 ? now + timeoutSec * 1000 : null
+
+    this.flowState.snipeTask = {
+      status: 'watching',
+      targetHeroId: heroId,
+      targetKind,
+      startedAt: now,
+      expiresAt,
+      message:
+        targetKind === 'waiting'
+          ? `盯防 ${this.heroName(heroId)}（选卡解锁即抢）`
+          : expiresAt
+            ? `盯防 ${this.heroName(heroId)}（${timeoutSec}秒内掉入备选席即抢）`
+            : `盯防 ${this.heroName(heroId)}（选人结束前掉入备选席即抢）`
+    }
+    logDiag(
+      'EXP-SNIPE',
+      `start target=${heroId} kind=${targetKind} delayMs=${prefs.benchAutoSnipeDelayMs} timeoutSec=${timeoutSec}`
+    )
+
+    if (expiresAt !== null) {
+      this.snipeTimeoutTimer = setTimeout(() => {
+        this.snipeTimeoutTimer = null
+        if (
+          this.flowState.snipeTask.status === 'watching' &&
+          this.flowState.snipeTask.targetHeroId === heroId
+        ) {
+          this.finishSnipeTask('timeout', `未抢到 ${this.heroName(heroId)}（已超时结束）`)
+        }
+      }, timeoutSec * 1000)
+      this.snipeTimeoutTimer.unref()
+    }
+
+    this.emit()
+    this.evaluateSnipeAgainstSnapshot(snap)
+    return { ok: true, message: this.flowState.snipeTask.message ?? '已开启盯防' }
+  }
+
+  cancelSnipeTask(): ExperimentalWriteActionResult {
+    if (this.flowState.snipeTask.status === 'watching') {
+      const name = this.heroName(this.flowState.snipeTask.targetHeroId)
+      this.finishSnipeTask('cancelled', `已取消盯防 ${name}`)
+    } else {
+      this.finishSnipeTask('idle', null)
+    }
+    return { ok: true, message: '已取消自动抢任务' }
+  }
+
+  onChampSelectUpdate(snap: LcuChampSelectSnapshot | null): void {
+    if (!snap?.inChampSelect) {
+      this.clearAutoItemSetTimer()
+      this.autoItemSetKey = ''
+      this.lastChampHeroId = null
+      this.lastChampGameId = null
+      if (this.flowState.snipeTask.status !== 'idle') {
+        this.finishSnipeTask('idle', null)
+      }
+      return
+    }
+
+    const prevHeroId = this.lastChampHeroId
+    const prevGameId = this.lastChampGameId
+    this.lastChampHeroId = snap.myHeroId
+    this.lastChampGameId = snap.gameId ?? null
+
+    if (prevGameId !== null && snap.gameId && prevGameId !== snap.gameId) {
+      this.autoItemSetKey = ''
+      if (this.flowState.snipeTask.status !== 'idle') {
+        this.finishSnipeTask('idle', null)
+      }
+    }
+
+    this.scheduleAutoItemSetsIfNeeded(snap)
+
+    const task = this.flowState.snipeTask
+    if (task.status !== 'watching' || !task.targetHeroId) return
+
+    if (snap.myHeroId === task.targetHeroId) {
+      this.finishSnipeTask('done', `已抢到 ${this.heroName(task.targetHeroId)}`)
+      return
+    }
+
+    // Respect manual champion switch: if player swapped to another hero while watching, cancel task.
+    if (
+      prevHeroId &&
+      snap.myHeroId &&
+      snap.myHeroId !== prevHeroId &&
+      snap.myHeroId !== task.targetHeroId &&
+      !this.benchSwapInFlight
+    ) {
+      this.finishSnipeTask('cancelled', '检测到手动换人，已自动停止盯防')
+      return
+    }
+
+    this.evaluateSnipeAgainstSnapshot(snap)
+  }
+
+  private evaluateSnipeAgainstSnapshot(snap: LcuChampSelectSnapshot): void {
+    const task = this.flowState.snipeTask
+    if (task.status !== 'watching' || !task.targetHeroId) return
+    const targetId = task.targetHeroId
+    const waitingSet = new Set(snap.waitingBenchHeroIds ?? [])
+    const onBench = snap.benchHeroIds.includes(targetId)
+    const isWaiting = waitingSet.has(targetId)
+
+    if (onBench && !isWaiting) {
+      this.snipeWaitingUnlocked = true
+      this.scheduleSingleSnipeExecution(targetId)
+      return
+    }
+
+    if (task.targetKind === 'waiting' && snap.timerPhase !== 'BAN_PICK') {
+      // Unlocked phase reached, yet target is neither owned by self nor on bench -> taken by someone else.
+      if (!onBench && snap.myHeroId !== targetId) {
+        this.finishSnipeTask('taken', `${this.heroName(targetId)} 已被队友抢先换走`)
+        return
+      }
+    }
+
+    if (task.targetKind === 'ally') {
+      const heldByAlly = (snap.teammateHeroIds ?? []).includes(targetId)
+      if (!heldByAlly && !onBench && snap.myHeroId !== targetId) {
+        this.finishSnipeTask('taken', `${this.heroName(targetId)} 已不在可选范围内`)
+        return
+      }
+    }
+
+    if (this.snipeWaitingUnlocked && !onBench && snap.myHeroId !== targetId) {
+      this.finishSnipeTask('taken', `${this.heroName(targetId)} 已被抢走`)
+    }
+  }
+
+  private scheduleSingleSnipeExecution(targetId: string): void {
+    if (this.snipeExecuteTimer && this.snipeExecuteTargetId === targetId) return
+    const prefs = this.deps.getPrefs()
+    if (!assertExperimentalWriteAllowed(prefs, 'bench-auto-snipe').allowed || !prefs) {
+      this.finishSnipeTask('cancelled', '自动抢替补席已关闭')
+      return
+    }
+    const delayMs = Math.max(400, Math.min(2000, prefs.benchAutoSnipeDelayMs))
+    this.snipeExecuteTargetId = targetId
+    this.snipeExecuteTimer = setTimeout(() => {
+      this.snipeExecuteTimer = null
+      this.snipeExecuteTargetId = null
+      void this.executeSingleSnipe(targetId)
+    }, delayMs)
+    this.snipeExecuteTimer.unref()
+  }
+
+  private async executeSingleSnipe(targetId: string): Promise<void> {
+    if (
+      this.flowState.snipeTask.status !== 'watching' ||
+      this.flowState.snipeTask.targetHeroId !== targetId
+    ) {
+      return
+    }
+    const snap = this.deps.getChampSelectSnapshot()
+    if (!snap?.inChampSelect || snap.modeSupport?.status !== 'supported' || !snap.myHeroId) {
+      this.finishSnipeTask('cancelled', '选人状态已变化，自动抢已停止')
+      return
+    }
+    if (snap.myHeroId === targetId) {
+      this.finishSnipeTask('done', `已抢到 ${this.heroName(targetId)}`)
+      return
+    }
+    if (
+      !snap.benchHeroIds.includes(targetId) ||
+      (snap.waitingBenchHeroIds ?? []).includes(targetId)
+    ) {
+      this.finishSnipeTask('taken', `${this.heroName(targetId)} 已被抢走`)
+      return
+    }
+    if (this.benchSwapInFlight) {
+      this.finishSnipeTask('cancelled', '已有进行中的换人请求，本次自动抢已取消')
+      return
+    }
+
+    this.benchSwapInFlight = true
+    try {
+      const res = await lcuExperimentalWrite({
+        creds: this.activeCreds(),
+        prefs: this.deps.getPrefs(),
+        feature: 'bench-auto-snipe',
+        path: `/lol-champ-select/v1/session/bench/swap/${targetId}`,
+        method: 'POST',
+        transport: this.deps.transport
+      })
+      logDiag('EXP-SNIPE', `execute target=${targetId} ok=${res.ok} status=${res.statusCode}`)
+      if (res.ok) {
+        this.finishSnipeTask('done', `已自动抢到 ${this.heroName(targetId)}`)
+        void this.deps.refreshChampSelect?.().catch(() => {})
+      } else {
+        this.finishSnipeTask('failed', res.errorMessage ?? `未能抢到 ${this.heroName(targetId)}`)
+      }
+    } finally {
+      this.benchSwapInFlight = false
+    }
+  }
+}

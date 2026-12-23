@@ -125,6 +125,44 @@ export const MainWorkspace: React.FC = () => {
         </div>
       )}
 
+      {(ws.gameState.experimentalFlow?.pendingAutoAcceptAt ||
+        ws.gameState.experimentalFlow?.pendingAutoPlayAgainAt) && (
+        <div
+          role="status"
+          className="fixed bottom-12 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 rounded-full border border-amber-400/60 bg-[#17120A]/95 px-4 py-1.5 text-xs text-amber-100 shadow-2xl"
+        >
+          {ws.gameState.experimentalFlow.pendingAutoAcceptAt ? (
+            <>
+              <span>即将自动接受对局…</span>
+              <button
+                type="button"
+                className="rounded bg-amber-500/25 px-2 py-0.5 font-semibold text-amber-200 hover:bg-amber-500/40 cursor-pointer"
+                onClick={() => {
+                  void window.hexbuddy.skipAutoAccept().then((res) => ws.showNotice(res.message))
+                }}
+              >
+                本次跳过
+              </button>
+            </>
+          ) : (
+            <>
+              <span>结算完成，即将自动回到房间…</span>
+              <button
+                type="button"
+                className="rounded bg-amber-500/25 px-2 py-0.5 font-semibold text-amber-200 hover:bg-amber-500/40 cursor-pointer"
+                onClick={() => {
+                  void window.hexbuddy
+                    .cancelAutoPlayAgain()
+                    .then((res) => ws.showNotice(res.message))
+                }}
+              >
+                留在结算页
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
       {mainView === 'settings' ? (
         <SettingsCenter
           settings={ws.settings}

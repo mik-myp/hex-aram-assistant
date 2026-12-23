@@ -4,7 +4,7 @@
 
 # HexBuddy · 海斗军师
 
-**面向《英雄联盟》端游海克斯大乱斗（ARAM: Mayhem）的免费开源、100% 纯只读桌面助手**
+**面向《英雄联盟》端游海克斯大乱斗（ARAM: Mayhem）的免费开源、默认 100% 纯只读桌面助手**
 
 选人 30 秒 · 选卡 3 秒 · 泉水 10 秒 — 把胜率差、下件大件与敌方克制直接贴在游戏原位，团战自动隐退不挡视野
 
@@ -118,7 +118,7 @@
   <tbody>
     <tr>
       <td width="140"><strong>游戏通信</strong></td>
-      <td>LCU 仅执行 <code>GET</code> 查询与只读事件订阅；局内仅读拳头官方本地只读接口 <code>https://127.0.0.1:2999/liveclientdata/allgamedata</code>，<strong>零 <code>POST / PUT / PATCH</code></strong></td>
+      <td>默认 <strong>100% 纯只读</strong>：LCU 仅执行 <code>GET</code> 查询与事件订阅；局内仅读拳头官方本地只读接口 <code>https://127.0.0.1:2999/liveclientdata/allgamedata</code>。<br />设置中心另提供默认关闭、主进程硬拦截的「实验性客户端交互」选项，开启前需由玩家明确知情并自担风控风险</td>
     </tr>
     <tr>
       <td width="140"><strong>进程与文件</strong></td>
@@ -148,7 +148,7 @@
 <details>
 <summary><strong>Q1：使用 HexBuddy 会不会被封号？</strong></summary>
 
-HexBuddy 严格坚持 **100% 纯只读**边界：仅读取英雄联盟客户端与本机官方只读接口，绝不读写内存、不注入 DLL、不改写任何游戏配置文件、不自动抢选/换人/点符文、不模拟任何键鼠输入。所有代码完全公开，可随时审查源码。
+HexBuddy 默认保持 **100% 纯只读**模式：仅读取英雄联盟客户端与本机官方只读接口，绝不读写内存、不注入 DLL、不改写任何游戏配置文件、不模拟任何键鼠输入。设置中另提供默认关闭的「实验性客户端交互（非只读）」分区（如推荐技能/商店出装写入、自动接受与选人替补席交互），并按风险明确分级，玩家可根据自身风险偏好决定是否开启。所有代码完全公开，可随时审查源码。
 
 </details>
 
@@ -236,8 +236,6 @@ pnpm manifest:release                     # 生成 release/latest.json 镜像校
 
 <p align="left">
   <img src="./docs/screenshots/qq-group-qr.png" alt="HexBuddy 海斗军师 QQ 交流群二维码（群号：1135890962）" width="200" />
-  <br />
-  <sub>扫码加入 HexBuddy（海斗军师）QQ 交流群 · 群号 <code>1135890962</code></sub>
 </p>
 
 如果 HexBuddy 帮你在海克斯大乱斗里少踩了坑、多爽了几把，欢迎点一个 **Star ⭐** 支持持续维护！

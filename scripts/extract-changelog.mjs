@@ -50,7 +50,7 @@ export function extractChangelogSection(changelogText, rawVersion) {
   )
   if (unreleasedMatch) return unreleasedMatch
 
-  return `HexBuddy ${rawVersion || '新版本'} 发布（100% 纯只读安全模式）。`
+  return `HexBuddy ${rawVersion || '新版本'} 发布（默认 100% 纯只读安全模式）。`
 }
 
 const isCliEntry =
@@ -65,7 +65,7 @@ const RELEASE_FOOTER = `
 - **免安装便携版**：\`HexBuddy-Portable-{ver}.exe\`，单文件双击即用。
 - 可在「助手设置 → 诊断与关于」选择正式版或预发布版更新渠道；首次从 1.0.9 或更早版本体验预发布版，请手动下载安装。切回正式版不会自动降级。
 
-> 本工具仅调用官方只读接口，不读写游戏内存、不注入、不修改任何游戏文件。完整历史见 [CHANGELOG.md](https://github.com/mik-myp/hex-aram-assistant/blob/main/CHANGELOG.md)。`
+> 本工具默认 100% 纯只读，不读写游戏内存、不注入、不修改任何游戏目录文件；实验性客户端交互功能默认关闭并由玩家自行知情开启。完整历史见 [CHANGELOG.md](https://github.com/mik-myp/hex-aram-assistant/blob/main/CHANGELOG.md)。`
 
 /** Returns every released version tag (e.g. `v0.4.0`) that has its own section in CHANGELOG.md. */
 export function listChangelogVersions(changelogText) {

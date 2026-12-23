@@ -114,7 +114,19 @@ vi.mock('../src/main/state/runtimeStore', () => ({
   registerDiagnosticsBundleBuilder: vi.fn(),
   registerHudBoundsSyncTrigger: vi.fn(),
   cnStatsCollector: { stop: vi.fn(), suspend: vi.fn(), onPhase: vi.fn(), canSync: () => false },
-  syncService: { init: vi.fn(), suspendCnStats: vi.fn(), refreshCnStats: vi.fn() },
+  experimentalController: {
+    stop: vi.fn(),
+    onPhase: vi.fn(),
+    onChampSelectUpdate: vi.fn(),
+    onPreferencesChanged: vi.fn()
+  },
+  syncService: {
+    init: vi.fn(),
+    suspendCnStats: vi.fn(),
+    refreshCnStats: vi.fn(),
+    resetLcuCatalogHealState: vi.fn(),
+    healCatalogFromLcu: vi.fn().mockResolvedValue(null)
+  },
   updateService: { onStateChanged: vi.fn(), checkForUpdates: vi.fn() }
 }))
 vi.mock('../src/main/window/windowManager', () => ({

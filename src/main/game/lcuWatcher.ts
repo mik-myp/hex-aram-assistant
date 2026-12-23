@@ -35,6 +35,9 @@ export interface LcuChampSelectSnapshot {
   allowSubsetChampionPicks?: boolean
   timerPhase?: string | null
   subsetHeroIds?: string[]
+  waitingBenchHeroIds?: string[]
+  teammateHeroIds?: string[]
+  mySpellIds?: [number, number] | null
   clientZoomScale?: number | null
   modeSupport?: GameModeSupport
   myHeroId: string | null
@@ -221,6 +224,9 @@ export class ReadOnlyLcuWatcher {
           snap.benchPayloadState ?? '',
           snap.timerPhase ?? '',
           (snap.subsetHeroIds ?? []).join(','),
+          (snap.waitingBenchHeroIds ?? []).join(','),
+          (snap.teammateHeroIds ?? []).join(','),
+          snap.mySpellIds ? snap.mySpellIds.join(',') : '',
           snap.clientZoomScale ?? '',
           snap.myHeroId || '',
           snap.allyHeroIds.join(','),
@@ -469,6 +475,10 @@ export class ReadOnlyLcuWatcher {
         this.cachedSubsetList = null
         currentSnap.subsetHeroIds = []
       }
+      currentSnap.waitingBenchHeroIds =
+        currentSnap.allowSubsetChampionPicks === true && currentSnap.timerPhase === 'BAN_PICK'
+          ? currentSnap.benchHeroIds.filter((id) => !(currentSnap.subsetHeroIds ?? []).includes(id))
+          : []
 
       const zoomCacheValid =
         !requireFreshSession &&
@@ -606,6 +616,10 @@ export class ReadOnlyLcuWatcher {
             } else {
               snap.subsetHeroIds = []
             }
+            snap.waitingBenchHeroIds =
+              snap.allowSubsetChampionPicks === true && snap.timerPhase === 'BAN_PICK'
+                ? snap.benchHeroIds.filter((id) => !(snap.subsetHeroIds ?? []).includes(id))
+                : []
             if (this.cachedZoomScale && this.cachedZoomScale.port === creds.port) {
               snap.clientZoomScale = this.cachedZoomScale.value
             }

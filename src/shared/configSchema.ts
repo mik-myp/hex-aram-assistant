@@ -8,6 +8,8 @@ import type {
   UserPreferences
 } from './types'
 import { DEFAULT_CN_STATS_ENDPOINT, parseCnStatsEndpoint } from './cnStatsEndpoint'
+import { DEFAULT_EXPERIMENTAL_CLIENT_WRITE } from './experimentalTypes'
+import type { ExperimentalClientWritePreferences } from './experimentalTypes'
 
 export const CURRENT_CONFIG_SCHEMA_VERSION = 8
 
@@ -49,7 +51,9 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   hudOffsetY: 0,
   hudLiveTopBarPos: null,
   hudChampTopBarPos: null,
-  hudChampBriefPos: null
+  hudChampBriefPos: null,
+  hudChampActionPanelPos: null,
+  experimentalClientWrite: { ...DEFAULT_EXPERIMENTAL_CLIENT_WRITE }
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -94,6 +98,47 @@ function sanitizeHudAnchorPosition(
   return {
     x: Number(Math.min(maxX, Math.max(minX, raw.x)).toFixed(4)),
     y: Number(Math.min(maxY, Math.max(minY, raw.y)).toFixed(4))
+  }
+}
+
+function sanitizeExperimentalClientWrite(raw: unknown): ExperimentalClientWritePreferences {
+  const src = isPlainObject(raw) ? raw : {}
+  const riskAcknowledged = asBool(src.riskAcknowledged, false)
+  const enabled = riskAcknowledged && asBool(src.enabled, false)
+  const benchInstantSwapAcknowledged = asBool(src.benchInstantSwapAcknowledged, false)
+  const benchAutoSnipeAcknowledged = asBool(src.benchAutoSnipeAcknowledged, false)
+  const rawTimeout = clampFinite(
+    src.benchAutoSnipeTimeoutSec,
+    0,
+    60,
+    DEFAULT_EXPERIMENTAL_CLIENT_WRITE.benchAutoSnipeTimeoutSec
+  )
+  const benchAutoSnipeTimeoutSec =
+    rawTimeout === 0
+      ? 0
+      : [10, 15, 30].includes(Math.round(rawTimeout))
+        ? Math.round(rawTimeout)
+        : 15
+  return {
+    enabled,
+    riskAcknowledged,
+    enableSpellSync: asBool(src.enableSpellSync, false),
+    flashSlot: src.flashSlot === 'D' ? 'D' : 'F',
+    enableItemSets: asBool(src.enableItemSets, false),
+    autoSyncItemSetsOnHeroChange: asBool(src.autoSyncItemSetsOnHeroChange, false),
+    focusItemSetByDefault: asBool(src.focusItemSetByDefault, true),
+    enableAutoAccept: asBool(src.enableAutoAccept, false),
+    autoAcceptDelayMs: Math.round(clampFinite(src.autoAcceptDelayMs, 2000, 5000, 3000)),
+    enableAutoSkipHonor: asBool(src.enableAutoSkipHonor, false),
+    enableAutoPlayAgain: asBool(src.enableAutoPlayAgain, false),
+    autoPlayAgainDelayMs: Math.round(clampFinite(src.autoPlayAgainDelayMs, 3000, 10000, 4000)),
+    enableBenchInstantSwap:
+      benchInstantSwapAcknowledged && asBool(src.enableBenchInstantSwap, false),
+    benchInstantSwapAcknowledged,
+    enableBenchAutoSnipe: benchAutoSnipeAcknowledged && asBool(src.enableBenchAutoSnipe, false),
+    benchAutoSnipeAcknowledged,
+    benchAutoSnipeDelayMs: Math.round(clampFinite(src.benchAutoSnipeDelayMs, 400, 2000, 600)),
+    benchAutoSnipeTimeoutSec
   }
 }
 
@@ -210,7 +255,9 @@ export function sanitizeUserPreferences(raw: unknown): UserPreferences {
     hudOffsetY,
     hudLiveTopBarPos: sanitizeHudAnchorPosition(src.hudLiveTopBarPos, 0.05, 0.95, 0, 0.92),
     hudChampTopBarPos: sanitizeHudAnchorPosition(src.hudChampTopBarPos, 0.05, 0.95, 0, 0.92),
-    hudChampBriefPos: sanitizeHudAnchorPosition(src.hudChampBriefPos, 0, 0.9, 0, 0.9)
+    hudChampBriefPos: sanitizeHudAnchorPosition(src.hudChampBriefPos, 0, 0.9, 0, 0.9),
+    hudChampActionPanelPos: sanitizeHudAnchorPosition(src.hudChampActionPanelPos, 0, 0.9, 0, 0.9),
+    experimentalClientWrite: sanitizeExperimentalClientWrite(src.experimentalClientWrite)
   }
 }
 
@@ -295,9 +342,10 @@ export function parseConfigBackupJson(jsonText: string): {
   const rawSettings = isPlainObject(parsed.settings) ? parsed.settings : {}
 
   const prefs = sanitizeUserPreferences(rawPrefs)
-  // Importing a backup never constitutes fresh consent to contribute from this installation.
+  // Importing a backup never constitutes fresh consent to contribute or enable experimental writes.
   prefs.enableCnStatsContribution = false
   prefs.enableAutomaticDiagnostics = false
+  prefs.experimentalClientWrite = { ...DEFAULT_EXPERIMENTAL_CLIENT_WRITE }
   const settings = sanitizeAppSettings(rawSettings)
   return { prefs, settings }
 }

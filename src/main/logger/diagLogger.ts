@@ -94,6 +94,8 @@ export interface DiagnosticExtra {
   winrtOcrBackend?: DiagnosticSummary['winrtOcrBackend']
   datasetSummary: string
   cnSkillTimelineSummary?: string
+  lcuStage1Summary?: string
+  experimentalWriteSummary?: string
   prefs?: Partial<UserPreferences>
 }
 
@@ -156,6 +158,12 @@ export async function buildDiagnosticSummary(extra: DiagnosticExtra): Promise<Di
     ...(extra.cnSkillTimelineSummary
       ? [`国服加点时间线诊断: ${sanitizeDiagnosticText(extra.cnSkillTimelineSummary)}`]
       : []),
+    ...(extra.lcuStage1Summary
+      ? [`客户端增强(只读)诊断: ${sanitizeDiagnosticText(extra.lcuStage1Summary)}`]
+      : []),
+    ...(extra.experimentalWriteSummary
+      ? [`实验性客户端交互状态: ${sanitizeDiagnosticText(extra.experimentalWriteSummary)}`]
+      : []),
     `性能诊断摘要: HUD=${perf.hudWindowMode} ${perf.hudBounds.width}x${perf.hudBounds.height} autoHide=${perf.autoHideDuringCombat === false ? 'off' : 'on'} | 抓屏=${perf.gdiCaptureCount}(均值/P95=${perf.gdiAvgMs}/${perf.gdiP95Ms}ms) | OCR=${perf.winrtOcrCount}+${perf.tesseractOcrCount} | 广播发送/抑制=${perf.hudBroadcastSentCount}/${perf.hudBroadcastSuppressedCount} | 置顶=${perf.topmostRaiseCount} | 主进程延迟P95=${perf.eventLoopLagP95Ms}ms`,
     `本会话已选感知: 面板核验=${pickPerceptionStats.apiVerified} | 点击推断=${pickPerceptionStats.clickInferred} | 玩家确认=${pickPerceptionStats.userConfirmed} | 待确认兜底生成=${pickPerceptionStats.pendingFallbackShown} | 手动移除=${pickPerceptionStats.manualRemoved}`,
     `--- 运行日志 (${tailLines.length} 条，保留选人关键记录与最新日志；非完整会话) ---`,
@@ -191,28 +199,33 @@ export async function buildSanitizedDiagnosticBundle(
   const summary = await buildDiagnosticSummary(extra)
   const lines = await diagnosticLogLines(MAX_MEM_LINES)
   const prefs = extra.prefs ?? {}
-  const safePrefs = Object.fromEntries(
-    [
-      'uiFontScale',
-      'overlayOpacity',
-      'hudScale',
-      'hudDensity',
-      'enableBenchBadges',
-      'enableThreePickBadges',
-      'enableFountainStrip',
-      'ocrEngineMode',
-      'autoOcrOnMilestone',
-      'minimizeToTray',
-      'badgePosition',
-      'autoHideWhenUnfocused',
-      'autoHideDuringCombat'
-    ].flatMap((key) => {
-      const value = prefs[key as keyof UserPreferences]
-      return key in prefs
-        ? [[key, typeof value === 'string' ? sanitizeDiagnosticText(value) : value]]
-        : []
-    })
-  )
+  const safePrefs = {
+    ...Object.fromEntries(
+      [
+        'uiFontScale',
+        'overlayOpacity',
+        'hudScale',
+        'hudDensity',
+        'enableBenchBadges',
+        'enableThreePickBadges',
+        'enableFountainStrip',
+        'ocrEngineMode',
+        'autoOcrOnMilestone',
+        'minimizeToTray',
+        'badgePosition',
+        'autoHideWhenUnfocused',
+        'autoHideDuringCombat'
+      ].flatMap((key) => {
+        const value = prefs[key as keyof UserPreferences]
+        return key in prefs
+          ? [[key, typeof value === 'string' ? sanitizeDiagnosticText(value) : value]]
+          : []
+      })
+    ),
+    experimentalClientWriteEnabled: Boolean(
+      prefs.experimentalClientWrite?.enabled && prefs.experimentalClientWrite?.riskAcknowledged
+    )
+  }
   return {
     schemaVersion: 1,
     version: sanitizeDiagnosticText(
@@ -244,6 +257,12 @@ export async function buildSanitizedDiagnosticBundle(
       datasetSummary: sanitizeDiagnosticText(summary.datasetSummary),
       ...(summary.cnSkillTimelineSummary
         ? { cnSkillTimelineSummary: sanitizeDiagnosticText(summary.cnSkillTimelineSummary) }
+        : {}),
+      ...(extra.lcuStage1Summary
+        ? { lcuStage1Summary: sanitizeDiagnosticText(extra.lcuStage1Summary) }
+        : {}),
+      ...(extra.experimentalWriteSummary
+        ? { experimentalWriteSummary: sanitizeDiagnosticText(extra.experimentalWriteSummary) }
         : {})
     },
     ocrTelemetry: summary.ocrTelemetry,

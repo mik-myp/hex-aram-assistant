@@ -1,6 +1,14 @@
 import type { ItemRecipe } from '@shared/seedExtensions'
 import React, { useEffect, useRef, useState } from 'react'
-import { Database, Keyboard, ScanEye, ShieldCheck, SlidersHorizontal } from 'lucide-react'
+import {
+  Database,
+  FlaskConical,
+  Keyboard,
+  ScanEye,
+  ShieldCheck,
+  SlidersHorizontal
+} from 'lucide-react'
+import { isExperimentalWriteMasterActive } from '@shared/experimentalTypes'
 import type {
   AppSettings,
   AppUpdateState,
@@ -23,6 +31,7 @@ import { HotkeysOcrSection } from './sections/HotkeysOcrSection'
 import { HudAppearanceSection } from './sections/HudAppearanceSection'
 import { StrategyDataSection } from './sections/StrategyDataSection'
 import { CnStatsPrivacySection } from './sections/CnStatsPrivacySection'
+import { ExperimentalClientSection } from './sections/ExperimentalClientSection'
 
 export interface SettingsCenterProps {
   settings: AppSettings
@@ -70,6 +79,12 @@ const SECTION_NAV: Array<{
   { id: 'hud', label: '原位 HUD', desc: '实时预览、显隐节奏与坐标微调', icon: ScanEye },
   { id: 'hotkeys', label: '快捷键与识屏', desc: '热键录制、自动识卡与引擎状态', icon: Keyboard },
   { id: 'data', label: '数据与隐私', desc: '攻略热更、本地缓存与国服众包', icon: Database },
+  {
+    id: 'experimental',
+    label: '实验性交互',
+    desc: '默认关闭 · 客户端写入与风险自选',
+    icon: FlaskConical
+  },
   { id: 'about', label: '诊断与更新', desc: '环境自检、在线升级与问题反馈', icon: ShieldCheck }
 ]
 
@@ -250,7 +265,11 @@ export const SettingsCenter: React.FC<SettingsCenterProps> = ({
             <span>
               {updateState?.currentVersion ? `HexBuddy v${updateState.currentVersion}` : 'HexBuddy'}
             </span>
-            <Badge variant="cyan">100% 纯只读</Badge>
+            {isExperimentalWriteMasterActive(prefs.experimentalClientWrite) ? (
+              <Badge variant="amber">实验性写入已开</Badge>
+            ) : (
+              <Badge variant="cyan">100% 纯只读</Badge>
+            )}
           </div>
           <span className="leading-relaxed">
             对局进行中自动静默免打扰，绝不后台抢占网速或弹窗。
@@ -302,6 +321,10 @@ export const SettingsCenter: React.FC<SettingsCenterProps> = ({
               />
               <CnStatsPrivacySection prefs={prefs} onPatchPref={patchPref} onNotify={onNotify} />
             </>
+          )}
+
+          {activeSection === 'experimental' && (
+            <ExperimentalClientSection prefs={prefs} onPatchPref={patchPref} onNotify={onNotify} />
           )}
 
           {activeSection === 'about' && (

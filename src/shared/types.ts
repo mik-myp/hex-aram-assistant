@@ -14,7 +14,17 @@ export type {
   LiveChampionStats
 } from './liveAugmentTypes'
 import type { AugmentSelectionState, BoundItemRecommendation, BoundItemRow } from './buildTypes'
+import type { ExperimentalClientWritePreferences, ExperimentalFlowState } from './experimentalTypes'
 import type { GameModeSupport } from './gameMode'
+export type {
+  BenchSnipeStatus,
+  BenchSnipeTargetKind,
+  BenchSnipeTaskState,
+  ExperimentalClientWritePreferences,
+  ExperimentalFlowState,
+  ExperimentalWriteActionResult,
+  FlashSlotPreference
+} from './experimentalTypes'
 import type { AllyTeamGapKind } from './tacticalTypes'
 export type { GameModeSupport } from './gameMode'
 export type {
@@ -44,7 +54,7 @@ export type OcrEngineMode = 'auto' | 'tesseract'
 
 export type MainViewTab = 'heroes' | 'augments' | 'settings'
 
-export type SettingsSectionId = 'general' | 'hud' | 'hotkeys' | 'data' | 'about'
+export type SettingsSectionId = 'general' | 'hud' | 'hotkeys' | 'data' | 'experimental' | 'about'
 
 export interface HeroMeta {
   id: string
@@ -241,6 +251,8 @@ export interface UserPreferences {
   hudLiveTopBarPos?: HudAnchorPosition | null
   hudChampTopBarPos?: HudAnchorPosition | null
   hudChampBriefPos?: HudAnchorPosition | null
+  hudChampActionPanelPos?: HudAnchorPosition | null
+  experimentalClientWrite?: ExperimentalClientWritePreferences
 }
 
 export interface BenchSuggestion {
@@ -291,7 +303,11 @@ export interface GameLiveState {
   champSelectBenchPayloadState?: 'array' | 'missing' | 'invalid'
   champSelectTimerPhase?: string | null
   subsetHeroIds?: string[]
+  waitingBenchHeroIds?: string[]
+  teammateHeroIds?: string[]
+  mySpellIds?: [number, number] | null
   clientZoomScale?: number | null
+  experimentalFlow?: ExperimentalFlowState
   hudWindowContext?: {
     mode: 'compact-bar' | 'full-canvas'
     clientDipHeight: number

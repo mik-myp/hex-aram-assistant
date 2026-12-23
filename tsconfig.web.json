@@ -44,6 +44,7 @@
     "tests/hudCardBadges.regression.test.tsx",
     "tests/hudChampSelect.tier3.test.tsx",
     "tests/hudSubsetCardCompare.test.tsx",
+    "tests/hudChampSelectActionPanel.test.tsx",
     "tests/environmentReadiness.tier3.test.tsx"
   ]
 }

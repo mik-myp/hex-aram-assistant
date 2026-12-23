@@ -2,6 +2,7 @@ import { useHudHitRegions } from './useHudHitRegions'
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import type {
   AugmentMeta,
+  BenchSnipeTargetKind,
   BenchSuggestion,
   ChampSelectHudDiagnostics,
   GameLiveState,
@@ -51,6 +52,10 @@ export function useHudSession() {
 
   const [ocrBusy, setOcrBusy] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
+  const [expBusyHeroId, setExpBusyHeroId] = useState<string | null>(null)
+  const [expPrepBusy, setExpPrepBusy] = useState<'spells' | 'items' | null>(null)
+  const [expFeedback, setExpFeedback] = useState<string | null>(null)
+  const expFeedbackTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [hudBootstrapError, setHudBootstrapError] = useState<string | null>(null)
   const [hudBootstrapRetry, setHudBootstrapRetry] = useState(0)
   const actionErrorTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -226,6 +231,22 @@ export function useHudSession() {
     return () => {
       hudMounted.current = false
       if (actionErrorTimer.current) clearTimeout(actionErrorTimer.current)
+      if (expFeedbackTimer.current) clearTimeout(expFeedbackTimer.current)
+    }
+  }, [])
+
+  const showExpFeedback = useCallback((message: string | null): void => {
+    if (!hudMounted.current) return
+    if (expFeedbackTimer.current) {
+      clearTimeout(expFeedbackTimer.current)
+      expFeedbackTimer.current = null
+    }
+    setExpFeedback(message)
+    if (message) {
+      expFeedbackTimer.current = setTimeout(() => {
+        expFeedbackTimer.current = null
+        setExpFeedback((prev) => (prev === message ? null : prev))
+      }, 3500)
     }
   }, [])
 
@@ -374,6 +395,68 @@ export function useHudSession() {
     }
   }
 
+  const handleManualBenchSwap = async (targetHeroId: string): Promise<void> => {
+    if (!hudMounted.current || expBusyHeroId) return
+    setExpBusyHeroId(targetHeroId)
+    try {
+      const res = await window.hexbuddy.manualBenchSwap(targetHeroId)
+      showExpFeedback(res.message)
+    } catch (error: unknown) {
+      showExpFeedback(ipcErrorMessage(error, '换用备选席失败'))
+    } finally {
+      if (hudMounted.current) setExpBusyHeroId(null)
+    }
+  }
+
+  const handleStartBenchSnipe = async (
+    targetHeroId: string,
+    kind: BenchSnipeTargetKind
+  ): Promise<void> => {
+    if (!hudMounted.current) return
+    try {
+      const res = await window.hexbuddy.startBenchSnipe(targetHeroId, kind)
+      showExpFeedback(res.message)
+    } catch (error: unknown) {
+      showExpFeedback(ipcErrorMessage(error, '启动盯防失败'))
+    }
+  }
+
+  const handleCancelBenchSnipe = async (): Promise<void> => {
+    if (!hudMounted.current) return
+    try {
+      const res = await window.hexbuddy.cancelBenchSnipe()
+      showExpFeedback(res.message)
+    } catch (error: unknown) {
+      showExpFeedback(ipcErrorMessage(error, '取消盯防失败'))
+    }
+  }
+
+  const handleApplyRecommendedSpells = async (): Promise<void> => {
+    if (!hudMounted.current || expPrepBusy) return
+    setExpPrepBusy('spells')
+    try {
+      const res = await window.hexbuddy.applyRecommendedSpells()
+      showExpFeedback(res.message)
+    } catch (error: unknown) {
+      showExpFeedback(ipcErrorMessage(error, '同步推荐技能失败'))
+    } finally {
+      if (hudMounted.current) setExpPrepBusy(null)
+    }
+  }
+
+  const handleSyncHeroItemSets = async (): Promise<void> => {
+    if (!hudMounted.current || expPrepBusy) return
+    setExpPrepBusy('items')
+    try {
+      const res = await window.hexbuddy.syncHeroItemSets()
+      showExpFeedback(res.message)
+    } catch (error: unknown) {
+      showExpFeedback(ipcErrorMessage(error, '写入商店方案失败'))
+    } finally {
+      if (hudMounted.current) setExpPrepBusy(null)
+    }
+  }
+
   return {
     heroes,
     augments,
@@ -396,6 +479,14 @@ export function useHudSession() {
     modeConfirmBusy,
     handleChampSelectRefresh,
     champSelectRefreshBusy,
+    expBusyHeroId,
+    expPrepBusy,
+    expFeedback,
+    handleManualBenchSwap,
+    handleStartBenchSnipe,
+    handleCancelBenchSnipe,
+    handleApplyRecommendedSpells,
+    handleSyncHeroItemSets,
     setOcrBusy,
     hoveredBar,
     drawerPreference,

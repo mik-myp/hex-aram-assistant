@@ -30,8 +30,10 @@ import {
   isDiagnosticReportNetworkBlocked
 } from '../diagnostics/reportScheduling'
 import { lcuReadOnlyGet } from '../game/lcuWatcher'
+import { ExperimentalAutomationController } from '../game/experimentalAutomationController'
 import { hasActiveGameWindow } from '../game/windowTracker'
 import type { LcuChampSelectSnapshot, ReadOnlyLcuWatcher } from '../game/lcuWatcher'
+import type { LcuCredentials } from '../game/lcuCredentials'
 import type { LiveMatchSnapshot, ReadOnlyLiveWatcher } from '../game/liveWatcher'
 import { createMidGameRecoveryState, type MidGameRecoveryState } from '../game/midGameRecovery'
 import { getLogDirPath, logDiag } from '../logger/diagLogger'
@@ -59,6 +61,7 @@ export const runtime = {
   hudLoopTimer: null as NodeJS.Timeout | null,
 
   latestLcu: null as LcuChampSelectSnapshot | null,
+  latestLcuCredentials: null as LcuCredentials | null,
   latestLive: null as LiveMatchSnapshot | null,
   lcuClientConnected: false,
   simulatorActive: false,
@@ -127,6 +130,19 @@ export const runtime = {
   currentSettings: { ...DEFAULT_APP_SETTINGS } as AppSettings,
   currentPrefs: { ...DEFAULT_USER_PREFERENCES } as UserPreferences
 }
+
+export const experimentalController = new ExperimentalAutomationController({
+  getPrefs: () => runtime.currentPrefs.experimentalClientWrite,
+  getBundle: () => syncService.getBundle(),
+  getCredentials: () => runtime.latestLcuCredentials,
+  getChampSelectSnapshot: () => runtime.latestLcu,
+  refreshChampSelect: () =>
+    runtime.lcuWatcher ? runtime.lcuWatcher.refresh() : Promise.resolve(null),
+  onFlowStateChanged: (experimentalFlow) => {
+    runtime.gameState = { ...runtime.gameState, experimentalFlow }
+    broadcastGameState()
+  }
+})
 
 export const cnStatsCollector = new CnStatsCollector({
   statePath: () => join(app.getPath('userData'), 'cn-stats-state.json'),
@@ -342,6 +358,12 @@ async function persistPrefs(next: Partial<UserPreferences>): Promise<UserPrefere
     prefs.cnStatsEndpoint !== previousPrefs.cnStatsEndpoint
   ) {
     await syncService.cnPreferencesChanged()
+  }
+  if (
+    JSON.stringify(prefs.experimentalClientWrite) !==
+    JSON.stringify(previousPrefs.experimentalClientWrite)
+  ) {
+    experimentalController.onPreferencesChanged()
   }
 
   for (const win of [runtime.mainWindow, runtime.hudWindow]) {
