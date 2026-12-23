@@ -13,8 +13,18 @@ interface ArchetypeTemplate {
 
 /** Presentation and mechanics only: every equipment ID comes from this hero's observations. */
 const ARCHETYPE_TEMPLATES: ArchetypeTemplate[] = [
-  { tag: 'crit', title: '暴击核弹爆发流', badge: '质变爽局', summary: '围绕暴击海克斯强化爆发' },
-  { tag: 'tank', title: '巨神叠肉战神流', badge: '极高容错', summary: '围绕生命与双抗提升承伤' },
+  {
+    tag: 'crit',
+    title: '暴击核弹爆发流',
+    badge: '质变爽局',
+    summary: '围绕暴击海克斯强化爆发'
+  },
+  {
+    tag: 'tank',
+    title: '巨神叠肉战神流',
+    badge: '极高容错',
+    summary: '围绕生命与双抗提升承伤'
+  },
   {
     tag: 'burn',
     title: '炼狱灼烧折磨流',
@@ -27,8 +37,18 @@ const ARCHETYPE_TEMPLATES: ArchetypeTemplate[] = [
     badge: '丝滑连招',
     summary: '围绕技能急速缩短技能真空期'
   },
-  { tag: 'onhit', title: '攻速特效机关枪', badge: '打坦神器', summary: '围绕普攻特效维持持续输出' },
-  { tag: 'heal', title: '永动机续航护盾流', badge: '残血反杀', summary: '围绕回复与护盾提升续航' },
+  {
+    tag: 'onhit',
+    title: '攻速特效机关枪',
+    badge: '打坦神器',
+    summary: '围绕普攻特效维持持续输出'
+  },
+  {
+    tag: 'heal',
+    title: '永动机续航护盾流',
+    badge: '残血反杀',
+    summary: '围绕回复与护盾提升续航'
+  },
   {
     tag: 'mobility',
     title: '雪球切入爆发流',
@@ -121,7 +141,10 @@ export function deriveHeroArchetypes(
     const topAugments = [...matched]
       .sort((a, b) => b.smoothedWinRate - a.smoothedWinRate)
       .slice(0, 4)
-    const cardState = { ...state, pickedAugmentIds: [topAugments[0].augmentId] }
+    const cardState = {
+      ...state,
+      pickedAugmentIds: [topAugments[0].augmentId]
+    }
     const bound = selectBoundFirstItem(
       topAugments
         .flatMap((row) => row.boundItems ?? [])
@@ -193,7 +216,10 @@ export function deriveHeroArchetypes(
     const recommendedItems: string[] = []
     appendLegalItems(
       bundle,
-      { ...state, pickedAugmentIds: top.slice(0, 1).map((row) => row.augmentId) },
+      {
+        ...state,
+        pickedAugmentIds: top.slice(0, 1).map((row) => row.augmentId)
+      },
       recommendedItems,
       defaultCore
     )

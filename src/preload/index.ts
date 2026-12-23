@@ -24,6 +24,7 @@ import type {
   ItemMeta,
   OcrRecognizeResult,
   ShortcutStatusMap,
+  SubsetCardCandidate,
   TacticalAdvice,
   UserPreferences,
   WindowBoundsRect
@@ -68,6 +69,10 @@ export interface HexBuddyApi {
     allyIds: string[],
     benchIds: string[]
   ) => Promise<BenchSuggestion[]>
+  getSubsetCardComparison: (
+    allyIds: string[],
+    subsetIds: string[]
+  ) => Promise<SubsetCardCandidate[]>
   syncNow: (force?: boolean) => Promise<{
     updated: boolean
     meta: DatasetMetadata
@@ -190,6 +195,8 @@ const api: HexBuddyApi = {
   getAugmentReverse: (augmentId) => ipcRenderer.invoke('data:get-augment-reverse', augmentId),
   getBenchSuggestions: (myHeroId, allyIds, benchIds) =>
     ipcRenderer.invoke('data:get-bench-suggestions', myHeroId, allyIds, benchIds),
+  getSubsetCardComparison: (allyIds, subsetIds) =>
+    ipcRenderer.invoke('data:get-subset-card-comparison', allyIds, subsetIds),
   syncNow: (force) => ipcRenderer.invoke('data:sync-now', force),
   setSimulator: (scene) => ipcRenderer.invoke('game:set-simulator', scene),
   confirmLiveAugmentPick: (id, offerId) =>

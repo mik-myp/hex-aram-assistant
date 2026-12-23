@@ -278,6 +278,7 @@ export function syncHudBoundsToLeagueWindow(
       `visibility mode=${modeStatus} action=${decision.action} visible=${wasVisible} exists=${Boolean(existingHud)} ready=${hudReady} ` +
       `window=${tracked?.kind ?? 'none'} foreground=${tracked?.isForeground ?? false} manualHidden=${runtime.manuallyHiddenHud} ` +
       `pinned=${runtime.userPinnedHudWhileDisconnected} hideUnfocused=${runtime.currentPrefs.autoHideWhenUnfocused} ` +
+      `zoom=${runtime.gameState.clientZoomScale ?? 'unknown'} ` +
       `target=${targetBounds ? `${targetBounds.width}x${targetBounds.height}` : 'none'}`
     const elapsed = Date.now() - lastChampSelectVisibilityLogAt
     if (
@@ -380,9 +381,16 @@ export function syncHudBoundsToLeagueWindow(
   if (isHudDragActive() && geometry.mode === 'compact-bar') return
   const safeBounds = geometry.bounds
   const previousContext = runtime.gameState.hudWindowContext
+  const clientZoomScale = runtime.gameState.clientZoomScale ?? null
   const contextChanged =
-    previousContext?.mode !== geometry.mode || previousContext.clientDipHeight !== dipRect.height
-  runtime.gameState.hudWindowContext = { mode: geometry.mode, clientDipHeight: dipRect.height }
+    previousContext?.mode !== geometry.mode ||
+    previousContext.clientDipHeight !== dipRect.height ||
+    (previousContext.clientZoomScale ?? null) !== clientZoomScale
+  runtime.gameState.hudWindowContext = {
+    mode: geometry.mode,
+    clientDipHeight: dipRect.height,
+    clientZoomScale
+  }
 
   runtime.lastTrackedDipBounds = dipRect
 

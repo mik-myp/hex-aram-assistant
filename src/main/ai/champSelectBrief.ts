@@ -20,7 +20,7 @@ function orderedSkills(value: string | undefined): string | undefined {
   return third ? `${match[1]} > ${match[2]} > ${third}` : value
 }
 
-function modeModifierNotice(
+export function formatModeModifierNotice(
   modifiers: NonNullable<SeedBundle['heroModeModifiers']>[string]
 ): string | undefined {
   const fields = [
@@ -43,10 +43,22 @@ function modeModifierNotice(
     : undefined
 }
 
-function chasePicks(
+export function isModeModifierSourceVerified(bundle: SeedBundle): boolean {
+  return Boolean(
+    bundle.extensionSources?.some(
+      (source) =>
+        (source.version === bundle.meta.patch ||
+          source.version.startsWith(`${bundle.meta.patch}.`)) &&
+        /mode modifier|balance modifier|ARAM balance/i.test(source.scope)
+    )
+  )
+}
+
+export function selectChaseAugments(
   bundle: SeedBundle,
   guide: HeroDetailGuide,
-  rarity: 'prismatic' | 'gold' | 'silver'
+  rarity: 'prismatic' | 'gold' | 'silver',
+  limit = 2
 ) {
   const rows = guide.augments.filter(
     (row) =>
@@ -59,7 +71,7 @@ function chasePicks(
   return rows
     .filter((row) => row.games >= cutoff)
     .sort((a, b) => b.smoothedWinRate - a.smoothedWinRate)
-    .slice(0, 2)
+    .slice(0, limit)
     .flatMap((row) => {
       const meta = bundle.augments[row.augmentId]
       return meta
@@ -105,12 +117,7 @@ export function buildChampSelectBrief(
   const primaryStyleLabel = ROUTE_LABELS[primaryStyle]
   const secondaryStyleLabel = secondaryStyle ? ROUTE_LABELS[secondaryStyle] : undefined
   const modifiers = bundle.heroModeModifiers?.[hero.id]
-  const modifierSourceVerified = bundle.extensionSources?.some(
-    (source) =>
-      (source.version === bundle.meta.patch ||
-        source.version.startsWith(`${bundle.meta.patch}.`)) &&
-      /mode modifier|balance modifier|ARAM balance/i.test(source.scope)
-  )
+  const modifierSourceVerified = isModeModifierSourceVerified(bundle)
   const teamCallout =
     state?.connectionMode === 'lcu-champ-select' ? adviseTeamSwap(bundle, state) : undefined
   const gaps = analyzeAllyTeamGaps(
@@ -142,9 +149,9 @@ export function buildChampSelectBrief(
     skillOrderNotice: hero.skillOrderSource?.includes('通用模式兜底') ? '通用模式兜底' : undefined,
     recommendedSpells: guide?.bestSpells[0]?.label,
     chaseAugments: {
-      prismatic: guide ? chasePicks(bundle, guide, 'prismatic') : [],
-      gold: guide ? chasePicks(bundle, guide, 'gold') : [],
-      silver: guide ? chasePicks(bundle, guide, 'silver') : []
+      prismatic: guide ? selectChaseAugments(bundle, guide, 'prismatic') : [],
+      gold: guide ? selectChaseAugments(bundle, guide, 'gold') : [],
+      silver: guide ? selectChaseAugments(bundle, guide, 'silver') : []
     },
     compSummary: {
       adCount: ctx.threatRadar.allyAdCount ?? ctx.allyAdCount,
@@ -153,7 +160,7 @@ export function buildChampSelectBrief(
       warning
     },
     ...(modifiers && modifierSourceVerified
-      ? { modeModifierNotice: modeModifierNotice(modifiers) }
+      ? { modeModifierNotice: formatModeModifierNotice(modifiers) }
       : {})
   }
 }

@@ -16,7 +16,8 @@ export function releaseLcuAgent(): void {
 export function lcuReadOnlyGet<T>(
   creds: LcuCredentials,
   path: string,
-  timeoutMs = 2000
+  timeoutMs = 2000,
+  maxBytes = 2_000_000
 ): Promise<T | null> {
   httpsAgent ??= new https.Agent({
     rejectUnauthorized: false,
@@ -53,7 +54,7 @@ export function lcuReadOnlyGet<T>(
         res.on('aborted', () => resolve(null))
         res.on('data', (c) => {
           size += c.length
-          if (size > 2_000_000) {
+          if (size > maxBytes) {
             req.destroy()
             resolve(null)
           } else chunks.push(Buffer.from(c))
@@ -83,6 +84,31 @@ export interface RawChampSelectSession {
   benchEnabled?: boolean
   benchChampions?: Array<{ championId: number }>
   benchChampionIds?: number[]
+  allowSubsetChampionPicks?: boolean
+  timer?: { phase?: unknown }
+}
+
+export function parseSubsetChampionList(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  const seen = new Set<string>()
+  const result: string[] = []
+  for (const item of value) {
+    if (Number.isSafeInteger(item) && (item as number) > 0) {
+      const id = String(item)
+      if (!seen.has(id)) {
+        seen.add(id)
+        result.push(id)
+        if (result.length >= 8) break
+      }
+    }
+  }
+  return result
+}
+
+export function parseClientZoomScale(value: unknown): number | null {
+  const num = typeof value === 'number' ? value : Number(value)
+  if (!Number.isFinite(num) || num < 0.5 || num > 4.0) return null
+  return Number(num.toFixed(4))
 }
 
 export function parseSession(value: unknown): LcuChampSelectSnapshot {
@@ -122,6 +148,15 @@ export function parseSession(value: unknown): LcuChampSelectSnapshot {
         .map(String)
     : []
 
+  const timerRaw =
+    session.timer && typeof session.timer === 'object' && !Array.isArray(session.timer)
+      ? (session.timer as Record<string, unknown>).phase
+      : undefined
+  const timerPhase =
+    typeof timerRaw === 'string' && timerRaw.trim().length > 0 && timerRaw.trim().length <= 32
+      ? timerRaw.trim()
+      : null
+
   return {
     inChampSelect: true,
     gameId:
@@ -137,6 +172,10 @@ export function parseSession(value: unknown): LcuChampSelectSnapshot {
       : session.benchChampions === undefined && session.benchChampionIds === undefined
         ? 'missing'
         : 'invalid',
+    ...(typeof session.allowSubsetChampionPicks === 'boolean'
+      ? { allowSubsetChampionPicks: session.allowSubsetChampionPicks }
+      : {}),
+    ...(timerPhase ? { timerPhase } : {}),
     myHeroId,
     allyHeroIds,
     benchHeroIds

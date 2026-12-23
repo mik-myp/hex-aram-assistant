@@ -9,6 +9,7 @@ import type {
   HudAnchorPosition,
   HudDensityMode,
   OverlayOpacityMode,
+  SubsetCardCandidate,
   TacticalAdvice,
   WindowBoundsRect
 } from '@shared/types'
@@ -16,6 +17,7 @@ import type { AllyTeamGapKind } from '@shared/tacticalTypes'
 import { resolveBenchBadgeSurface } from '../hudConstants'
 import { SpatialCardBadge } from './SpatialCardBadge'
 import { HudChampSelectBriefCard } from './HudChampSelectBriefCard'
+import { HudSubsetCardCompare } from './HudSubsetCardCompare'
 import { cardBadgeCssWidth, unrecognizedCardBadgeTop } from '../hudPresentation'
 import type { HudDragHandleProps, HudDragOffset } from '../useHudDraggable'
 
@@ -25,6 +27,7 @@ interface HudSpatialBadgesLayerProps {
   hasThreePick: boolean
   enableThreePickBadges: boolean
   benchList: BenchSuggestion[]
+  subsetCards?: SubsetCardCandidate[]
   heroes: Record<string, HeroMeta>
   augments: Record<string, AugmentMeta>
   gameState: GameLiveState
@@ -63,6 +66,7 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
   hasThreePick,
   enableThreePickBadges,
   benchList,
+  subsetCards = [],
   heroes,
   augments,
   gameState,
@@ -99,8 +103,14 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
     sessionKey: champSelectSessionKey,
     collapsed: false
   })
+  const [subsetCollapseState, setSubsetCollapseState] = useState({
+    sessionKey: champSelectSessionKey,
+    collapsed: false
+  })
   const briefCollapsed =
     briefCollapseState.sessionKey === champSelectSessionKey && briefCollapseState.collapsed
+  const subsetCollapsed =
+    subsetCollapseState.sessionKey === champSelectSessionKey && subsetCollapseState.collapsed
   const interaction = useRef({ active: false, leave: leaveInteractive })
   interaction.current.leave = leaveInteractive
   const enterChampSelectInteractive = (): void => {
@@ -114,6 +124,7 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
   useEffect(() => {
     setHoveredBenchSlot(null)
     setBriefCollapseState({ sessionKey: champSelectSessionKey, collapsed: false })
+    setSubsetCollapseState({ sessionKey: champSelectSessionKey, collapsed: false })
     return () => {
       if (interaction.current.active) {
         interaction.current.active = false
@@ -172,7 +183,8 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
               viewportH,
               sug.benchIndex,
               offsetX,
-              offsetY
+              offsetY,
+              gameState.clientZoomScale
             )
             const isHot =
               sug.isFavorite ||
@@ -293,6 +305,24 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
             )
           })}
         </div>
+      )}
+
+      {isChampSelect && enableBenchBadges && !gameState.myHeroId && subsetCards.length > 0 && (
+        <HudSubsetCardCompare
+          candidates={subsetCards}
+          heroes={heroes}
+          clientEffective={clientEffective}
+          hudUiScale={hudUiScale}
+          collapsed={subsetCollapsed}
+          onToggleCollapsed={() =>
+            setSubsetCollapseState((current) => ({
+              sessionKey: champSelectSessionKey,
+              collapsed: current.sessionKey === champSelectSessionKey ? !current.collapsed : true
+            }))
+          }
+          enterInteractive={enterChampSelectInteractive}
+          leaveInteractive={leaveChampSelectInteractive}
+        />
       )}
 
       {isChampSelect && Boolean(gameState.myHeroId) && (

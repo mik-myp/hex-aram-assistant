@@ -6,6 +6,13 @@ import { CnOverlayCoordinator } from './cnOverlayCoordinator'
 import { getCachedBundleBytes, readBundledFromDisk, writeCachedBundle } from './datasetCache'
 import { restoreBoundItemEvidence } from './boundItemMigration'
 import { fetchDatasetPayload, remoteExtensions, type RemoteLatestManifest } from './remoteDataset'
+import { lcuReadOnlyGet } from '../game/lcuReadOnly'
+import type { LcuCredentials } from '../game/lcuCredentials'
+import {
+  readAndMergeLcuStaticCatalog,
+  type LcuCatalogHealSummary,
+  type LcuPerksCatalog
+} from './lcuCatalogSelfHeal'
 import {
   isSafeDatasetPath,
   materializeDatasetTables,
@@ -23,6 +30,8 @@ export class DataSyncService {
   })
   private opQueue: Promise<void> = Promise.resolve()
   private syncController = new AbortController()
+  private lcuHealedPort: string | null = null
+  private lcuPerksCatalog: LcuPerksCatalog | null = null
 
   configureCnStats(options: Parameters<CnOverlayCoordinator['configure']>[0]): void {
     this.cnStats.configure(options)
@@ -112,6 +121,36 @@ export class DataSyncService {
 
   getMeta(): DatasetMetadata {
     return this.getBundle().meta
+  }
+
+  getLcuPerksCatalog(): LcuPerksCatalog | null {
+    return this.lcuPerksCatalog
+  }
+
+  resetLcuCatalogHealState(): void {
+    this.lcuHealedPort = null
+  }
+
+  async healCatalogFromLcu(
+    creds: LcuCredentials,
+    readJson: (path: string, maxBytes: number) => Promise<unknown> = (path, maxBytes) =>
+      lcuReadOnlyGet<unknown>(creds, path, 4000, maxBytes)
+  ): Promise<LcuCatalogHealSummary | null> {
+    if (!this.bundle || this.lcuHealedPort === creds.port) return null
+    return this.enqueue(async () => {
+      if (!this.bundle || this.lcuHealedPort === creds.port) return null
+      const base = this.getSeedBundle()
+      const result = await readAndMergeLcuStaticCatalog(base, readJson)
+      this.lcuHealedPort = creds.port
+      if (result.summary.perksCount > 0 || result.summary.perkStylesCount > 0) {
+        this.lcuPerksCatalog = result.perksCatalog
+      }
+      if (result.summary.changed) {
+        this.bundle = result.bundle
+        await this.cnStats.applyBase(this.bundle)
+      }
+      return result.summary
+    })
   }
 
   getCachedBundleBytes(): Promise<number> {

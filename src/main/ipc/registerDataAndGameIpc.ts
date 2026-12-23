@@ -6,6 +6,7 @@ import {
 import { ipcMain, screen } from 'electron'
 import type { AugmentOfferSlotIndex } from '@shared/types'
 import { computeLocalTacticalAdvice } from '../ai/tacticalEngine'
+import { buildSubsetCardComparison } from '../ai/subsetCardCompare'
 import {
   buildAugmentReverseDetail,
   buildHeroDetailGuide,
@@ -130,6 +131,23 @@ export function registerDataAndGameplayIpc(): void {
       return suggestions
     }
   )
+
+  ipcMain.handle('data:get-subset-card-comparison', (_, allyIds: string[], subsetIds: string[]) => {
+    const safeAllies = Array.isArray(allyIds)
+      ? allyIds.filter((id): id is string => typeof id === 'string')
+      : []
+    const safeSubset = Array.isArray(subsetIds)
+      ? subsetIds.filter((id): id is string => typeof id === 'string')
+      : []
+    const restriction = modeRestriction(runtime.gameState)
+    if (restriction || safeSubset.length === 0) return []
+    return buildSubsetCardComparison(
+      syncService.getBundle(),
+      safeSubset,
+      safeAllies,
+      runtime.currentPrefs
+    )
+  })
 
   ipcMain.handle('data:sync-now', async (_, force?: boolean) => {
     const res = await syncService.checkAndSync(Boolean(force))

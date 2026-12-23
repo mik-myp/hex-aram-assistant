@@ -289,7 +289,14 @@ export interface GameLiveState {
   champSelectRefreshRevision?: number
   champSelectBenchEnabled?: boolean
   champSelectBenchPayloadState?: 'array' | 'missing' | 'invalid'
-  hudWindowContext?: { mode: 'compact-bar' | 'full-canvas'; clientDipHeight: number }
+  champSelectTimerPhase?: string | null
+  subsetHeroIds?: string[]
+  clientZoomScale?: number | null
+  hudWindowContext?: {
+    mode: 'compact-bar' | 'full-canvas'
+    clientDipHeight: number
+    clientZoomScale?: number | null
+  }
   connectionMode: 'disconnected' | 'lcu-champ-select' | 'live-in-game' | 'simulator'
   modeSupport?: GameModeSupport
   simulatorScene?: 'champ-select' | 'level-7-pick' | 'fountain-buy'
@@ -359,6 +366,7 @@ export type {
   ArchetypeOption,
   ChampSelectBrief,
   ChaseAugmentPick,
+  SubsetCardCandidate,
   DiagnosticSummary,
   OcrTelemetryStats,
   PickPerceptionStats,

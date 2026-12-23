@@ -12,7 +12,9 @@ import {
 } from './lcuCredentials'
 import {
   lcuReadOnlyGet,
+  parseClientZoomScale,
   parseSession,
+  parseSubsetChampionList,
   releaseLcuAgent,
   type RawChampSelectSession
 } from './lcuReadOnly'
@@ -30,6 +32,10 @@ export interface LcuChampSelectSnapshot {
   gameId?: string | null
   benchEnabled?: boolean
   benchPayloadState?: 'array' | 'missing' | 'invalid'
+  allowSubsetChampionPicks?: boolean
+  timerPhase?: string | null
+  subsetHeroIds?: string[]
+  clientZoomScale?: number | null
   modeSupport?: GameModeSupport
   myHeroId: string | null
   allyHeroIds: string[]
@@ -67,16 +73,28 @@ export class ReadOnlyLcuWatcher {
     modeSupport: GameModeSupport
     verifiedAt: number
   } | null = null
+  private cachedSubsetList: {
+    gameId: string | null
+    heroIds: string[]
+    fetchedAt: number
+  } | null = null
+  private cachedZoomScale: {
+    port: string
+    value: number | null
+    fetchedAt: number
+  } | null = null
 
   private clearSession(clearLobbyEvidence = false): void {
     this.sessionRevision++
     this.latestSession = null
     this.cachedChampSelectMode = null
+    this.cachedSubsetList = null
     this.resetQuickRetries()
     this.quickRetryGameId = null
     if (clearLobbyEvidence) {
       this.lastLobbyMode = null
       this.lastLobbyModeGameId = null
+      this.cachedZoomScale = null
     }
   }
   private freshLobbyMode(): ReturnType<typeof parseLobbyMode> {
@@ -201,6 +219,9 @@ export class ReadOnlyLcuWatcher {
           snap.gameId ?? '',
           snap.benchEnabled === undefined ? '' : snap.benchEnabled ? 'bench-on' : 'bench-off',
           snap.benchPayloadState ?? '',
+          snap.timerPhase ?? '',
+          (snap.subsetHeroIds ?? []).join(','),
+          snap.clientZoomScale ?? '',
           snap.myHeroId || '',
           snap.allyHeroIds.join(','),
           snap.benchHeroIds.join(','),
@@ -212,7 +233,7 @@ export class ReadOnlyLcuWatcher {
     if (snap?.inChampSelect) {
       logDiag(
         'LCU',
-        `ChampSelect roster phase=${this.currentPhase ?? 'unknown'} myHero=${Boolean(snap.myHeroId)} allyCount=${snap.allyHeroIds.length} benchEnabled=${snap.benchEnabled ?? 'unknown'} benchField=${snap.benchPayloadState ?? 'unknown'} benchCount=${snap.benchHeroIds.length} mode=${snap.modeSupport?.status ?? 'unknown'} queue=${snap.modeSupport?.queueId ?? 'unknown'}`
+        `ChampSelect roster phase=${this.currentPhase ?? 'unknown'} myHero=${Boolean(snap.myHeroId)} allyCount=${snap.allyHeroIds.length} benchEnabled=${snap.benchEnabled ?? 'unknown'} benchField=${snap.benchPayloadState ?? 'unknown'} benchCount=${snap.benchHeroIds.length} mode=${snap.modeSupport?.status ?? 'unknown'} queue=${snap.modeSupport?.queueId ?? 'unknown'} timer=${snap.timerPhase ?? 'unknown'} subsetCount=${snap.subsetHeroIds?.length ?? 0} zoom=${snap.clientZoomScale ?? 'unknown'}`
       )
     }
     this.onUpdate(snap)
@@ -415,6 +436,55 @@ export class ReadOnlyLcuWatcher {
           : (this.latestSession ?? session)
       const currentSnap = parseSession(currentSession)
       if (!currentSnap.inChampSelect) return null
+      const nowMs = Date.now()
+      const currentGameId = currentSnap.gameId ?? null
+      const isSubsetStage =
+        currentSnap.allowSubsetChampionPicks === true &&
+        (currentSnap.timerPhase === 'BAN_PICK' || !currentSnap.myHeroId)
+      if (isSubsetStage) {
+        const subsetCache = this.cachedSubsetList
+        const subsetCacheValid =
+          !requireFreshSession &&
+          subsetCache !== null &&
+          subsetCache.gameId === currentGameId &&
+          subsetCache.heroIds.length > 0 &&
+          nowMs - subsetCache.fetchedAt < 2500
+        if (subsetCacheValid) {
+          currentSnap.subsetHeroIds = subsetCache.heroIds
+        } else {
+          const subsetRaw = await lcuReadOnlyGet<unknown>(
+            creds,
+            '/lol-lobby-team-builder/champ-select/v1/subset-champion-list'
+          )
+          if (!this.running || !this.isChampSelectCandidatePhase(this.currentPhase)) return null
+          const parsedSubset = parseSubsetChampionList(subsetRaw)
+          this.cachedSubsetList = {
+            gameId: currentGameId,
+            heroIds: parsedSubset,
+            fetchedAt: Date.now()
+          }
+          currentSnap.subsetHeroIds = parsedSubset
+        }
+      } else {
+        this.cachedSubsetList = null
+        currentSnap.subsetHeroIds = []
+      }
+
+      const zoomCacheValid =
+        !requireFreshSession &&
+        this.cachedZoomScale !== null &&
+        this.cachedZoomScale.port === creds.port &&
+        nowMs - this.cachedZoomScale.fetchedAt < 15_000
+      if (zoomCacheValid) {
+        currentSnap.clientZoomScale = this.cachedZoomScale?.value ?? null
+      } else {
+        const zoomRaw = await lcuReadOnlyGet<unknown>(creds, '/riotclient/zoom-scale')
+        if (!this.running || !this.isChampSelectCandidatePhase(this.currentPhase)) return null
+        const parsedZoom = parseClientZoomScale(zoomRaw)
+        this.cachedZoomScale = { port: creds.port, value: parsedZoom, fetchedAt: Date.now() }
+        currentSnap.clientZoomScale = parsedZoom
+      }
+
       assessed = assessChampSelectModeWithFallback(
         flowEvidence,
         lobbyEvidence,
@@ -526,6 +596,19 @@ export class ReadOnlyLcuWatcher {
             this.sessionRevision++
             this.latestSession = session
             snap.modeSupport = this.cachedMode(session)
+            if (
+              snap.allowSubsetChampionPicks === true &&
+              (snap.timerPhase === 'BAN_PICK' || !snap.myHeroId) &&
+              this.cachedSubsetList &&
+              this.cachedSubsetList.gameId === (snap.gameId ?? null)
+            ) {
+              snap.subsetHeroIds = this.cachedSubsetList.heroIds
+            } else {
+              snap.subsetHeroIds = []
+            }
+            if (this.cachedZoomScale && this.cachedZoomScale.port === creds.port) {
+              snap.clientZoomScale = this.cachedZoomScale.value
+            }
             if (snap.modeSupport) {
               this.hadActiveSession = true
               this.emitIfChanged(snap)

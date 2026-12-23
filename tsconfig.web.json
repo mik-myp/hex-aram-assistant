@@ -43,6 +43,7 @@
     "tests/fountainItemStrip.tier1.test.tsx",
     "tests/hudCardBadges.regression.test.tsx",
     "tests/hudChampSelect.tier3.test.tsx",
+    "tests/hudSubsetCardCompare.test.tsx",
     "tests/environmentReadiness.tier3.test.tsx"
   ]
 }

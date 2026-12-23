@@ -24,7 +24,8 @@ export const MiniOverlay: React.FC = () => {
   const [showWireframe, setShowWireframe] = useState<boolean>(true)
   const [customScreenshot, setCustomScreenshot] = useState<CustomScreenshotState | null>(null)
 
-  const { gameState, prefs, heroes, augments, items, benchList, advice, hostSize } = session
+  const { gameState, prefs, heroes, augments, items, benchList, subsetCards, advice, hostSize } =
+    session
 
   const isSimulator = gameState?.connectionMode === 'simulator'
   const isChampSelect =
@@ -54,7 +55,11 @@ export const MiniOverlay: React.FC = () => {
     }
   }
 
-  const clientEffective = resolveClientEffectiveRect(viewportW, viewportH)
+  const clientEffective = resolveClientEffectiveRect(
+    viewportW,
+    viewportH,
+    isChampSelect ? gameState?.clientZoomScale : null
+  )
   const hudUiScale =
     clamp(
       (isChampSelect
@@ -397,6 +402,7 @@ export const MiniOverlay: React.FC = () => {
           hasThreePick={hasThreePick}
           enableThreePickBadges={enableThreePickBadges}
           benchList={benchList}
+          subsetCards={subsetCards}
           heroes={heroes}
           augments={augments}
           gameState={gameState}

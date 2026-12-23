@@ -25,6 +25,7 @@ import { terminateOcrWorker } from './ocr/augmentOcr'
 import { healMissingIconFingerprints, initIconFingerprintStore } from './ocr/iconFingerprintStore'
 import { registerGlobalShortcuts, stopGlobalShortcuts } from './shortcuts/shortcutManager'
 import {
+  broadcastCatalogUpdated,
   broadcastGameState,
   cnStatsCollector,
   diagnosticReports,
@@ -155,6 +156,7 @@ if (!gotSingleInstanceLock) {
         const nextConnected = Boolean(credentials)
         if (runtime.lcuClientConnected !== nextConnected) {
           runtime.lcuClientConnected = nextConnected
+          if (!nextConnected) syncService.resetLcuCatalogHealState()
           if (runtime.gameState.lcuClientConnected !== nextConnected) {
             runtime.gameState = {
               ...runtime.gameState,
@@ -163,6 +165,26 @@ if (!gotSingleInstanceLock) {
             }
             broadcastGameState()
           }
+        }
+        if (
+          credentials &&
+          phase !== 'InProgress' &&
+          phase !== 'GameStart' &&
+          phase !== 'Reconnect'
+        ) {
+          void syncService
+            .healCatalogFromLcu(credentials)
+            .then((summary) => {
+              if (!summary) return
+              if (summary.changed) {
+                logDiag(
+                  'LCU-CATALOG',
+                  `healed heroes=${summary.healedHeroes} items=${summary.healedItems} augments=${summary.healedAugments} perks=${summary.perksCount}/${summary.perkStylesCount}`
+                )
+                broadcastCatalogUpdated()
+              }
+            })
+            .catch(() => {})
         }
         cnStatsCollector.onPhase(phase, credentials)
         diagnosticReports.suspendIfBlocked()

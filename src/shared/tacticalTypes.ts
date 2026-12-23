@@ -67,6 +67,24 @@ export interface ChaseAugmentPick {
   games: number
 }
 
+export interface SubsetCardCandidate {
+  heroId: string
+  heroName: string
+  tier: import('./types').HeroMeta['tier']
+  winRate: number
+  isFavorite: boolean
+  isMayhemBonusHero: boolean
+  score: number
+  shortTag: string
+  primaryStyleLabel: string
+  secondaryStyleLabel?: string
+  recommendedSpells?: string
+  modeModifierNotice?: string
+  matchedGap?: AllyTeamGapKind
+  topAugments: ChaseAugmentPick[]
+  recommended: boolean
+}
+
 export interface ChampSelectBrief {
   teamCallout?: TeamSwapCallout
   heroId: string

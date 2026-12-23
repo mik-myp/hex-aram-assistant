@@ -7,6 +7,7 @@ import type {
   GameLiveState,
   HeroMeta,
   ItemMeta,
+  SubsetCardCandidate,
   TacticalAdvice,
   UserPreferences
 } from '@shared/types'
@@ -43,6 +44,7 @@ export function useHudSession() {
   )
   const [prefs, setPrefs] = useState<UserPreferences | null>(null)
   const [benchList, setBenchList] = useState<BenchSuggestion[]>([])
+  const [subsetCards, setSubsetCards] = useState<SubsetCardCandidate[]>([])
   const [benchRequestState, setBenchRequestState] =
     useState<ChampSelectHudDiagnostics['benchRequestState']>('idle')
   const [advice, setAdvice] = useState<TacticalAdvice | null>(null)
@@ -208,6 +210,17 @@ export function useHudSession() {
         (prefs?.favoriteHeroIds || []).join(',')
       ].join('|')
     : ''
+  const subsetFingerprint = gameState
+    ? [
+        gameState.connectionMode,
+        gameState.myHeroId || '',
+        gameState.modeSupport?.status || '',
+        gameState.champSelectRefreshRevision || 0,
+        gameState.allyHeroIds.join(','),
+        (gameState.subsetHeroIds ?? []).join(','),
+        (prefs?.favoriteHeroIds || []).join(',')
+      ].join('|')
+    : ''
   useEffect(() => {
     hudMounted.current = true
     return () => {
@@ -285,6 +298,25 @@ export function useHudSession() {
     }
   }, [benchFingerprint, heroes, augments, items, showActionError])
 
+  useEffect(() => {
+    const subsetIds = gameState?.subsetHeroIds ?? []
+    if (
+      !gameState ||
+      Boolean(gameState.myHeroId) ||
+      subsetIds.length === 0 ||
+      (gameState.connectionMode !== 'lcu-champ-select' &&
+        !(gameState.connectionMode === 'simulator' && gameState.simulatorScene === 'champ-select'))
+    ) {
+      setSubsetCards([])
+      return
+    }
+    return loadHudRequest(
+      () => window.hexbuddy.getSubsetCardComparison(gameState.allyHeroIds, subsetIds),
+      (next) => setSubsetCards(next),
+      () => setSubsetCards([])
+    )
+  }, [subsetFingerprint, heroes, augments, items])
+
   const enterInteractive = (): void => {
     setHoveredBar(true)
     window.hexbuddy.setHudInteractive(true)
@@ -349,6 +381,7 @@ export function useHudSession() {
     gameState,
     prefs,
     benchList,
+    subsetCards,
     advice,
     heroId,
     hostSize,

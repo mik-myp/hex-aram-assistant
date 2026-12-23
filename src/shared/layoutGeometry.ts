@@ -19,7 +19,26 @@ import type { AugmentOfferSlotIndex, CardSlotAnchor, WindowBoundsRect } from './
 
 export const CLIENT_BASE_W = 1920
 export const CLIENT_BASE_H = 1080
+export const CLIENT_NOMINAL_W = 1280
+export const CLIENT_NOMINAL_H = 720
 export const CLIENT_BENCH_MAX_SLOTS = 10
+
+export function sanitizeClientZoomScale(value: unknown): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0.5 || value > 4.0) {
+    return null
+  }
+  return Number(value.toFixed(4))
+}
+
+export function expectedClientLogicalSize(clientZoomScale: number): {
+  width: number
+  height: number
+} {
+  return {
+    width: Math.round(CLIENT_NOMINAL_W * clientZoomScale),
+    height: Math.round(CLIENT_NOMINAL_H * clientZoomScale)
+  }
+}
 
 // Empirically verified height-proportional constants (both 3-pick and 4-pick share identical card step & width!)
 export const GAME_CARD_STEP_BY_H = 0.3417
@@ -77,9 +96,14 @@ export function clamp(val: number, min: number, max: number): number {
 /**
  * Computes the effective 16:9 LeagueClientUx ("RCLIENT") sub-rect inside a given viewport.
  * When windowTracker locks onto RCLIENT directly, viewport is already 16:9 and returns (0, 0, W, H).
- * If fallback full-screen bounds are on a 21:9 or 16:10 monitor, inscribes a centered 16:9 rect.
+ * If fallback full-screen bounds are on a 21:9 or 16:10 monitor, uses `/riotclient/zoom-scale`
+ * when available (and strictly smaller than the fallback viewport) or inscribes a centered 16:9 rect.
  */
-export function resolveClientEffectiveRect(viewportW: number, viewportH: number): WindowBoundsRect {
+export function resolveClientEffectiveRect(
+  viewportW: number,
+  viewportH: number,
+  clientZoomScale?: number | null
+): WindowBoundsRect {
   const safeW = Math.max(320, viewportW)
   const safeH = Math.max(240, viewportH)
   const aspect = safeW / safeH
@@ -87,6 +111,24 @@ export function resolveClientEffectiveRect(viewportW: number, viewportH: number)
 
   if (Math.abs(aspect - targetAspect) <= 0.05) {
     return { x: 0, y: 0, width: safeW, height: safeH }
+  }
+
+  const zoom = sanitizeClientZoomScale(clientZoomScale)
+  if (zoom !== null) {
+    const expected = expectedClientLogicalSize(zoom)
+    if (
+      expected.width <= safeW &&
+      expected.height <= safeH &&
+      safeW > expected.width * 1.15 &&
+      safeH > expected.height * 1.15
+    ) {
+      return {
+        x: Math.round((safeW - expected.width) / 2),
+        y: Math.round((safeH - expected.height) / 2),
+        width: expected.width,
+        height: expected.height
+      }
+    }
   }
 
   if (aspect > targetAspect) {
@@ -108,9 +150,10 @@ export function computeClientBenchSlotLayout(
   viewportH: number,
   slotIndex: number,
   offsetXPercent = 0,
-  offsetYPercent = 0
+  offsetYPercent = 0,
+  clientZoomScale?: number | null
 ): ClientBenchSlotLayout {
-  const client = resolveClientEffectiveRect(viewportW, viewportH)
+  const client = resolveClientEffectiveRect(viewportW, viewportH, clientZoomScale)
   const idx = clamp(Math.floor(slotIndex), 0, CLIENT_BENCH_MAX_SLOTS - 1)
   const sx = client.width / CLIENT_BASE_W
   const sy = client.height / CLIENT_BASE_H
@@ -125,7 +168,9 @@ export function computeClientBenchSlotLayout(
   const badgeTopY = portraitY + portraitH + Math.max(3, 5 * sy)
   // Pitch between centers is 88 * sx; cap strictly below pitch so 10 adjacent slots never overlap even at 1024x576!
   const badgeWidth = Math.max(36, Math.min(Math.floor(88 * sx - 2), Math.round(84 * sx)))
-  const uiScale = clamp(sy, 0.62, 1.8)
+  const zoom = sanitizeClientZoomScale(clientZoomScale)
+  const minUiScale = zoom !== null && zoom < 0.9 ? 0.54 : 0.62
+  const uiScale = clamp(sy, minUiScale, 1.8)
 
   return {
     slotIndex: idx,
