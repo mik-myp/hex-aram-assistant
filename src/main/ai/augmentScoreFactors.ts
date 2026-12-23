@@ -3,7 +3,14 @@ import { evaluateSpecialConflicts, findGoldenAugmentCombo } from './augmentCombo
 import type { GlobalMatchContext } from './matchContext'
 import { evaluateAugmentFunSignal } from './augmentFunSignals'
 import { itemToAugmentSynergy } from './itemToAugmentSynergy'
-import { completedItemIds, isUltimateDependentItem } from './itemConstraints'
+import {
+  ATTACK_SPEED_ENGINE_ITEM_IDS,
+  completedItemIds,
+  findAugmentRequiredItemConflict,
+  isUltimateDependentItem,
+  itemConstraint,
+  ONHIT_NON_CRIT_AS_ITEM_IDS
+} from './itemConstraints'
 import { smoothWinRate } from '../data/synergyEngine'
 import { cnRate } from '../data/cnPriorCalibration'
 import { currentAugmentStage } from './scoringBaseline'
@@ -37,14 +44,24 @@ export function scoreFactors(
     add('timing', 0, `第 ${stage} 轮国服实测胜率`, '国服分轮观测', 70)
   }
   const hasHardCc = ctx.myHero ? bundle.heroCombatProfiles?.[ctx.myHero.id]?.hasHardCc : undefined
-  const ownedUltimateItemNames = [
+  const itemNames = (ids: readonly string[]): string[] => [
     ...new Set(
-      state.currentItemIds
-        .filter((id) => isUltimateDependentItem(bundle, id))
-        .map((id) => bundle.items[id]?.name)
-        .filter((name): name is string => Boolean(name))
+      ids.map((id) => bundle.items[id]?.name).filter((name): name is string => Boolean(name))
     )
   ]
+  const ownedUltimateItemNames = itemNames(
+    state.currentItemIds.filter((id) => isUltimateDependentItem(bundle, id))
+  )
+  const ownedRangedOnlyItemNames = itemNames(
+    state.currentItemIds.filter((id) => itemConstraint(bundle, id).rangeReq === 'ranged')
+  )
+  const ownedAttackSpeedItemNames = itemNames(
+    state.currentItemIds.filter((id) => ATTACK_SPEED_ENGINE_ITEM_IDS.has(id))
+  )
+  const ownedOnHitNonCritItemNames = itemNames(
+    state.currentItemIds.filter((id) => ONHIT_NON_CRIT_AS_ITEM_IDS.has(id))
+  )
+  const requiredExclusiveConflict = findAugmentRequiredItemConflict(bundle, state, meta.id)
   const conflict =
     ctx.myHero &&
     evaluateSpecialConflicts(
@@ -53,7 +70,13 @@ export function scoreFactors(
       ctx.myHero,
       ctx.isManalessHero,
       hasHardCc,
-      ownedUltimateItemNames
+      ownedUltimateItemNames,
+      {
+        ownedRangedOnlyItemNames,
+        ownedAttackSpeedItemNames,
+        ownedOnHitNonCritItemNames,
+        requiredExclusiveConflict
+      }
     )
   if (conflict) add('conflict', conflict.penaltyPoints, conflict.reason, conflict.tag, 100)
   let comboName: string | undefined
@@ -118,7 +141,18 @@ export function scoreFactors(
       add('timing', -1.5, '本轮剩余成长时间有限；机制参考', '后期慢热风险', 58)
   }
   const radar = ctx.threatRadar
-  if ((radar.enemyTankCount >= 2 || (radar.enemyHealthStackers ?? 0) >= 2) && traits.isTankBuster) {
+  const burnOnlyTankBuster =
+    tags.includes('burn') &&
+    !tags.includes('onhit') &&
+    !/巨人杀手|侵蚀|腐蚀|真实伤害|最大生命值(?:的)?(?:额外)?(?:魔法|物理|真实)?伤害|百分比(?:最大)?生命/.test(
+      traits.text
+    )
+  const pureAdStyle = ctx.effectiveStyle.startsWith('AD_') && ctx.myHero?.damageType === 'AD'
+  if (
+    (radar.enemyTankCount >= 2 || (radar.enemyHealthStackers ?? 0) >= 2) &&
+    traits.isTankBuster &&
+    !(burnOnlyTankBuster && pureAdStyle)
+  ) {
     const reason =
       radar.enemyTankCount >= 2
         ? `针对敌方 ${radar.enemyTankCount} 名前排`
@@ -158,9 +192,17 @@ export function scoreFactors(
   if (ctx.enemyPokeThreat >= 2 && traits.isSustainAntiPoke)
     add('team', 1, `敌 ${ctx.enemyPokeThreat} 名消耗英雄，续航有助拉扯`, '抵抗消耗', 54)
   const invested = completedItemIds(bundle, state.currentItemIds).length > 0
+  const isCarryFighter =
+    ctx.myHero?.roles.includes('fighter') === true &&
+    !ctx.myHero.roles.includes('tank') &&
+    (ctx.myHero.roles.includes('assassin') ||
+      ctx.myHero.roles.includes('mage') ||
+      ctx.effectiveStyle === 'AD_CRIT' ||
+      ctx.effectiveStyle === 'AP')
   const ownFrontline =
     (invested && ctx.effectiveStyle === 'TANK') ||
-    ctx.myHero?.roles.some((role) => role === 'tank' || role === 'fighter') === true
+    ctx.myHero?.roles.includes('tank') === true ||
+    (ctx.myHero?.roles.includes('fighter') === true && !isCarryFighter)
   const ownProtector =
     (invested && (ctx.effectiveStyle === 'TANK' || ctx.effectiveStyle === 'SUPPORT')) ||
     ctx.myHero?.roles.includes('support') === true ||

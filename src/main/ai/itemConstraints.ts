@@ -12,6 +12,22 @@ export type ItemRecommendationState = Pick<
 export const ULTIMATE_DEPENDENT_ITEM_IDS = new Set(['6696', '3118', '3073', '2512', '3050'])
 const ULTIMATE_DEPENDENT_ITEM_RE =
   /(?<!非)终极技能急速|施放你的终极技能|终极技能对一个英雄造成伤害|终极技能总冷却时间|返还.*终极技能/
+const QUEST_CONSUMED_BASES: Readonly<Record<string, readonly string[]>> = {
+  '228002': ['3089', '3157', '2420'],
+  '223069': ['3068', '6664', '6660'],
+  '226668': ['3077', '3074', '3748', '6631', '6698']
+}
+const PURE_SPELLBLADE_BLOCKED_ITEM_IDS = new Set(['3006', '3124', '3085', '3046', '3094'])
+export const ONHIT_NON_CRIT_AS_ITEM_IDS = new Set(['3124', '3091', '3115', '3153', '3302', '6672'])
+export const ATTACK_SPEED_ENGINE_ITEM_IDS = new Set([
+  ...ONHIT_NON_CRIT_AS_ITEM_IDS,
+  '3085',
+  '3046',
+  '3087',
+  '3032',
+  '3094',
+  '3006'
+])
 
 export function isBackToBasicsPicked(
   bundle: SeedBundle,
@@ -19,6 +35,40 @@ export function isBackToBasicsPicked(
 ): boolean {
   return pickedAugmentIds.some(
     (aid) => aid === '1004' || Boolean(bundle.augments[aid]?.name.includes('回归基本功'))
+  )
+}
+
+export function isBootQuestAugmentPicked(
+  bundle: SeedBundle,
+  pickedAugmentIds: readonly string[]
+): boolean {
+  return pickedAugmentIds.some(
+    (aid) => aid === '1343' || Boolean(bundle.augments[aid]?.name.includes('王中王，靴中靴'))
+  )
+}
+
+export function isPureSpellbladePicked(
+  bundle: SeedBundle,
+  pickedAugmentIds: readonly string[]
+): boolean {
+  return pickedAugmentIds.some(
+    (aid) => aid === '2018' || /纯粹主义者\s*[-－]\s*术师/.test(bundle.augments[aid]?.name ?? '')
+  )
+}
+
+export function isBigSpenderPicked(
+  bundle: SeedBundle,
+  pickedAugmentIds: readonly string[]
+): boolean {
+  return pickedAugmentIds.some((aid) => aid === '3018' || bundle.augments[aid]?.name === '大腕')
+}
+
+export function isDrownedGiftPicked(
+  bundle: SeedBundle,
+  pickedAugmentIds: readonly string[]
+): boolean {
+  return pickedAugmentIds.some(
+    (aid) => aid === '3063' || bundle.augments[aid]?.name === '溺水之赠礼'
   )
 }
 
@@ -111,6 +161,20 @@ export function canRecommendItem(
   if (!bundle.items[id]) return false
   if (isBackToBasicsPicked(bundle, state.pickedAugmentIds) && isUltimateDependentItem(bundle, id))
     return false
+  if (
+    isBootQuestAugmentPicked(bundle, state.pickedAugmentIds) &&
+    bundle.items[id].types.includes('Boots')
+  )
+    return false
+  if (
+    isPureSpellbladePicked(bundle, state.pickedAugmentIds) &&
+    PURE_SPELLBLADE_BLOCKED_ITEM_IDS.has(id)
+  )
+    return false
+  if (isBigSpenderPicked(bundle, state.pickedAugmentIds) && id === '3124') return false
+  if (isDrownedGiftPicked(bundle, state.pickedAugmentIds) && id === '3083') return false
+  if (state.currentItemIds.some((ownedId) => QUEST_CONSUMED_BASES[ownedId]?.includes(id)))
+    return false
   const rule = itemConstraint(bundle, id)
   if (
     state.myHeroId &&
@@ -141,7 +205,17 @@ export function canRecommendItem(
       (state.myHeroId ? bundle.heroCombatProfiles?.[state.myHeroId]?.attackRange : undefined))
   if (rule.rangeReq && (range === undefined || (rule.rangeReq === 'ranged') !== range >= 300))
     return false
-  const allowed = new Set(effects.flatMap((effect) => effect.allowsExclusiveGroups ?? []))
+  const allowed = new Set(
+    effects
+      .filter(
+        (effect) =>
+          !(
+            effect.combinesInto &&
+            ownsItemOrEvolution(bundle, state.currentItemIds, effect.combinesInto)
+          )
+      )
+      .flatMap((effect) => effect.allowsExclusiveGroups ?? [])
+  )
   const conflicts = (other: string) =>
     other !== id &&
     rule.exclusiveGroups?.some(
@@ -163,6 +237,85 @@ export function canRecommendItem(
           (ownsItemOrEvolution(bundle, [other], id) || ownsItemOrEvolution(bundle, [id], other)))
     )
   )
+}
+
+export interface AugmentRequiredItemConflict {
+  requiredItemId: string
+  requiredItemName: string
+  ownedItemId: string
+  ownedItemName: string
+}
+
+export function findAugmentRequiredItemConflict(
+  bundle: SeedBundle,
+  state: Pick<GameLiveState, 'currentItemIds' | 'pickedAugmentIds'>,
+  candidateAugmentId: string
+): AugmentRequiredItemConflict | null {
+  if (!state.currentItemIds.length) return null
+  const effect = augmentEffect(bundle, candidateAugmentId)
+  if (effect.combinesInto && ownsItemOrEvolution(bundle, state.currentItemIds, effect.combinesInto))
+    return null
+  const augName = bundle.augments[candidateAugmentId]?.name ?? ''
+  const combinedEffects = [
+    ...state.pickedAugmentIds.map((aid) => augmentEffect(bundle, aid)),
+    effect
+  ]
+  const allowed = new Set(
+    combinedEffects
+      .filter(
+        (eff) =>
+          !(eff.combinesInto && ownsItemOrEvolution(bundle, state.currentItemIds, eff.combinesInto))
+      )
+      .flatMap((eff) => eff.allowsExclusiveGroups ?? [])
+  )
+  const isSatisfied = (reqId: string): boolean =>
+    ownsItemOrEvolution(bundle, state.currentItemIds, reqId) ||
+    (augName.startsWith('升级：中娅') &&
+      reqId === '3157' &&
+      state.currentItemIds.includes('228002'))
+
+  const findBlockingOwned = (reqId: string): string | undefined => {
+    const reqGroups = itemConstraint(bundle, reqId).exclusiveGroups ?? []
+    return state.currentItemIds.find((ownedId) => {
+      if (ownedId === reqId) return false
+      if (ownsItemOrEvolution(bundle, [ownedId], reqId)) return false
+      if (isRecipeComponentOf(bundle, ownedId, reqId)) return false
+      if (QUEST_CONSUMED_BASES[ownedId]?.includes(reqId)) return true
+      const ownedGroups = itemConstraint(bundle, ownedId).exclusiveGroups ?? []
+      return reqGroups.some((group) => !allowed.has(group) && ownedGroups.includes(group))
+    })
+  }
+
+  for (const reqId of effect.requiredItems ?? []) {
+    if (isSatisfied(reqId)) continue
+    const ownedId = findBlockingOwned(reqId)
+    if (ownedId) {
+      return {
+        requiredItemId: reqId,
+        requiredItemName: bundle.items[reqId]?.name ?? reqId,
+        ownedItemId: ownedId,
+        ownedItemName: bundle.items[ownedId]?.name ?? ownedId
+      }
+    }
+  }
+
+  const anyOf = effect.anyOfItems ?? []
+  if (anyOf.length > 0 && !anyOf.some(isSatisfied)) {
+    const blockers = anyOf
+      .map((reqId) => ({ reqId, ownedId: findBlockingOwned(reqId) }))
+      .filter((row): row is { reqId: string; ownedId: string } => Boolean(row.ownedId))
+    if (blockers.length === anyOf.length) {
+      const first = blockers[0]
+      return {
+        requiredItemId: first.reqId,
+        requiredItemName: bundle.items[first.reqId]?.name ?? first.reqId,
+        ownedItemId: first.ownedId,
+        ownedItemName: bundle.items[first.ownedId]?.name ?? first.ownedId
+      }
+    }
+  }
+
+  return null
 }
 export function completedItemIds(bundle: SeedBundle, ids: readonly string[]): string[] {
   return ids.filter(

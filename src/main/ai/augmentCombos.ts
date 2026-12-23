@@ -223,13 +223,21 @@ export function isUltDependentAugment(meta: AugmentMeta): boolean {
   return ULT_DEPENDENT_AUGMENT_RE.test(text)
 }
 
+export interface OwnedItemConflictSignals {
+  ownedRangedOnlyItemNames?: readonly string[]
+  ownedAttackSpeedItemNames?: readonly string[]
+  ownedOnHitNonCritItemNames?: readonly string[]
+  requiredExclusiveConflict?: { requiredItemName: string; ownedItemName: string } | null
+}
+
 export function evaluateSpecialConflicts(
   pickedMetas: AugmentMeta[],
   candidateMeta: AugmentMeta,
   hero: HeroMeta,
   isManalessHero: boolean,
   hasHardCc?: boolean,
-  ownedUltimateItemNames: readonly string[] = []
+  ownedUltimateItemNames: readonly string[] = [],
+  itemConflicts?: OwnedItemConflictSignals
 ): SpecialConflictHit | null {
   const text = `${candidateMeta.name} ${candidateMeta.desc}`
   const isCandidateBackToBasics =
@@ -284,6 +292,19 @@ export function evaluateSpecialConflicts(
     }
   }
 
+  if (
+    (candidateMeta.id === '1134' || candidateMeta.name.includes('亮出你的剑')) &&
+    (itemConflicts?.ownedRangedOnlyItemNames?.length ?? 0) > 0
+  ) {
+    const names = itemConflicts!.ownedRangedOnlyItemNames!.slice(0, 2).join('+')
+    return {
+      hardConflict: false,
+      penaltyPoints: -6,
+      tag: '⚠️ 与已出远程装冲突',
+      reason: `已出【${names}】，选亮出你的剑变近战后其远程被动将失效`
+    }
+  }
+
   const isPureSpellblade = (augment: AugmentMeta): boolean =>
     augment.id === '2018' || /纯粹主义者\s*[-－]\s*术师/.test(augment.name)
   const attackSpeedCore = /战争交响乐|踢踏舞|双刀流|嗡嗡怪兽|狂热者|台风|双发快射/
@@ -297,6 +318,42 @@ export function evaluateSpecialConflicts(
       penaltyPoints: -20,
       tag: '⚠️ 攻速转化冲突',
       reason: '纯粹主义者 - 术师将攻速转为技能急速，与攻速特效普攻核心冲突'
+    }
+  }
+
+  if (
+    isPureSpellblade(candidateMeta) &&
+    (itemConflicts?.ownedAttackSpeedItemNames?.length ?? 0) >= 2
+  ) {
+    const names = itemConflicts!.ownedAttackSpeedItemNames!.slice(0, 2).join('+')
+    return {
+      hardConflict: false,
+      penaltyPoints: -6,
+      tag: '⚠️ 与已出攻速装冲突',
+      reason: `已出【${names}】等攻速装，攻速转急速会失去普攻频率收益`
+    }
+  }
+
+  if (
+    (candidateMeta.id === '3018' || candidateMeta.name === '大腕') &&
+    (itemConflicts?.ownedOnHitNonCritItemNames?.length ?? 0) >= 2
+  ) {
+    const names = itemConflicts!.ownedOnHitNonCritItemNames!.slice(0, 2).join('+')
+    return {
+      hardConflict: false,
+      penaltyPoints: -5,
+      tag: '⚠️ 与已出特效装冲突',
+      reason: `已出【${names}】等非暴击特效装，攻速转暴击伤害收益受限`
+    }
+  }
+
+  if (itemConflicts?.requiredExclusiveConflict) {
+    const { ownedItemName, requiredItemName } = itemConflicts.requiredExclusiveConflict
+    return {
+      hardConflict: false,
+      penaltyPoints: -6,
+      tag: '⚠️ 与已有装备互斥',
+      reason: `已出【${ownedItemName}】，与必需装【${requiredItemName}】唯一互斥无法同持`
     }
   }
 

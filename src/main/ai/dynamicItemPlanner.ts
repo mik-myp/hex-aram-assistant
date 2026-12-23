@@ -10,7 +10,12 @@ import type {
 import type { GlobalMatchContext } from './matchContext'
 import { shoppingAvailability } from '@shared/augmentSelection'
 import { itemFitsStyle, selectBoundFirstItem } from '../data/boundItemSelection'
-import { canRecommendItem, ownsItemOrEvolution, completedItemIds } from './itemConstraints'
+import {
+  canRecommendItem,
+  ownsItemOrEvolution,
+  completedItemIds,
+  isPureSpellbladePicked
+} from './itemConstraints'
 import { pickedItemRequirements } from './augmentItemRules'
 import {
   buildLegalItemPool,
@@ -83,6 +88,17 @@ export function planDynamicItems(
       reason: `配合${route.title} · 常规鞋参考`
     }
   }
+  if (
+    recommendedShoe?.itemId === '3006' &&
+    isPureSpellbladePicked(bundle, state.pickedAugmentIds) &&
+    bundle.items['3158']
+  ) {
+    recommendedShoe = {
+      itemId: '3158',
+      owned: ownedSet.has('3158'),
+      reason: '纯粹主义者 - 术师清空攻速，优先明朗之靴'
+    }
+  }
   if (ownedBootId && recommendedShoe && recommendedShoe.itemId !== ownedBootId) {
     recommendedShoe.reason += '；已有其他鞋子，不要重复买，替换前评估成本'
   }
@@ -139,7 +155,9 @@ export function planDynamicItems(
     bundle,
     state.pickedAugmentIds,
     ownedSet,
-    threatRadar.enemyApRatio
+    threatRadar.enemyApRatio,
+    route.style,
+    myHero?.id ?? state.myHeroId ?? undefined
   )
   for (const row of requirements.required) pushStep(row.itemId, '海克斯变阵', row.reason)
 

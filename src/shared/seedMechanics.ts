@@ -23,7 +23,7 @@ export const ITEM_EVOLUTIONS: Readonly<Record<string, readonly string[]>> = {
 }
 export const ITEM_EXCLUSIVE_GROUPS: Readonly<Record<string, readonly string[]>> = {
   sheen: ['3057', '2510', '3078', '3100', '3508', '6662'],
-  hydra: ['3077', '3074', '3748', '6631', '6698'],
+  hydra: ['3077', '3074', '3748', '6631', '6698', '226668'],
   lifeline: ['3155', '3156', '3053', '6673', '3003', '3040', '2525'],
   tear: ['3070', '3003', '3040', '3004', '3042', '3119', '3121', '2526', '2530'],
   immolate: ['6660', '3068', '6664', '223069'],
@@ -338,6 +338,13 @@ export function buildSeedMechanics(
         allowsExclusiveGroups: ['hydra']
       },
       超级九头蛇: { requiredItems: ['3074', '3748', '6698'], allowsExclusiveGroups: ['hydra'] },
+      艾卡西亚的陷落: {
+        requiredItems: ['3068', '6664'],
+        givesItems: ['6660'],
+        combinesInto: '223069',
+        allowsExclusiveGroups: ['immolate']
+      },
+      钢化你心: { requiredItems: ['3084'] },
       '升级：中娅': { requiredItems: ['3157'] },
       '升级：献祭': { anyOfItems: ['3068', '6664'] },
       '升级：耀光': { anyOfItems: [...SHEEN_COMPLETE_ITEM_IDS] },

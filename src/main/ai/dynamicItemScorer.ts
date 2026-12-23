@@ -76,27 +76,35 @@ function heroWeight(
   heroId: string,
   id: string,
   coreIds: readonly string[],
-  baselineId?: string
+  baselineId?: string,
+  explicitOverride = false,
+  fitsActiveStyle = true
 ): number {
   const item = bundle.items[id]
   if (!item) return 0
-  const observed = (bundle.heroItems[heroId] ?? []).some((row) => row[0] === id)
-  const firstItemShare = baselineId
-    ? ((bundle.heroItems[heroId] ?? []).find((row) => row[0] === id)?.[1] ?? 0) /
-      Math.max(1, bundle.heroes[heroId]?.games ?? 1)
-    : 0
-  const firstItemBonus = baselineId ? Math.min(6, firstItemShare * 8) : 0
+  const heroGames = bundle.heroes[heroId]?.games ?? 0
+  const sample = (bundle.heroItems[heroId] ?? []).find((row) => row[0] === id)
+  const itemGames = sample?.[1] ?? 0
+  const confident = hasConfidentHeroItem(bundle, heroId, id)
+  const inCore = coreIds.includes(id)
+  const itemShare = itemGames / Math.max(1, heroGames)
+  const firstItemBonus = baselineId ? Math.min(6, itemShare * 8) : 0
   const baselineBonus = id === baselineId ? 14 : 0
-  const coreBonus = coreIds.includes(id) ? 10 : 0
-  const observedBonus = observed ? 3 : 0
+  const coreBonus = inCore ? 10 : 0
+  const adoptionBonus =
+    confident && fitsActiveStyle ? Math.min(5, Math.sqrt(Math.min(1, itemShare)) * 8) : 0
+  const observedBonus = confident ? 3 : 0
+  const offPoolPenalty = heroGames >= 5000 && !confident && !inCore && !explicitOverride ? -10 : 0
   return clamp(
     heroItemScore(bundle, heroId, id) * 30 +
       coreBonus +
       baselineBonus +
       observedBonus +
-      firstItemBonus,
+      adoptionBonus +
+      firstItemBonus +
+      offPoolPenalty,
     0,
-    baselineId ? 48 : 30
+    baselineId ? 48 : 32
   )
 }
 
@@ -213,7 +221,14 @@ function matchupWeight(input: DynamicScorerInput, f: ItemFeatureVector, id: stri
     (radar.enemyHealthStackers ?? 0) >= 2 ||
     input.context.enemyArmorStackers + input.context.enemyMrStackers >= 2
   ) {
-    score += f.maxHpDamage * 9 + f.armorPenPct * 8 + f.magicPenPct * 8 + f.onHit * 2
+    const penScore =
+      input.style === 'AP'
+        ? f.magicPenPct * 8
+        : styleIsAd(input.style)
+          ? f.armorPenPct * 8 +
+            (input.context.myHero?.damageType === 'MIXED' ? f.magicPenPct * 3 : 0)
+          : Math.max(f.armorPenPct, f.magicPenPct) * 5
+    score += f.maxHpDamage * 9 + penScore + f.onHit * 2
   } else if (radar.enemyTankCount === 0) score += f.lethality * 8 + f.crit * 4 - f.maxHpDamage * 5
   if (radar.enemyHealThreat >= 2 && team.allyAntiHealNames.length === 0)
     score += f.antiHeal * (radar.enemyHealThreat >= 3 ? 22 : 14)
@@ -285,12 +300,15 @@ function slotWeight(slot: number, f: ItemFeatureVector): number {
     )
   if (slot === 1)
     return clamp(
-      f.antiHeal * 5 + f.antiShield * 5 + f.maxHpDamage * 3 + f.armorPenPct * 3 + f.magicPenPct * 3,
+      f.antiHeal * 5 +
+        f.antiShield * 5 +
+        f.maxHpDamage * 3 +
+        Math.max(f.armorPenPct, f.magicPenPct) * 3,
       -4,
       10
     )
   if (slot === 2 || slot === 3)
-    return clamp(f.multiplierCap * 10 + f.armorPenPct * 3 + f.magicPenPct * 3, -3, 12)
+    return clamp(f.multiplierCap * 10 + Math.max(f.armorPenPct, f.magicPenPct) * 3, -3, 12)
   return clamp(f.armor * 2 + f.mr * 2 + f.health * 2 + f.activeOrProcCd * 2, -4, 10)
 }
 
@@ -416,6 +434,13 @@ export function scoreDynamicItemPool(input: DynamicScorerInput): ScoredItem[] {
           ])
         ) as ItemFeatureVector
         const augment = augmentWeight(input, id, vector, saturation, mechanics)
+        const explicitOverride = Boolean(
+          required.includes(id) ||
+          input.preferredIds?.includes(id) ||
+          input.contextualIds?.includes(id) ||
+          input.priorityIds?.includes(id)
+        )
+        const fitsActiveStyle = itemFitsStyle(bundle, id, style, true)
         const weights: UtilityWeights = {
           hero:
             heroWeight(
@@ -423,9 +448,11 @@ export function scoreDynamicItemPool(input: DynamicScorerInput): ScoredItem[] {
               heroId,
               id,
               [...new Set([...context.route.itemIds, ...(input.baselineIds ?? [])])],
-              index === 0 && owned.length === 0 ? input.baselineIds?.[0] : undefined
+              index === 0 && owned.length === 0 ? input.baselineIds?.[0] : undefined,
+              explicitOverride,
+              fitsActiveStyle
             ) -
-            (itemFitsStyle(bundle, id, style, true) ? 0 : 4) +
+            (fitsActiveStyle ? 0 : explicitOverride ? 4 : 8) +
             casterRoleWeight(input, id, vector),
           augment: augment.score,
           matchup: matchupWeight(input, vector, id) + (input.priorityIds?.includes(id) ? 6 : 0),

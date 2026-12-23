@@ -26,6 +26,38 @@ export function supportsApRoute(hero: HeroMeta, bundle?: SeedBundle): boolean {
   )
 }
 
+const STYLE_INFERENCE_ORDER: EffectiveBuildStyle[] = [
+  'SUPPORT',
+  'AP',
+  'TANK',
+  'AD_ONHIT',
+  'AD_CRIT',
+  'AD_CASTER'
+]
+
+function inferDominantStyleFromTopItems(
+  hero: HeroMeta,
+  bundle: SeedBundle
+): EffectiveBuildStyle | null {
+  const topCompleted = (bundle.heroItems[hero.id] ?? [])
+    .filter((row) => {
+      const item = bundle.items[row[0]]
+      return Boolean(item && item.totalGold >= 2000 && !item.types.includes('Boots'))
+    })
+    .slice(0, 6)
+  if (topCompleted.length < 2) return null
+  const scores = new Map<EffectiveBuildStyle, number>()
+  for (const [itemId, games] of topCompleted) {
+    for (const style of STYLE_INFERENCE_ORDER) {
+      if (itemFitsStyle(bundle, itemId, style, false)) {
+        scores.set(style, (scores.get(style) ?? 0) + games)
+      }
+    }
+  }
+  const best = [...scores].sort((a, b) => b[1] - a[1])[0]
+  return best && best[1] > 0 ? best[0] : null
+}
+
 export function defaultBuildStyle(hero: HeroMeta, bundle?: SeedBundle): EffectiveBuildStyle {
   const totals = new Map<EffectiveBuildStyle, number>()
   if (bundle)
@@ -40,7 +72,26 @@ export function defaultBuildStyle(hero: HeroMeta, bundle?: SeedBundle): Effectiv
         totals.set(style, (totals.get(style) ?? 0) + path.games)
     }
   const measured = [...totals].sort((a, b) => b[1] - a[1])[0]
-  if (measured) return measured[0]
+  if (measured) {
+    if (bundle && hero.damageType !== 'MIXED') {
+      const topThree = (bundle.heroItems[hero.id] ?? [])
+        .filter((row) => {
+          const item = bundle.items[row[0]]
+          return Boolean(
+            item && item.totalGold >= 2000 && !item.types.includes('Boots') && row[1] >= 10_000
+          )
+        })
+        .slice(0, 3)
+      if (
+        topThree.length >= 2 &&
+        topThree.every(([itemId]) => !itemFitsStyle(bundle, itemId, measured[0], true))
+      ) {
+        const dominant = inferDominantStyleFromTopItems(hero, bundle)
+        if (dominant) return dominant
+      }
+    }
+    return measured[0]
+  }
   if (
     hero.damageType === 'TANK' ||
     (hero.roles.includes('tank') && !hero.roles.includes('marksman'))

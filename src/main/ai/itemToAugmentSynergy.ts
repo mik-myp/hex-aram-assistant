@@ -37,8 +37,14 @@ export function itemToAugmentSynergy(
 ): OwnedItemSynergy | undefined {
   const completed = completedItemIds(bundle, state.currentItemIds)
   const upgrade = AUGMENT_UPGRADE_BASES[meta.name]
+  const upgradeCandidates =
+    meta.name.startsWith('升级：中娅') && upgrade
+      ? [...upgrade, '228002']
+      : meta.name === '钢化你心' || meta.name === '时光发条：心之钢'
+        ? ['3084']
+        : upgrade
   const rule = RULES.find((row) => row.names.test(meta.name))
-  const itemIds = (upgrade ?? rule?.ids ?? []).filter((id) =>
+  const itemIds = (upgradeCandidates ?? rule?.ids ?? []).filter((id) =>
     ownsItemOrEvolution(bundle, completed, id)
   )
   if (!itemIds.length) return undefined
@@ -46,8 +52,8 @@ export function itemToAugmentSynergy(
     .slice(0, 2)
     .map((id) => bundle.items[id]?.name ?? id)
     .join('+')
-  const label = upgrade ? '⚡ 已有底装·即刻升级' : rule!.label
-  const effect = upgrade ? '即刻升级' : rule!.effect
+  const label = upgradeCandidates ? '⚡ 已有底装·即刻升级' : rule!.label
+  const effect = upgradeCandidates ? '即刻升级' : rule!.effect
 
   return {
     score: Math.min(1.6, 1 + itemIds.length * 0.3),

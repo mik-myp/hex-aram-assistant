@@ -105,7 +105,14 @@ export function evaluateAugmentFunSignal(
     /歌利亚巨人|钢化你心|坦克引擎|高压锅|升级：献祭|巨像的勇气|重量级打击手|心之钢|叠角龙/.test(
       meta.name
     )
-  if (ctx.meleeBrawlLobby && ctx.selfHpStackEligible && brawlCore)
+  const carryMeleeStyle =
+    !ctx.myHero?.roles.includes('tank') &&
+    ctx.effectiveStyle !== 'TANK' &&
+    !state.currentItemIds.includes('3084') &&
+    (ctx.myHero?.roles.includes('assassin') === true ||
+      ctx.effectiveStyle === 'AD_CRIT' ||
+      ctx.effectiveStyle === 'AP')
+  if (ctx.meleeBrawlLobby && ctx.selfHpStackEligible && brawlCore && !carryMeleeStyle)
     return {
       routeFitTag: '短手肉搏·易叠血',
       balancedBonus: 1.2,

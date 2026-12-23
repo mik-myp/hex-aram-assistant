@@ -57,6 +57,9 @@ export function buildAugmentActionDirective(
   if (ev.hasConflict) {
     return compact(conflictText(bundle, ev.augmentId, ctx))
   }
+  if (ev.primaryTag.startsWith('⚠️') && /冲突|互斥|浪费/.test(ev.primaryTag)) {
+    return compact(`慎选：${ev.primaryTag.replace(/^⚠️\s*/, '')}`)
+  }
   if (state) {
     const candidateAugment = bundle.augments[ev.augmentId]
     const owned = candidateAugment
@@ -73,21 +76,27 @@ export function buildAugmentActionDirective(
       bundle,
       [ev.augmentId],
       new Set(state.currentItemIds),
-      ctx.threatRadar.enemyApRatio
+      ctx.threatRadar.enemyApRatio,
+      style,
+      ctx.myHero?.id ?? state.myHeroId ?? undefined
     ).required
-    const increments = [
+    const increments: string[] = []
+    for (const row of [
       ...required,
       ...augmentItemSynergy(bundle, { ...afterState, pickedAugmentIds: [ev.augmentId] }, style)
-    ]
-      .map((row) => row.itemId)
-      .filter(
-        (id, index, all) =>
-          all.indexOf(id) === index &&
-          !before.includes(id) &&
-          !ownsItemOrEvolution(bundle, state.currentItemIds, id) &&
-          canRecommendItem(bundle, afterState, id)
-      )
-      .slice(0, 2)
+    ]) {
+      const id = row.itemId
+      if (
+        increments.includes(id) ||
+        before.includes(id) ||
+        ownsItemOrEvolution(bundle, state.currentItemIds, id) ||
+        !canRecommendItem(bundle, afterState, id, increments)
+      ) {
+        continue
+      }
+      increments.push(id)
+      if (increments.length >= 2) break
+    }
     if (increments.length) {
       const names = increments.map((id) => bundle.items[id]?.name ?? id).join('+')
       const comboPrefix = ev.comboName ? `连招【${ev.comboName}】· ` : ''

@@ -7,7 +7,7 @@ import {
   currentPairCounts,
   type CnFusionPolicy
 } from './cnOverlayPolicy'
-import { CN_PRIOR_CAP, cnObservationSource } from './cnOverlayPolicy'
+import { CN_PRIOR_CAP, CN_PRIOR_MINIMUM, cnObservationSource } from './cnOverlayPolicy'
 import { fuseWithPriorCap } from './cnPriorCalibration'
 import { mergeCnStyleItems } from './cnStyleFusion'
 export { isAdjacentMinorPatch } from './cnOverlayPolicy'
@@ -351,6 +351,21 @@ function mergeSingleOverlay(
       next.cnCalibratedWinRates,
       `augment:${heroId}`
     )
+    const heroWrShift = hero.smoothedWinRate - prior.smoothedWinRate
+    if (Math.abs(heroWrShift) >= 0.001) {
+      const cnAugGames = new Map(
+        (overlay.heroAugments[heroId] ?? []).map(([id, games]) => [id, games] as const)
+      )
+      for (const [id, games, wins] of base.heroAugments[heroId] ?? []) {
+        if (!hasAugment(id) || games <= 0) continue
+        if ((cnAugGames.get(id) ?? 0) >= CN_PRIOR_MINIMUM) continue
+        const baseSwr = (wins + 300 * prior.smoothedWinRate) / (games + 300)
+        next.cnCalibratedWinRates![`augment:${heroId}:${id}`] = Math.max(
+          0.01,
+          Math.min(0.99, baseSwr + heroWrShift)
+        )
+      }
+    }
     next.heroAugments[heroId] = augments.map(([id, games, wins]) => [
       id,
       games,

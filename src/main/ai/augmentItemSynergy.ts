@@ -45,7 +45,7 @@ export const AUGMENT_ITEM_FAMILIES: Family[] = [
     reason: '持续灼烧叠加持续伤害与减速，延长有效输出时间',
     items: {
       AP: ['6653', '2503', '3116'],
-      TANK: ['3068', '6664', '6653']
+      TANK: ['3068', '6664']
     }
   },
   {
@@ -186,7 +186,7 @@ export function augmentItemSynergy(
         if (
           games < 20 ||
           (wins / games <= prior && games / maximum < 0.35) ||
-          !itemFitsStyle(bundle, itemId, style, true) ||
+          !itemFitsStyle(bundle, itemId, style, false) ||
           !canRecommendItem(bundle, state, itemId)
         )
           continue

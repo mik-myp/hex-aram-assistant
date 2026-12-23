@@ -1,7 +1,12 @@
 import { analyzeTeamComposition } from './teamCompAnalyzer'
 import { augmentEffect } from './augmentItemRules'
 import { trackBuildPath } from './buildPathTracker'
-import { canRecommendItem, completedItemIds, itemConstraint } from './itemConstraints'
+import {
+  canRecommendItem,
+  completedItemIds,
+  isPureSpellbladePicked,
+  itemConstraint
+} from './itemConstraints'
 import type {
   BuildRouteDecision,
   EffectiveBuildStyle,
@@ -24,7 +29,11 @@ import { measuredTeamAlternative, suggestBuildPivot } from './buildPivotSignals'
 import { AD_CASTER_HERO_IDS } from './buildProfiles'
 import { effectiveBuildPathStyle, isDerivedBuildPath } from './heroItemPool'
 
-export function inferItemCommitment(bundle: SeedBundle, itemIds: string[]) {
+export function inferItemCommitment(
+  bundle: SeedBundle,
+  itemIds: string[],
+  defaultStyle?: EffectiveBuildStyle
+) {
   const counts = {
     builtTankCount: 0,
     builtSupportCount: 0,
@@ -36,8 +45,9 @@ export function inferItemCommitment(bundle: SeedBundle, itemIds: string[]) {
   }
   for (const id of itemIds) {
     const item = bundle.items[id]
-    // Components and consumables alone must not lock the player into a full build.
-    if (!item || item.totalGold < 2000 || item.types.includes('Boots')) continue
+    // Components, consumables, and all-stat quest rewards (e.g. Golden Spatula 994403)
+    // must not lock the player into an unrelated full build style.
+    if (!item || item.totalGold < 2000 || item.types.includes('Boots') || id === '994403') continue
     const rule = itemConstraint(bundle, id)
     const crit = rule.hasCrit || item.types.includes('CriticalStrike')
     const onHit =
@@ -45,6 +55,9 @@ export function inferItemCommitment(bundle: SeedBundle, itemIds: string[]) {
     if (['2501', '3053', '3748'].includes(id)) counts.builtTankCount++
     else if (['3181', '6631'].includes(id)) counts.builtAdCasterCount++
     else if (['3072', '3139'].includes(id)) counts.builtAdCritCount++
+    else if (id === '123430' && defaultStyle !== 'AP') counts.builtAdCritCount++
+    else if (id === '2510' && defaultStyle !== 'AP') counts.builtOnHitCount++
+    else if (id === '3146' && defaultStyle?.startsWith('AD_')) counts.builtAdCasterCount++
     else if (itemFitsStyle(bundle, id, 'SUPPORT')) counts.builtSupportCount++
     else if (itemFitsStyle(bundle, id, 'AP')) counts.builtApCount++
     else if (itemFitsStyle(bundle, id, 'TANK')) counts.builtTankCount++
@@ -63,7 +76,8 @@ export function inferItemCommitment(bundle: SeedBundle, itemIds: string[]) {
 }
 
 function committedStyle(
-  counts: ReturnType<typeof inferItemCommitment>
+  counts: ReturnType<typeof inferItemCommitment>,
+  defaultStyle?: EffectiveBuildStyle
 ): EffectiveBuildStyle | null {
   const ranked: Array<[EffectiveBuildStyle, number]> = [
     ['SUPPORT', counts.builtSupportCount],
@@ -73,7 +87,9 @@ function committedStyle(
     ['AD_CRIT', counts.builtAdCritCount],
     ['AD_CASTER', counts.builtAdCasterCount]
   ]
-  ranked.sort((a, b) => b[1] - a[1])
+  ranked.sort(
+    (a, b) => b[1] - a[1] || Number(b[0] === defaultStyle) - Number(a[0] === defaultStyle)
+  )
   return ranked[0][1] > 0 ? ranked[0][0] : null
 }
 
@@ -136,7 +152,16 @@ export function inferBuildRoute(
   ) {
     proposed = 'AD_CASTER'
     evidence.push('明确技能／大招强化核心支持技能控制循环，不等同于法强增益')
-  } else if (picked.some((a) => a.tags.includes('onhit')) && styles.includes('AD_ONHIT')) {
+  } else if (
+    picked.some(
+      (a) =>
+        a.tags.includes('onhit') &&
+        a.id !== '2018' &&
+        a.id !== '3018' &&
+        !/纯粹主义者\s*[-－]\s*术师|^大腕$/.test(a.name)
+    ) &&
+    styles.includes('AD_ONHIT')
+  ) {
     proposed = 'AD_ONHIT'
     evidence.push('已选普攻特效机制，优先持续普攻路线')
   }
@@ -171,8 +196,8 @@ export function inferBuildRoute(
   const path = selectedPath
     ? { ...selectedPath, style: effectiveBuildPathStyle(bundle, selectedPath) }
     : trackBuildPath(bundle, state, hero.id, state.buildPathId)
-  const counts = inferItemCommitment(bundle, state.currentItemIds)
-  const fromItems = committedStyle(counts)
+  const counts = inferItemCommitment(bundle, state.currentItemIds, defaultStyle)
+  const fromItems = committedStyle(counts, defaultStyle)
   // A derived path cannot turn ambiguous equipment into evidence for an unrelated style.
   const investedPath =
     completed.length > 0 &&
@@ -266,15 +291,20 @@ export function inferBuildRoute(
           .filter(Boolean)
           .join('；'),
     itemIds,
-    bootId:
-      path && path.style === style && path.boots[0]
-        ? path.boots[0]
-        : style === 'AD_CASTER' || (style === 'AP' && skill)
-          ? '3158'
-          : style === 'AP'
-            ? '3020'
-            : style.startsWith('AD_')
-              ? '3006'
-              : '3158'
+    bootId: (() => {
+      const baseBoot =
+        path && path.style === style && path.boots[0]
+          ? path.boots[0]
+          : style === 'AD_CASTER' || (style === 'AP' && skill)
+            ? '3158'
+            : style === 'AP'
+              ? '3020'
+              : style.startsWith('AD_')
+                ? '3006'
+                : '3158'
+      return isPureSpellbladePicked(bundle, state.pickedAugmentIds) && baseBoot === '3006'
+        ? '3158'
+        : baseBoot
+    })()
   }
 }
