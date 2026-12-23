@@ -4,6 +4,20 @@ HexBuddy（海斗军师）的所有面向玩家的功能演进、体验优化与
 
 ---
 
+## [v1.1.3] - 2026-12-24
+
+> 🛠️ **v1.1.3 稳定性热修 · 修复部分 Windows 环境下启动显示空白后立即闪退（`error_code=18`）**：精准修复管理员提权运行结合桌面/自定义目录安装时，Chromium GPU AppContainer 沙箱子进程创建失败导致整进程退出的问题，并补齐底层子进程崩溃诊断日志。
+
+### 🐛 启动闪退修复
+- **修复 Windows 下 GPU 沙箱 `SBOX_ERROR_CREATE_PROCESS (error_code=18)` 启动闪退**：在 Windows 平台主进程启动入口追加 `--disable-gpu-sandbox`（仅放开 GPU 子进程 AppContainer 沙箱，完整保留硬件加速与性能表现），彻底解决以管理员身份运行且软件安装于个人桌面/受限目录或内置管理员环境下，启动后白/黑屏闪退且后台无进程残留的问题。
+
+### 🩺 崩溃诊断可观测性增强
+- **补齐子进程与渲染进程异常落盘日志**：主进程新增 `child-process-gone` 与 `render-process-gone` 日志记录至 `hexbuddy.log`（含 `type`、`reason`、`exitCode`），便于后续第一时间识别底层子进程故障。
+
+> 验证范围：修复提交 `eae418e` 已通过本地 `pnpm check:win` 全量验证（155 个测试文件 / 2,526 项测试及 Electron 生产构建）与 GitHub Actions `windows-latest` `Verify Windows desktop (no release)` 全绿校验。
+
+---
+
 ## [v1.1.2] - 2026-12-23
 
 > 🎯 **v1.1.2 正式版 · 6,445 万局 + 前 5% 高分段推荐重校、全自动免维护数据同步、开局 2/3 选 1 精准横评与可选实验性客户端交互（默认 100% 纯只读）**：历经 4 轮 Beta 实机打磨与连打实测，在默认继续保持 100% 纯只读安全模式的前提下，全面升级国服数据底座、推荐准确度、局内识卡稳健性与选人体验。
