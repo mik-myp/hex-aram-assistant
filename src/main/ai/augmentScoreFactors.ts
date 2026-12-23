@@ -4,12 +4,10 @@ import type { GlobalMatchContext } from './matchContext'
 import { evaluateAugmentFunSignal } from './augmentFunSignals'
 import { itemToAugmentSynergy } from './itemToAugmentSynergy'
 import {
-  ATTACK_SPEED_ENGINE_ITEM_IDS,
   completedItemIds,
   findAugmentRequiredItemConflict,
   isUltimateDependentItem,
-  itemConstraint,
-  ONHIT_NON_CRIT_AS_ITEM_IDS
+  itemConstraint
 } from './itemConstraints'
 import { smoothWinRate } from '../data/synergyEngine'
 import { cnRate } from '../data/cnPriorCalibration'
@@ -23,7 +21,8 @@ export function scoreFactors(
   ctx: GlobalMatchContext,
   meta: AugmentMeta,
   baseline: number,
-  hasStage: boolean
+  hasStage: boolean,
+  highBandSignal?: { highGames: number; highDelta: number; allDelta: number }
 ) {
   const tags = [
     ...new Set([...meta.tags, ...(bundle.augmentEffects?.[meta.id]?.synergyTags ?? [])])
@@ -43,6 +42,20 @@ export function scoreFactors(
   if (hasStage && bundle.componentSources?.[`cn-stage:${ctx.myHero?.id}:${stage}:${meta.id}`]) {
     add('timing', 0, `第 ${stage} 轮国服实测胜率`, '国服分轮观测', 70)
   }
+  if (
+    highBandSignal &&
+    highBandSignal.highGames >= 300 &&
+    highBandSignal.highDelta >= 0.025 &&
+    highBandSignal.highDelta - highBandSignal.allDelta >= 0.015
+  ) {
+    add(
+      'timing',
+      0,
+      `前 5% 高分段相对胜率 +${(highBandSignal.highDelta * 100).toFixed(1)}%（${highBandSignal.highGames} 场）`,
+      '前5%高分强卡',
+      69
+    )
+  }
   const hasHardCc = ctx.myHero ? bundle.heroCombatProfiles?.[ctx.myHero.id]?.hasHardCc : undefined
   const itemNames = (ids: readonly string[]): string[] => [
     ...new Set(
@@ -54,12 +67,6 @@ export function scoreFactors(
   )
   const ownedRangedOnlyItemNames = itemNames(
     state.currentItemIds.filter((id) => itemConstraint(bundle, id).rangeReq === 'ranged')
-  )
-  const ownedAttackSpeedItemNames = itemNames(
-    state.currentItemIds.filter((id) => ATTACK_SPEED_ENGINE_ITEM_IDS.has(id))
-  )
-  const ownedOnHitNonCritItemNames = itemNames(
-    state.currentItemIds.filter((id) => ONHIT_NON_CRIT_AS_ITEM_IDS.has(id))
   )
   const requiredExclusiveConflict = findAugmentRequiredItemConflict(bundle, state, meta.id)
   const conflict =
@@ -73,8 +80,6 @@ export function scoreFactors(
       ownedUltimateItemNames,
       {
         ownedRangedOnlyItemNames,
-        ownedAttackSpeedItemNames,
-        ownedOnHitNonCritItemNames,
         requiredExclusiveConflict
       }
     )

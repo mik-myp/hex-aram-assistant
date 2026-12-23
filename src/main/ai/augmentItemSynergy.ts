@@ -110,6 +110,24 @@ export const AUGMENT_ITEM_FAMILIES: Family[] = [
       AD_ONHIT: ['3153', '3124'],
       TANK: ['3084', '2502']
     }
+  },
+  {
+    names: ['纯粹主义者 - 术师'],
+    reason: '攻速转化为技能急速，高急速或法强攻速双收益装备放大技能循环',
+    items: {
+      AP: ['3115', '3100', '3118'],
+      AD_CASTER: ['3508', '6696', '3032'],
+      AD_CRIT: ['3508', '3032'],
+      SUPPORT: ['3504', '6617']
+    }
+  },
+  {
+    names: ['大腕'],
+    reason: '攻速转化为暴击伤害，暴击与攻速暴击核心收益放大',
+    items: {
+      AD_CRIT: ['3031', '3032', '6676', '3508'],
+      AD_CASTER: ['3031', '6676', '3508']
+    }
   }
 ]
 const normalizeName = (name: string) => name.replace(/[\s！!：:]/g, '')

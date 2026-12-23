@@ -83,6 +83,8 @@ export function validSeedExtensions(v: Record<string, unknown>): boolean {
     optional(v, 'heroAugmentsAll', (x) =>
       map(x, (rows) => list(rows, (r) => countRow(r) && Array.isArray(r) && [0, 1].includes(r[3])))
     ) &&
+    optional(v, 'heroBaseRatesHigh', (x) => map(x, (r) => nonnegative(r) && r <= 1)) &&
+    optional(v, 'heroAugmentsHigh', (x) => map(x, (rows) => list(rows, countRow))) &&
     optional(v, 'heroAugmentCombos', (x) =>
       map(x, (rows) =>
         list(

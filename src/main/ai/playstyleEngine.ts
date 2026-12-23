@@ -1,12 +1,7 @@
 import { analyzeTeamComposition } from './teamCompAnalyzer'
 import { augmentEffect } from './augmentItemRules'
 import { trackBuildPath } from './buildPathTracker'
-import {
-  canRecommendItem,
-  completedItemIds,
-  isPureSpellbladePicked,
-  itemConstraint
-} from './itemConstraints'
+import { canRecommendItem, completedItemIds, itemConstraint } from './itemConstraints'
 import type {
   BuildRouteDecision,
   EffectiveBuildStyle,
@@ -291,20 +286,15 @@ export function inferBuildRoute(
           .filter(Boolean)
           .join('；'),
     itemIds,
-    bootId: (() => {
-      const baseBoot =
-        path && path.style === style && path.boots[0]
-          ? path.boots[0]
-          : style === 'AD_CASTER' || (style === 'AP' && skill)
-            ? '3158'
-            : style === 'AP'
-              ? '3020'
-              : style.startsWith('AD_')
-                ? '3006'
-                : '3158'
-      return isPureSpellbladePicked(bundle, state.pickedAugmentIds) && baseBoot === '3006'
-        ? '3158'
-        : baseBoot
-    })()
+    bootId:
+      path && path.style === style && path.boots[0]
+        ? path.boots[0]
+        : style === 'AD_CASTER' || (style === 'AP' && skill)
+          ? '3158'
+          : style === 'AP'
+            ? '3020'
+            : style.startsWith('AD_')
+              ? '3006'
+              : '3158'
   }
 }

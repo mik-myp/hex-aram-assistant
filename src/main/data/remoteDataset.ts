@@ -21,7 +21,8 @@ export type DatasetReader = <T>(path: string, optional?: boolean) => Promise<T>
 
 export async function fetchDatasetPayload(
   read: DatasetReader,
-  root: string
+  root: string,
+  includeHighBand = false
 ): Promise<RawDatasetPayload> {
   const [
     rawHeroes,
@@ -31,7 +32,9 @@ export async function fetchDatasetPayload(
     rawHeroItems,
     rawHeroAugmentItems,
     rawHeroSpells,
-    rawMeta
+    rawMeta,
+    rawHighHeroes,
+    rawHighHeroAugments
   ] = await Promise.all([
     read<RawDatasetPayload['rawHeroes']>(`${root}/heroes.json`),
     read<RawDatasetPayload['rawAugments']>(`${root}/augments.json`),
@@ -40,7 +43,18 @@ export async function fetchDatasetPayload(
     read<RawDatasetPayload['rawHeroItems']>(`${root}/hero_items.json`, true),
     read<RawDatasetPayload['rawHeroAugmentItems']>(`${root}/hero_augment_items.json`, true),
     read<RawDatasetPayload['rawHeroSpells']>(`${root}/hero_spells.json`, true),
-    read<unknown>(`${root}/meta.json`, true)
+    read<unknown>(`${root}/meta.json`, true),
+    includeHighBand
+      ? read<RawDatasetPayload['rawHighHeroes']>(`${root}/bands/high/heroes.json`, true).catch(
+          () => undefined
+        )
+      : Promise.resolve(undefined),
+    includeHighBand
+      ? read<RawDatasetPayload['rawHighHeroAugments']>(
+          `${root}/bands/high/hero_augments.json`,
+          true
+        ).catch(() => undefined)
+      : Promise.resolve(undefined)
   ])
   return {
     rawHeroes,
@@ -50,7 +64,34 @@ export async function fetchDatasetPayload(
     rawHeroItems,
     rawHeroAugmentItems,
     rawHeroSpells,
-    rawMeta
+    rawMeta,
+    rawHighHeroes,
+    rawHighHeroAugments
+  }
+}
+
+function buildHighBandExtensions(
+  raw: RawDatasetPayload
+): Pick<SeedBundleV2Extensions, 'heroBaseRatesHigh' | 'heroAugmentsHigh'> {
+  const heroBaseRatesHigh: Record<string, number> = {}
+  for (const [id, hero] of Object.entries(raw.rawHighHeroes ?? {})) {
+    if (hero && Number.isSafeInteger(hero.games) && hero.games > 0 && hero.wins <= hero.games) {
+      heroBaseRatesHigh[id] = Number(((hero.wins + 150) / (hero.games + 300)).toFixed(5))
+    }
+  }
+  const heroAugmentsHigh: Record<string, Array<[string, number, number]>> = {}
+  for (const [heroId, augMap] of Object.entries(raw.rawHighHeroAugments ?? {})) {
+    if (!augMap || typeof augMap !== 'object') continue
+    const rows = Object.entries(augMap)
+      .filter(
+        ([, st]) => st && Number.isSafeInteger(st.games) && st.games >= 100 && st.wins <= st.games
+      )
+      .map(([augId, st]): [string, number, number] => [augId, st.games, st.wins])
+    if (rows.length > 0) heroAugmentsHigh[heroId] = rows
+  }
+  return {
+    ...(Object.keys(heroBaseRatesHigh).length > 0 ? { heroBaseRatesHigh } : {}),
+    ...(Object.keys(heroAugmentsHigh).length > 0 ? { heroAugmentsHigh } : {})
   }
 }
 
@@ -133,7 +174,10 @@ export async function remoteExtensions(
 ) {
   signal?.throwIfAborted()
   const draft: SeedBundle = { ...ref, ...tables, items: { ...tables.items } }
-  const extension = datasetExtensions(raw.rawMeta, patch, `${mode}/all`)
+  const extension = {
+    ...datasetExtensions(raw.rawMeta, patch, `${mode}/all`),
+    ...buildHighBandExtensions(raw)
+  }
   const fallback = () => ({
     ...cachedMechanics(ref, draft, patch === ref.meta.patch),
     ...extension,

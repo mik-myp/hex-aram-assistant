@@ -150,6 +150,7 @@ describe('v1.0.1 augment preference and honest ranking', () => {
     const b = readSeedBundle(),
       guide = buildHeroDetailGuide(b, '22')!,
       id = '1048'
+    b.heroAugmentsHigh = {}
     const stat = guide.augments.find((row) => row.augmentId === id)!,
       all = stat.smoothedWinRate
     b.heroAugmentStages = { '22': { '1': [[id, 300, 240]], '4': [[id, 300, 90]] } }
@@ -246,14 +247,15 @@ describe('v1.0.1 augment preference and honest ranking', () => {
     })
     const topKeep = computeLocalTacticalAdvice(b, baseState, '81')
     expect(topKeep.situationalCandidates[0].rerollAction).toBe('keep')
-    // Zero-hard-CC Ezreal gets a soft conflict warning on 巨像的勇气.
+    // Zero-hard-CC Ezreal defers 巨像的勇气 evaluation to measured card statistics instead of a static CC trap.
     b.heroCombatProfiles!['81'].hasHardCc = false
     const noCc = computeLocalTacticalAdvice(
       b,
       makeGameState({ myHeroId: '81', candidateAugmentIds: [colossus.id, peers[0].id] }),
       '81'
     )
-    expect(noCc.situationalCandidates[0].primaryTag).toContain('缺少硬控')
+    expect(noCc.situationalCandidates[0].hasConflict).toBe(false)
+    expect(noCc.situationalCandidates[0].adjustmentBuckets?.conflict).toBe(0)
     // Owned base item triggers instant upgrade signal; 5 completed items without base item notes full slots.
     const ownedUpgrade = computeLocalTacticalAdvice(
       b,

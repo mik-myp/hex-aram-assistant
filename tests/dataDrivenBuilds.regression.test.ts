@@ -326,6 +326,7 @@ describe('hero-adaptive counters and ranking', () => {
     'prefers the tank own-pool MR item %s and falls back only without measured alternatives',
     (expected) => {
       const bundle = readSeedBundle()
+      bundle.coreBuilds['12'] = []
       bundle.heroItems['12'] = [
         [expected, 900, 504],
         ['2504', 1000, 440]

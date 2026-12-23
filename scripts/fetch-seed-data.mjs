@@ -115,6 +115,8 @@ async function main() {
     rawHeroAugmentItems,
     rawHeroSpells,
     rawItemMeta,
+    rawHighHeroes,
+    rawHighHeroAugments,
     [gtimgHeroList, gtimgKiwiAugments, gtimgItemsJs],
     cdragonCherry,
     cdragonArenaZh
@@ -127,6 +129,12 @@ async function main() {
     fetchPatchFile('hero_augment_items.json'),
     fetchPatchFile('hero_spells.json'),
     fetchPatchFile('item_metadata.json'),
+    latest.bands
+      ? fetchPatchFile('bands/high/heroes.json').catch(() => null)
+      : Promise.resolve(null),
+    latest.bands
+      ? fetchPatchFile('bands/high/hero_augments.json').catch(() => null)
+      : Promise.resolve(null),
     fetchTencentAssets(),
     fetchJsonWithFallback([
       'https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/zh_cn/v1/cherry-augments.json'
@@ -356,6 +364,23 @@ async function main() {
     matchesValid: ds.matches_detail?.valid || ds.matches || 0
   }))
 
+  const heroBaseRatesHigh = {}
+  for (const [heroId, h] of Object.entries(rawHighHeroes || {})) {
+    if (h && Number.isSafeInteger(h.games) && h.games > 0 && h.wins <= h.games) {
+      heroBaseRatesHigh[heroId] = Number(((h.wins + 150) / (h.games + 300)).toFixed(5))
+    }
+  }
+  const heroAugmentsHigh = {}
+  for (const [heroId, augMap] of Object.entries(rawHighHeroAugments || {})) {
+    if (!augMap || typeof augMap !== 'object') continue
+    const rows = Object.entries(augMap)
+      .filter(
+        ([, st]) => st && Number.isSafeInteger(st.games) && st.games >= 100 && st.wins <= st.games
+      )
+      .map(([augId, st]) => [augId, st.games, st.wins])
+    if (rows.length > 0) heroAugmentsHigh[heroId] = rows
+  }
+
   const bundle = {
     meta: {
       patch: latest.patch,
@@ -376,6 +401,8 @@ async function main() {
     augments,
     items,
     heroAugments,
+    ...(Object.keys(heroBaseRatesHigh).length > 0 ? { heroBaseRatesHigh } : {}),
+    ...(Object.keys(heroAugmentsHigh).length > 0 ? { heroAugmentsHigh } : {}),
     coreBuilds,
     heroItems,
     heroAugmentItems,

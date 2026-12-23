@@ -91,7 +91,9 @@ export function buildLegalItemPool(
 
 /** Shared ranking for independent hero-item observations, not a joint build win rate. */
 export function heroItemScore(bundle: SeedBundle, heroId: string, itemId: string): number {
-  const prior = bundle.heroes[heroId]?.smoothedWinRate ?? 0.5
+  const hero = bundle.heroes[heroId]
+  const prior = hero?.smoothedWinRate ?? 0.5
+  const heroGames = hero?.games ?? 0
   const sample = bundle.heroItems[heroId]?.find((row) => row[0] === itemId)
   const core = !sample
     ? [...(bundle.coreBuilds[heroId] ?? [])]
@@ -100,9 +102,18 @@ export function heroItemScore(bundle: SeedBundle, heroId: string, itemId: string
     : undefined
   const games = sample?.[1] ?? core?.games ?? 0
   const wins = sample?.[2] ?? (core ? core.games * core.winRate : 0)
+  // Shrink ultra-low-pick-share (<1.5%) "win-more / 5th-slot" items gently toward champion baseline.
+  const share = heroGames > 0 ? games / heroGames : 1
+  const lowSharePrior =
+    heroGames >= 50000 && games > 0 && share < 0.015
+      ? Math.min(600, Math.round(heroGames * 0.015 * (1 - share / 0.015) * 0.08))
+      : 0
   return (
-    cnRate(bundle, `item:${heroId}:${itemId}`, smoothWinRate(wins, games, prior, 200)) +
-    Math.min(0.015, Math.log10(Math.max(10, games)) * 0.004)
+    cnRate(
+      bundle,
+      `item:${heroId}:${itemId}`,
+      smoothWinRate(wins, games, prior, 200 + lowSharePrior)
+    ) + Math.min(0.015, Math.log10(Math.max(10, games)) * 0.004)
   )
 }
 

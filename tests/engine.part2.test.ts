@@ -280,8 +280,21 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
     // Enemy stacked 2 MR items ('3065', '2504') -> AP Stat Anvil prioritizes 法术穿透!
     expect(advice.anvilFocus?.primary).toContain('法术穿透')
 
-    // 2. Hard conflict: 亮出你的剑 (1134) vs 最万用的瞄准镜 (1115)
+    // 2. Hard conflict: 物理转魔法 (1205) vs 魔法转物理 (1206); while 亮出你的剑 (1134) + 最万用的瞄准镜 (1115) is NOT a hard conflict.
     const conflictAdvice = computeLocalTacticalAdvice(
+      realBundle,
+      {
+        ...comboState,
+        pickedAugmentIds: ['1205'],
+        candidateAugmentIds: ['1206', '1030']
+      },
+      '10'
+    )
+    const inverse = conflictAdvice.situationalCandidates.find((c) => c.augmentId === '1206')
+    expect(inverse?.hasConflict).toBe(true)
+    expect(inverse?.verdict).toBe('TRAP')
+
+    const swordScopeAdvice = computeLocalTacticalAdvice(
       realBundle,
       {
         ...comboState,
@@ -290,9 +303,8 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
       },
       '10'
     )
-    const scope = conflictAdvice.situationalCandidates.find((c) => c.augmentId === '1115')
-    expect(scope?.hasConflict).toBe(true)
-    expect(scope?.verdict).toBe('TRAP')
+    const scope = swordScopeAdvice.situationalCandidates.find((c) => c.augmentId === '1115')
+    expect(scope?.hasConflict).toBe(false)
 
     // 3. Retired user preferences are stripped before reaching the runtime.
     expect(sanitizeUserPreferences({ excludeHudFromCapture: true })).not.toHaveProperty(

@@ -100,8 +100,22 @@ describe('latest default dataset sync and cache migration', () => {
       await restoredService['opQueue']
     }
   )
-  it('syncs every recommendation table from latest.json using the default cohort only', async () => {
+  it('syncs every recommendation table and optional top-5% high-band counts from latest.json', async () => {
     prepareMechanicsSync('regression')
+    responses[`${datasetPath}/bands/high/heroes.json`] = {
+      '222': {
+        name: '金克丝',
+        title: '暴走萝莉',
+        games: 500,
+        wins: 270,
+        win_rate: 0.54,
+        pick_rate: 0.05,
+        rank: 1
+      }
+    }
+    responses[`${datasetPath}/bands/high/hero_augments.json`] = {
+      '222': { '1001': { games: 150, wins: 90 } }
+    }
     const result = await service.checkAndSync()
     expect(result.updated).toBe(true)
     const n = 200
@@ -112,8 +126,12 @@ describe('latest default dataset sync and cache migration', () => {
     expect(next.heroAugmentStages).toBeUndefined()
     expect(next.meta.activeBand).toBe('all')
     expect(
-      vi.mocked(fetch).mock.calls.every(([url]) => !/index\.json|bands\/high/.test(String(url)))
+      vi
+        .mocked(fetch)
+        .mock.calls.every(([url]) => !/index\.json|bands\/(casual|mid|top)/.test(String(url)))
     ).toBe(true)
+    expect(next.heroBaseRatesHigh?.['222']).toBeCloseTo((270 + 150) / (500 + 300), 4)
+    expect(next.heroAugmentsHigh?.['222']).toEqual([['1001', 150, 90]])
     expect(Object.keys(next.heroes)).toEqual(['222'])
     expect(next.heroAugments['222']).toEqual([['1001', n, n / 2, 0]])
     expect(next.coreBuilds['222'][0].games).toBe(n)

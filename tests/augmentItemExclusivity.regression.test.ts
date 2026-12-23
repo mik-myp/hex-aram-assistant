@@ -103,7 +103,7 @@ describe('Augment-item mutual exclusions and quest synthesis guards', () => {
     const advice = computeLocalTacticalAdvice(bundle, owningTitanic, '122')
     const hydraUpgrade = advice.situationalCandidates.find((c) => c.augmentId === '2140')!
     expect(hydraUpgrade.primaryTag).toContain('已有装备互斥')
-    expect(hydraUpgrade.adjustmentBuckets?.conflict).toBe(-6)
+    expect(hydraUpgrade.adjustmentBuckets?.conflict).toBe(-3.5)
     expect(hydraUpgrade.actionDirective).toContain('慎选')
     expect(hydraUpgrade.actionDirective).not.toContain('直奔')
 
@@ -124,7 +124,7 @@ describe('Augment-item mutual exclusions and quest synthesis guards', () => {
     ).toMatchObject({ requiredItemId: '3074', ownedItemId: '226668' })
   })
 
-  it('warns on Draw Your Sword (1134) when Runaan Hurricane (3085) is already owned', () => {
+  it('gives a mild swap reminder on Draw Your Sword (1134) when Runaan Hurricane (3085) is already owned', () => {
     const bundle = readSeedBundle()
     const state = makeGameState({
       connectionMode: 'live-in-game',
@@ -135,13 +135,13 @@ describe('Augment-item mutual exclusions and quest synthesis guards', () => {
     })
     const advice = computeLocalTacticalAdvice(bundle, state, '222')
     const drawSword = advice.situationalCandidates.find((c) => c.augmentId === '1134')!
-    expect(drawSword.primaryTag).toContain('远程装冲突')
-    expect(drawSword.adjustmentBuckets?.conflict).toBe(-6)
+    expect(drawSword.primaryTag).toContain('已出远程装需换格')
+    expect(drawSword.adjustmentBuckets?.conflict).toBe(-1.5)
     expect(drawSword.situationReasons.join(' ')).toContain('卢安娜的飓风')
-    expect(drawSword.actionDirective).toContain('慎选')
+    expect(drawSword.hasConflict).toBe(false)
   })
 
-  it('enforces Pure Spellblade (2018) and Big Spender (3018) attack-speed exclusions bidirectionally', () => {
+  it('allows attack-speed conversion builds for Pure Spellblade (2018) and Big Spender (3018) while blocking Heartsteel+Warmog on Drowned Gift', () => {
     const bundle = readSeedBundle()
     const pickedSpellblade = makeGameState({
       connectionMode: 'live-in-game',
@@ -150,12 +150,11 @@ describe('Augment-item mutual exclusions and quest synthesis guards', () => {
       currentItemIds: []
     })
     expect(isPureSpellbladePicked(bundle, pickedSpellblade.pickedAugmentIds)).toBe(true)
-    for (const blocked of ['3006', '3124', '3085', '3046', '3094']) {
-      expect(canRecommendItem(bundle, pickedSpellblade, blocked), blocked).toBe(false)
+    for (const allowed of ['3006', '3115', '3124', '3085', '3046', '3094']) {
+      expect(canRecommendItem(bundle, pickedSpellblade, allowed), allowed).toBe(true)
     }
     const spellbladeAdvice = computeLocalTacticalAdvice(bundle, pickedSpellblade, '22')
     expect(spellbladeAdvice.route.style).not.toBe('AD_ONHIT')
-    expect(spellbladeAdvice.recommendedShoe?.itemId).not.toBe('3006')
 
     const owningAsCore = makeGameState({
       connectionMode: 'live-in-game',
@@ -167,19 +166,25 @@ describe('Augment-item mutual exclusions and quest synthesis guards', () => {
     const reverseAdvice = computeLocalTacticalAdvice(bundle, owningAsCore, '96')
     const pureEval = reverseAdvice.situationalCandidates.find((c) => c.augmentId === '2018')!
     const bigSpenderEval = reverseAdvice.situationalCandidates.find((c) => c.augmentId === '3018')!
-    expect(pureEval.primaryTag).toContain('攻速装冲突')
-    expect(pureEval.adjustmentBuckets?.conflict).toBe(-6)
-    expect(pureEval.actionDirective).toContain('慎选')
-    expect(bigSpenderEval.primaryTag).toContain('特效装冲突')
-    expect(bigSpenderEval.adjustmentBuckets?.conflict).toBe(-5)
-    expect(bigSpenderEval.actionDirective).toContain('慎选')
+    expect(pureEval.hasConflict).toBe(false)
+    expect(pureEval.adjustmentBuckets?.conflict).toBe(0)
+    expect(bigSpenderEval.hasConflict).toBe(false)
+    expect(bigSpenderEval.adjustmentBuckets?.conflict).toBe(0)
 
     const pickedBigSpender = makeGameState({
       connectionMode: 'live-in-game',
       myHeroId: '202',
       pickedAugmentIds: ['3018']
     })
-    expect(canRecommendItem(bundle, pickedBigSpender, '3124')).toBe(false)
+    expect(canRecommendItem(bundle, pickedBigSpender, '3124')).toBe(true)
+
+    const pickedDrownedGift = makeGameState({
+      connectionMode: 'live-in-game',
+      myHeroId: '238',
+      pickedAugmentIds: ['3063']
+    })
+    expect(canRecommendItem(bundle, pickedDrownedGift, '3083')).toBe(false)
+    expect(canRecommendItem(bundle, pickedDrownedGift, '3084')).toBe(false)
   })
 
   it('picks hero-observed or style-matched Sheen for Upgrade Sheen and never pairs mutually exclusive items in directives', () => {

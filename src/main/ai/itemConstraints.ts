@@ -17,17 +17,7 @@ const QUEST_CONSUMED_BASES: Readonly<Record<string, readonly string[]>> = {
   '223069': ['3068', '6664', '6660'],
   '226668': ['3077', '3074', '3748', '6631', '6698']
 }
-const PURE_SPELLBLADE_BLOCKED_ITEM_IDS = new Set(['3006', '3124', '3085', '3046', '3094'])
-export const ONHIT_NON_CRIT_AS_ITEM_IDS = new Set(['3124', '3091', '3115', '3153', '3302', '6672'])
-export const ATTACK_SPEED_ENGINE_ITEM_IDS = new Set([
-  ...ONHIT_NON_CRIT_AS_ITEM_IDS,
-  '3085',
-  '3046',
-  '3087',
-  '3032',
-  '3094',
-  '3006'
-])
+const DROWNED_GIFT_BLOCKED_ITEM_IDS = new Set(['3083', '3084'])
 
 export function isBackToBasicsPicked(
   bundle: SeedBundle,
@@ -166,13 +156,9 @@ export function canRecommendItem(
     bundle.items[id].types.includes('Boots')
   )
     return false
-  if (
-    isPureSpellbladePicked(bundle, state.pickedAugmentIds) &&
-    PURE_SPELLBLADE_BLOCKED_ITEM_IDS.has(id)
-  )
+  // Drowned Gift strips bonus HP into lethality; Warmog passive cannot trigger and Heartsteel loses its HP engine.
+  if (isDrownedGiftPicked(bundle, state.pickedAugmentIds) && DROWNED_GIFT_BLOCKED_ITEM_IDS.has(id))
     return false
-  if (isBigSpenderPicked(bundle, state.pickedAugmentIds) && id === '3124') return false
-  if (isDrownedGiftPicked(bundle, state.pickedAugmentIds) && id === '3083') return false
   if (state.currentItemIds.some((ownedId) => QUEST_CONSUMED_BASES[ownedId]?.includes(id)))
     return false
   const rule = itemConstraint(bundle, id)

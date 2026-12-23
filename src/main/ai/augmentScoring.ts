@@ -44,7 +44,7 @@ export function evaluateSituationalAugments(
     if (!meta) return []
     const excluded = bundle.excludedAugmentIds?.includes(id) ?? false
     const stat = excluded ? undefined : statMap.get(id)
-    const { baseline, hasStage, rarityRank } = scoringBaseline(
+    const { baseline, hasStage, highBandSignal, rarityRank } = scoringBaseline(
       bundle,
       state,
       heroId,
@@ -52,7 +52,15 @@ export function evaluateSituationalAugments(
       guide,
       stat
     )
-    const result = scoreFactors(bundle, cleanState, scoringCtx, meta, baseline, hasStage)
+    const result = scoreFactors(
+      bundle,
+      cleanState,
+      scoringCtx,
+      meta,
+      baseline,
+      hasStage,
+      highBandSignal
+    )
     const lowSampleRelative =
       (stat?.games ?? 0) < 200 ||
       ((stat?.games ?? 0) < 500 && (stat?.games ?? 0) < maxSample * 0.08)

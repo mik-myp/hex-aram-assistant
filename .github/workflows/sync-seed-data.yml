@@ -2,7 +2,8 @@ name: Inspect seed data and propose catalog sync
 
 on:
   schedule:
-    - cron: '0 3 * * 2,5'
+    # Daily 11:30 CST (03:30 UTC), shortly after aramhex-data 11:00 CST snapshots.
+    - cron: '30 3 * * *'
   workflow_dispatch:
 
 permissions:
@@ -143,6 +144,6 @@ jobs:
           if ($pr) {
             gh pr edit $pr --title 'chore(sync): 同步补丁种子与国服装备目录' --body-file $body
           } else {
-            gh pr create --draft --head $branch --base main --title 'chore(sync): 同步补丁种子与国服装备目录' --body-file $body
+            gh pr create --head $branch --base main --title 'chore(sync): 同步补丁种子与国服装备目录' --body-file $body
           }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

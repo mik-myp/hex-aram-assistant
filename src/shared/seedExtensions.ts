@@ -91,5 +91,8 @@ export interface SeedBundleV2Extensions {
   /** Separate counts retained for empirical-Bayes high-band shrinkage. */
   heroBaseRatesAll?: Record<string, number>
   heroAugmentsAll?: Record<string, Array<[string, number, number, number]>>
+  /** Top-5% high-band (display score >= 2400) champion baselines & hero-augment counts (games >= 100). */
+  heroBaseRatesHigh?: Record<string, number>
+  heroAugmentsHigh?: Record<string, Array<[string, number, number]>>
   extensionSources?: Array<{ source: string; version: string; scope: string; license: string }>
 }

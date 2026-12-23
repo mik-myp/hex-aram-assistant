@@ -33,7 +33,8 @@ export const AUGMENT_MECHANIC_ANCHORS: Record<AugmentMechanic, readonly string[]
     '最万用的瞄准镜',
     '杀戮时间到了',
     '升级：收集者',
-    '狂热者'
+    '狂热者',
+    '大腕'
   ],
   onHitAttackSpeed: [
     '双刀流',
@@ -78,7 +79,8 @@ export const AUGMENT_MECHANIC_ANCHORS: Record<AugmentMechanic, readonly string[]
     '精怪魔法',
     '惊惧',
     '连锁反应',
-    '反冲'
+    '反冲',
+    '纯粹主义者 - 术师'
   ],
   sheenWeave: ['升级：耀光', '秘术冲拳', '吸元秘术', '面包和黄油', '邦！'],
   resistScale: ['坦克引擎', '狂徒豪气', '不动如山', '升级：献祭', '豪猪'],
@@ -88,6 +90,8 @@ export const AUGMENT_MECHANIC_ANCHORS: Record<AugmentMechanic, readonly string[]
     '物理转魔法',
     '魔法转物理',
     '物法皆修',
+    '纯粹主义者 - 术师',
+    '大腕',
     '亮出你的剑',
     '沃格勒特的巫师帽',
     '艾卡西亚的陷落'

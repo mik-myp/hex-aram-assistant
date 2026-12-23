@@ -20,6 +20,7 @@ import {
 } from './recommendationTables'
 
 export const MIRROR_BASES: Array<{ source: 'mirror' | 'github'; baseUrl: string }> = [
+  { source: 'mirror', baseUrl: 'https://hex.vectio.cc/aramhex' },
   { source: 'mirror', baseUrl: 'https://cdn.jsdelivr.net/gh/czgreat/aramhex-data@main' },
   { source: 'mirror', baseUrl: 'https://fastly.jsdelivr.net/gh/czgreat/aramhex-data@main' },
   { source: 'github', baseUrl: 'https://raw.githubusercontent.com/czgreat/aramhex-data/main' }
@@ -59,6 +60,11 @@ export interface RawDatasetPayload {
   rawHeroItems: RawHeroItems
   rawHeroAugmentItems: RawHeroAugmentItems
   rawHeroSpells: RawHeroSpells
+  rawHighHeroes?: Record<string, RawHeroRow>
+  rawHighHeroAugments?: Record<
+    string,
+    Record<string, { games: number; wins: number; low_sample?: boolean }>
+  >
 }
 
 export async function materializeDatasetTables(

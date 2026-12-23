@@ -242,7 +242,9 @@ describe('16-dimensional augment mechanic index', () => {
       ['healthScale', 'healShield', 'vampSustain'],
       ['onHitAttackSpeed'],
       ['sheenWeave'],
-      ['statConversion']
+      ['statConversion'],
+      ['abilityHaste', 'statConversion'],
+      ['critAttack', 'statConversion']
     ]
     for (const [familyIndex, family] of AUGMENT_ITEM_FAMILIES.entries()) {
       const dimensions = familyDimensions[familyIndex]

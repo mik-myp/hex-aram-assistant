@@ -10,12 +10,7 @@ import type {
 import type { GlobalMatchContext } from './matchContext'
 import { shoppingAvailability } from '@shared/augmentSelection'
 import { itemFitsStyle, selectBoundFirstItem } from '../data/boundItemSelection'
-import {
-  canRecommendItem,
-  ownsItemOrEvolution,
-  completedItemIds,
-  isPureSpellbladePicked
-} from './itemConstraints'
+import { canRecommendItem, ownsItemOrEvolution, completedItemIds } from './itemConstraints'
 import { pickedItemRequirements } from './augmentItemRules'
 import {
   buildLegalItemPool,
@@ -45,10 +40,35 @@ export function planDynamicItems(
   const customRoute = route.source !== 'hero-default' || route.style === 'AD_CASTER'
 
   // 1. Dynamic Boots recommendation
+  // Frontline / melee champions (or champions whose observed topShoes already favor defensive boots >= 18%)
+  // switch to Mercury/Steelcaps under normal AP/CC/AD pressure; fragile long-range carries keep offensive boots
+  // unless facing extreme single-damage/dive pressure.
   const ownedBootId = state.currentItemIds.find((id) => BOOT_IDS.has(id))
+  const heroRange =
+    state.liveStats?.stats.attackRange ??
+    (myHero ? bundle.heroCombatProfiles?.[myHero.id]?.attackRange : undefined) ??
+    (route.style === 'TANK' ? 175 : 500)
+  const isFrontlineBootUser =
+    route.style === 'TANK' ||
+    heroRange < 350 ||
+    (myHero?.roles.some((role) => role === 'tank' || role === 'fighter') === true &&
+      !myHero.roles.includes('marksman') &&
+      !myHero.roles.includes('mage'))
+  const defensiveBootShare = (bootId: '3111' | '3047'): number =>
+    myHero?.topShoes?.find((row) => row.itemId === bootId)?.pickRate ?? 0
+  const allowMrBootOverride =
+    isFrontlineBootUser ||
+    defensiveBootShare('3111') >= 0.18 ||
+    (threatRadar.enemyApRatio >= 0.78 && (threatRadar.enemyCcThreat ?? 0) >= 4)
+  const allowArmorBootOverride =
+    isFrontlineBootUser ||
+    defensiveBootShare('3047') >= 0.18 ||
+    (threatRadar.enemyApRatio <= 0.18 && threatRadar.enemyDiveThreat >= 2)
+
   let recommendedShoe: TacticalAdvice['recommendedShoe'] = null
   if (
     ctx.enemies.length >= 3 &&
+    allowMrBootOverride &&
     (threatRadar.mrFocus || (threatRadar.enemyCcThreat ?? 0) >= 3) &&
     bundle.items['3111']
   ) {
@@ -57,7 +77,12 @@ export function planDynamicItems(
       owned: ownedSet.has('3111'),
       reason: `防敌方 ${Math.round(threatRadar.enemyApRatio * 100)}% 高法伤与控制`
     }
-  } else if (ctx.enemies.length >= 3 && threatRadar.armorFocus && bundle.items['3047']) {
+  } else if (
+    ctx.enemies.length >= 3 &&
+    allowArmorBootOverride &&
+    threatRadar.armorFocus &&
+    bundle.items['3047']
+  ) {
     recommendedShoe = {
       itemId: '3047',
       owned: ownedSet.has('3047'),
@@ -86,17 +111,6 @@ export function planDynamicItems(
       itemId: route.bootId,
       owned: ownedSet.has(route.bootId),
       reason: `配合${route.title} · 常规鞋参考`
-    }
-  }
-  if (
-    recommendedShoe?.itemId === '3006' &&
-    isPureSpellbladePicked(bundle, state.pickedAugmentIds) &&
-    bundle.items['3158']
-  ) {
-    recommendedShoe = {
-      itemId: '3158',
-      owned: ownedSet.has('3158'),
-      reason: '纯粹主义者 - 术师清空攻速，优先明朗之靴'
     }
   }
   if (ownedBootId && recommendedShoe && recommendedShoe.itemId !== ownedBootId) {

@@ -34,13 +34,34 @@ export function scoringBaseline(
   const relative = median > 0 ? (stat?.games ?? 0) / median : 1
   const extraPrior = relative < 0.15 ? median * 0.15 * (1 - relative / 0.15) : 0
   const calibrated = bundle.cnCalibratedWinRates?.[`augment:${heroId}:${id}`]
-  const all =
+  const allRaw =
     extraPrior && stat
       ? calibrated === undefined
         ? smoothWinRate(stat.wins, stat.games, guide.hero.smoothedWinRate, 200 + extraPrior)
         : (calibrated * stat.games + guide.hero.smoothedWinRate * extraPrior) /
           (stat.games + extraPrior)
       : (stat?.smoothedWinRate ?? guide.hero.smoothedWinRate)
+
+  // Gently blend top-5% high-band relative winrate lift when sample is trustworthy (games >= 150).
+  const highRow = bundle.heroAugmentsHigh?.[heroId]?.find((entry) => entry[0] === id)
+  const highHeroBase = bundle.heroBaseRatesHigh?.[heroId]
+  let all = allRaw
+  let highBandSignal: { highGames: number; highDelta: number; allDelta: number } | undefined
+  if (
+    stat &&
+    bundle.meta.activeBand !== 'high' &&
+    highRow &&
+    highRow[1] >= 150 &&
+    highHeroBase !== undefined
+  ) {
+    const highSmoothed = smoothWinRate(highRow[2], highRow[1], highHeroBase, 200)
+    const highDelta = highSmoothed - highHeroBase
+    const allDelta = allRaw - guide.hero.smoothedWinRate
+    const highWeight = 0.3 * (highRow[1] / (highRow[1] + 300))
+    all = Math.max(0.05, Math.min(0.95, allRaw + (highDelta - allDelta) * highWeight))
+    highBandSignal = { highGames: highRow[1], highDelta, allDelta }
+  }
+
   const weight = row ? row[1] / (row[1] + 300) : 0
   const rate = row
     ? all * (1 - weight) +
@@ -51,6 +72,7 @@ export function scoringBaseline(
   return {
     baseline: rate * 100,
     hasStage: Boolean(row),
+    highBandSignal,
     rarityRank: rank >= 0 ? { rank: rank + 1, total: peers.length, label } : undefined
   }
 }

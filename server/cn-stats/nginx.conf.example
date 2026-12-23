@@ -36,6 +36,19 @@ server {
     proxy_set_header X-Forwarded-For $remote_addr;
     proxy_pass http://127.0.0.1:8787;
   }
+  location = /aramhex/latest.json {
+    try_files $uri =404;
+    add_header Cache-Control "public, max-age=60, s-maxage=300";
+    add_header X-Content-Type-Options nosniff always;
+  }
+  location ~ ^/aramhex/patches/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/.+\.json$ {
+    try_files $uri =404;
+    add_header Cache-Control "public, max-age=300, s-maxage=3600";
+    add_header X-Content-Type-Options nosniff always;
+  }
+  location /aramhex/ {
+    return 404;
+  }
   location = /downloads/latest.json {
     try_files $uri =404;
     add_header Cache-Control "public, max-age=60";

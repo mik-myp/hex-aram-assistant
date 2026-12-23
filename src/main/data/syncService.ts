@@ -6,6 +6,7 @@ import { CnOverlayCoordinator } from './cnOverlayCoordinator'
 import { getCachedBundleBytes, readBundledFromDisk, writeCachedBundle } from './datasetCache'
 import { restoreBoundItemEvidence } from './boundItemMigration'
 import { fetchDatasetPayload, remoteExtensions, type RemoteLatestManifest } from './remoteDataset'
+import { syncLiveKiwiAugments } from './catalogSelfHeal'
 import { lcuReadOnlyGet } from '../game/lcuReadOnly'
 import type { LcuCredentials } from '../game/lcuCredentials'
 import {
@@ -23,6 +24,8 @@ import {
 
 export { isSafeDatasetPath }
 
+const KIWI_CATALOG_SYNC_INTERVAL_MS = 24 * 60 * 60 * 1000
+
 export class DataSyncService {
   private bundle: SeedBundle | null = null
   private cnStats = new CnOverlayCoordinator((bundle) => {
@@ -33,6 +36,7 @@ export class DataSyncService {
   private lcuHealedPort: string | null = null
   private lcuPerksCatalog: LcuPerksCatalog | null = null
   private lcuHealSummary: LcuCatalogHealSummary | null = null
+  private lastKiwiCatalogSyncAt = 0
 
   configureCnStats(options: Parameters<CnOverlayCoordinator['configure']>[0]): void {
     this.cnStats.configure(options)
@@ -228,6 +232,22 @@ export class DataSyncService {
       }
 
       if (!force && latestJson.seq <= current.meta.seq) {
+        const now = Date.now()
+        if (now - this.lastKiwiCatalogSyncAt >= KIWI_CATALOG_SYNC_INTERVAL_MS) {
+          this.lastKiwiCatalogSyncAt = now
+          const live = await syncLiveKiwiAugments(current.augments, signal)
+          if (live.addedIds.length > 0) {
+            const enriched: SeedBundle = { ...current, augments: live.augments }
+            await writeCachedBundle(enriched).catch(() => {})
+            this.bundle = enriched
+            await this.cnStats.applyBase(enriched)
+            return {
+              updated: true,
+              meta: this.getMeta(),
+              message: `统计已是最新（${latestJson.patch} · #${latestJson.seq}），并同步了 ${live.addedIds.length} 项现网新海克斯词典`
+            }
+          }
+        }
         return {
           updated: false,
           meta: this.getMeta(),
@@ -253,7 +273,11 @@ export class DataSyncService {
         return JSON.parse(buf.toString('utf-8')) as T
       }
 
-      const raw = await fetchDatasetPayload(fetchVerifiedJson, latestJson.path)
+      const raw = await fetchDatasetPayload(
+        fetchVerifiedJson,
+        latestJson.path,
+        Boolean(latestJson.bands)
+      )
       const refBundle = (await readBundledFromDisk()) || current
       const tables = await materializeDatasetTables(refBundle, raw, signal)
       const extensions = await remoteExtensions(
@@ -288,6 +312,7 @@ export class DataSyncService {
 
       await writeCachedBundle(updatedBundle)
       this.bundle = updatedBundle
+      this.lastKiwiCatalogSyncAt = Date.now()
       await this.cnStats.applyBase(this.bundle)
 
       return {

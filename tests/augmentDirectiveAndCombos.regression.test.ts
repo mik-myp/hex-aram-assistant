@@ -109,7 +109,7 @@ describe('Patch 16.23 augment combos and action directives', () => {
     expect(result.rerollAdvice?.summary).not.toContain('建议刷新')
   })
 
-  it('keeps attack-speed conversion and melee-range hard conflicts at -20', () => {
+  it('keeps only physically inverse stat conversions at -20 and allows attack-speed conversion & scope combos', () => {
     const hero = readSeedBundle().heroes['22']
     const conversion = evaluateSpecialConflicts(
       [augment('纯粹主义者 - 术师')],
@@ -117,18 +117,14 @@ describe('Patch 16.23 augment combos and action directives', () => {
       hero,
       false
     )
-    expect(conversion).toMatchObject({
-      hardConflict: true,
-      penaltyPoints: -20,
-      tag: '⚠️ 攻速转化冲突'
-    })
+    expect(conversion).toBeNull()
     const range = evaluateSpecialConflicts(
       [augment('亮出你的剑')],
       augment('远射天资'),
       hero,
       false
     )
-    expect(range).toMatchObject({ hardConflict: true, penaltyPoints: -20 })
+    expect(range).toBeNull()
 
     const adaptConflict = evaluateSpecialConflicts(
       [augment('物理转魔法')],
@@ -149,7 +145,7 @@ describe('Patch 16.23 augment combos and action directives', () => {
     )
     expect(manaConvertConflict).toMatchObject({
       hardConflict: false,
-      penaltyPoints: -5,
+      penaltyPoints: -2,
       tag: '⚠️ 装备法力转化冲突'
     })
     expect(findGoldenAugmentCombo([augment('没法力，没问题')], augment('由心及物'))).toBeNull()

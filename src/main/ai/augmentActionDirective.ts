@@ -18,14 +18,14 @@ const compact = (text: string): string => Array.from(text.trim()).slice(0, 22).j
 function conflictText(bundle: SeedBundle, id: string, ctx: GlobalMatchContext): string {
   const candidate = bundle.augments[id]?.name ?? ''
   const picked = ctx.pickedMetas.map((row) => row.name)
-  if (candidate.includes('纯粹主义者') || picked.some((name) => name.includes('纯粹主义者'))) {
-    return '冲突别选：攻速转化冲突'
-  }
-  if (candidate.includes('亮出你的剑') || picked.some((name) => name.includes('亮出你的剑'))) {
-    return '冲突别选：近战与射程冲突'
-  }
   if (candidate.includes('回归基本功') || picked.some((name) => name.includes('回归基本功'))) {
     return '冲突别选：终极技能互斥'
+  }
+  if (
+    /物理转魔法|魔法转物理/.test(candidate) ||
+    picked.some((name) => /物理转魔法|魔法转物理/.test(name))
+  ) {
+    return '冲突别选：属性互逆转换'
   }
   return '冲突别选：与已选海克斯互斥'
 }

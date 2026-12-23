@@ -393,3 +393,45 @@ export async function selfHealMissingCatalogEntries(
   }
   signal?.throwIfAborted()
 }
+
+/**
+ * Lightweight live augment catalog sync against Tencent kiwi_augments + CommunityDragon.
+ * Discovers newly shipped patch augments before aramhex-data publishes match statistics.
+ */
+export async function syncLiveKiwiAugments(
+  existing: Record<string, AugmentMeta>,
+  signal?: AbortSignal
+): Promise<{ augments: Record<string, AugmentMeta>; addedIds: string[] }> {
+  signal?.throwIfAborted()
+  const beforeIds = new Set(Object.keys(existing))
+  let next: Record<string, AugmentMeta> = { ...existing }
+  const fetchJson = async (url: string): Promise<unknown> => {
+    try {
+      const res = await fetch(url, {
+        signal: AbortSignal.any([AbortSignal.timeout(8000), ...(signal ? [signal] : [])])
+      })
+      return res.ok ? await res.json() : null
+    } catch {
+      return null
+    }
+  }
+  const [gtimgData, cdragonData] = await Promise.all([
+    fetchJson(GTIMG_KIWI_URL),
+    fetchJson(CDRAGON_CHERRY_AUGMENTS_URL)
+  ])
+  signal?.throwIfAborted()
+  if (Array.isArray(gtimgData)) {
+    next = mergeGtimgKiwiAugments(next, gtimgData)
+  }
+  if (Array.isArray(cdragonData)) {
+    next = mergeCdragonKiwiAugments(next, cdragonData)
+  }
+  const addedIds = Object.keys(next).filter((id) => !beforeIds.has(id))
+  if (addedIds.length > 0) {
+    logDiag(
+      'SYNC',
+      `Live Kiwi catalog discovered ${addedIds.length} new augments (${addedIds.slice(0, 6).join(',')})`
+    )
+  }
+  return { augments: next, addedIds }
+}

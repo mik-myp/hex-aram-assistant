@@ -153,7 +153,8 @@ function augmentWeight(
         }
       const effect = augmentEffect(input.bundle, augmentId)
       const required = [...(effect.requiredItems ?? []), ...(effect.anyOfItems ?? [])].includes(id)
-      const empirical = (input.bundle.heroAugmentItems[heroId]?.[augmentId] ?? [])
+      const heroPrior = input.bundle.heroes[heroId]?.smoothedWinRate ?? 0.5
+      let empirical = (input.bundle.heroAugmentItems[heroId]?.[augmentId] ?? [])
         .filter((row) => row[0] === id && row[2] >= 20)
         .reduce(
           (best, row) =>
@@ -166,7 +167,7 @@ function augmentWeight(
                     `augment-item:${heroId}:${augmentId}:${id}`,
                     row[3] / row[2]
                   ) -
-                    (input.bundle.heroes[heroId]?.smoothedWinRate ?? 0.5)) *
+                    heroPrior) *
                     7,
                   0,
                   1
@@ -174,6 +175,18 @@ function augmentWeight(
             ),
           0
         )
+      // Fall back to CN crowdsourced style-level augment-item observations when hero-level sample is still sparse.
+      if (empirical === 0) {
+        const styleRow = input.bundle.styleAugmentItems?.[input.style]?.[augmentId]?.find(
+          (row) => row[0] === id && row[1] >= 20
+        )
+        if (styleRow) {
+          const [, styleGames, styleWins] = styleRow
+          const styleWr = styleWins / styleGames
+          empirical =
+            ((10 * styleGames) / (styleGames + 140)) * clamp((styleWr - heroPrior) * 6, 0, 1)
+        }
+      }
       const preferred = preferredAugmentSet.has(augmentId) ? 12 : 0
       return { augmentId, score: raw * 7 + (required ? 14 : 0) + empirical + preferred }
     })
@@ -212,7 +225,12 @@ function augmentSaturation(
   return signals
 }
 
-function matchupWeight(input: DynamicScorerInput, f: ItemFeatureVector, id: string): number {
+function matchupWeight(
+  input: DynamicScorerInput,
+  f: ItemFeatureVector,
+  id: string,
+  slot: number
+): number {
   const { threatRadar: radar, team } = input.context
   let score = 0
   if (
@@ -239,8 +257,24 @@ function matchupWeight(input: DynamicScorerInput, f: ItemFeatureVector, id: stri
   ) {
     score += f.antiShield * 18
   }
-  if (radar.enemyApRatio >= 0.62) score += f.mr * 20 + f.health * 3 - f.armor * 2
-  if (radar.enemyApRatio <= 0.38) score += f.armor * 20 + f.health * 3 - f.mr * 2
+  const heroIdForRange = input.context.myHero?.id ?? input.state.myHeroId ?? ''
+  const heroRange =
+    input.state.liveStats?.stats.attackRange ??
+    input.bundle.heroCombatProfiles?.[heroIdForRange]?.attackRange ??
+    (input.style === 'TANK' ? 175 : 500)
+  const isFrontlineDefenseProfile =
+    input.style === 'TANK' ||
+    heroRange < 350 ||
+    (input.style === 'AD_CASTER' &&
+      input.context.myHero?.roles.includes('fighter') === true &&
+      !input.context.myHero.roles.includes('assassin'))
+  const resistWeight = isFrontlineDefenseProfile ? 20 : slot < 2 ? 3 : 8
+  const offResistPenalty = isFrontlineDefenseProfile ? 2 : 0.5
+  const resistHealthBonus = isFrontlineDefenseProfile ? 3 : 0.5
+  if (radar.enemyApRatio >= 0.62)
+    score += f.mr * resistWeight + f.health * resistHealthBonus - f.armor * offResistPenalty
+  if (radar.enemyApRatio <= 0.38)
+    score += f.armor * resistWeight + f.health * resistHealthBonus - f.mr * offResistPenalty
   if (input.context.fedBoss) {
     const bossDamageType = input.context.fedBossHero?.damageType
     score +=
@@ -455,7 +489,8 @@ export function scoreDynamicItemPool(input: DynamicScorerInput): ScoredItem[] {
             (fitsActiveStyle ? 0 : explicitOverride ? 4 : 8) +
             casterRoleWeight(input, id, vector),
           augment: augment.score,
-          matchup: matchupWeight(input, vector, id) + (input.priorityIds?.includes(id) ? 6 : 0),
+          matchup:
+            matchupWeight(input, vector, id, slot) + (input.priorityIds?.includes(id) ? 6 : 0),
           ally: allyWeight(input, vector),
           slot: slotWeight(slot, vector)
         }

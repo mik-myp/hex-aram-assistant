@@ -225,8 +225,6 @@ export function isUltDependentAugment(meta: AugmentMeta): boolean {
 
 export interface OwnedItemConflictSignals {
   ownedRangedOnlyItemNames?: readonly string[]
-  ownedAttackSpeedItemNames?: readonly string[]
-  ownedOnHitNonCritItemNames?: readonly string[]
   requiredExclusiveConflict?: { requiredItemName: string; ownedItemName: string } | null
 }
 
@@ -235,7 +233,7 @@ export function evaluateSpecialConflicts(
   candidateMeta: AugmentMeta,
   hero: HeroMeta,
   isManalessHero: boolean,
-  hasHardCc?: boolean,
+  _hasHardCc?: boolean,
   ownedUltimateItemNames: readonly string[] = [],
   itemConflicts?: OwnedItemConflictSignals
 ): SpecialConflictHit | null {
@@ -245,6 +243,7 @@ export function evaluateSpecialConflicts(
   const hasBackToBasics = pickedMetas.some((m) => m.id === '1004' || m.name.includes('回归基本功'))
   const hasUltAugment = pickedMetas.some(isUltDependentAugment)
 
+  // Hard conflict 1: Back to Basics physically disables ultimate-triggered augments.
   if (
     (hasBackToBasics && isUltDependentAugment(candidateMeta)) ||
     (hasUltAugment && isCandidateBackToBasics)
@@ -257,106 +256,7 @@ export function evaluateSpecialConflicts(
     }
   }
 
-  if (
-    isCandidateBackToBasics &&
-    ['22', '54', '32', '85', '89', '9', '3', '98', '26', '50', '31'].includes(hero.id)
-  ) {
-    return {
-      hardConflict: true,
-      penaltyPoints: -20,
-      tag: '⚠️ 英雄依赖大招',
-      reason: `${hero.name}依赖终极技能完成核心职责，封禁大招会失去关键能力`
-    }
-  }
-
-  if (isCandidateBackToBasics && ownedUltimateItemNames.length > 0) {
-    return {
-      hardConflict: false,
-      penaltyPoints: -6,
-      tag: '⚠️ 与已出大招装冲突',
-      reason: `已出【${ownedUltimateItemNames.slice(0, 2).join('+')}】，选回归基本功后其大招被动将失效`
-    }
-  }
-
-  const hasDrawSword = pickedMetas.some((m) => m.name.includes('亮出你的剑'))
-  const hasScope = pickedMetas.some((m) => /瞄准镜|远射/.test(m.name))
-  if (
-    (hasDrawSword && /瞄准镜|远射/.test(candidateMeta.name)) ||
-    (hasScope && candidateMeta.name.includes('亮出你的剑'))
-  ) {
-    return {
-      hardConflict: true,
-      penaltyPoints: -20,
-      tag: '⚠️ 近战/射程冲突',
-      reason: '【亮出你的剑】会变为近战，与射程类瞄准镜互相浪费！'
-    }
-  }
-
-  if (
-    (candidateMeta.id === '1134' || candidateMeta.name.includes('亮出你的剑')) &&
-    (itemConflicts?.ownedRangedOnlyItemNames?.length ?? 0) > 0
-  ) {
-    const names = itemConflicts!.ownedRangedOnlyItemNames!.slice(0, 2).join('+')
-    return {
-      hardConflict: false,
-      penaltyPoints: -6,
-      tag: '⚠️ 与已出远程装冲突',
-      reason: `已出【${names}】，选亮出你的剑变近战后其远程被动将失效`
-    }
-  }
-
-  const isPureSpellblade = (augment: AugmentMeta): boolean =>
-    augment.id === '2018' || /纯粹主义者\s*[-－]\s*术师/.test(augment.name)
-  const attackSpeedCore = /战争交响乐|踢踏舞|双刀流|嗡嗡怪兽|狂热者|台风|双发快射/
-  if (
-    (isPureSpellblade(candidateMeta) &&
-      pickedMetas.some((meta) => attackSpeedCore.test(meta.name))) ||
-    (attackSpeedCore.test(candidateMeta.name) && pickedMetas.some(isPureSpellblade))
-  ) {
-    return {
-      hardConflict: true,
-      penaltyPoints: -20,
-      tag: '⚠️ 攻速转化冲突',
-      reason: '纯粹主义者 - 术师将攻速转为技能急速，与攻速特效普攻核心冲突'
-    }
-  }
-
-  if (
-    isPureSpellblade(candidateMeta) &&
-    (itemConflicts?.ownedAttackSpeedItemNames?.length ?? 0) >= 2
-  ) {
-    const names = itemConflicts!.ownedAttackSpeedItemNames!.slice(0, 2).join('+')
-    return {
-      hardConflict: false,
-      penaltyPoints: -6,
-      tag: '⚠️ 与已出攻速装冲突',
-      reason: `已出【${names}】等攻速装，攻速转急速会失去普攻频率收益`
-    }
-  }
-
-  if (
-    (candidateMeta.id === '3018' || candidateMeta.name === '大腕') &&
-    (itemConflicts?.ownedOnHitNonCritItemNames?.length ?? 0) >= 2
-  ) {
-    const names = itemConflicts!.ownedOnHitNonCritItemNames!.slice(0, 2).join('+')
-    return {
-      hardConflict: false,
-      penaltyPoints: -5,
-      tag: '⚠️ 与已出特效装冲突',
-      reason: `已出【${names}】等非暴击特效装，攻速转暴击伤害收益受限`
-    }
-  }
-
-  if (itemConflicts?.requiredExclusiveConflict) {
-    const { ownedItemName, requiredItemName } = itemConflicts.requiredExclusiveConflict
-    return {
-      hardConflict: false,
-      penaltyPoints: -6,
-      tag: '⚠️ 与已有装备互斥',
-      reason: `已出【${ownedItemName}】，与必需装【${requiredItemName}】唯一互斥无法同持`
-    }
-  }
-
+  // Hard conflict 2: mutually inverse stat conversions cancel each other out.
   const hasAdToAp = pickedMetas.some((m) => m.id === '1205' || m.name.includes('物理转魔法'))
   const hasApToAd = pickedMetas.some((m) => m.id === '1206' || m.name.includes('魔法转物理'))
   const isCandidateAdToAp = candidateMeta.id === '1205' || candidateMeta.name.includes('物理转魔法')
@@ -370,6 +270,42 @@ export function evaluateSpecialConflicts(
     }
   }
 
+  // Soft warning 1: Back to Basics with already-owned ultimate-dependent items (mild penalty; let data lead).
+  if (isCandidateBackToBasics && ownedUltimateItemNames.length > 0) {
+    return {
+      hardConflict: false,
+      penaltyPoints: -2.5,
+      tag: '⚠️ 与已出大招装冲突',
+      reason: `已出【${ownedUltimateItemNames.slice(0, 2).join('+')}】，选回归基本功后其大招被动将失效`
+    }
+  }
+
+  // Soft warning 2: Draw Your Sword with already-owned ranged-only items (mild reminder; never buries high-WR card).
+  if (
+    (candidateMeta.id === '1134' || candidateMeta.name.includes('亮出你的剑')) &&
+    (itemConflicts?.ownedRangedOnlyItemNames?.length ?? 0) > 0
+  ) {
+    const names = itemConflicts!.ownedRangedOnlyItemNames!.slice(0, 2).join('+')
+    return {
+      hardConflict: false,
+      penaltyPoints: -1.5,
+      tag: '⚠️ 已出远程装需换格',
+      reason: `已出【${names}】，选亮出你的剑变近战后其远程被动失效，可酌情卖掉换装`
+    }
+  }
+
+  // Soft warning 3: Upgrade/quest required base item is blocked by an owned exclusive-group item.
+  if (itemConflicts?.requiredExclusiveConflict) {
+    const { ownedItemName, requiredItemName } = itemConflicts.requiredExclusiveConflict
+    return {
+      hardConflict: false,
+      penaltyPoints: -3.5,
+      tag: '⚠️ 与已有装备互斥',
+      reason: `已出【${ownedItemName}】，与必需装【${requiredItemName}】唯一互斥，需换装才能升级`
+    }
+  }
+
+  // Soft warning 4: No Mana No Problem converts item mana to AP, reducing Mind to Matter max-mana HP.
   const hasNoManaNoProblem = pickedMetas.some(
     (m) => m.id === '3059' || m.name.includes('没法力，没问题')
   )
@@ -381,31 +317,24 @@ export function evaluateSpecialConflicts(
   if ((hasNoManaNoProblem && isCandidateMindToMatter) || (hasMindToMatter && isCandidateNoMana)) {
     return {
       hardConflict: false,
-      penaltyPoints: -5,
+      penaltyPoints: -2,
       tag: '⚠️ 装备法力转化冲突',
       reason: '没法力，没问题会把装备法力转为法强，削弱由心及物的最大法力转血收益'
     }
   }
 
-  const isExplicitManaAugment = /溢流|由心及物|没法力|蓝色屏障|注魔/.test(candidateMeta.name)
+  // Soft warning 5: Pure mana augments on manaless champions (exclude 没法力，没问题 which grants % total AP).
+  const isExplicitPureManaAugment = /溢流|由心及物|蓝色屏障|注魔/.test(candidateMeta.name)
   const isManaOnly =
-    isExplicitManaAugment ||
-    (/法力值|法力回复|最大法力|回蓝/.test(text) && !/生命|护盾|暴击/.test(text))
+    !isCandidateNoMana &&
+    (isExplicitPureManaAugment ||
+      (/法力值|法力回复|最大法力|回蓝/.test(text) && !/生命|护盾|暴击|法术强度/.test(text)))
   if (isManalessHero && isManaOnly) {
     return {
       hardConflict: false,
       penaltyPoints: -5,
       tag: '⚠️ 无蓝条词条浪费',
-      reason: `${hero.name}无蓝条，法力类海克斯收益极低`
-    }
-  }
-
-  if (hasHardCc === false && /巨像的勇气|冰川增幅/.test(candidateMeta.name)) {
-    return {
-      hardConflict: false,
-      penaltyPoints: -3.5,
-      tag: '⚠️ 缺少硬控难触发',
-      reason: `${hero.name}缺少硬控，定身触发类海克斯收益极低`
+      reason: `${hero.name}无蓝条，纯法力类海克斯收益极低`
     }
   }
 
