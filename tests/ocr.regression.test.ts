@@ -217,6 +217,18 @@ describe('BUG-002 spatial OCR', () => {
     expect(
       matchAugmentsFromOcrText(['装甜'], augments, 1, { singleSlotRecovery: true }).matchedIds
     ).toEqual(['2126'])
+    // Single-slot recovery also rescues unique 1-char visual OCR glitches on 2-char augments (e.g. 溢流)
+    expect(matchAugmentsFromOcrText(['洪流'], augments, 1).matchedIds).toEqual([])
+    expect(
+      matchAugmentsFromOcrText(['洪流'], augments, 1, { singleSlotRecovery: true }).matchedIds
+    ).toEqual(['1311'])
+    expect(
+      matchAugmentsFromOcrText(['溢法'], augments, 1, { singleSlotRecovery: true }).matchedIds
+    ).toEqual(['1311'])
+    // Ambiguous 2-char first character ("大" -> 大力 / 大腕) stays blocked
+    expect(
+      matchAugmentsFromOcrText(['大风'], augments, 1, { singleSlotRecovery: true }).matchedIds
+    ).toEqual([])
   })
 
   it('merges 2-line wrapped titles within the same card column at 1920×1440', () => {

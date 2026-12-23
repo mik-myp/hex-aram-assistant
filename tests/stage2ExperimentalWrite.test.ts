@@ -429,6 +429,17 @@ describe('Stage 2: L2 Flow & L3 Single-Target One-Shot Bench Snipe', () => {
     controller.onPhase('ReadyCheck', creds)
     await vi.advanceTimersByTimeAsync(2100)
     expect(writes).toHaveLength(5)
+
+    // Repeated EndOfGame polls must NOT reset an already-running EndOfGame auto-play-again timer
+    prefs.enableAutoPlayAgain = true
+    prefs.autoPlayAgainDelayMs = 3000
+    controller.onPhase('InProgress', creds)
+    controller.onPhase('WaitingForStats', creds)
+    controller.onPhase('EndOfGame', creds)
+    await vi.advanceTimersByTimeAsync(2000)
+    controller.onPhase('EndOfGame', creds)
+    await vi.advanceTimersByTimeAsync(1100)
+    expect(writes.at(-1)).toEqual({ path: '/lol-lobby/v2/play-again', method: 'POST' })
     controller.stop()
   })
 

@@ -150,4 +150,18 @@ describe('WIN-P0-1 native HUD mouse passthrough', () => {
     expect(isHudDragActive()).toBe(false)
     expect(mocks.runtime.hudInteractiveHovered).toBe(false)
   })
+
+  it('retains more than 24 interactive HUD rects so ChampSelect footer buttons remain clickable with full bench', () => {
+    const rects = Array.from({ length: 32 }, (_, idx) => ({
+      x: 10 + (idx % 8) * 60,
+      y: 10 + Math.floor(idx / 8) * 50,
+      width: 48,
+      height: 32
+    }))
+    setHudInteractiveRects(rects)
+    mocks.cursor.mockReturnValue({ x: rects[31].x + 10, y: rects[31].y + 10 })
+    syncHudInteractiveFromCursor()
+    expect(mocks.runtime.hudInteractiveHovered).toBe(true)
+    expect(win.setIgnoreMouseEvents).toHaveBeenLastCalledWith(false)
+  })
 })

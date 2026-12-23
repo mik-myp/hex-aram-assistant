@@ -127,6 +127,7 @@ export function matchAugmentsFromOcrText(
       }
       if (line.length < 2) continue
 
+      let lineMatched = false
       for (const item of catalog) {
         if (!item.norm) continue
 
@@ -184,8 +185,26 @@ export function matchAugmentsFromOcrText(
         }
 
         if (score >= 0.72) {
+          lineMatched = true
           const prev = candidateScores.get(item.id) ?? 0
           if (score > prev) candidateScores.set(item.id, score)
+        }
+      }
+
+      // Single-slot recovery: if a 2-character augment had 1 visually-garbled character
+      // (different pinyin, e.g. "盘流"/"洪流" -> "溢流") and uniquely matches a single 2-char
+      // augment at the same character slot across the catalog, rescue it cleanly.
+      if (singleSlotRecovery && !lineMatched && line.length === 2) {
+        const uniqueLookalikes = catalog.filter(
+          (item) =>
+            item.norm.length === 2 &&
+            levenshteinDistance(line, item.norm) === 1 &&
+            (line[0] === item.norm[0] || line[1] === item.norm[1])
+        )
+        if (uniqueLookalikes.length === 1) {
+          const hit = uniqueLookalikes[0]
+          const prev = candidateScores.get(hit.id) ?? 0
+          if (0.76 > prev) candidateScores.set(hit.id, 0.76)
         }
       }
     }

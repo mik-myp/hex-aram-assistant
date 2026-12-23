@@ -105,7 +105,7 @@ export function setHudInteractiveRects(rects: WindowBoundsRect[]): void {
             r.width >= 4 &&
             r.height >= 4
         )
-        .slice(0, 24)
+        .slice(0, 64)
     : []
   if (interactiveRects.length > 0) startHudCursorHitTestLoop()
   else stopHudCursorHitTestLoop()

@@ -64,6 +64,7 @@ export class ExperimentalAutomationController {
 
   private honorTimer: NodeJS.Timeout | null = null
   private playAgainTimer: NodeJS.Timeout | null = null
+  private playAgainTimerPhase: string | null = null
   private postGameEpoch = 0
   private honorHandledEpoch = -1
   private playAgainHandledEpoch = -1
@@ -360,6 +361,7 @@ export class ExperimentalAutomationController {
       clearTimeout(this.playAgainTimer)
       this.playAgainTimer = null
     }
+    this.playAgainTimerPhase = null
     if (this.flowState.pendingAutoPlayAgainAt !== null) {
       this.flowState.pendingAutoPlayAgainAt = null
       this.emit()
@@ -406,20 +408,25 @@ export class ExperimentalAutomationController {
       this.playAgainHandledEpoch !== epoch
     ) {
       // WaitingForStats is an intermediate phase before Honor/EndOfGame; only trigger a longer
-      // fallback there if the client stalls, and immediately replace with the configured delay on EndOfGame.
-      if (phase === 'WaitingForStats' && this.playAgainTimer) return
-      if (phase === 'EndOfGame' && this.playAgainTimer) {
-        this.clearPlayAgainTimer()
+      // fallback there if the client stalls, and replace ONLY that WaitingForStats fallback on EndOfGame.
+      if (this.playAgainTimer) {
+        if (phase === 'EndOfGame' && this.playAgainTimerPhase === 'WaitingForStats') {
+          this.clearPlayAgainTimer()
+        } else {
+          return
+        }
       }
       const delayMs =
         phase === 'WaitingForStats'
           ? Math.max(12_000, prefs.autoPlayAgainDelayMs)
           : Math.max(3000, Math.min(10000, prefs.autoPlayAgainDelayMs))
+      this.playAgainTimerPhase = phase
       this.flowState.pendingAutoPlayAgainAt = Date.now() + delayMs
       this.emit()
       logDiag('EXP-FLOW', `auto-play-again scheduled phase=${phase} delayMs=${delayMs}`)
       this.playAgainTimer = setTimeout(() => {
         this.playAgainTimer = null
+        this.playAgainTimerPhase = null
         this.flowState.pendingAutoPlayAgainAt = null
         this.emit()
         if (

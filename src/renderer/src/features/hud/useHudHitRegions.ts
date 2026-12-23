@@ -12,12 +12,41 @@ export function useHudHitRegions(onHostResize: (size: { w: number; h: number }) 
       const rects: Array<{ x: number; y: number; width: number; height: number }> = []
       nodes.forEach((el) => {
         const r = el.getBoundingClientRect()
-        if (r.width >= 4 && r.height >= 4) {
+        let left = r.left
+        let top = r.top
+        let right = r.right
+        let bottom = r.bottom
+        let ancestor = el.parentElement
+        while (ancestor && ancestor !== document.body) {
+          const style = window.getComputedStyle(ancestor)
+          if (
+            style.overflowY === 'auto' ||
+            style.overflowY === 'scroll' ||
+            style.overflowY === 'hidden'
+          ) {
+            const ar = ancestor.getBoundingClientRect()
+            top = Math.max(top, ar.top)
+            bottom = Math.min(bottom, ar.bottom)
+          }
+          if (
+            style.overflowX === 'auto' ||
+            style.overflowX === 'scroll' ||
+            style.overflowX === 'hidden'
+          ) {
+            const ar = ancestor.getBoundingClientRect()
+            left = Math.max(left, ar.left)
+            right = Math.min(right, ar.right)
+          }
+          ancestor = ancestor.parentElement
+        }
+        const width = right - left
+        const height = bottom - top
+        if (width >= 4 && height >= 4) {
           rects.push({
-            x: Math.round(r.x),
-            y: Math.round(r.y),
-            width: Math.round(r.width),
-            height: Math.round(r.height)
+            x: Math.round(left),
+            y: Math.round(top),
+            width: Math.round(width),
+            height: Math.round(height)
           })
         }
       })
@@ -84,6 +113,7 @@ export function useHudHitRegions(onHostResize: (size: { w: number; h: number }) 
     ro.observe(document.body)
     window.addEventListener('resize', onResize)
     document.body.addEventListener('transitionend', scheduleSync)
+    document.body.addEventListener('scroll', scheduleSync, true)
     syncHostSize()
     scheduleSync()
 
@@ -93,6 +123,7 @@ export function useHudHitRegions(onHostResize: (size: { w: number; h: number }) 
       ro.disconnect()
       window.removeEventListener('resize', onResize)
       document.body.removeEventListener('transitionend', scheduleSync)
+      document.body.removeEventListener('scroll', scheduleSync, true)
       window.hexbuddy.setHudInteractiveRects([])
       window.hexbuddy.setHudCaptureMaskRects([])
       window.hexbuddy.setHudInteractive(false)

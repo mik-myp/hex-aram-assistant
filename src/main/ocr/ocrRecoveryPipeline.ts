@@ -96,19 +96,49 @@ export async function recoverMissingOcrSlots(params: OcrRecoveryParams): Promise
       gameH: params.gameH
     }
     const targetSlot = plan.missingSlots[i]
-    const pass = params.runOcrBgra
-      ? await params.runOcrBgra(enhanced.bgra, width, enhanced.height, params.augments, geometry)
-      : await params.runOcr(
-          nativeImage
-            .createFromBitmap(enhanced.bgra, {
-              width,
-              height: enhanced.height
-            })
-            .toPNG(),
-          width,
-          params.augments,
-          geometry
-        )
+    const runSingleCropOcr = async (
+      bgraBuf: Buffer,
+      w: number,
+      h: number,
+      geom: { stripOriginX: number; stripScale: number; gameW: number; gameH: number }
+    ): Promise<ParsedOcrPass> =>
+      params.runOcrBgra
+        ? params.runOcrBgra(bgraBuf, w, h, params.augments, geom)
+        : params.runOcr(
+            nativeImage
+              .createFromBitmap(bgraBuf, {
+                width: w,
+                height: h
+              })
+              .toPNG(),
+            w,
+            params.augments,
+            geom
+          )
+
+    let pass = await runSingleCropOcr(enhanced.bgra, width, enhanced.height, geometry)
+    // If grayscale contrast stretching washed out thin strokes on gold/glow titles, retry once on raw 2x color crop.
+    if (!pass.slotMap.has(targetSlot) && pass.rawLines.length === 0) {
+      const rawUpscaled = nativeImage
+        .createFromBitmap(crop.bgra, { width: crop.width, height: crop.height })
+        .resize({ width: crop.width * 2, height: crop.height * 2, quality: 'good' })
+      const rawSize = rawUpscaled.getSize()
+      const rawGeometry = {
+        stripOriginX: rect.x,
+        stripScale: rawSize.width / Math.max(1, crop.width),
+        gameW: params.gameW,
+        gameH: params.gameH
+      }
+      const rawPass = await runSingleCropOcr(
+        rawUpscaled.toBitmap(),
+        rawSize.width,
+        rawSize.height,
+        rawGeometry
+      )
+      if (rawPass.slotMap.has(targetSlot) || rawPass.rawLines.length > 0) {
+        pass = rawPass
+      }
+    }
     let enrichedPass = pass
     if (!pass.slotMap.has(targetSlot) && pass.rawLines.length > 0) {
       const normalizedLines = pass.rawLines.map((line) =>
