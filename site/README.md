@@ -42,6 +42,6 @@
 
 同域名 `/api/v1/*` 反代至统计服务，`/downloads/*` 指向独立产物目录，其余路径指向 `site/`。可直接采用 [Caddy 示例](../server/cn-stats/Caddyfile.example) 或 [Nginx 示例](../server/cn-stats/nginx.conf.example)，Docker 还须配置对应只读目录挂载，详见[服务部署说明](../server/cn-stats/README.md)。不要将仓库根目录或 SQLite 数据目录设为公开 Web 根目录，不启用目录列表，不在静态目录中放置符号链接。
 
-先上传两份 EXE 并逐一核对大小与 SHA-256，再在同一文件系统中用 rename 原子替换对应的 `latest.json`（正式版）或 `prerelease.json`（预发布版）。EXE 文件名含版本，长期不可变缓存；两个清单均缓存 60 秒；HTML/JS/CSS/PNG 需重新验证。不要覆盖已发布版本的 EXE。配置保持关闭访问日志，外层 CDN/负载均衡也应核对日志设置。发布门禁见 [开发与发布规范](../CONTRIBUTING.md)。
+先上传两份 EXE 并逐一核对大小与 SHA-256，再在同一文件系统中用 rename 原子替换对应的 `latest.json`（正式版）或 `prerelease.json`（预发布版）。EXE 文件名含版本，长期不可变缓存；两个清单均缓存 60 秒；HTML 缓存 `max-age=60, s-maxage=300, stale-while-revalidate=600`，CSS/JS/PNG 静态资源缓存 `max-age=3600, s-maxage=86400, stale-while-revalidate=86400`（配合 Cloudflare Cache Rule 启用边缘缓存，减少跨国回源；发版更新官网后可按需清理 CDN 缓存）。不要覆盖已发布版本的 EXE。配置保持关闭访问日志，外层 CDN/负载均衡也应核对日志设置。发布门禁见 [开发与发布规范](../CONTRIBUTING.md)。
 
 本地可用任意静态 HTTP 服务器只托管 `site/`。若未同时提供两个接口，下载按钮应停留在本页并提示清单暂不可用，看板显示连接提示。仓库测试 `tests/siteStatic.v100.test.ts` 覆盖静态安全与有/无接口数据的 DOM 渲染，真实浏览器视觉验收还应检查桌面、窄屏与键盘导航。

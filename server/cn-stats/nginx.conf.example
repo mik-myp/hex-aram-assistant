@@ -64,10 +64,16 @@ server {
   location /ocr-data/ {
     return 404;
   }
+  location ~* \.(?:css|js|png)$ {
+    root /srv/hexbuddy/site;
+    try_files $uri =404;
+    add_header Cache-Control "public, max-age=3600, s-maxage=86400, stale-while-revalidate=86400";
+    add_header X-Content-Type-Options nosniff always;
+  }
   location / {
     root /srv/hexbuddy/site;
     try_files $uri $uri/ =404;
-    add_header Cache-Control "no-cache";
+    add_header Cache-Control "public, max-age=60, s-maxage=300, stale-while-revalidate=600";
     add_header X-Content-Type-Options nosniff always;
   }
 }

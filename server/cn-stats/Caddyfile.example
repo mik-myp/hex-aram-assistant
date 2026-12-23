@@ -46,7 +46,14 @@ hex.vectio.cc {
   }
   handle {
     root * /srv/hexbuddy/site
-    header Cache-Control "no-cache"
+    @siteAssets path *.css *.js *.png
+    header @siteAssets Cache-Control "public, max-age=3600, s-maxage=86400, stale-while-revalidate=86400" {
+      match status 200 304
+    }
+    @siteHtml not path *.css *.js *.png
+    header @siteHtml Cache-Control "public, max-age=60, s-maxage=300, stale-while-revalidate=600" {
+      match status 200 304
+    }
     file_server
   }
 }
