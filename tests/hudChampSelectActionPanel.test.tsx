@@ -104,15 +104,63 @@ describe('HudChampSelectActionPanel renderer', () => {
     expect(activeHtml).toContain('data-hud-exp-snipe="222"')
     expect(activeHtml).toContain('data-hud-exp-spells="1"')
     expect(activeHtml).toContain('data-hud-exp-items="1"')
-    expect(activeHtml).toContain('解锁即抢')
+    expect(activeHtml).toContain('解锁即自动抢换')
+    expect(activeHtml).toContain('aria-pressed="true"')
+    expect(activeHtml).toContain('一键同步')
+
+    // When current spells already match recommended spells + preferred Flash slot, show matched state
+    const matchedSpellHtml = renderToStaticMarkup(
+      React.createElement(HudChampSelectActionPanel, {
+        experimentalPrefs: { ...expPrefs, flashSlot: 'D' },
+        myHeroId: '54',
+        benchHeroIds: ['10'],
+        waitingBenchHeroIds: [],
+        teammateHeroIds: ['222'],
+        mySpellIds: [4, 32],
+        recommendedSpellsLabel: '闪现 + 雪球',
+        heroes: seed.heroes,
+        clientEffective: { x: 0, y: 0, width: 1600, height: 900 },
+        hudUiScale: 0.83,
+        onManualSwap: vi.fn(),
+        onStartSnipe: vi.fn(),
+        onCancelSnipe: vi.fn(),
+        onApplySpells: vi.fn(),
+        onSyncItemSets: vi.fn()
+      })
+    )
+    expect(matchedSpellHtml).toContain('已一致')
+    expect(matchedSpellHtml).toContain('重同步')
   })
 
-  it('anchors on the right upper-middle side with bottom safe margin clearing bottom-right icons', () => {
+  it('anchors on the right upper-middle side with bottom safe margin clearing bottom-right icons and supports simulator preview', () => {
     const coords = computeChampSelectActionPanelCoords(
-      { x: 0, y: 0, width: 1280, height: 720 },
-      0.8
+      { x: 0, y: 0, width: 1600, height: 900 },
+      0.83
     )
-    expect(coords.left).toBeGreaterThan(950)
-    expect(coords.top + coords.maxHeight * coords.panelScale).toBeLessThanOrEqual(720 - 100)
+    expect(coords.panelScale).toBeGreaterThanOrEqual(0.9)
+    expect(coords.panelWidth).toBeGreaterThanOrEqual(320)
+    expect(coords.left).toBeGreaterThan(1200)
+    expect(coords.top + coords.maxHeight * coords.panelScale).toBeLessThanOrEqual(900 - 110)
+
+    const previewHtml = renderToStaticMarkup(
+      React.createElement(HudChampSelectActionPanel, {
+        experimentalPrefs: DEFAULT_EXPERIMENTAL_CLIENT_WRITE,
+        simulatorPreview: true,
+        myHeroId: '54',
+        benchHeroIds: ['10'],
+        waitingBenchHeroIds: ['223'],
+        teammateHeroIds: ['222'],
+        heroes: seed.heroes,
+        clientEffective: { x: 0, y: 0, width: 1600, height: 900 },
+        hudUiScale: 0.83,
+        onManualSwap: vi.fn(),
+        onStartSnipe: vi.fn(),
+        onCancelSnipe: vi.fn(),
+        onApplySpells: vi.fn(),
+        onSyncItemSets: vi.fn()
+      })
+    )
+    expect(previewHtml).toContain('校准预览')
+    expect(previewHtml).toContain('data-hud-exp-swap="10"')
   })
 })

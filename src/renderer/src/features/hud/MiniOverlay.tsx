@@ -13,6 +13,7 @@ import { HudSimulatorUnderlay } from './components/HudSimulatorUnderlay'
 import { HudSpatialBadgesLayer } from './components/HudSpatialBadgesLayer'
 import { HudTopControlBar } from './components/HudTopControlBar'
 import { computeChampSelectBriefCoords } from './components/HudChampSelectBriefCard'
+import { computeSubsetCardCompareCoords } from './components/HudSubsetCardCompare'
 import { computeChampSelectActionPanelCoords } from './components/HudChampSelectActionPanel'
 import { HudBootstrapFallback } from './components/HudBootstrapFallback'
 import { useHudSession, type CustomScreenshotState } from './useHudSession'
@@ -23,6 +24,7 @@ export const MiniOverlay: React.FC = () => {
   const session = useHudSession()
   const [showSlotRefresh, setShowSlotRefresh] = useState(false)
   const [showWireframe, setShowWireframe] = useState<boolean>(true)
+  const [simActionPanelPreview, setSimActionPanelPreview] = useState<boolean>(true)
   const [customScreenshot, setCustomScreenshot] = useState<CustomScreenshotState | null>(null)
 
   const { gameState, prefs, heroes, augments, items, benchList, subsetCards, advice, hostSize } =
@@ -173,6 +175,55 @@ export const MiniOverlay: React.FC = () => {
     stageScale: stageFitScale,
     onCommitCanvasDelta: commitChampBriefDelta,
     onReset: resetChampBriefPosition,
+    enterInteractive: session.enterInteractive,
+    leaveInteractive: session.leaveInteractive
+  })
+
+  const subsetCount = subsetCards?.length ?? 0
+  const commitChampSubsetDelta = useCallback(
+    (dx: number, dy: number) => {
+      const { centerX, anchorBottomY } = computeSubsetCardCompareCoords(
+        clientEffective,
+        hudUiScale,
+        Math.max(2, subsetCount),
+        prefs?.hudChampSubsetPos,
+        { dx, dy },
+        prefs?.hudOffsetX ?? 0,
+        prefs?.hudOffsetY ?? 0
+      )
+      const x = Number(
+        clamp((centerX - clientEffective.x) / Math.max(1, clientEffective.width), 0.2, 0.8).toFixed(
+          4
+        )
+      )
+      const y = Number(
+        clamp(
+          (anchorBottomY - clientEffective.y) / Math.max(1, clientEffective.height),
+          0.1,
+          0.85
+        ).toFixed(4)
+      )
+      void window.hexbuddy.savePrefs({ hudChampSubsetPos: { x, y } })
+    },
+    [
+      clientEffective,
+      hudUiScale,
+      prefs?.hudChampSubsetPos,
+      prefs?.hudOffsetX,
+      prefs?.hudOffsetY,
+      subsetCount
+    ]
+  )
+
+  const resetChampSubsetPosition = useCallback(() => {
+    void window.hexbuddy.savePrefs({ hudChampSubsetPos: null })
+  }, [])
+
+  const champSubsetDrag = useHudDraggable({
+    mode: 'canvas',
+    stageScale: stageFitScale,
+    onCommitCanvasDelta: commitChampSubsetDelta,
+    onReset: resetChampSubsetPosition,
     enterInteractive: session.enterInteractive,
     leaveInteractive: session.leaveInteractive
   })
@@ -455,7 +506,12 @@ export const MiniOverlay: React.FC = () => {
           champBriefDragOffset={champBriefDrag.canvasOffset}
           champBriefDragHandleProps={champBriefDrag.dragHandleProps}
           champBriefDragging={champBriefDrag.dragging}
+          champSubsetPos={prefs?.hudChampSubsetPos}
+          champSubsetDragOffset={champSubsetDrag.canvasOffset}
+          champSubsetDragHandleProps={champSubsetDrag.dragHandleProps}
+          champSubsetDragging={champSubsetDrag.dragging}
           experimentalPrefs={prefs?.experimentalClientWrite}
+          simulatorActionPanelPreview={isSimulator && isChampSelect && simActionPanelPreview}
           champActionPanelPos={prefs?.hudChampActionPanelPos}
           champActionPanelDragOffset={champActionPanelDrag.canvasOffset}
           champActionPanelDragHandleProps={champActionPanelDrag.dragHandleProps}
@@ -496,6 +552,8 @@ export const MiniOverlay: React.FC = () => {
           setSimPresetId={session.setSimPresetId}
           showSlotRefresh={showSlotRefresh}
           setShowSlotRefresh={setShowSlotRefresh}
+          simActionPanelPreview={simActionPanelPreview}
+          setSimActionPanelPreview={setSimActionPanelPreview}
           hudScale={userHudScale}
           showWireframe={showWireframe}
           setShowWireframe={setShowWireframe}

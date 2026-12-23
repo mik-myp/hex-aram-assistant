@@ -108,9 +108,8 @@ export function defaultExperimentalWriteTransport(params: {
   const { creds, path, method, body, timeoutMs } = params
   writeAgent ??= new https.Agent({
     rejectUnauthorized: false,
-    keepAlive: true,
-    maxSockets: 2,
-    keepAliveMsecs: 15_000
+    keepAlive: false,
+    maxSockets: 2
   })
   const agent = writeAgent
   const payload = body === undefined ? null : Buffer.from(JSON.stringify(body), 'utf-8')
@@ -128,7 +127,7 @@ export function defaultExperimentalWriteTransport(params: {
           Authorization: `Basic ${auth}`,
           ...(payload
             ? { 'Content-Type': 'application/json', 'Content-Length': String(payload.length) }
-            : {})
+            : { 'Content-Length': '0' })
         },
         agent,
         signal: AbortSignal.timeout(timeoutMs),
@@ -260,10 +259,19 @@ export async function lcuExperimentalWrite<T = unknown>(params: {
   }
 
   const res = await transport({ creds, path, method, body, timeoutMs })
+  const lcuErrCode =
+    !res.ok &&
+    res.data &&
+    typeof res.data === 'object' &&
+    typeof (res.data as Record<string, unknown>).errorCode === 'string'
+      ? String((res.data as Record<string, unknown>).errorCode)
+          .replace(/[^A-Za-z0-9_.-]/g, '')
+          .slice(0, 40)
+      : ''
   // Sanitized log: record feature, HTTP method & status without leaking summonerId, token or body.
   logDiag(
     'EXP-LCU',
-    `write feature=${feature} method=${method} ok=${res.ok} status=${res.statusCode}${res.errorCode ? ` code=${res.errorCode}` : ''}`
+    `write feature=${feature} method=${method} ok=${res.ok} status=${res.statusCode}${res.errorCode ? ` code=${res.errorCode}` : ''}${lcuErrCode ? ` lcu=${lcuErrCode}` : ''}`
   )
   return res as ExperimentalWriteResult<T>
 }

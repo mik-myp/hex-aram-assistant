@@ -266,12 +266,13 @@ export const HudAppearanceSection: React.FC<HudAppearanceSectionProps> = ({
             <div>
               <div className="text-xs font-medium text-foreground">浮窗拖拽位置记忆</div>
               <p className="text-2xs text-muted-foreground">
-                按住顶部浮窗或选人速览卡左侧手柄（⋮⋮）即可拖动并自动记住位置，双击手柄可一键回正
+                按住顶部浮窗、开局选卡对比、选人速览卡或右侧操作面板左侧手柄（⋮⋮）即可拖动并自动记住位置，双击手柄可一键回正
               </p>
             </div>
             {(prefs.hudLiveTopBarPos ||
               prefs.hudChampTopBarPos ||
               prefs.hudChampBriefPos ||
+              prefs.hudChampSubsetPos ||
               prefs.hudChampActionPanelPos) && (
               <Button
                 variant="outline"
@@ -281,6 +282,7 @@ export const HudAppearanceSection: React.FC<HudAppearanceSectionProps> = ({
                     hudLiveTopBarPos: null,
                     hudChampTopBarPos: null,
                     hudChampBriefPos: null,
+                    hudChampSubsetPos: null,
                     hudChampActionPanelPos: null
                   })
                 }

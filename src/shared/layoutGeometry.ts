@@ -75,6 +75,15 @@ export interface ClientTeamSlotLayout {
   portrait: WindowBoundsRect
 }
 
+export interface ClientSubsetCardLayout {
+  slotIndex: number
+  centerX: number
+  cardFrame: WindowBoundsRect
+  badgeBottomY: number
+  badgeWidth: number
+  uiScale: number
+}
+
 export interface GameAugmentCardBox {
   slotIndex: AugmentOfferSlotIndex
   centerX: number
@@ -207,6 +216,61 @@ export function computeClientTeamSlotLayouts(
       height: Math.round(86 * sy)
     }
   }))
+}
+
+/**
+ * Computes exact per-card geometry for the ARAM: Mayhem opening 2-pick / 3-pick champion card popup
+ * inside LeagueClientUx (constant 16:9 effective area, nominal 1280×720 scaled by zoom-scale).
+ * Empirically verified directly against Riot's `rcp-fe-lol-champ-select.css`:
+ *  - `.champion-card-component` = 200×300px with `margin: 0 8px` (216px center-to-center pitch for both 2-pick & 3-pick).
+ *  - `.champion-card-select-component` = 524px tall below the expanded bench header, centering the 300px cards at ~33.5% H.
+ */
+export function computeClientSubsetCardLayouts(
+  clientEffective: WindowBoundsRect,
+  cardCount: number,
+  offsetXPercent = 0,
+  offsetYPercent = 0
+): ClientSubsetCardLayout[] {
+  const count = clamp(Math.floor(cardCount), 1, 4)
+  const W = Math.max(320, clientEffective.width)
+  const H = Math.max(240, clientEffective.height)
+  const sy = H / CLIENT_BASE_H
+  const dx = (offsetXPercent / 100) * W
+  const dy = (offsetYPercent / 100) * H
+
+  const cardWidth = Math.round(W * (200 / CLIENT_NOMINAL_W))
+  const cardHeight = Math.round(H * (300 / CLIENT_NOMINAL_H))
+  const stepPx = W * (216 / CLIENT_NOMINAL_W)
+  const halfSpan = (count - 1) / 2
+  const cardTopY = Math.round(clientEffective.y + H * 0.335 + dy)
+  const gapAboveCard = Math.max(8, Math.round(10 * sy))
+  const badgeBottomY = Math.max(clientEffective.y + 44, cardTopY - gapAboveCard)
+  const maxNonOverlappingWidth = Math.max(140, Math.floor(stepPx - 12))
+  const badgeWidth = Math.min(
+    maxNonOverlappingWidth,
+    Math.max(cardWidth + 8, Math.round(252 * (H / 900)))
+  )
+  const uiScale = clamp(H / 900, 0.68, 1.15)
+
+  return Array.from({ length: count }, (_, slotIndex) => {
+    const centerX = Math.round(clientEffective.x + W / 2 + (slotIndex - halfSpan) * stepPx + dx)
+    const cardLeft = Math.round(
+      clamp(centerX - cardWidth / 2, clientEffective.x, clientEffective.x + W - cardWidth)
+    )
+    return {
+      slotIndex,
+      centerX,
+      cardFrame: {
+        x: cardLeft,
+        y: cardTopY,
+        width: cardWidth,
+        height: cardHeight
+      },
+      badgeBottomY,
+      badgeWidth,
+      uiScale
+    }
+  })
 }
 
 /**

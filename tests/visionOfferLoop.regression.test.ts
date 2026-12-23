@@ -689,7 +689,7 @@ describe('bounded automatic scan scheduling', () => {
     }
 
     const captureCount = mocks.capture.mock.calls.length
-    expect(captureCount).toBe(178)
+    expect(captureCount).toBe(185)
     expect(captureCount, 'scheduled capture count in the 20-minute replay').toBeLessThan(350)
     expect(mocks.runtime.closedOfferMilestones).toEqual(new Set([3, 7, 11, 15]))
     expect([...mocks.runtime.closedOfferAt.keys()].sort((left, right) => left - right)).toEqual([
@@ -1022,6 +1022,55 @@ describe('bounded automatic scan scheduling', () => {
     vi.setSystemTime(106_000)
     await tickSpatialOfferRecognition()
     expect(mocks.capture).not.toHaveBeenCalled()
+  })
+
+  it('re-detects the same augment offer promptly after Tab scoreboard occlusion without manual scan', async () => {
+    vi.useFakeTimers()
+    resetVisionOfferPollingState()
+    vi.setSystemTime(20_000)
+    mocks.runtime.liveProgressionComplete = false
+    mocks.runtime.lastLeagueForegroundAt = 0
+    mocks.runtime.manuallyHiddenHud = false
+    mocks.runtime.ocrBusy = false
+    mocks.runtime.simulatorActive = false
+    mocks.runtime.hudCaptureMaskRects = []
+    mocks.runtime.currentPrefs.autoOcrOnMilestone = true
+    mocks.runtime.currentPrefs.ocrEngineMode = 'auto'
+    mocks.runtime.gameState = observeAugmentOffer(
+      makeGameState({ connectionMode: 'live-in-game', currentLevel: 3 }),
+      originalIds,
+      slots(originalIds)
+    )
+    mocks.runtime.pickTracker = trackOffer(createPickTracker(), mocks.runtime.gameState, 20_000)
+    mocks.runtime.latestLive = {
+      ...mocks.runtime.gameState,
+      inGame: true,
+      currentLevel: 3,
+      gameTimeSec: 30,
+      isDead: false
+    }
+    mocks.runtime.midGameRecovery = createMidGameRecoveryState(20_000, 3)
+    mocks.runtime.midGameRecovery.lastCompleteOfferAt = 18_000
+    mocks.runtime.closedOfferAt = new Map()
+    mocks.runtime.closedOfferMilestones = new Set()
+    mocks.runtime.emptyOfferScans = 0
+    mocks.runtime.lastOcrScanAt = 19_000
+    mocks.capture.mockClear()
+
+    // Player holds Tab -> scoreboard covers cards for 2 scans (no card click, no pick inferred) -> HUD hides
+    mocks.capture.mockResolvedValue({ ...observation([]), cardSlots: [], totalSlots: 3 })
+    await tickSpatialOfferRecognition()
+    vi.setSystemTime(20_800)
+    await tickSpatialOfferRecognition()
+    expect(mocks.runtime.gameState.cardSlots).toEqual([])
+    expect(mocks.runtime.gameState.pickedAugmentIds).toEqual([])
+
+    // Player releases Tab 1.6s later -> exact same 3 cards reappear and auto-display WITHOUT manual rescan
+    mocks.capture.mockResolvedValue(observation(originalIds))
+    vi.setSystemTime(22_400)
+    await tickSpatialOfferRecognition()
+    expect(mocks.runtime.gameState.candidateAugmentIds).toEqual(originalIds)
+    expect(mocks.runtime.gameState.cardSlots.map((slot) => slot.augmentId)).toEqual(originalIds)
   })
 })
 

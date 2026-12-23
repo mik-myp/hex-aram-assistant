@@ -5,6 +5,7 @@ import {
   clamp,
   CLIENT_BENCH_MAX_SLOTS,
   computeClientBenchSlotLayout,
+  computeClientSubsetCardLayouts,
   computeClientTeamSlotLayouts,
   type GameAugmentCardBox
 } from '@shared/layoutGeometry'
@@ -189,6 +190,72 @@ export const HudSimulatorUnderlay: React.FC<{
                 </div>
               )
             })}
+
+            {/* Right-side ChampSelect reference zones: 5 enemy silhouettes (panel safe zone) + bottom-right client buttons */}
+            {!customScreenshot && (
+              <>
+                <div
+                  style={{
+                    left: `${Math.round(clientEffective.x + clientEffective.width * 0.78)}px`,
+                    top: `${Math.round(clientEffective.y + (135 / 1080) * clientEffective.height)}px`,
+                    width: `${Math.round(clientEffective.width * 0.21)}px`,
+                    height: `${Math.round(clientEffective.height * 0.7)}px`
+                  }}
+                  className="absolute rounded-lg border border-dashed border-amber-400/40 bg-amber-500/5"
+                >
+                  <span className="absolute top-1.5 left-2 text-[10px] text-amber-200/80 bg-black/65 px-1.5 py-0.5 rounded">
+                    右侧敌方空位区（操作面板推荐区）
+                  </span>
+                </div>
+                <div
+                  style={{
+                    left: `${Math.round(clientEffective.x + clientEffective.width * 0.78)}px`,
+                    top: `${Math.round(clientEffective.y + clientEffective.height - Math.max(118, Math.round((155 / 1080) * clientEffective.height)))}px`,
+                    width: `${Math.round(clientEffective.width * 0.21)}px`,
+                    height: `${Math.max(106, Math.round((142 / 1080) * clientEffective.height))}px`
+                  }}
+                  className="absolute rounded-lg border border-dashed border-rose-400/45 bg-rose-500/8 flex items-center justify-center px-2 text-center"
+                >
+                  <span className="text-[10px] text-rose-200/85">
+                    右下避让安全区（聊天 / 任务 / 语音 / WeGame）
+                  </span>
+                </div>
+              </>
+            )}
+
+            {/* Opening 2-pick / 3-pick card wireframe when previewing subset selection */}
+            {!gameState.myHeroId &&
+              (gameState.subsetHeroIds?.length ?? 0) > 0 &&
+              computeClientSubsetCardLayouts(
+                clientEffective,
+                gameState.subsetHeroIds?.length ?? 0,
+                offsetX,
+                offsetY
+              ).map((slot) => {
+                const hid = (gameState.subsetHeroIds ?? [])[slot.slotIndex]
+                if (!hid) return null
+                const hero = heroes[hid]
+                return (
+                  <div
+                    key={`wire-subset-${hid}-${slot.slotIndex}`}
+                    style={{
+                      left: `${slot.cardFrame.x}px`,
+                      top: `${slot.cardFrame.y}px`,
+                      width: `${slot.cardFrame.width}px`,
+                      height: `${slot.cardFrame.height}px`
+                    }}
+                    className="absolute rounded-lg border-2 border-dashed border-[#0AC8B9]/55 bg-[#091525]/60 flex flex-col items-center justify-center gap-1.5 text-center px-2"
+                  >
+                    <span className="text-[11px] font-bold text-[#5CF2E5]">
+                      客户端开局卡 #{slot.slotIndex + 1}
+                    </span>
+                    <span className="text-[13px] font-bold text-[#E2C992]">
+                      {hero?.name ?? hid}
+                    </span>
+                    <span className="text-[10px] text-[#94A3B8]">对比卡片应紧贴此框正上方</span>
+                  </div>
+                )
+              })}
           </>
         )}
 

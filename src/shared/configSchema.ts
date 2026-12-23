@@ -52,6 +52,7 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   hudLiveTopBarPos: null,
   hudChampTopBarPos: null,
   hudChampBriefPos: null,
+  hudChampSubsetPos: null,
   hudChampActionPanelPos: null,
   experimentalClientWrite: { ...DEFAULT_EXPERIMENTAL_CLIENT_WRITE }
 }
@@ -256,6 +257,7 @@ export function sanitizeUserPreferences(raw: unknown): UserPreferences {
     hudLiveTopBarPos: sanitizeHudAnchorPosition(src.hudLiveTopBarPos, 0.05, 0.95, 0, 0.92),
     hudChampTopBarPos: sanitizeHudAnchorPosition(src.hudChampTopBarPos, 0.05, 0.95, 0, 0.92),
     hudChampBriefPos: sanitizeHudAnchorPosition(src.hudChampBriefPos, 0, 0.9, 0, 0.9),
+    hudChampSubsetPos: sanitizeHudAnchorPosition(src.hudChampSubsetPos, 0.1, 0.9, 0, 0.85),
     hudChampActionPanelPos: sanitizeHudAnchorPosition(src.hudChampActionPanelPos, 0, 0.9, 0, 0.9),
     experimentalClientWrite: sanitizeExperimentalClientWrite(src.experimentalClientWrite)
   }

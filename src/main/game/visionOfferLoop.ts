@@ -35,7 +35,7 @@ import {
 import { logDiag } from '../logger/diagLogger'
 import { recordPickPerceptionTransition } from './pickPerceptionStats'
 import { isTwoCharacterAugmentName } from '@shared/pinyin'
-import { captureScreenAndRecognizeAugments } from '../ocr/augmentOcr'
+import { captureScreenAndRecognizeAugments, resetAutoOcrVisualCache } from '../ocr/augmentOcr'
 import { isExclusiveFullscreenSuspected } from '../ocr/win32ScreenCapture'
 import { internalLiveState } from './internalLiveState'
 import { hasCompiledIconFingerprint } from '../ocr/iconFingerprintStore'
@@ -55,11 +55,15 @@ const diagnosticAt = new Map<string, number>()
 let lastFastClickScanAt = 0
 let lastFastRerollScanAt = 0
 let lastHandledForegroundAt = 0
+let unclickedDismissMilestone = 0
+let unclickedDismissAt = 0
 const DEATH_RECENT_RESPAWN_MS = 7000
 const FAST_OFFER_SCAN_MS = 150
 const OFFER_INTERACTION_MAX_AGE_MS = 1500
 const EXCLUSIVE_FULLSCREEN_RETRY_MS = 8000
 const PENDING_OPEN_OFFER_TTL_MS = 12_000
+const OCCLUSION_RETURN_WATCH_MS = 15_000
+const OCCLUSION_POLL_INTERVAL_MS = 1_500
 
 export function logOcrDiagnostic(
   reason: string,
@@ -99,6 +103,8 @@ export function resetVisionOfferPollingState(): void {
   lastFastClickScanAt = 0
   lastFastRerollScanAt = 0
   lastHandledForegroundAt = 0
+  unclickedDismissMilestone = 0
+  unclickedDismissAt = 0
 }
 
 function showHudForCardsImmediately(): void {
@@ -136,8 +142,17 @@ function isRecentOfferAfterimage(
     tracker.milestone !== milestone
   )
     return false
+  // If the offer closed with NO card click and NO inferred pick (e.g. holding Tab scoreboard
+  // temporarily covered the cards), allow the exact same cards to reappear immediately once uncovered.
+  const hasInferredPickForMilestone = tracker.lastAutoInferredPick?.milestone === milestone
+  const hasRecentClickForDismissal =
+    Boolean(tracker.click?.at) &&
+    closedAt >= (tracker.click?.at ?? 0) &&
+    closedAt - (tracker.click?.at ?? 0) <= 5000
+  if (!hasInferredPickForMilestone && !hasRecentClickForDismissal) return false
   if (
-    tracker.lastAutoInferredPick?.milestone === milestone &&
+    hasInferredPickForMilestone &&
+    tracker.lastAutoInferredPick &&
     candidateIds.includes(tracker.lastAutoInferredPick.augmentId)
   )
     return true
@@ -204,6 +219,8 @@ function publishOffer(
   runtime.pickTracker = trackOffer(runtime.pickTracker, internalLiveState(), Date.now())
   runtime.closedOfferMilestones.delete(getAugmentSelection(runtime.gameState).milestone)
   runtime.closedOfferAt.delete(getAugmentSelection(runtime.gameState).milestone)
+  unclickedDismissMilestone = 0
+  unclickedDismissAt = 0
   syncAugmentClickObserver(tickSpatialOfferRecognition)
   showHudForCardsImmediately()
   broadcastGameState()
@@ -359,6 +376,7 @@ export function handleCurrentOffer(
   const dismissed = closeTrackedOffer(syncService.getBundle(), internalLiveState(), tracker, now)
   recordPickPerceptionTransition(runtime.gameState, dismissed, tracker.click?.augmentId)
   const inferred = dismissed.pickedAugments?.at(-1)
+  const wasUserSelection = clickedAt > 0 || Boolean(inferred && inferred.pickedAt === now)
   if (inferred && inferred.pickedAt === now) {
     runtime.pickTracker = rememberAutoInferredPick(
       tracker,
@@ -366,6 +384,13 @@ export function handleCurrentOffer(
       tracker.offerId,
       tracker.candidateIds
     )
+  }
+  if (wasUserSelection) {
+    unclickedDismissMilestone = 0
+    unclickedDismissAt = 0
+  } else {
+    unclickedDismissMilestone = milestone
+    unclickedDismissAt = now
   }
   runtime.gameState = {
     ...dismissAugmentOffer(dismissed),
@@ -528,12 +553,18 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
     setPendingOpenOfferKey('', now)
   }
   const isHotWindow = isRecoveryHotWindow(runtime.midGameRecovery, now)
+  const occlusionWatchActive =
+    pendingMilestone &&
+    unclickedDismissMilestone === milestone &&
+    unclickedDismissAt > 0 &&
+    now >= unclickedDismissAt &&
+    now - unclickedDismissAt < OCCLUSION_RETURN_WATCH_MS
   const pendingCandidate =
     pendingOpenOfferKey !== '' &&
     pendingOpenOfferMilestone === milestone &&
     now >= pendingOpenOfferUpdatedAt &&
     now - pendingOpenOfferUpdatedAt < PENDING_OPEN_OFFER_TTL_MS
-  const pollIntervalMs = resolveVisionPollIntervalMs({
+  const basePollIntervalMs = resolveVisionPollIntervalMs({
     offerOpen: offerCurrentlyOpen,
     pendingCandidate,
     recoveryHot: isHotWindow,
@@ -543,6 +574,9 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
     milestoneClosed,
     progressionComplete
   })
+  const pollIntervalMs = occlusionWatchActive
+    ? Math.min(basePollIntervalMs, OCCLUSION_POLL_INTERVAL_MS)
+    : basePollIntervalMs
   const hotWindowKey =
     now < Math.max(recovery.bootstrapUntil, recovery.progressHotUntil)
       ? `progress:${milestone}`
@@ -552,11 +586,14 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
           ? `candidate:${recovery.pendingEvidenceMilestone}`
           : now < recovery.foregroundReturnUntil
             ? `foreground:${recovery.lastForegroundRecoveryAt}`
-            : pendingCandidate
-              ? `confirm:${milestone}`
-              : ''
-  const textRetryIntervalMs =
-    !progressionComplete && pendingUnclosed
+            : occlusionWatchActive
+              ? `occlusion:${unclickedDismissAt}`
+              : pendingCandidate
+                ? `confirm:${milestone}`
+                : ''
+  const textRetryIntervalMs = occlusionWatchActive
+    ? 1_400
+    : !progressionComplete && pendingUnclosed
       ? runtime.latestLive.isDead || recentRespawn
         ? 1_300
         : 3_400
@@ -573,7 +610,7 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
       {
         mode: 'auto-poll',
         offerCurrentlyOpen: false,
-        hotWindowKey: isHotWindow || pendingCandidate ? hotWindowKey : '',
+        hotWindowKey: isHotWindow || pendingCandidate || occlusionWatchActive ? hotWindowKey : '',
         textRetryIntervalMs,
         skipIfUnchanged: !pendingCandidate && !returnedToForeground,
         trackedPhysicalBounds: runtime.lastTrackedPhysicalBounds,
@@ -592,6 +629,8 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
       setPendingOpenOfferKey('', completedAt)
       pendingUpdateOfferKey = ''
       runtime.midGameRecovery = clearPartialOfferHold(runtime.midGameRecovery)
+      // Do not leave the visual signature latched on a suppressed afterimage frame.
+      resetAutoOcrVisualCache()
       return
     }
     const complete = result.matchedAugmentIds.length >= totalSlots

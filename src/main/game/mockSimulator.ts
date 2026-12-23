@@ -26,12 +26,18 @@ export function createSimulatorScene(
 ): GameLiveState {
   if (scene === 'champ-select') {
     const bench = ['10', '223', '54', '222'].filter((id) => bundle.heroes[id])
+    const waiting = ['223'].filter((id) => bundle.heroes[id])
+    const allies = ['54', '101', '99', '103', '81'].filter((id) => bundle.heroes[id])
     return {
       connectionMode: 'simulator',
       simulatorScene: 'champ-select',
       myHeroId: bundle.heroes['54'] ? '54' : '1',
-      allyHeroIds: ['54', '101', '99', '103', '81'].filter((id) => bundle.heroes[id]),
+      allyHeroIds: allies,
+      teammateHeroIds: allies.slice(1),
       benchHeroIds: bench,
+      waitingBenchHeroIds: waiting,
+      subsetHeroIds: [],
+      mySpellIds: [4, 32],
       enemyHeroIds: [],
       enemyPlayers: [],
       currentLevel: 3,

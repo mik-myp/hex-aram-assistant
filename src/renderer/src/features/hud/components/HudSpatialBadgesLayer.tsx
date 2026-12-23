@@ -50,7 +50,12 @@ interface HudSpatialBadgesLayerProps {
   champBriefDragOffset?: HudDragOffset
   champBriefDragHandleProps?: HudDragHandleProps
   champBriefDragging?: boolean
+  champSubsetPos?: HudAnchorPosition | null
+  champSubsetDragOffset?: HudDragOffset
+  champSubsetDragHandleProps?: HudDragHandleProps
+  champSubsetDragging?: boolean
   experimentalPrefs?: ExperimentalClientWritePreferences
+  simulatorActionPanelPreview?: boolean
   champActionPanelPos?: HudAnchorPosition | null
   champActionPanelDragOffset?: HudDragOffset
   champActionPanelDragHandleProps?: HudDragHandleProps
@@ -102,7 +107,12 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
   champBriefDragOffset,
   champBriefDragHandleProps,
   champBriefDragging,
+  champSubsetPos,
+  champSubsetDragOffset,
+  champSubsetDragHandleProps,
+  champSubsetDragging,
   experimentalPrefs,
+  simulatorActionPanelPreview = false,
   champActionPanelPos,
   champActionPanelDragOffset,
   champActionPanelDragHandleProps,
@@ -350,6 +360,8 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
           heroes={heroes}
           clientEffective={clientEffective}
           hudUiScale={hudUiScale}
+          offsetX={offsetX}
+          offsetY={offsetY}
           collapsed={subsetCollapsed}
           onToggleCollapsed={() =>
             setSubsetCollapseState((current) => ({
@@ -357,6 +369,10 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
               collapsed: current.sessionKey === champSelectSessionKey ? !current.collapsed : true
             }))
           }
+          customPosition={champSubsetPos}
+          dragOffset={champSubsetDragOffset}
+          dragHandleProps={champSubsetDragHandleProps}
+          dragging={champSubsetDragging}
           enterInteractive={enterChampSelectInteractive}
           leaveInteractive={leaveChampSelectInteractive}
         />
@@ -389,6 +405,7 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
       {isChampSelect && (
         <HudChampSelectActionPanel
           experimentalPrefs={experimentalPrefs}
+          simulatorPreview={simulatorActionPanelPreview}
           myHeroId={gameState.myHeroId}
           benchHeroIds={gameState.benchHeroIds}
           waitingBenchHeroIds={gameState.waitingBenchHeroIds ?? []}

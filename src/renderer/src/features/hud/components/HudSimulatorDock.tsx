@@ -20,6 +20,8 @@ export const HudSimulatorDock: React.FC<{
   hudScale: number
   showSlotRefresh: boolean
   setShowSlotRefresh: React.Dispatch<React.SetStateAction<boolean>>
+  simActionPanelPreview?: boolean
+  setSimActionPanelPreview?: React.Dispatch<React.SetStateAction<boolean>>
   offsetX: number
   offsetY: number
   enterInteractive: () => void
@@ -39,6 +41,8 @@ export const HudSimulatorDock: React.FC<{
   hudScale,
   showSlotRefresh,
   setShowSlotRefresh,
+  simActionPanelPreview = true,
+  setSimActionPanelPreview,
   offsetX,
   offsetY,
   enterInteractive,
@@ -76,6 +80,36 @@ export const HudSimulatorDock: React.FC<{
       ? TEN_BENCH_TEST_IDS.slice(0, 4).filter((id) => heroes[id])
       : TEN_BENCH_TEST_IDS.filter((id) => heroes[id])
     window.hexbuddy.updateSimulatorState({ benchHeroIds: targetIds })
+  }
+
+  const subsetCount = !gameState.myHeroId ? (gameState.subsetHeroIds?.length ?? 0) : 0
+  const handleSetChampSelectMode = (mode: 'picked' | 'subset-2' | 'subset-3'): void => {
+    if (mode === 'picked') {
+      const heroId = heroes['54'] ? '54' : Object.keys(heroes)[0] || null
+      void window.hexbuddy.updateSimulatorState({
+        myHeroId: heroId,
+        subsetHeroIds: []
+      })
+      return
+    }
+    const pool = ['101', '54', '222', '99', '1'].filter((id) => heroes[id])
+    const desired = mode === 'subset-3' ? pool.slice(0, 3) : pool.slice(0, 2)
+    void window.hexbuddy.updateSimulatorState({
+      myHeroId: null,
+      subsetHeroIds: desired
+    })
+  }
+
+  const handleResetAllPositions = (): void => {
+    void window.hexbuddy.savePrefs({
+      hudOffsetX: 0,
+      hudOffsetY: 0,
+      hudLiveTopBarPos: null,
+      hudChampTopBarPos: null,
+      hudChampBriefPos: null,
+      hudChampSubsetPos: null,
+      hudChampActionPanelPos: null
+    })
   }
 
   const handleNudgeOffset = (dx: number, dy: number, reset = false): void => {
@@ -275,6 +309,15 @@ export const HudSimulatorDock: React.FC<{
         </button>
         <button
           type="button"
+          className={controlClass}
+          onClick={handleResetAllPositions}
+          title="同时重置全部浮窗拖拽位置与坐标偏移"
+        >
+          <RotateCcw className="inline w-3 h-3 mr-0.5" />
+          重置全部浮窗
+        </button>
+        <button
+          type="button"
           className={controlClass + ' bg-[#0AC8B9]/20 text-[#5CF2E5]'}
           onClick={() => {
             leaveInteractive()
@@ -285,6 +328,46 @@ export const HudSimulatorDock: React.FC<{
           完成校准
         </button>
       </div>
+      {isChampSelect && (
+        <div className="flex flex-wrap items-center gap-2 border-t border-white/10 pt-1.5 text-[11px]">
+          <span className="text-[#94A3B8]">选人态预览：</span>
+          {(
+            [
+              { key: 'picked', label: '已选英雄（速览+替补席）', active: subsetCount === 0 },
+              { key: 'subset-2', label: '开局 2 选 1 卡片', active: subsetCount === 2 },
+              { key: 'subset-3', label: '开局 3 选 1 卡片', active: subsetCount >= 3 }
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => handleSetChampSelectMode(item.key)}
+              className={
+                controlClass +
+                (item.active
+                  ? ' bg-[#0AC8B9]/30 text-[#5CF2E5] font-bold border border-[#0AC8B9]/60'
+                  : '')
+              }
+            >
+              {item.label}
+            </button>
+          ))}
+          {setSimActionPanelPreview && (
+            <button
+              type="button"
+              onClick={() => setSimActionPanelPreview((prev) => !prev)}
+              className={
+                controlClass +
+                (simActionPanelPreview
+                  ? ' bg-amber-500/20 text-amber-200 border border-amber-400/50'
+                  : '')
+              }
+            >
+              右侧操作面板预览：{simActionPanelPreview ? '开' : '关'}
+            </button>
+          )}
+        </div>
+      )}
       {advancedOpen && (
         <div className="flex flex-wrap items-center gap-2 border-t border-white/10 pt-2">
           {isChampSelect && (

@@ -195,6 +195,9 @@ if (!gotSingleInstanceLock) {
         diagnosticReports.suspendIfBlocked()
         if (cnStatsCollector.canSync()) void syncService.refreshCnStats()
         else syncService.suspendCnStats()
+      },
+      (readyCheck, credentials) => {
+        experimentalController.onReadyCheckUpdate(readyCheck, credentials)
       }
     )
     runtime.liveWatcher = new ReadOnlyLiveWatcher(

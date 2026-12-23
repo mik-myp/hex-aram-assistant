@@ -221,16 +221,74 @@ describe('Stage 2: L2 Flow & L3 Single-Target One-Shot Bench Snipe', () => {
     await vi.advanceTimersByTimeAsync(5000)
     expect(writes).toHaveLength(1)
 
-    // PreEndOfGame skips honor; EndOfGame play-again can be cancelled by user
+    // PreEndOfGame skips honor via modern /lol-honor/v1/ballot; EndOfGame play-again can be cancelled by user
     controller.onPhase('PreEndOfGame', creds)
-    await vi.advanceTimersByTimeAsync(700)
-    expect(writes.at(-1)?.path).toBe('/lol-honor-v2/v1/ballot')
+    await vi.advanceTimersByTimeAsync(750)
+    expect(writes.at(-1)?.path).toBe('/lol-honor/v1/ballot')
 
     controller.onPhase('EndOfGame', creds)
     expect(controller.getFlowState().pendingAutoPlayAgainAt).not.toBeNull()
     controller.cancelPendingAutoPlayAgain()
     await vi.advanceTimersByTimeAsync(5000)
     expect(writes.some((w) => w.path === '/lol-lobby/v2/play-again')).toBe(false)
+    controller.stop()
+  })
+
+  it('falls back to honor-v2 OPT_OUT and dismiss-stats + play-again retry on HTTP 405', async () => {
+    vi.useFakeTimers()
+    const writes: Array<{ path: string; method: string; body?: unknown }> = []
+    let playAgainCalls = 0
+    const prefs = enabledExpPrefs({
+      enableAutoSkipHonor: true,
+      enableAutoPlayAgain: true,
+      autoPlayAgainDelayMs: 3000
+    })
+    const controller = new ExperimentalAutomationController({
+      getPrefs: () => prefs,
+      getBundle: () => seed,
+      getCredentials: () => creds,
+      getChampSelectSnapshot: () => null,
+      onFlowStateChanged: () => {},
+      readJson: async (_c, path) => {
+        if (path === '/lol-pre-end-of-game/v1/currentSequenceEvent') {
+          return { name: 'missions-celebration' } as never
+        }
+        if (path === '/lol-honor-v2/v1/ballot') {
+          return { gameId: 987654 } as never
+        }
+        return null
+      },
+      transport: async (req) => {
+        writes.push({ path: req.path, method: req.method, body: req.body })
+        if (req.path === '/lol-honor/v1/ballot') {
+          return { ok: false, statusCode: 405, errorCode: 'HTTP_405' }
+        }
+        if (req.path === '/lol-lobby/v2/play-again') {
+          playAgainCalls++
+          return playAgainCalls === 1
+            ? { ok: false, statusCode: 405, errorCode: 'HTTP_405' }
+            : { ok: true, statusCode: 204 }
+        }
+        return { ok: true, statusCode: 204 }
+      }
+    })
+
+    controller.onPhase('PreEndOfGame', creds)
+    await vi.advanceTimersByTimeAsync(800)
+    expect(writes.map((w) => w.path)).toEqual([
+      '/lol-pre-end-of-game/v1/complete/missions-celebration',
+      '/lol-honor/v1/ballot',
+      '/lol-honor-v2/v1/honor-player'
+    ])
+    expect(writes[2].body).toEqual({ gameId: 987654, honorCategory: 'OPT_OUT', summonerId: 0 })
+
+    controller.onPhase('EndOfGame', creds)
+    await vi.advanceTimersByTimeAsync(3100)
+    expect(writes.slice(3).map((w) => w.path)).toEqual([
+      '/lol-lobby/v2/play-again',
+      '/lol-end-of-game/v1/state/dismiss-stats',
+      '/lol-lobby/v2/play-again'
+    ])
     controller.stop()
   })
 
@@ -307,6 +365,70 @@ describe('Stage 2: L2 Flow & L3 Single-Target One-Shot Bench Snipe', () => {
     expect(controller.startSingleTargetSnipe('222', 'ally').ok).toBe(true)
     expect((await controller.manualBenchSwap('54')).ok).toBe(true)
     expect(controller.getFlowState().snipeTask.status).toBe('cancelled')
+    controller.stop()
+  })
+
+  it('keeps auto-accept working across consecutive games, back-to-back ReadyChecks, and transient network errors', async () => {
+    vi.useFakeTimers()
+    const writes: Array<{ path: string; method: string }> = []
+    let failNextAccept = false
+    const prefs = enabledExpPrefs({
+      enableAutoAccept: true,
+      autoAcceptDelayMs: 2000
+    })
+
+    const controller = new ExperimentalAutomationController({
+      getPrefs: () => prefs,
+      getBundle: () => seed,
+      getCredentials: () => creds,
+      getChampSelectSnapshot: () => null,
+      onFlowStateChanged: () => {},
+      readJson: async <T>(_c: typeof creds, path: string): Promise<T | null> => {
+        if (path === '/lol-matchmaking/v1/ready-check') {
+          return { state: 'InProgress', playerResponse: 'None' } as T
+        }
+        return null
+      },
+      transport: async (req) => {
+        writes.push({ path: req.path, method: req.method })
+        if (failNextAccept && req.path === '/lol-matchmaking/v1/ready-check/accept') {
+          failNextAccept = false
+          return { ok: false, statusCode: 0, errorCode: 'NETWORK_ERROR' }
+        }
+        return { ok: true, statusCode: 204 }
+      }
+    })
+
+    // Match 1 ReadyCheck -> auto-accepts
+    controller.onPhase('ReadyCheck', creds)
+    await vi.advanceTimersByTimeAsync(2100)
+    expect(writes).toHaveLength(1)
+
+    // Someone declines and a new ReadyCheck pops WITHOUT leaving ReadyCheck phase -> still auto-accepts!
+    controller.onReadyCheckUpdate({ state: 'InProgress', playerResponse: 'None', timer: 1 }, creds)
+    await vi.advanceTimersByTimeAsync(2100)
+    expect(writes).toHaveLength(2)
+
+    // Match 1 completes -> Match 2 ReadyCheck hits a transient NETWORK_ERROR -> retries once and succeeds!
+    controller.onPhase('ChampSelect', creds)
+    controller.onPhase('InProgress', creds)
+    controller.onPhase('EndOfGame', creds)
+    controller.onPhase('Lobby', creds)
+    controller.onPhase('Matchmaking', creds)
+    failNextAccept = true
+    controller.onPhase('ReadyCheck', creds)
+    await vi.advanceTimersByTimeAsync(2100)
+    expect(writes).toHaveLength(3)
+    await vi.advanceTimersByTimeAsync(1100)
+    expect(writes).toHaveLength(4)
+
+    // Match 3 ReadyCheck -> continues working cleanly
+    controller.onPhase('ChampSelect', creds)
+    controller.onPhase('InProgress', creds)
+    controller.onPhase('Lobby', creds)
+    controller.onPhase('ReadyCheck', creds)
+    await vi.advanceTimersByTimeAsync(2100)
+    expect(writes).toHaveLength(5)
     controller.stop()
   })
 

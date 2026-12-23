@@ -47,6 +47,9 @@ export function updateSimulatorState(payload: {
   candidateAugmentIds?: string[]
   myHeroId?: string | null
   benchHeroIds?: string[]
+  subsetHeroIds?: string[]
+  waitingBenchHeroIds?: string[]
+  teammateHeroIds?: string[]
 }): GameLiveState {
   if (!runtime.simulatorActive) throw new Error('仅可修改位置校准台状态')
   const bundle = syncService.getBundle()
@@ -66,6 +69,13 @@ export function updateSimulatorState(payload: {
     next.pickedAugmentIds = unique(payload.pickedAugmentIds, bundle.augments, 6)
   if (payload.benchHeroIds !== undefined)
     next.benchHeroIds = unique(payload.benchHeroIds, bundle.heroes, 10)
+  if (payload.subsetHeroIds !== undefined) {
+    next.subsetHeroIds = unique(payload.subsetHeroIds, bundle.heroes, 4)
+  }
+  if (payload.waitingBenchHeroIds !== undefined)
+    next.waitingBenchHeroIds = unique(payload.waitingBenchHeroIds, bundle.heroes, 10)
+  if (payload.teammateHeroIds !== undefined)
+    next.teammateHeroIds = unique(payload.teammateHeroIds, bundle.heroes, 5)
   if (payload.myHeroId !== undefined) {
     if (
       payload.myHeroId !== null &&

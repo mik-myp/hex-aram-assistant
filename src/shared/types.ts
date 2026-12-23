@@ -251,6 +251,7 @@ export interface UserPreferences {
   hudLiveTopBarPos?: HudAnchorPosition | null
   hudChampTopBarPos?: HudAnchorPosition | null
   hudChampBriefPos?: HudAnchorPosition | null
+  hudChampSubsetPos?: HudAnchorPosition | null
   hudChampActionPanelPos?: HudAnchorPosition | null
   experimentalClientWrite?: ExperimentalClientWritePreferences
 }

@@ -12,6 +12,7 @@ import {
 } from './lcuCredentials'
 import {
   lcuReadOnlyGet,
+  orderSubsetHeroIdsForClientDisplay,
   parseClientZoomScale,
   parseSession,
   parseSubsetChampionList,
@@ -49,10 +50,30 @@ const gameId = (value: unknown): string | null => {
   return /^[1-9]\d{0,19}$/.test(normalized) ? normalized : null
 }
 
+export interface LcuReadyCheckSnapshot {
+  state: string
+  playerResponse: string
+  timer?: number
+}
+
+const parseReadyCheckSnapshot = (value: unknown): LcuReadyCheckSnapshot | null => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const raw = value as Record<string, unknown>
+  if (typeof raw.state !== 'string') return null
+  return {
+    state: raw.state,
+    playerResponse: typeof raw.playerResponse === 'string' ? raw.playerResponse : 'None',
+    ...(typeof raw.timer === 'number' && Number.isFinite(raw.timer) ? { timer: raw.timer } : {})
+  }
+}
+
 export class ReadOnlyLcuWatcher {
   private timer: NodeJS.Timeout | null = null
   private ws: WebSocket | null = null
   private currentPort: string | null = null
+  private lastWsMessageAt = 0
+  private wasInProgress = false
+  private matchmakingFollowupTimer: NodeJS.Timeout | null = null
   private hadActiveSession = false
   private lastSnapKey = ''
   private pollTask: Promise<LcuChampSelectSnapshot | null> | null = null
@@ -144,23 +165,57 @@ export class ReadOnlyLcuWatcher {
     return cache.modeSupport
   }
   private phaseChanged(phase: unknown, creds: LcuCredentials): void {
-    this.currentPhase = typeof phase === 'string' ? phase : null
-    if (typeof phase === 'string' && TERMINAL_LOBBY_PHASES.has(phase)) {
+    const nextPhase = typeof phase === 'string' ? phase : null
+    const leftInProgress =
+      this.wasInProgress &&
+      nextPhase !== null &&
+      nextPhase !== 'InProgress' &&
+      nextPhase !== 'GameStart' &&
+      nextPhase !== 'Reconnect'
+    if (nextPhase === 'InProgress' || nextPhase === 'GameStart' || nextPhase === 'Reconnect') {
+      this.wasInProgress = true
+    } else if (leftInProgress) {
+      this.wasInProgress = false
+      // Long InProgress matches frequently leave the LCU WebSocket half-open / silent;
+      // reconnect proactively when returning to post-game/lobby so subsequent ReadyChecks fire immediately.
+      if (Date.now() - this.lastWsMessageAt > 60_000) {
+        this.connectWs(creds)
+      }
+    }
+    this.currentPhase = nextPhase
+    if (nextPhase && TERMINAL_LOBBY_PHASES.has(nextPhase)) {
       this.lastLobbyMode = null
       this.lastLobbyModeGameId = null
     }
-    if (
-      typeof phase === 'string' &&
-      phase !== 'ChampSelect' &&
-      !DELAYED_CHAMP_SELECT_PHASES.has(phase)
-    ) {
-      this.clearSession(TERMINAL_LOBBY_PHASES.has(phase))
+    if (nextPhase && nextPhase !== 'ChampSelect' && !DELAYED_CHAMP_SELECT_PHASES.has(nextPhase)) {
+      this.clearSession(TERMINAL_LOBBY_PHASES.has(nextPhase))
       if (this.hadActiveSession) {
         this.hadActiveSession = false
         this.emitIfChanged(null)
       }
     }
-    this.onPhase?.(typeof phase === 'string' ? phase : null, creds)
+    this.onPhase?.(nextPhase, creds)
+  }
+  private scheduleMatchmakingFollowup(): void {
+    if (this.matchmakingFollowupTimer || !this.running) return
+    if (this.currentPhase !== 'Matchmaking' && this.currentPhase !== 'ReadyCheck') return
+    if (Date.now() - this.lastWsMessageAt < 3000) return
+    this.matchmakingFollowupTimer = setTimeout(() => {
+      this.matchmakingFollowupTimer = null
+      if (
+        this.running &&
+        (this.currentPhase === 'Matchmaking' || this.currentPhase === 'ReadyCheck')
+      ) {
+        void this.pollOnce()
+      }
+    }, 1500)
+    this.matchmakingFollowupTimer.unref()
+  }
+  private clearMatchmakingFollowup(): void {
+    if (this.matchmakingFollowupTimer) {
+      clearTimeout(this.matchmakingFollowupTimer)
+      this.matchmakingFollowupTimer = null
+    }
   }
   private scheduleQuickRetry(): void {
     if (this.quickRetryCount >= QUICK_RETRY_DELAYS.length || this.quickRetryTimer || !this.running)
@@ -179,7 +234,11 @@ export class ReadOnlyLcuWatcher {
   }
   constructor(
     private onUpdate: (snapshot: LcuChampSelectSnapshot | null) => void,
-    private onPhase?: (phase: string | null, credentials: LcuCredentials | null) => void
+    private onPhase?: (phase: string | null, credentials: LcuCredentials | null) => void,
+    private onReadyCheck?: (
+      readyCheck: LcuReadyCheckSnapshot | null,
+      credentials: LcuCredentials | null
+    ) => void
   ) {}
 
   start(): void {
@@ -206,8 +265,10 @@ export class ReadOnlyLcuWatcher {
     this.running = false
     this.pendingPoll = false
     this.freshPollRequested = false
+    this.clearMatchmakingFollowup()
     this.clearSession(true)
     this.currentPhase = null
+    this.wasInProgress = false
     this.phaseFailures = 0
     if (this.timer) clearInterval(this.timer)
     this.timer = null
@@ -239,7 +300,7 @@ export class ReadOnlyLcuWatcher {
     if (snap?.inChampSelect) {
       logDiag(
         'LCU',
-        `ChampSelect roster phase=${this.currentPhase ?? 'unknown'} myHero=${Boolean(snap.myHeroId)} allyCount=${snap.allyHeroIds.length} benchEnabled=${snap.benchEnabled ?? 'unknown'} benchField=${snap.benchPayloadState ?? 'unknown'} benchCount=${snap.benchHeroIds.length} mode=${snap.modeSupport?.status ?? 'unknown'} queue=${snap.modeSupport?.queueId ?? 'unknown'} timer=${snap.timerPhase ?? 'unknown'} subsetCount=${snap.subsetHeroIds?.length ?? 0} zoom=${snap.clientZoomScale ?? 'unknown'}`
+        `ChampSelect roster phase=${this.currentPhase ?? 'unknown'} myHero=${Boolean(snap.myHeroId)} allyCount=${snap.allyHeroIds.length} benchEnabled=${snap.benchEnabled ?? 'unknown'} benchField=${snap.benchPayloadState ?? 'unknown'} benchCount=${snap.benchHeroIds.length} mode=${snap.modeSupport?.status ?? 'unknown'} queue=${snap.modeSupport?.queueId ?? 'unknown'} timer=${snap.timerPhase ?? 'unknown'} subsetCount=${snap.subsetHeroIds?.length ?? 0} subsetIds=${(snap.subsetHeroIds ?? []).join(',') || 'none'} zoom=${snap.clientZoomScale ?? 'unknown'}`
       )
     }
     this.onUpdate(snap)
@@ -335,7 +396,22 @@ export class ReadOnlyLcuWatcher {
         this.expireCredentials()
         return null
       }
-      this.phaseChanged(phase, creds)
+      if (typeof phase === 'string') {
+        this.phaseChanged(phase, creds)
+      } else {
+        // Single transient null poll: retain prior phase/timers until confirmed expired on next tick.
+        return null
+      }
+      if (phase === 'ReadyCheck') {
+        const rcRaw = await lcuReadOnlyGet<unknown>(creds, '/lol-matchmaking/v1/ready-check')
+        if (!this.running) return null
+        this.onReadyCheck?.(parseReadyCheckSnapshot(rcRaw), creds)
+      }
+      if (phase === 'Matchmaking' || phase === 'ReadyCheck') {
+        this.scheduleMatchmakingFollowup()
+      } else {
+        this.clearMatchmakingFollowup()
+      }
       if (typeof phase === 'string' && DELAYED_CHAMP_SELECT_PHASES.has(phase)) {
         const lobby = await lcuReadOnlyGet<unknown>(creds, '/lol-lobby/v2/lobby')
         if (!this.running || this.currentPhase !== phase) return null
@@ -463,7 +539,9 @@ export class ReadOnlyLcuWatcher {
             '/lol-lobby-team-builder/champ-select/v1/subset-champion-list'
           )
           if (!this.running || !this.isChampSelectCandidatePhase(this.currentPhase)) return null
-          const parsedSubset = parseSubsetChampionList(subsetRaw)
+          const parsedSubset = orderSubsetHeroIdsForClientDisplay(
+            parseSubsetChampionList(subsetRaw)
+          )
           this.cachedSubsetList = {
             gameId: currentGameId,
             heroIds: parsedSubset,
@@ -540,9 +618,12 @@ export class ReadOnlyLcuWatcher {
   private expireCredentials(): void {
     invalidateLcuCredentials()
     this.closeWs()
+    this.clearMatchmakingFollowup()
     this.clearSession(true)
     this.phaseFailures = 0
     this.currentPhase = null
+    this.wasInProgress = false
+    this.onReadyCheck?.(null, null)
     this.onPhase?.(null, null)
     if (this.hadActiveSession) {
       this.hadActiveSession = false
@@ -574,6 +655,7 @@ export class ReadOnlyLcuWatcher {
           // WAMP code 5 = SUBSCRIBE (strictly read-only event subscription)
           ws.send(JSON.stringify([5, 'OnJsonApiEvent_lol-champ-select_v1_session']))
           ws.send(JSON.stringify([5, 'OnJsonApiEvent_lol-gameflow_v1_gameflow-phase']))
+          ws.send(JSON.stringify([5, 'OnJsonApiEvent_lol-matchmaking_v1_ready-check']))
         }
       } catch {
         // ignore
@@ -582,10 +664,20 @@ export class ReadOnlyLcuWatcher {
 
     ws.on('message', (data) => {
       try {
+        this.lastWsMessageAt = Date.now()
         const parsed = JSON.parse(data.toString())
         if (Array.isArray(parsed) && parsed[2]?.uri === '/lol-gameflow/v1/gameflow-phase') {
           this.phaseChanged(parsed[2].data, creds)
           if (parsed[2].data === 'ChampSelect') void this.pollOnce()
+          return
+        }
+        if (Array.isArray(parsed) && parsed[2]?.uri === '/lol-matchmaking/v1/ready-check') {
+          const evType = parsed[2].eventType
+          const rc = evType === 'Delete' ? null : parseReadyCheckSnapshot(parsed[2].data)
+          this.onReadyCheck?.(rc, creds)
+          if (rc && rc.state === 'InProgress' && rc.playerResponse === 'None') {
+            this.phaseChanged('ReadyCheck', creds)
+          }
           return
         }
         if (Array.isArray(parsed) && parsed[2]?.uri === '/lol-champ-select/v1/session') {

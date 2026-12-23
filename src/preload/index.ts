@@ -112,6 +112,9 @@ export interface HexBuddyApi {
     candidateAugmentIds?: string[]
     myHeroId?: string | null
     benchHeroIds?: string[]
+    subsetHeroIds?: string[]
+    waitingBenchHeroIds?: string[]
+    teammateHeroIds?: string[]
   }) => Promise<GameLiveState>
   captureScreenOcr: () => Promise<OcrRecognizeResult>
   recognizeImageOcr: (imageDataUrl: string) => Promise<OcrRecognizeResult>

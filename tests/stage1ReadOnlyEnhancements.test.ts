@@ -10,6 +10,7 @@ import {
 } from '../src/main/data/lcuCatalogSelfHeal'
 import { buildSubsetCardComparison } from '../src/main/ai/subsetCardCompare'
 import {
+  orderSubsetHeroIdsForClientDisplay,
   parseClientZoomScale,
   parseSession,
   parseSubsetChampionList
@@ -47,6 +48,13 @@ describe('Stage 1: LCU subset card list & zoom-scale parsing', () => {
       '54'
     ])
     expect(parseSubsetChampionList(null)).toEqual([])
+  })
+
+  it('reorders 3-card subset-champion-list to match Riot client lucky-card center visual order', () => {
+    expect(orderSubsetHeroIdsForClientDisplay(['103', '222'])).toEqual(['103', '222'])
+    expect(orderSubsetHeroIdsForClientDisplay(['103', '222', '54'])).toEqual(['103', '54', '222'])
+    expect(orderSubsetHeroIdsForClientDisplay(['103'])).toEqual(['103'])
+    expect(orderSubsetHeroIdsForClientDisplay([])).toEqual([])
   })
 
   it('sanitizes client zoom-scale within [0.5, 4.0]', () => {
@@ -304,7 +312,8 @@ describe('Stage 1: ReadOnlyLcuWatcher subset-champion-list & zoom-scale integrat
       inChampSelect: true,
       myHeroId: null,
       timerPhase: 'BAN_PICK',
-      subsetHeroIds: ['10', '54', '222'],
+      // LCU returned [10, 54, 222] -> Riot client renders 3rd lucky card in center: [10, 222, 54]
+      subsetHeroIds: ['10', '222', '54'],
       clientZoomScale: 1.25
     })
     expect(requestMock.mock.calls.every((call) => call[0].method === 'GET')).toBe(true)

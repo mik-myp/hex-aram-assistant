@@ -38,6 +38,12 @@ export interface ExperimentalAutomationDeps {
   transport?: ExperimentalWriteTransport
 }
 
+export interface ReadyCheckSnapshot {
+  state: string
+  playerResponse: string
+  timer?: number
+}
+
 export class ExperimentalAutomationController {
   private flowState: ExperimentalFlowState = {
     ...DEFAULT_EXPERIMENTAL_FLOW_STATE,
@@ -49,8 +55,12 @@ export class ExperimentalAutomationController {
   private lastChampGameId: string | null = null
 
   private autoAcceptTimer: NodeJS.Timeout | null = null
+  private autoAcceptRetryTimer: NodeJS.Timeout | null = null
   private readyCheckEpoch = 0
   private autoAcceptHandledEpoch = -1
+  private userSkippedReadyCheck = false
+  private lastReadyCheckTimer: number | null = null
+  private lastObservedReadyCheckResponse: string | null = null
 
   private honorTimer: NodeJS.Timeout | null = null
   private playAgainTimer: NodeJS.Timeout | null = null
@@ -162,9 +172,15 @@ export class ExperimentalAutomationController {
 
     if (phase === 'ReadyCheck' && prevPhase !== 'ReadyCheck') {
       this.readyCheckEpoch++
+      this.userSkippedReadyCheck = false
+      this.lastReadyCheckTimer = null
+      this.lastObservedReadyCheckResponse = null
     }
     if (phase !== 'ReadyCheck') {
       this.clearAutoAccept()
+      this.userSkippedReadyCheck = false
+      this.lastReadyCheckTimer = null
+      this.lastObservedReadyCheckResponse = null
     } else {
       this.scheduleAutoAccept(credentials)
     }
@@ -184,10 +200,72 @@ export class ExperimentalAutomationController {
     }
   }
 
+  /**
+   * Handles live ReadyCheck updates (from WS or poll) so back-to-back ReadyChecks across
+   * consecutive games / dodges / declines never stall behind a stale epoch or phase latch.
+   */
+  onReadyCheckUpdate(
+    readyCheck: ReadyCheckSnapshot | null,
+    credentials: LcuCredentials | null
+  ): void {
+    if (credentials) this.latestCreds = credentials
+    if (!credentials || !readyCheck || readyCheck.state !== 'InProgress') {
+      this.clearAutoAccept()
+      this.userSkippedReadyCheck = false
+      this.lastReadyCheckTimer = null
+      this.lastObservedReadyCheckResponse = null
+      if (this.autoAcceptHandledEpoch === this.readyCheckEpoch) {
+        this.readyCheckEpoch++
+      }
+      return
+    }
+
+    this.currentPhase = 'ReadyCheck'
+    const prevTimer = this.lastReadyCheckTimer
+    const timerReset =
+      typeof readyCheck.timer === 'number' && prevTimer !== null && readyCheck.timer + 1 < prevTimer
+    if (typeof readyCheck.timer === 'number') {
+      this.lastReadyCheckTimer = readyCheck.timer
+    }
+
+    const response = readyCheck.playerResponse || 'None'
+    if (response === 'Accepted' || response === 'Declined') {
+      this.lastObservedReadyCheckResponse = response
+      this.clearAutoAccept()
+      this.autoAcceptHandledEpoch = this.readyCheckEpoch
+      return
+    }
+
+    // playerResponse === 'None' while ReadyCheck is InProgress:
+    // If a previous ReadyCheck was already accepted/declined, or the timer reset for a new queue pop,
+    // or we finished an earlier epoch without the user clicking skip, treat this as a fresh ReadyCheck!
+    const wasRespondedBefore =
+      this.lastObservedReadyCheckResponse === 'Accepted' ||
+      this.lastObservedReadyCheckResponse === 'Declined'
+    const isFreshReadyCheck =
+      timerReset ||
+      wasRespondedBefore ||
+      (this.autoAcceptHandledEpoch === this.readyCheckEpoch && !this.userSkippedReadyCheck)
+
+    this.lastObservedReadyCheckResponse = 'None'
+    if (isFreshReadyCheck) {
+      this.clearAutoAccept()
+      this.userSkippedReadyCheck = false
+      this.readyCheckEpoch++
+    }
+    if (!this.userSkippedReadyCheck) {
+      this.scheduleAutoAccept(credentials)
+    }
+  }
+
   private clearAutoAccept(): void {
     if (this.autoAcceptTimer) {
       clearTimeout(this.autoAcceptTimer)
       this.autoAcceptTimer = null
+    }
+    if (this.autoAcceptRetryTimer) {
+      clearTimeout(this.autoAcceptRetryTimer)
+      this.autoAcceptRetryTimer = null
     }
     if (this.flowState.pendingAutoAcceptAt !== null) {
       this.flowState.pendingAutoAcceptAt = null
@@ -200,7 +278,8 @@ export class ExperimentalAutomationController {
     const gate = assertExperimentalWriteAllowed(prefs, 'auto-accept')
     if (!gate.allowed || !prefs) return
     const epoch = this.readyCheckEpoch
-    if (this.autoAcceptHandledEpoch === epoch || this.autoAcceptTimer) return
+    if (this.autoAcceptHandledEpoch === epoch || this.autoAcceptTimer || this.autoAcceptRetryTimer)
+      return
 
     const delayMs = Math.max(2000, Math.min(5000, prefs.autoAcceptDelayMs))
     this.flowState.pendingAutoAcceptAt = Date.now() + delayMs
@@ -214,34 +293,62 @@ export class ExperimentalAutomationController {
       if (this.currentPhase !== 'ReadyCheck' || this.readyCheckEpoch !== epoch) return
       const latestPrefs = this.deps.getPrefs()
       if (!assertExperimentalWriteAllowed(latestPrefs, 'auto-accept').allowed) return
-      this.autoAcceptHandledEpoch = epoch
-      void this.executeAutoAccept(creds, epoch)
+      void this.executeAutoAccept(creds, epoch, false)
     }, delayMs)
     this.autoAcceptTimer.unref()
   }
 
-  private async executeAutoAccept(creds: LcuCredentials, epoch: number): Promise<void> {
+  private async executeAutoAccept(
+    creds: LcuCredentials,
+    epoch: number,
+    isRetry: boolean
+  ): Promise<void> {
+    const activeCreds = this.activeCreds() ?? creds
     const ready = await this.readJson<Record<string, unknown>>(
-      creds,
+      activeCreds,
       '/lol-matchmaking/v1/ready-check'
     )
     if (this.currentPhase !== 'ReadyCheck' || this.readyCheckEpoch !== epoch) return
     if (ready && (ready.state !== 'InProgress' || ready.playerResponse !== 'None')) {
+      this.autoAcceptHandledEpoch = epoch
+      if (typeof ready.playerResponse === 'string') {
+        this.lastObservedReadyCheckResponse = ready.playerResponse
+      }
       logDiag('EXP-FLOW', 'auto-accept skipped reason=already-responded')
       return
     }
     const res = await lcuExperimentalWrite({
-      creds,
+      creds: activeCreds,
       prefs: this.deps.getPrefs(),
       feature: 'auto-accept',
       path: '/lol-matchmaking/v1/ready-check/accept',
       method: 'POST',
       transport: this.deps.transport
     })
-    logDiag('EXP-FLOW', `auto-accept executed ok=${res.ok} status=${res.statusCode}`)
+    logDiag(
+      'EXP-FLOW',
+      `auto-accept executed ok=${res.ok} status=${res.statusCode}${isRetry ? ' retry=1' : ''}`
+    )
+    if (res.ok) {
+      this.autoAcceptHandledEpoch = epoch
+      this.lastObservedReadyCheckResponse = 'Accepted'
+      return
+    }
+    const retryable = !isRetry && (res.statusCode === 0 || res.statusCode >= 500)
+    if (retryable && this.currentPhase === 'ReadyCheck' && this.readyCheckEpoch === epoch) {
+      this.autoAcceptRetryTimer = setTimeout(() => {
+        this.autoAcceptRetryTimer = null
+        if (this.currentPhase !== 'ReadyCheck' || this.readyCheckEpoch !== epoch) return
+        void this.executeAutoAccept(activeCreds, epoch, true)
+      }, 1000)
+      this.autoAcceptRetryTimer.unref()
+    } else {
+      this.autoAcceptHandledEpoch = epoch
+    }
   }
 
   skipPendingAutoAccept(): ExperimentalWriteActionResult {
+    this.userSkippedReadyCheck = true
     this.autoAcceptHandledEpoch = this.readyCheckEpoch
     this.clearAutoAccept()
     logDiag('EXP-FLOW', 'auto-accept skipped-by-user')
@@ -281,32 +388,36 @@ export class ExperimentalAutomationController {
         this.honorTimer = null
         if (this.currentPhase !== 'PreEndOfGame' || this.postGameEpoch !== epoch) return
         this.honorHandledEpoch = epoch
-        void lcuExperimentalWrite({
-          creds,
-          prefs: this.deps.getPrefs(),
-          feature: 'auto-skip-honor',
-          path: '/lol-honor-v2/v1/ballot',
-          method: 'POST',
-          body: { gameId: 0, honorCategory: '', summonerId: 0 },
-          transport: this.deps.transport
-        }).then((res) => {
-          logDiag('EXP-FLOW', `auto-skip-honor executed ok=${res.ok} status=${res.statusCode}`)
-        })
-      }, 600)
+        void this.executeAutoSkipHonor(creds)
+      }, 700)
       this.honorTimer.unref()
+    }
+
+    // Leaving EndOfGame back to PreEndOfGame cancels any stale WaitingForStats fallback timer.
+    if (phase === 'PreEndOfGame') {
+      this.clearPlayAgainTimer()
+      return
     }
 
     if (
       (phase === 'EndOfGame' || phase === 'WaitingForStats') &&
       assertExperimentalWriteAllowed(prefs, 'auto-play-again').allowed &&
       prefs &&
-      this.playAgainHandledEpoch !== epoch &&
-      !this.playAgainTimer
+      this.playAgainHandledEpoch !== epoch
     ) {
-      const delayMs = Math.max(3000, Math.min(10000, prefs.autoPlayAgainDelayMs))
+      // WaitingForStats is an intermediate phase before Honor/EndOfGame; only trigger a longer
+      // fallback there if the client stalls, and immediately replace with the configured delay on EndOfGame.
+      if (phase === 'WaitingForStats' && this.playAgainTimer) return
+      if (phase === 'EndOfGame' && this.playAgainTimer) {
+        this.clearPlayAgainTimer()
+      }
+      const delayMs =
+        phase === 'WaitingForStats'
+          ? Math.max(12_000, prefs.autoPlayAgainDelayMs)
+          : Math.max(3000, Math.min(10000, prefs.autoPlayAgainDelayMs))
       this.flowState.pendingAutoPlayAgainAt = Date.now() + delayMs
       this.emit()
-      logDiag('EXP-FLOW', `auto-play-again scheduled delayMs=${delayMs}`)
+      logDiag('EXP-FLOW', `auto-play-again scheduled phase=${phase} delayMs=${delayMs}`)
       this.playAgainTimer = setTimeout(() => {
         this.playAgainTimer = null
         this.flowState.pendingAutoPlayAgainAt = null
@@ -314,22 +425,119 @@ export class ExperimentalAutomationController {
         if (
           (this.currentPhase !== 'EndOfGame' && this.currentPhase !== 'WaitingForStats') ||
           this.postGameEpoch !== epoch
-        )
+        ) {
           return
+        }
         this.playAgainHandledEpoch = epoch
-        void lcuExperimentalWrite({
-          creds,
-          prefs: this.deps.getPrefs(),
-          feature: 'auto-play-again',
-          path: '/lol-lobby/v2/play-again',
-          method: 'POST',
-          transport: this.deps.transport
-        }).then((res) => {
-          logDiag('EXP-FLOW', `auto-play-again executed ok=${res.ok} status=${res.statusCode}`)
-        })
+        void this.executeAutoPlayAgain(creds)
       }, delayMs)
       this.playAgainTimer.unref()
     }
+  }
+
+  private async executeAutoSkipHonor(creds: LcuCredentials): Promise<void> {
+    const prefs = this.deps.getPrefs()
+    // 1. Dismiss any blocking PreEndOfGame sequence event (e.g. missions-celebration) if active.
+    const seqEvent = await this.readJson<Record<string, unknown>>(
+      creds,
+      '/lol-pre-end-of-game/v1/currentSequenceEvent'
+    ).catch(() => null)
+    const seqName = typeof seqEvent?.name === 'string' ? seqEvent.name.trim() : ''
+    if (seqName && /^[A-Za-z0-9._-]+$/.test(seqName)) {
+      await lcuExperimentalWrite({
+        creds,
+        prefs,
+        feature: 'auto-skip-honor',
+        path: `/lol-pre-end-of-game/v1/complete/${encodeURIComponent(seqName)}`,
+        method: 'POST',
+        transport: this.deps.transport
+      })
+    }
+
+    // 2. Modern League client honor v1 ballot submission (empty POST skips remaining votes).
+    const v1Res = await lcuExperimentalWrite({
+      creds,
+      prefs,
+      feature: 'auto-skip-honor',
+      path: '/lol-honor/v1/ballot',
+      method: 'POST',
+      transport: this.deps.transport
+    })
+    if (v1Res.ok) {
+      logDiag(
+        'EXP-FLOW',
+        `auto-skip-honor executed via=honor-v1 ok=true status=${v1Res.statusCode}`
+      )
+      return
+    }
+
+    // 3. Fallback for legacy honor-v2 clients: read real gameId from GET ballot, then POST honor-player OPT_OUT.
+    if (v1Res.statusCode === 404 || v1Res.statusCode === 405) {
+      const ballot = await this.readJson<Record<string, unknown>>(
+        creds,
+        '/lol-honor-v2/v1/ballot'
+      ).catch(() => null)
+      const gameIdNum = typeof ballot?.gameId === 'number' ? ballot.gameId : 0
+      const v2Res = await lcuExperimentalWrite({
+        creds,
+        prefs,
+        feature: 'auto-skip-honor',
+        path: '/lol-honor-v2/v1/honor-player',
+        method: 'POST',
+        body: { gameId: gameIdNum, honorCategory: 'OPT_OUT', summonerId: 0 },
+        transport: this.deps.transport
+      })
+      logDiag(
+        'EXP-FLOW',
+        `auto-skip-honor executed via=honor-v2 ok=${v2Res.ok} status=${v2Res.statusCode}`
+      )
+      return
+    }
+
+    logDiag('EXP-FLOW', `auto-skip-honor executed via=honor-v1 ok=false status=${v1Res.statusCode}`)
+  }
+
+  private async executeAutoPlayAgain(creds: LcuCredentials): Promise<void> {
+    const prefs = this.deps.getPrefs()
+    const res = await lcuExperimentalWrite({
+      creds,
+      prefs,
+      feature: 'auto-play-again',
+      path: '/lol-lobby/v2/play-again',
+      method: 'POST',
+      transport: this.deps.transport
+    })
+    if (res.ok) {
+      logDiag('EXP-FLOW', `auto-play-again executed ok=true status=${res.statusCode}`)
+      return
+    }
+
+    // Some client states reject play-again until end-of-game stats are dismissed; dismiss once and retry.
+    if (res.statusCode === 400 || res.statusCode === 404 || res.statusCode === 405) {
+      await lcuExperimentalWrite({
+        creds,
+        prefs,
+        feature: 'auto-play-again',
+        path: '/lol-end-of-game/v1/state/dismiss-stats',
+        method: 'POST',
+        transport: this.deps.transport
+      })
+      const retry = await lcuExperimentalWrite({
+        creds,
+        prefs,
+        feature: 'auto-play-again',
+        path: '/lol-lobby/v2/play-again',
+        method: 'POST',
+        transport: this.deps.transport
+      })
+      logDiag(
+        'EXP-FLOW',
+        `auto-play-again executed retry=true ok=${retry.ok} status=${retry.statusCode}`
+      )
+      return
+    }
+
+    logDiag('EXP-FLOW', `auto-play-again executed ok=false status=${res.statusCode}`)
   }
 
   cancelPendingAutoPlayAgain(): ExperimentalWriteActionResult {

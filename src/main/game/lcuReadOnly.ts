@@ -105,6 +105,20 @@ export function parseSubsetChampionList(value: unknown): string[] {
   return result
 }
 
+/**
+ * Maps raw LCU `/lol-lobby-team-builder/champ-select/v1/subset-champion-list` order
+ * into the League Client's actual left-to-right visual card order.
+ * In `rcp-fe-lol-champ-select`, a 3-card roll (`has-lucky-card`) translates index 0 left (-108px),
+ * index 1 right (+108px), and places index 2 (`lucky-card`, `position: absolute`) dead center,
+ * so the rendered left-to-right order is `[heroIds[0], heroIds[2], heroIds[1]]`.
+ */
+export function orderSubsetHeroIdsForClientDisplay(heroIds: string[]): string[] {
+  if (heroIds.length === 3) {
+    return [heroIds[0], heroIds[2], heroIds[1]]
+  }
+  return [...heroIds]
+}
+
 export function parseClientZoomScale(value: unknown): number | null {
   const num = typeof value === 'number' ? value : Number(value)
   if (!Number.isFinite(num) || num < 0.5 || num > 4.0) return null
