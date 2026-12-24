@@ -24,6 +24,7 @@ import {
 import {
   applyRecommendedSpellsToClient,
   clearHexBuddyItemSetsFromClient,
+  resolveRecommendedSpellIds,
   syncHeroItemSetsToClient
 } from './experimentalPrepService'
 
@@ -69,6 +70,8 @@ export class ExperimentalAutomationController {
   private honorHandledEpoch = -1
   private playAgainHandledEpoch = -1
 
+  private autoSpellSyncTimer: NodeJS.Timeout | null = null
+  private autoSpellSyncKey = ''
   private autoItemSetTimer: NodeJS.Timeout | null = null
   private autoItemSetKey = ''
 
@@ -109,8 +112,11 @@ export class ExperimentalAutomationController {
   stop(): void {
     this.clearAutoAccept()
     this.clearPostGameTimers()
+    this.clearAutoSpellSyncTimer()
     this.clearAutoItemSetTimer()
     this.clearSnipeTimers()
+    this.autoSpellSyncKey = ''
+    this.autoItemSetKey = ''
     this.latestCreds = null
     this.currentPhase = null
     this.lastChampHeroId = null
@@ -127,6 +133,7 @@ export class ExperimentalAutomationController {
     if (!isExperimentalWriteMasterActive(prefs) || !prefs) {
       this.clearAutoAccept()
       this.clearPostGameTimers()
+      this.clearAutoSpellSyncTimer()
       this.clearAutoItemSetTimer()
       if (this.flowState.snipeTask.status === 'watching') {
         this.finishSnipeTask('cancelled', '实验性客户端交互已关闭')
@@ -140,6 +147,9 @@ export class ExperimentalAutomationController {
       this.honorTimer = null
     }
     if (!prefs.enableAutoPlayAgain) this.clearPlayAgainTimer()
+    if (!prefs.enableSpellSync || !prefs.autoSyncSpellsOnHeroChange) {
+      this.clearAutoSpellSyncTimer()
+    }
     if (!prefs.enableItemSets || !prefs.autoSyncItemSetsOnHeroChange) {
       this.clearAutoItemSetTimer()
     }
@@ -150,6 +160,11 @@ export class ExperimentalAutomationController {
     }
     if (this.currentPhase && this.activeCreds()) {
       this.onPhase(this.currentPhase, this.activeCreds())
+    }
+    const snap = this.deps.getChampSelectSnapshot()
+    if (snap?.inChampSelect && this.activeCreds()) {
+      this.scheduleAutoSpellsIfNeeded(snap)
+      this.scheduleAutoItemSetsIfNeeded(snap)
     }
     this.emit()
   }
@@ -164,6 +179,7 @@ export class ExperimentalAutomationController {
     if (!credentials) {
       this.clearAutoAccept()
       this.clearPostGameTimers()
+      this.clearAutoSpellSyncTimer()
       this.clearAutoItemSetTimer()
       if (this.flowState.snipeTask.status === 'watching') {
         this.finishSnipeTask('cancelled', '客户端连接已断开')
@@ -608,6 +624,66 @@ export class ExperimentalAutomationController {
     return res
   }
 
+  private clearAutoSpellSyncTimer(): void {
+    if (this.autoSpellSyncTimer) {
+      clearTimeout(this.autoSpellSyncTimer)
+      this.autoSpellSyncTimer = null
+    }
+  }
+
+  private scheduleAutoSpellsIfNeeded(snap: LcuChampSelectSnapshot): void {
+    const prefs = this.deps.getPrefs()
+    if (
+      !assertExperimentalWriteAllowed(prefs, 'spell-sync').allowed ||
+      !prefs?.autoSyncSpellsOnHeroChange ||
+      snap.modeSupport?.status !== 'supported' ||
+      !snap.myHeroId ||
+      snap.timerPhase === 'GAME_STARTING'
+    ) {
+      return
+    }
+    const key = `${snap.gameId ?? ''}:${snap.myHeroId}:${prefs.flashSlot}`
+    if (key === this.autoSpellSyncKey) return
+    const target = resolveRecommendedSpellIds(this.deps.getBundle(), snap.myHeroId, prefs.flashSlot)
+    if (
+      snap.mySpellIds &&
+      snap.mySpellIds[0] === target.spellIds[0] &&
+      snap.mySpellIds[1] === target.spellIds[1]
+    ) {
+      this.autoSpellSyncKey = key
+      return
+    }
+    this.clearAutoSpellSyncTimer()
+    this.autoSpellSyncTimer = setTimeout(() => {
+      this.autoSpellSyncTimer = null
+      const latest = this.deps.getChampSelectSnapshot()
+      if (
+        !latest?.inChampSelect ||
+        latest.myHeroId !== snap.myHeroId ||
+        latest.timerPhase === 'GAME_STARTING'
+      ) {
+        return
+      }
+      const latestPrefs = this.deps.getPrefs()
+      if (
+        !assertExperimentalWriteAllowed(latestPrefs, 'spell-sync').allowed ||
+        !latestPrefs?.autoSyncSpellsOnHeroChange
+      ) {
+        return
+      }
+      this.autoSpellSyncKey = key
+      if (
+        latest.mySpellIds &&
+        latest.mySpellIds[0] === target.spellIds[0] &&
+        latest.mySpellIds[1] === target.spellIds[1]
+      ) {
+        return
+      }
+      void this.applyRecommendedSpells()
+    }, 650)
+    this.autoSpellSyncTimer.unref()
+  }
+
   private clearAutoItemSetTimer(): void {
     if (this.autoItemSetTimer) {
       clearTimeout(this.autoItemSetTimer)
@@ -628,13 +704,15 @@ export class ExperimentalAutomationController {
     const key = `${snap.gameId ?? ''}:${snap.myHeroId}:${prefs.focusItemSetByDefault}`
     if (key === this.autoItemSetKey) return
     this.clearAutoItemSetTimer()
+    // 1100ms debounce allows WeGame's own hero-switch item-set write to settle first so our
+    // Read-Modify-Write preserves WeGame and cleanly applies the chosen HexBuddy/WeGame order.
     this.autoItemSetTimer = setTimeout(() => {
       this.autoItemSetTimer = null
       const latest = this.deps.getChampSelectSnapshot()
       if (!latest?.inChampSelect || latest.myHeroId !== snap.myHeroId) return
       this.autoItemSetKey = key
       void this.syncCurrentHeroItemSets()
-    }, 650)
+    }, 1100)
     this.autoItemSetTimer.unref()
   }
 
@@ -846,7 +924,9 @@ export class ExperimentalAutomationController {
 
   onChampSelectUpdate(snap: LcuChampSelectSnapshot | null): void {
     if (!snap?.inChampSelect) {
+      this.clearAutoSpellSyncTimer()
       this.clearAutoItemSetTimer()
+      this.autoSpellSyncKey = ''
       this.autoItemSetKey = ''
       this.lastChampHeroId = null
       this.lastChampGameId = null
@@ -862,12 +942,14 @@ export class ExperimentalAutomationController {
     this.lastChampGameId = snap.gameId ?? null
 
     if (prevGameId !== null && snap.gameId && prevGameId !== snap.gameId) {
+      this.autoSpellSyncKey = ''
       this.autoItemSetKey = ''
       if (this.flowState.snipeTask.status !== 'idle') {
         this.finishSnipeTask('idle', null)
       }
     }
 
+    this.scheduleAutoSpellsIfNeeded(snap)
     this.scheduleAutoItemSetsIfNeeded(snap)
 
     const task = this.flowState.snipeTask

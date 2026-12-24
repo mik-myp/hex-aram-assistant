@@ -121,20 +121,30 @@ describe('Stage 2: L1 Recommended spells & multi-archetype item sets (Presentati
       accountId: 888,
       timestamp: 100,
       itemSets: [
-        { uid: 'wegame-recommended-1', title: 'WeGame 推荐出装', sortrank: 0 },
+        { uid: 'wegame-recommended-1', title: 'WeGame 推荐出装', priority: true, sortrank: 0 },
         { uid: `${HEXBUDDY_ITEM_SET_UID_PREFIX}0`, title: '旧 HexBuddy 方案', sortrank: 1 },
-        { uid: 'player-custom-1', title: '我的自定义方案', sortrank: 2 }
+        { uid: 'player-custom-1', title: '我的自定义方案', priority: false, sortrank: 2 }
       ]
     }
 
     const focused = mergeHeroItemSets(existing, heroSets, true)
     expect(focused.removedCount).toBe(1)
     expect(focused.envelope.itemSets[0].uid).toBe(`${HEXBUDDY_ITEM_SET_UID_PREFIX}0`)
+    expect(focused.envelope.itemSets[0].priority).toBe(true)
+    expect(focused.envelope.itemSets.find((s) => s.uid === 'wegame-recommended-1')?.priority).toBe(
+      false
+    )
     expect(focused.envelope.itemSets.map((s) => s.uid)).toContain('wegame-recommended-1')
     expect(focused.envelope.itemSets.map((s) => s.uid)).toContain('player-custom-1')
 
     const nonFocused = mergeHeroItemSets(existing, heroSets, false)
     expect(nonFocused.envelope.itemSets[0].uid).toBe('wegame-recommended-1')
+    expect(nonFocused.envelope.itemSets[0].priority).toBe(true)
+    expect(
+      nonFocused.envelope.itemSets
+        .filter((s) => s.uid.startsWith(HEXBUDDY_ITEM_SET_UID_PREFIX))
+        .every((s) => s.priority === false)
+    ).toBe(true)
     expect(nonFocused.envelope.itemSets.at(-1)?.uid.startsWith(HEXBUDDY_ITEM_SET_UID_PREFIX)).toBe(
       true
     )
@@ -175,6 +185,81 @@ describe('Stage 2: L1 Recommended spells & multi-archetype item sets (Presentati
       'wegame-recommended-1',
       'player-custom-1'
     ])
+  })
+
+  it('auto-syncs recommended summoner spells once per hero change, skips already matched spells, and respects manual overrides', async () => {
+    vi.useFakeTimers()
+    const writes: Array<{ path: string; method: string; body?: unknown }> = []
+    const prefs = enabledExpPrefs({
+      enableSpellSync: true,
+      autoSyncSpellsOnHeroChange: true,
+      flashSlot: 'D'
+    })
+    const expected54 = resolveRecommendedSpellIds(seed, '54', 'D').spellIds
+    const expected22 = resolveRecommendedSpellIds(seed, '22', 'D').spellIds
+    let currentSnap: LcuChampSelectSnapshot = {
+      inChampSelect: true,
+      gameId: '2001',
+      modeSupport: {
+        status: 'supported',
+        queueId: 2400,
+        gameId: '2001',
+        ruleset: 'unverified',
+        reason: 'test'
+      },
+      myHeroId: '54',
+      mySpellIds: [14, 1],
+      allyHeroIds: ['54'],
+      benchHeroIds: ['22'],
+      timerPhase: 'FINALIZATION'
+    }
+    const controller = new ExperimentalAutomationController({
+      getPrefs: () => prefs,
+      getBundle: () => seed,
+      getCredentials: () => creds,
+      getChampSelectSnapshot: () => currentSnap,
+      onFlowStateChanged: () => {},
+      transport: async (req) => {
+        writes.push({ path: req.path, method: req.method, body: req.body })
+        return { ok: true, statusCode: 204 }
+      }
+    })
+
+    // First hero selection triggers auto spell sync after debounce
+    controller.onChampSelectUpdate(currentSnap)
+    await vi.advanceTimersByTimeAsync(700)
+    expect(writes).toHaveLength(1)
+    expect(writes[0]).toEqual({
+      path: '/lol-champ-select/v1/session/my-selection',
+      method: 'PATCH',
+      body: { spell1Id: expected54[0], spell2Id: expected54[1] }
+    })
+
+    // Player manually edits spells in client on same hero -> controller does NOT overwrite!
+    currentSnap = { ...currentSnap, mySpellIds: [4, 7] }
+    controller.onChampSelectUpdate(currentSnap)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(writes).toHaveLength(1)
+
+    // Switching to another hero whose spells ALREADY match -> skips unnecessary PATCH
+    currentSnap = { ...currentSnap, myHeroId: '22', mySpellIds: [...expected22] }
+    controller.onChampSelectUpdate(currentSnap)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(writes).toHaveLength(1)
+
+    // Switching to another hero during GAME_STARTING -> does not fire PATCH
+    currentSnap = {
+      ...currentSnap,
+      myHeroId: '99',
+      mySpellIds: [14, 1],
+      timerPhase: 'GAME_STARTING'
+    }
+    controller.onChampSelectUpdate(currentSnap)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(writes).toHaveLength(1)
+
+    controller.stop()
+    vi.useRealTimers()
   })
 })
 

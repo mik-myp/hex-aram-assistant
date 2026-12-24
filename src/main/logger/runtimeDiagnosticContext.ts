@@ -12,9 +12,11 @@ function summarizeExperimentalWriteState(): string {
     return '关闭（100% 纯只读模式）'
   }
   const enabledFlags = [
-    exp.enableSpellSync ? `L1技能(${exp.flashSlot})` : '',
+    exp.enableSpellSync
+      ? `L1技能(${exp.flashSlot},auto=${exp.autoSyncSpellsOnHeroChange ? 1 : 0})`
+      : '',
     exp.enableItemSets
-      ? `L1商店装(auto=${exp.autoSyncItemSetsOnHeroChange ? 1 : 0},focus=${exp.focusItemSetByDefault ? 1 : 0})`
+      ? `L1商店装(auto=${exp.autoSyncItemSetsOnHeroChange ? 1 : 0},order=${exp.focusItemSetByDefault ? 'hexbuddy' : 'wegame'})`
       : '',
     exp.enableAutoAccept ? `L2自动接受(${exp.autoAcceptDelayMs}ms)` : '',
     exp.enableAutoSkipHonor ? 'L2跳赞誉' : '',

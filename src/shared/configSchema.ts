@@ -122,6 +122,7 @@ function sanitizeExperimentalClientWrite(raw: unknown): ExperimentalClientWriteP
     enabled,
     riskAcknowledged,
     enableSpellSync: asBool(src.enableSpellSync, false),
+    autoSyncSpellsOnHeroChange: asBool(src.autoSyncSpellsOnHeroChange, false),
     flashSlot: src.flashSlot === 'D' ? 'D' : 'F',
     enableItemSets: asBool(src.enableItemSets, false),
     autoSyncItemSetsOnHeroChange: asBool(src.autoSyncItemSetsOnHeroChange, false),

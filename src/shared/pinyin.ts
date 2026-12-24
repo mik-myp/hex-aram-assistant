@@ -179,7 +179,17 @@ export function matchAugmentsFromOcrText(
                 pySim = 1 - pyDist / Math.max(wPy.length, item.py.length)
               }
             }
-            const combined = editSim * 0.55 + biSim * 0.3 + pySim * 0.15
+            let combined = editSim * 0.55 + biSim * 0.3 + pySim * 0.15
+            // Rescue 4+ char exact-length titles with a single visual OCR lookalike substitution
+            // (e.g. "神圣千预" -> "神圣干预", where 3/4 exact chars match but middle bigram drops to 0.714).
+            if (
+              line.length === item.norm.length &&
+              item.norm.length >= 4 &&
+              dist === 1 &&
+              combined >= 0.65
+            ) {
+              combined = Math.max(combined, 0.74)
+            }
             if (combined > score) score = combined
           }
         }

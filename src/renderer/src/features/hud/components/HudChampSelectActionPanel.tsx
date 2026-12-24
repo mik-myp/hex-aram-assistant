@@ -631,6 +631,11 @@ export const HudChampSelectActionPanel: React.FC<HudChampSelectActionPanelProps>
                         <span className="truncate font-semibold text-[#E2E8F0]">
                           {formatSpellPair(mySpellIds)}
                         </span>
+                        {experimentalPrefs?.autoSyncSpellsOnHeroChange && (
+                          <span className="inline-flex shrink-0 items-center rounded bg-[#0AC8B9]/18 px-1 py-0.5 text-[10px] font-semibold text-[#5CF2E5]">
+                            自动
+                          </span>
+                        )}
                         {spellsAlreadyMatched && (
                           <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-emerald-500/20 px-1 py-0.5 text-[10px] font-semibold text-emerald-300">
                             <Check className="h-2.5 w-2.5" />
@@ -683,9 +688,9 @@ export const HudChampSelectActionPanel: React.FC<HudChampSelectActionPanelProps>
                     </div>
                     <div className="mt-0.5 truncate text-[11px] text-[#94A3B8]">
                       {syncedThisHero
-                        ? '已写入当前英雄（与 WeGame 并存）'
+                        ? `已写入当前英雄（${experimentalPrefs?.focusItemSetByDefault === false ? 'WeGame 在前' : 'HexBuddy 在前'}）`
                         : experimentalPrefs?.autoSyncItemSetsOnHeroChange
-                          ? '切换英雄自动更新多套流派'
+                          ? `切换英雄自动更新（${experimentalPrefs?.focusItemSetByDefault === false ? 'WeGame 在前' : 'HexBuddy 在前'}）`
                           : '点击写入当前英雄多套流派'}
                     </div>
                   </div>

@@ -5,12 +5,14 @@ export interface ExperimentalClientWritePreferences {
   enabled: boolean
   /** Explicit user risk acknowledgment (default false). Reset to false on config import. */
   riskAcknowledged: boolean
-  /** L1: Manual one-click recommended summoner spells sync. */
+  /** L1: Recommended summoner spells sync (manual button + optional auto-sync on hero change). */
   enableSpellSync: boolean
+  autoSyncSpellsOnHeroChange: boolean
   flashSlot: FlashSlotPreference
   /** L1: Multi-archetype in-game shop item sets (Presentation A, coexists with WeGame). */
   enableItemSets: boolean
   autoSyncItemSetsOnHeroChange: boolean
+  /** true = HexBuddy item sets first (focused), false = WeGame / existing item sets first. */
   focusItemSetByDefault: boolean
   /** L2: Delayed auto-accept for ReadyCheck. */
   enableAutoAccept: boolean
@@ -86,6 +88,7 @@ export const DEFAULT_EXPERIMENTAL_CLIENT_WRITE: ExperimentalClientWritePreferenc
   enabled: false,
   riskAcknowledged: false,
   enableSpellSync: false,
+  autoSyncSpellsOnHeroChange: false,
   flashSlot: 'F',
   enableItemSets: false,
   autoSyncItemSetsOnHeroChange: false,

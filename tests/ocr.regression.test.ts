@@ -229,6 +229,9 @@ describe('BUG-002 spatial OCR', () => {
     expect(
       matchAugmentsFromOcrText(['大风'], augments, 1, { singleSlotRecovery: true }).matchedIds
     ).toEqual([])
+    // 4-char visual lookalike OCR error ("神圣千预" -> "神圣干预", 3/4 exact chars)
+    expect(matchAugmentsFromOcrText(['神 圣 千 预'], augments, 1).matchedIds).toEqual(['1301'])
+    expect(matchAugmentsFromOcrText(['神圣王预'], augments, 1).matchedIds).toEqual(['1301'])
   })
 
   it('merges 2-line wrapped titles within the same card column at 1920×1440', () => {
@@ -318,5 +321,47 @@ describe('BUG-002 spatial OCR', () => {
     })
     expect(recovered.slotMap.has(1)).toBe(false)
     expect(recovered.missedSlotRaw).toEqual({ 1: '未知错字卡片' })
+  })
+
+  it('retries raw 2x and upper-only title crops when grayscale recovery only reads a "[伤害]" pill below 溢流', async () => {
+    const { augments } = readSeedBundle()
+    const bandRect = { x: 0, y: 317, width: 1920, height: 367 }
+    const bandBgra = Buffer.alloc(bandRect.width * bandRect.height * 4, 128)
+    const current = {
+      matchedIds: ['3039', '3132'],
+      slotMap: new Map<0 | 1 | 2, string>([
+        [1, '3039'],
+        [2, '3132']
+      ]),
+      totalSlots: 3 as const,
+      rawLines: ['拯救', '王冠之重'],
+      avgConf: 0.96
+    }
+    const callHeights: number[] = []
+    const recovered = await recoverMissingOcrSlots({
+      bandBgra,
+      bandRect,
+      gameW: 1920,
+      gameH: 1440,
+      totalSlots: 3,
+      current,
+      augments,
+      runOcr: async () => ({ matchedIds: [], slotMap: new Map(), rawLines: [], avgConf: 0 }),
+      runOcrBgra: async (_bgra, _width, height) => {
+        callHeights.push(height)
+        if (callHeights.length === 1) {
+          return { matchedIds: [], slotMap: new Map(), rawLines: ['| 伤 宝 |'], avgConf: 0 }
+        }
+        if (callHeights.length === 2) {
+          return { matchedIds: [], slotMap: new Map(), rawLines: ['伤 害'], avgConf: 0 }
+        }
+        return { matchedIds: [], slotMap: new Map(), rawLines: ['溢流'], avgConf: 0 }
+      }
+    })
+    expect(callHeights).toHaveLength(3)
+    // Upper-only title crop (0.350H..0.412H) must be strictly shorter than the full 2x recovery crop
+    expect(callHeights[2]).toBeLessThan(callHeights[1])
+    expect(recovered.slotMap.get(0)).toBe('1311')
+    expect(recovered.matchedIds).toEqual(['1311', '3039', '3132'])
   })
 })

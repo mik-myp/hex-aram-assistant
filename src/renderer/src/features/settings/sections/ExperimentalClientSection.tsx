@@ -421,11 +421,14 @@ export const ExperimentalClientSection: React.FC<ExperimentalClientSectionProps>
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-foreground flex items-center gap-2 flex-wrap">
                   <Sparkles className="size-3.5 text-accent shrink-0" />
-                  <span>一键应用推荐召唤师技能</span>
-                  <Badge variant="secondary">右侧 HUD 手动触发</Badge>
+                  <span>推荐召唤师技能同步</span>
+                  <Badge variant={exp.autoSyncSpellsOnHeroChange ? 'cyan' : 'secondary'}>
+                    {exp.autoSyncSpellsOnHeroChange ? '自动 + 手动同步' : '右侧 HUD 手动触发'}
+                  </Badge>
                 </div>
                 <p className="text-2xs text-muted-foreground mt-1">
-                  选人右侧 HUD 清晰对比当前与推荐技能，点击一键同步；不含闪现时不强行改动槽位顺序
+                  选人右侧 HUD
+                  清晰对比当前与推荐技能，可一键同步或切英雄自动设置；不含闪现时不强行改动槽位顺序
                 </p>
               </div>
               <Switch
@@ -437,27 +440,46 @@ export const ExperimentalClientSection: React.FC<ExperimentalClientSectionProps>
             </div>
 
             {exp.enableSpellSync && (
-              <div className="mt-3 pt-3 border-t border-white/[0.06] flex items-center justify-between gap-4 flex-wrap">
-                <div>
-                  <div className="text-xs font-medium text-foreground">闪现键位偏好</div>
-                  <p className="text-2xs text-muted-foreground mt-0.5">
-                    推荐组合含闪现时自动放在你习惯的键位
-                  </p>
+              <div className="mt-3 pt-3 border-t border-white/[0.06] space-y-2.5">
+                <div className="rounded-lg border border-white/[0.07] bg-[#08101e]/90 p-3 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-xs font-medium text-foreground">
+                      选人切英雄时自动设置召唤师技能
+                    </div>
+                    <p className="text-2xs text-muted-foreground mt-0.5">
+                      选定或换用英雄后短暂防抖自动同步推荐技能（同英雄只同步一次，不覆盖你在客户端的手动修改）
+                    </p>
+                  </div>
+                  <Switch
+                    aria-label="选人切英雄时自动设置召唤师技能"
+                    disabled={!masterActive}
+                    checked={exp.autoSyncSpellsOnHeroChange}
+                    onCheckedChange={(checked) => patchExp({ autoSyncSpellsOnHeroChange: checked })}
+                  />
                 </div>
-                <ToggleGroup
-                  value={[exp.flashSlot]}
-                  onValueChange={(vals) => {
-                    const next = vals[0] as FlashSlotPreference | undefined
-                    if (next && masterActive) patchExp({ flashSlot: next })
-                  }}
-                >
-                  <ToggleGroupItem value="D" disabled={!masterActive} className="h-7 px-3">
-                    D 键闪现
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="F" disabled={!masterActive} className="h-7 px-3">
-                    F 键闪现（默认）
-                  </ToggleGroupItem>
-                </ToggleGroup>
+
+                <div className="rounded-lg border border-white/[0.07] bg-[#08101e]/90 p-3 flex items-center justify-between gap-4 flex-wrap">
+                  <div>
+                    <div className="text-xs font-medium text-foreground">闪现键位偏好</div>
+                    <p className="text-2xs text-muted-foreground mt-0.5">
+                      推荐组合含闪现时自动放在你习惯的键位
+                    </p>
+                  </div>
+                  <ToggleGroup
+                    value={[exp.flashSlot]}
+                    onValueChange={(vals) => {
+                      const next = vals[0] as FlashSlotPreference | undefined
+                      if (next && masterActive) patchExp({ flashSlot: next })
+                    }}
+                  >
+                    <ToggleGroupItem value="D" disabled={!masterActive} className="h-7 px-3">
+                      D 键闪现
+                    </ToggleGroupItem>
+                    <ToggleGroupItem value="F" disabled={!masterActive} className="h-7 px-3">
+                      F 键闪现（默认）
+                    </ToggleGroupItem>
+                  </ToggleGroup>
+                </div>
               </div>
             )}
           </div>
@@ -492,38 +514,50 @@ export const ExperimentalClientSection: React.FC<ExperimentalClientSectionProps>
 
             {exp.enableItemSets && (
               <div className="mt-3 pt-3 border-t border-white/[0.06] space-y-2.5">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                  <div className="rounded-lg border border-white/[0.07] bg-[#08101e]/90 p-3 flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="text-xs font-medium text-foreground">切英雄时自动更新</div>
-                      <p className="text-2xs text-muted-foreground mt-0.5">
-                        换用英雄后短暂防抖自动刷新该英雄的多套流派方案
-                      </p>
-                    </div>
-                    <Switch
-                      aria-label="选人切换英雄时自动更新商店出装"
-                      disabled={!masterActive}
-                      checked={exp.autoSyncItemSetsOnHeroChange}
-                      onCheckedChange={(checked) =>
-                        patchExp({ autoSyncItemSetsOnHeroChange: checked })
-                      }
-                    />
+                <div className="rounded-lg border border-white/[0.07] bg-[#08101e]/90 p-3 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-xs font-medium text-foreground">切英雄时自动更新</div>
+                    <p className="text-2xs text-muted-foreground mt-0.5">
+                      换用英雄后短暂防抖自动刷新该英雄的多套流派方案（等待 WeGame
+                      写入后再按顺序合并）
+                    </p>
                   </div>
+                  <Switch
+                    aria-label="选人切换英雄时自动更新商店出装"
+                    disabled={!masterActive}
+                    checked={exp.autoSyncItemSetsOnHeroChange}
+                    onCheckedChange={(checked) =>
+                      patchExp({ autoSyncItemSetsOnHeroChange: checked })
+                    }
+                  />
+                </div>
 
-                  <div className="rounded-lg border border-white/[0.07] bg-[#08101e]/90 p-3 flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="text-xs font-medium text-foreground">设为商店默认聚焦</div>
-                      <p className="text-2xs text-muted-foreground mt-0.5">
-                        开启置顶至首位；关闭追加至末尾，保留 WeGame 默认聚焦
-                      </p>
+                <div className="rounded-lg border border-white/[0.07] bg-[#08101e]/90 p-3 flex items-center justify-between gap-4 flex-wrap">
+                  <div className="min-w-0">
+                    <div className="text-xs font-medium text-foreground">
+                      商店出装方案排序（与 WeGame 并存）
                     </div>
-                    <Switch
-                      aria-label="将 HexBuddy 主流派设为商店默认聚焦"
-                      disabled={!masterActive}
-                      checked={exp.focusItemSetByDefault}
-                      onCheckedChange={(checked) => patchExp({ focusItemSetByDefault: checked })}
-                    />
+                    <p className="text-2xs text-muted-foreground mt-0.5">
+                      决定游戏内商店出装下拉列表的显示顺序与默认优先聚焦，两者完整保留互不覆盖
+                    </p>
                   </div>
+                  <ToggleGroup
+                    aria-label="商店出装方案排序"
+                    value={[exp.focusItemSetByDefault ? 'hexbuddy' : 'wegame']}
+                    onValueChange={(vals) => {
+                      const next = vals[0]
+                      if ((next === 'hexbuddy' || next === 'wegame') && masterActive) {
+                        patchExp({ focusItemSetByDefault: next === 'hexbuddy' })
+                      }
+                    }}
+                  >
+                    <ToggleGroupItem value="hexbuddy" disabled={!masterActive} className="h-7 px-3">
+                      HexBuddy 装备在前（默认）
+                    </ToggleGroupItem>
+                    <ToggleGroupItem value="wegame" disabled={!masterActive} className="h-7 px-3">
+                      WeGame 装备在前
+                    </ToggleGroupItem>
+                  </ToggleGroup>
                 </div>
 
                 <div className="rounded-lg border border-white/[0.07] bg-[#08101e]/75 px-3 py-2.5 flex items-center justify-between gap-3 flex-wrap">

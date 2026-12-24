@@ -177,8 +177,8 @@ export const SETTINGS_TOUR_STEPS: readonly SettingsTourStep[] = [
     badge: '实验性 L1',
     badgeVariant: 'cyan',
     whatItDoes: [
-      '「一键同步召唤师技能」按你的 D/F 闪现习惯一键配齐推荐召唤师技能。',
-      '「游戏内商店出装方案」自动写入多套流派方案，使用独立 UID，与 WeGame 安全共存。'
+      '「推荐召唤师技能同步」按你的 D/F 闪现习惯一键配齐，也可开启切英雄自动设置推荐技能。',
+      '「游戏内商店出装方案」自动写入多套流派方案，支持自选「HexBuddy 装备在前」或「WeGame 装备在前」，安全共存。'
     ],
     recommendation: '若开启实验性功能，L1 最实用且风险最低，可按需勾选「切英雄自动更新」。'
   },

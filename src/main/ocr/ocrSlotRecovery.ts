@@ -7,6 +7,7 @@ export interface OcrSlotRecoveryPlan {
   totalSlots: 3 | 4
   missingSlots: AugmentOfferSlotIndex[]
   titleRects: WindowBoundsRect[]
+  upperTitleRects: WindowBoundsRect[]
   iconRects: WindowBoundsRect[]
 }
 
@@ -28,14 +29,35 @@ export function createOcrSlotRecoveryPlan(
   const present = new Set(matchedSlots.filter((slot) => slot >= 0 && slot < totalSlots))
   const missingSlots: AugmentOfferSlotIndex[] = []
   const titleRects: WindowBoundsRect[] = []
+  const upperTitleRects: WindowBoundsRect[] = []
   const iconRects: WindowBoundsRect[] = []
+  // Match computeOcrTitleStripCropRect top (0.35H): at 4:3 / 1920x1440 the card header sits higher
+  // (icon dy≈-0.18), so starting at 0.380H clips 2-char titles like "溢流" while catching "[伤害]" below.
+  const minTitleTop = Math.round(0.35 * gameH)
+  const upperTitleBottom = Math.round(0.412 * gameH)
   for (const box of boxes) {
     if (present.has(box.slotIndex)) continue
     missingSlots.push(box.slotIndex)
-    titleRects.push(expandRecoveryRect(box.titleBand, gameW, gameH))
+    const expanded = expandRecoveryRect(box.titleBand, gameW, gameH)
+    const expandedBottom = Math.min(gameH, expanded.y + expanded.height)
+    const titleY = Math.max(0, Math.min(expanded.y, minTitleTop))
+    const titleRect: WindowBoundsRect = {
+      x: expanded.x,
+      y: titleY,
+      width: expanded.width,
+      height: Math.max(1, expandedBottom - titleY)
+    }
+    titleRects.push(titleRect)
+    const upperBottom = Math.min(expandedBottom, Math.max(titleY + 12, upperTitleBottom))
+    upperTitleRects.push({
+      x: titleRect.x,
+      y: titleY,
+      width: titleRect.width,
+      height: Math.max(1, upperBottom - titleY)
+    })
     iconRects.push(expandRecoveryRect(box.iconRect, gameW, gameH, 0.08))
   }
-  return { totalSlots, missingSlots, titleRects, iconRects }
+  return { totalSlots, missingSlots, titleRects, upperTitleRects, iconRects }
 }
 
 export function normalizeOcrAlias(text: string, aliases: Record<string, string>): string {
@@ -90,6 +112,43 @@ export function preprocessRecoveryBgra(
     output[offset + 3] = 255
   }
   return { bgra: output, width: scaledWidth, height: scaledHeight }
+}
+
+/** Pure-JS 2x bilinear BGRA upscaler for color OCR recovery without nativeImage bitmap overhead. */
+export function upscaleBgra2x(
+  bgra: Buffer,
+  width: number,
+  height: number
+): { bgra: Buffer; width: number; height: number } {
+  const outW = Math.max(1, width * 2)
+  const outH = Math.max(1, height * 2)
+  const out = Buffer.allocUnsafe(outW * outH * 4)
+  for (let y = 0; y < outH; y++) {
+    const sy = Math.min(height - 1, Math.max(0, (y + 0.5) * 0.5 - 0.5))
+    const y0 = Math.floor(sy)
+    const y1 = Math.min(height - 1, y0 + 1)
+    const fy = sy - y0
+    const w0y = 1 - fy
+    for (let x = 0; x < outW; x++) {
+      const sx = Math.min(width - 1, Math.max(0, (x + 0.5) * 0.5 - 0.5))
+      const x0 = Math.floor(sx)
+      const x1 = Math.min(width - 1, x0 + 1)
+      const fx = sx - x0
+      const w0x = 1 - fx
+      const i00 = (y0 * width + x0) * 4
+      const i10 = (y0 * width + x1) * 4
+      const i01 = (y1 * width + x0) * 4
+      const i11 = (y1 * width + x1) * 4
+      const dst = (y * outW + x) * 4
+      for (let c = 0; c < 3; c++) {
+        const top = bgra[i00 + c] * w0x + bgra[i10 + c] * fx
+        const bot = bgra[i01 + c] * w0x + bgra[i11 + c] * fx
+        out[dst + c] = Math.round(top * w0y + bot * fy)
+      }
+      out[dst + 3] = 255
+    }
+  }
+  return { bgra: out, width: outW, height: outH }
 }
 
 function resizeGrayBilinear(

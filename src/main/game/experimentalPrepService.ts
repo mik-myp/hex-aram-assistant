@@ -206,6 +206,8 @@ function extractExistingItemSets(raw: unknown): {
 
 /**
  * Pure Read-Modify-Write merge preserving all non-HexBuddy item sets (WeGame + player custom sets).
+ * Also harmonizes `priority` alongside `sortrank` so the chosen ordering (HexBuddy first vs WeGame
+ * first) is honored cleanly by the in-game shop.
  */
 export function mergeHeroItemSets(
   existingRaw: unknown,
@@ -213,7 +215,16 @@ export function mergeHeroItemSets(
   focusByDefault: boolean
 ): { envelope: LcuItemSetsEnvelope; removedCount: number } {
   const { accountId, preserved, removedCount } = extractExistingItemSets(existingRaw)
-  const combined = focusByDefault ? [...nextSets, ...preserved] : [...preserved, ...nextSets]
+  const orderedHexSets = nextSets.map((entry, idx) => ({
+    ...entry,
+    priority: focusByDefault ? idx === 0 : false
+  }))
+  const orderedPreserved = focusByDefault
+    ? preserved.map((entry) => ({ ...entry, priority: false }))
+    : preserved
+  const combined = focusByDefault
+    ? [...orderedHexSets, ...orderedPreserved]
+    : [...orderedPreserved, ...orderedHexSets]
   const normalized = combined.map((entry, idx) => ({
     ...entry,
     sortrank: idx
@@ -318,7 +329,7 @@ export async function syncHeroItemSetsToClient(params: {
     ? {
         ok: true,
         syncedCount: sets.length,
-        message: `已写入 ${sets.length} 套流派出装方案${focusByDefault ? '（主流派已置顶）' : ''}`
+        message: `已写入 ${sets.length} 套流派出装方案（${focusByDefault ? 'HexBuddy 装备在前' : 'WeGame 装备在前'}）`
       }
     : { ok: false, code: res.errorCode, message: res.errorMessage ?? '写入商店出装方案失败' }
 }
