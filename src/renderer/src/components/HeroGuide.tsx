@@ -2,6 +2,8 @@ import React, { useMemo, useState } from 'react'
 import { ArrowRight, Layers, Search, Shuffle, Sparkles } from 'lucide-react'
 import { matchesSearchQuery } from '@shared/pinyin'
 import { resolveHeroGuideShoe } from '@shared/heroGuideUtils'
+import { Input } from '@/components/ui/input'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { HeroGuideIdentity } from './HeroGuideIdentity'
 import { HeroGuideHover } from './HeroGuideHover'
 import { HeroArchetypeStrip } from './HeroArchetypeStrip'
@@ -107,7 +109,7 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
   return (
     <div className="flex-1 flex flex-col min-h-0 min-w-0 bg-[#060A12] relative">
       {/* 1. Compact Hero Tactical Dossier Header + Core Build Blueprint */}
-      <div className="hex-dossier-banner px-5 py-3 border-b border-primary/18 shrink-0 flex flex-wrap items-center justify-between gap-3">
+      <div className="hex-dossier-banner px-4 py-2.5 xl:px-5 xl:py-3 border-b border-primary/18 shrink-0 flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex items-center gap-3.5 min-w-0">
           <img
             src={hero.avatarUrl}
@@ -181,74 +183,45 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
       </div>
 
       {/* 2. Unified View Switcher Bar (Full vertical stage for each view) */}
-      <div className="px-5 py-2 border-b border-primary/16 bg-[#080e1a] flex flex-wrap items-center justify-between gap-3 shrink-0">
-        <div
-          role="tablist"
-          aria-label="英雄攻略视图切换"
-          className="inline-flex items-center gap-1 rounded-lg border border-primary/20 bg-[#0d1626] p-0.5"
+      <div className="px-4 py-1.5 xl:px-5 xl:py-2 border-b border-primary/16 bg-[#080e1a] flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+        <Tabs
+          value={resolvedTab}
+          onValueChange={(val) => setActiveTab(val as 'augments' | 'archetypes' | 'pivots')}
         >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={resolvedTab === 'augments'}
-            onClick={() => setActiveTab('augments')}
-            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs transition cursor-pointer ${
-              resolvedTab === 'augments'
-                ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
-                : 'text-[#b5c2d4] hover:text-foreground'
-            }`}
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>海克斯强化</span>
-            <span className="text-[11px] opacity-75 tabular-nums">{totalMatchingAugments}</span>
-          </button>
+          <TabsList aria-label="英雄攻略视图切换">
+            <TabsTrigger value="augments">
+              <Sparkles />
+              <span>海克斯强化</span>
+              <span className="text-[11px] opacity-75 tabular-nums">{totalMatchingAugments}</span>
+            </TabsTrigger>
 
-          {archetypeCount > 0 && (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={resolvedTab === 'archetypes'}
-              onClick={() => setActiveTab('archetypes')}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs transition cursor-pointer ${
-                resolvedTab === 'archetypes'
-                  ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
-                  : 'text-[#b5c2d4] hover:text-foreground'
-              }`}
-            >
-              <Layers className="w-3.5 h-3.5" />
-              <span>流派参考</span>
-              <span className="text-[11px] opacity-75 tabular-nums">{archetypeCount}</span>
-            </button>
-          )}
+            {archetypeCount > 0 && (
+              <TabsTrigger value="archetypes">
+                <Layers />
+                <span>流派参考</span>
+                <span className="text-[11px] opacity-75 tabular-nums">{archetypeCount}</span>
+              </TabsTrigger>
+            )}
 
-          {pivotCount > 0 && (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={resolvedTab === 'pivots'}
-              onClick={() => setActiveTab('pivots')}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs transition cursor-pointer ${
-                resolvedTab === 'pivots'
-                  ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
-                  : 'text-[#b5c2d4] hover:text-foreground'
-              }`}
-            >
-              <Shuffle className="w-3.5 h-3.5" />
-              <span>特定海克斯变阵首件</span>
-              <span className="text-[11px] opacity-75 tabular-nums">{pivotCount}</span>
-            </button>
-          )}
-        </div>
+            {pivotCount > 0 && (
+              <TabsTrigger value="pivots">
+                <Shuffle />
+                <span>特定海克斯变阵首件</span>
+                <span className="text-[11px] opacity-75 tabular-nums">{pivotCount}</span>
+              </TabsTrigger>
+            )}
+          </TabsList>
+        </Tabs>
 
         <div className="flex items-center gap-3">
           {resolvedTab === 'augments' ? (
             <div className="relative w-56">
-              <Search className="w-3.5 h-3.5 text-primary/75 absolute left-2.5 top-1/2 -translate-y-1/2" />
-              <input
+              <Search className="size-3.5 text-primary/75 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="筛海克斯 / 拼音 (zghs)"
-                className="w-full pl-8 pr-2.5 py-1 rounded-lg bg-[#0d1626] border border-primary/22 text-xs text-foreground placeholder:text-[#7f93ad] focus:outline-none focus:border-primary/65 transition"
+                className="h-7 pl-8 pr-2.5 border-primary/22 placeholder:text-[#7f93ad]"
               />
             </div>
           ) : (
@@ -301,7 +274,7 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
             >
               <div className={`h-0.5 w-full shrink-0 ${col.bar}`} />
               <div
-                className={`px-3.5 py-2 border-b border-white/[0.07] flex items-center justify-between text-xs font-semibold shrink-0 ${col.accent}`}
+                className={`px-3 py-1.5 xl:px-3.5 xl:py-2 border-b border-white/[0.07] flex items-center justify-between text-xs font-semibold shrink-0 ${col.accent}`}
               >
                 <span>{col.title}</span>
                 <span className="text-[11px] text-muted-foreground font-normal tabular-nums">
@@ -309,7 +282,7 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
                 </span>
               </div>
 
-              <div className="flex-1 overflow-y-auto divide-y divide-white/[0.045]">
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain divide-y divide-white/[0.045]">
                 {col.list.length === 0 && (
                   <p className="px-3 py-8 text-center text-xs text-muted-foreground">
                     {query ? '没有匹配的海克斯' : '暂无该阶数据'}
@@ -328,7 +301,7 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
                       onMouseEnter={() => setHoveredAug(st)}
                       onMouseLeave={() => setHoveredAug(null)}
                       onClick={() => onOpenInAugmentDex(st.augmentId)}
-                      className={`w-full px-3.5 py-2.5 text-left cursor-pointer transition focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary ${
+                      className={`w-full px-2.5 py-2 xl:px-3.5 xl:py-2.5 text-left cursor-pointer transition focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary ${
                         isTrap ? 'bg-rose-950/15 hover:bg-rose-950/30' : 'hover:bg-[#111c30]'
                       }`}
                     >
@@ -408,7 +381,7 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
           ))}
         </div>
       ) : resolvedTab === 'archetypes' ? (
-        <div className="flex-1 min-h-0 overflow-y-auto p-5 bg-[#060A12]">
+        <div className="flex-1 min-h-0 flex flex-col bg-[#060A12]">
           <HeroArchetypeStrip
             key={hero.id}
             archetypes={guide.archetypes}
@@ -420,7 +393,7 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
           />
         </div>
       ) : (
-        <div className="flex-1 min-h-0 overflow-y-auto p-5 bg-[#060A12]">
+        <div className="flex-1 min-h-0 flex flex-col bg-[#060A12]">
           <HeroPivotBuilds
             key={hero.id}
             pivots={guide.augmentPivotBuilds}

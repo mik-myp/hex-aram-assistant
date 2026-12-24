@@ -16,6 +16,7 @@ import {
 import type { AppUpdateState, GameLiveState, MainViewTab } from '@shared/types'
 import { modeRestriction } from '@shared/gameMode'
 import { Button } from '@/components/ui/button'
+import { Kbd } from '@/components/ui/kbd'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 interface SimulatorBarProps {
@@ -139,25 +140,27 @@ export const SimulatorBar: React.FC<SimulatorBarProps> = ({
           </Tabs>
         </div>
 
-        <button
+        <Button
           type="button"
+          variant="outline"
+          size="sm"
           onClick={onOpenCommandPalette}
           title="速查英雄 / 海克斯 / 装备 / 设置项"
-          className="titlebar-search app-no-drag hidden min-w-0 lg:flex items-center justify-between gap-3 h-7.5 px-3 rounded-lg bg-[#0d1626] hover:bg-[#132036] border border-primary/18 hover:border-primary/35 text-xs text-muted-foreground hover:text-foreground transition cursor-pointer"
+          className="titlebar-search app-no-drag hidden min-w-0 lg:flex items-center justify-between gap-3 h-7.5 px-3 rounded-lg bg-[#0d1626] hover:bg-[#132036] border-primary/18 hover:border-primary/35 text-xs text-muted-foreground hover:text-foreground"
         >
           <span className="inline-flex min-w-0 items-center gap-1.5">
             <Search className="size-3 shrink-0 text-primary" />
             <span className="truncate">全局速查...</span>
           </span>
-          <kbd className="shrink-0 px-1.5 py-0.2 rounded bg-[#070c16] border border-white/10 text-[10px] font-mono text-[#c5d1e2]">
+          <Kbd className="shrink-0 bg-[#070c16] border-white/10 text-[#c5d1e2]">
             {commandShortcut
               ? commandShortcut
                   .replace(/CommandOrControl/g, isMac ? '⌘' : 'Ctrl')
                   .replace(/\bSuper\b/g, isMac ? '⌘' : 'Win')
                   .replace(/\bControl\b/g, 'Ctrl')
               : '未绑定'}
-          </kbd>
-        </button>
+          </Kbd>
+        </Button>
       </div>
 
       {/* Right: Action Buttons + Custom Frameless Window Controls on Windows/Linux */}
@@ -272,30 +275,39 @@ export const SimulatorBar: React.FC<SimulatorBarProps> = ({
         {/* Custom Dark-Gold Frameless Window Controls (Windows / Linux) */}
         {!isMac && (
           <div className="flex items-center h-full border-l border-primary/15">
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="icon"
               onClick={() => window.hexbuddy.minimizeMain()}
               title="最小化"
-              className="h-full w-11 flex items-center justify-center text-muted-foreground hover:bg-white/8 hover:text-foreground transition cursor-pointer"
+              aria-label="最小化"
+              className="h-full w-11 rounded-none text-muted-foreground hover:bg-white/8 hover:text-foreground"
             >
               <Minus className="size-3.5" />
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
+              variant="ghost"
+              size="icon"
               onClick={() => window.hexbuddy.toggleMaximizeMain()}
               title={isMaximized ? '向下还原' : '最大化'}
-              className="h-full w-11 flex items-center justify-center text-muted-foreground hover:bg-white/8 hover:text-foreground transition cursor-pointer"
+              aria-label={isMaximized ? '向下还原' : '最大化'}
+              className="h-full w-11 rounded-none text-muted-foreground hover:bg-white/8 hover:text-foreground"
             >
               {isMaximized ? <Copy className="size-3" /> : <Square className="size-3" />}
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
+              variant="ghost"
+              size="icon"
               onClick={() => window.hexbuddy.closeMain()}
               title="关闭（默认休眠至系统托盘）"
-              className="h-full w-11 flex items-center justify-center text-muted-foreground hover:bg-destructive hover:text-white transition cursor-pointer"
+              aria-label="关闭"
+              className="h-full w-11 rounded-none text-muted-foreground hover:bg-destructive hover:text-white"
             >
               <X className="size-4" />
-            </button>
+            </Button>
           </div>
         )}
       </div>

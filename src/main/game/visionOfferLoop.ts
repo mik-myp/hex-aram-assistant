@@ -495,7 +495,7 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
       const result = await captureScreenAndRecognizeAugments(
         syncService.getBundle().augments,
         runtime.lastTrackedDipBounds,
-        runtime.currentPrefs.ocrEngineMode,
+        'auto',
         {
           mode: 'auto-poll',
           offerCurrentlyOpen: true,
@@ -606,7 +606,7 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
     const result = await captureScreenAndRecognizeAugments(
       syncService.getBundle().augments,
       runtime.lastTrackedDipBounds,
-      runtime.currentPrefs.ocrEngineMode,
+      'auto',
       {
         mode: 'auto-poll',
         offerCurrentlyOpen: false,

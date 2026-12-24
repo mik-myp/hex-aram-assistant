@@ -162,6 +162,21 @@ body {
   -webkit-app-region: no-drag;
 }
 
+/* Crisp non-blur spotlight ring & scroll offset for in-flow sticky Settings guide */
+[data-tour-card] {
+  scroll-margin-top: 210px;
+}
+
+[data-tour-active="true"] {
+  border-color: rgba(18, 216, 200, 0.85) !important;
+  box-shadow:
+    0 0 0 2px rgba(18, 216, 200, 0.35),
+    0 0 26px rgba(18, 216, 200, 0.22) !important;
+  transition:
+    box-shadow 180ms ease,
+    border-color 180ms ease;
+}
+
 @media (max-width: 1500px) {
   .app-titlebar .titlebar-action-label,
   .app-titlebar .titlebar-search {
@@ -176,18 +191,18 @@ body {
 }
 
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
 }
 ::-webkit-scrollbar-track {
-  background: rgba(12, 19, 32, 0.6);
+  background: rgba(12, 19, 32, 0.55);
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(209, 179, 118, 0.32);
-  border-radius: 3px;
+  background: rgba(209, 179, 118, 0.34);
+  border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(209, 179, 118, 0.55);
+  background: rgba(209, 179, 118, 0.62);
 }
 
 .rarity-frame-prismatic {

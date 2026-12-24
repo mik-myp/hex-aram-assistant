@@ -2,6 +2,9 @@ import React, { useMemo, useState } from 'react'
 import { Search, Star } from 'lucide-react'
 import { matchesSearchQuery } from '@shared/pinyin'
 import type { HeroMeta, HeroRole, TierGrade } from '@shared/types'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 
 interface TierRadarProps {
   heroes: Record<string, HeroMeta>
@@ -57,33 +60,36 @@ export const TierRadar: React.FC<TierRadarProps> = ({
   }, [heroes, query, role, favSet])
 
   return (
-    <aside className="w-68 shrink-0 border-r border-primary/18 bg-[#080e1a] flex flex-col h-full">
-      <div className="p-3 space-y-2.5 border-b border-white/[0.06] bg-[#0a111f]">
+    <aside className="w-56 lg:w-64 xl:w-68 shrink-0 border-r border-primary/18 bg-[#080e1a] flex flex-col min-h-0 h-full">
+      <div className="p-3 flex flex-col gap-2.5 border-b border-white/[0.06] bg-[#0a111f]">
         <div className="relative">
-          <Search className="w-3.5 h-3.5 text-primary/75 absolute left-2.5 top-1/2 -translate-y-1/2" />
-          <input
+          <Search className="size-3.5 text-primary/75 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="搜英雄 / 外号 / 拼音"
-            className="w-full pl-8 pr-2.5 py-1.5 rounded-lg bg-[#0f192b] border border-primary/20 text-xs text-foreground placeholder:text-[#7f93ad] focus:outline-none focus:border-primary/65 transition"
+            className="h-7.5 pl-8 pr-2.5 bg-[#0f192b] border-primary/20 placeholder:text-[#7f93ad]"
           />
         </div>
 
-        <div className="grid grid-cols-8 gap-1 rounded-lg bg-[#060b14] p-0.5 border border-white/[0.06]">
+        <ToggleGroup
+          value={[role]}
+          onValueChange={(vals) => {
+            const next = vals[0] as 'all' | 'fav' | HeroRole | undefined
+            if (next) setRole(next)
+          }}
+          className="grid grid-cols-8 w-full gap-0.5 bg-[#060b14] p-0.5 border-white/[0.06]"
+        >
           {COMPACT_FILTERS.map((rf) => (
-            <button
+            <ToggleGroupItem
               key={rf.key}
-              onClick={() => setRole(rf.key)}
-              className={`py-1 rounded-md text-2xs cursor-pointer transition ${
-                role === rf.key
-                  ? 'bg-primary text-primary-foreground font-bold shadow-xs'
-                  : 'text-muted-foreground hover:text-foreground hover:bg-white/[0.05]'
-              }`}
+              value={rf.key}
+              className="px-0 py-1 text-2xs justify-center"
             >
               {rf.label}
-            </button>
+            </ToggleGroupItem>
           ))}
-        </div>
+        </ToggleGroup>
       </div>
 
       <div className="px-3.5 py-1.5 border-b border-white/[0.05] bg-[#070c16] flex items-center justify-between text-[11px] text-muted-foreground tabular-nums">
@@ -91,7 +97,7 @@ export const TierRadar: React.FC<TierRadarProps> = ({
         <span>{filteredHeroes.length} 位</span>
       </div>
 
-      <div className="flex-1 overflow-y-auto divide-y divide-white/[0.04]">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain divide-y divide-white/[0.04]">
         {filteredHeroes.map((hero, index) => {
           const isSelected = hero.id === selectedHeroId
           const isFav = favSet.has(hero.id)
@@ -128,18 +134,21 @@ export const TierRadar: React.FC<TierRadarProps> = ({
                 >
                   {hero.name}
                 </span>
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={isFav ? `取消收藏${hero.name}` : `收藏${hero.name}`}
                   onClick={(e) => {
                     e.stopPropagation()
                     onToggleFavorite(hero.id)
                   }}
-                  className={`p-0.5 cursor-pointer transition ${
+                  className={`size-5 p-0.5 hover:bg-transparent ${
                     isFav ? 'text-amber-300' : 'text-transparent group-hover:text-slate-400'
                   }`}
                 >
-                  <Star className={`w-3.5 h-3.5 ${isFav ? 'fill-amber-300' : ''}`} />
-                </button>
+                  <Star className={`size-3.5 ${isFav ? 'fill-amber-300' : ''}`} />
+                </Button>
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0 tabular-nums">

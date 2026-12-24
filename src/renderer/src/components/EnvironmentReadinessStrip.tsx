@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import { Button } from '@/components/ui/button'
 import type {
   DiagnosticSummary,
   GameLiveState,
@@ -58,27 +59,14 @@ function hasHealthyGdiCapture(summary: DiagnosticSummary): boolean {
   )
 }
 
-function ocrReadiness(
-  summary: DiagnosticSummary,
-  preferredMode: UserPreferences['ocrEngineMode']
-): { label: string; tone: ReadinessTone } {
+function ocrReadiness(summary: DiagnosticSummary): { label: string; tone: ReadinessTone } {
   const stats = summary.ocrTelemetry
-  if (!stats)
-    return preferredMode === 'tesseract'
-      ? { label: 'Tesseract 就绪', tone: 'pending' }
-      : pendingOcrReadiness(summary)
+  if (!stats) return pendingOcrReadiness(summary)
 
   const winrtVerified = stats.winrtHits + stats.winrtEmpty > 0
   const tesseractVerified = stats.tesseractHits + stats.tesseractEmpty > 0
   const recognitionFailed =
     stats.winrtErrors + stats.tesseractFailures + stats.tesseractTimeouts > 0
-
-  if (preferredMode === 'tesseract') {
-    if (tesseractVerified) return { label: 'Tesseract 曾成功', tone: 'ready' }
-    return recognitionFailed
-      ? { label: 'Tesseract 待检查', tone: 'warning' }
-      : { label: 'Tesseract 就绪', tone: 'pending' }
-  }
 
   if (winrtVerified) return { label: 'WinRT 曾成功', tone: 'ready' }
   if (tesseractVerified) return { label: '兜底曾成功', tone: 'ready' }
@@ -91,10 +79,9 @@ function ocrReadiness(
 
 export const EnvironmentReadinessStrip: React.FC<EnvironmentReadinessStripProps> = ({
   gameState,
-  prefs,
   onOpenSettings
 }) => {
-  const diagnosticKey = `${gameState.connectionMode}:${Boolean(gameState.lcuClientConnected)}:${gameState.candidateAugmentIds.length > 0 ? 1 : 0}:${prefs.ocrEngineMode}`
+  const diagnosticKey = `${gameState.connectionMode}:${Boolean(gameState.lcuClientConnected)}:${gameState.candidateAugmentIds.length > 0 ? 1 : 0}`
   const [diagnostics, setDiagnostics] = useState<DiagnosticState>({
     key: diagnosticKey,
     phase: 'loading',
@@ -180,7 +167,7 @@ export const EnvironmentReadinessStrip: React.FC<EnvironmentReadinessStripProps>
         ? 'ready'
         : 'pending'
   const ocr = summary
-    ? ocrReadiness(summary, prefs.ocrEngineMode)
+    ? ocrReadiness(summary)
     : { label: `识屏${pendingLabel}`, tone: 'pending' as const }
   const diagnosticHint =
     diagnosticsCurrent && diagnostics.phase === 'failed'
@@ -203,8 +190,10 @@ export const EnvironmentReadinessStrip: React.FC<EnvironmentReadinessStripProps>
           {connectionLabel}
         </span>
         <span aria-hidden="true" className="h-3 w-px bg-white/10" />
-        <button
+        <Button
           type="button"
+          variant="ghost"
+          size="xs"
           onClick={() => onOpenSettings('about', 'diagnostics')}
           aria-label={`权限状态，${permissionLabel}，打开诊断与更新`}
           title={
@@ -212,13 +201,15 @@ export const EnvironmentReadinessStrip: React.FC<EnvironmentReadinessStripProps>
               ? '打开「诊断与更新 → 运行环境健康度自检」，查看应用与客户端权限是否一致。'
               : diagnosticHint
           }
-          className={`${capsuleClass} ${TONE_CLASSES[!summary ? 'pending' : summary.leagueElevatedMismatch ? 'error' : 'ready']} cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary`}
+          className={`h-auto ${capsuleClass} ${TONE_CLASSES[!summary ? 'pending' : summary.leagueElevatedMismatch ? 'error' : 'ready']}`}
         >
           <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
           {permissionLabel}
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
+          variant="ghost"
+          size="xs"
           onClick={() => onOpenSettings('about', 'diagnostics')}
           aria-label={`显示模式，${displayLabel}，打开诊断与更新`}
           title={
@@ -232,21 +223,23 @@ export const EnvironmentReadinessStrip: React.FC<EnvironmentReadinessStripProps>
                     ? '进入游戏对局后将自动检测显示模式与抓屏状态，请确认游戏使用无边框或窗口化模式；点击查看运行环境自检。'
                     : diagnosticHint
           }
-          className={`${capsuleClass} ${TONE_CLASSES[displayTone]} cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary`}
+          className={`h-auto ${capsuleClass} ${TONE_CLASSES[displayTone]}`}
         >
           <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
           {displayLabel}
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
+          variant="ghost"
+          size="xs"
           onClick={() => onOpenSettings('hotkeys', 'ocr')}
           aria-label={`识屏引擎，${ocr.label}，打开快捷键与识屏设置`}
           title={summary?.ocrEngineSummary || diagnosticHint}
-          className={`${capsuleClass} ${TONE_CLASSES[ocr.tone]} cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary`}
+          className={`h-auto ${capsuleClass} ${TONE_CLASSES[ocr.tone]}`}
         >
           <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
           {ocr.label}
-        </button>
+        </Button>
       </div>
       <span className="hidden sm:inline text-[10px] tracking-wide text-muted-foreground/70 shrink-0">
         100% 纯只读 · 无内存侵入

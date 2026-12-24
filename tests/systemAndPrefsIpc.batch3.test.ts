@@ -182,7 +182,11 @@ describe('reset/import preserve other configuration when only the startup task f
       mocks.startup.mockResolvedValue(false)
       const result = await invoke('prefs:import-config')
       expect(result.ok).toBe(true)
-      expect(result.prefs).toEqual({ ...prefs, launchAtLogin })
+      expect(result.prefs).toEqual({
+        ...prefs,
+        launchAtLogin,
+        enableAutomaticDiagnostics: false
+      })
       expect(result.settings).toEqual(settings)
       expect(result.message).toContain('其余配置已生效，但开机自启项更新失败')
       expect(mocks.startup.mock.calls).toEqual([[!launchAtLogin]])

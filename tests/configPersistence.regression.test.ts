@@ -111,12 +111,13 @@ describe('configuration persistence', () => {
     const final = JSON.parse(mocks.write.mock.calls.at(-1)![1])
     expect(final).toEqual(runtime.currentSettings)
   })
-  it('atomically writes an older schema back to the existing preferences path as v8', async () => {
+  it('atomically writes an older schema back to the existing preferences path as v9', async () => {
     diskPrefs({ schemaVersion: 3, enableCnStatsContribution: false, hudScale: 1.2 })
     await loadSettingsAndPrefs()
     expect(runtime.currentPrefs).toMatchObject({
-      schemaVersion: 8,
+      schemaVersion: 9,
       enableCnStatsContribution: true,
+      enableAutomaticDiagnostics: true,
       hudScale: 1.2,
       updateChannel: 'stable'
     })
@@ -135,7 +136,7 @@ describe('configuration persistence', () => {
     await loadSettingsAndPrefs()
     await savePrefsToDisk({ enableCnStatsContribution: false })
     const stored: unknown = JSON.parse(mocks.write.mock.calls.at(-1)![1])
-    expect(stored).toMatchObject({ schemaVersion: 8, enableCnStatsContribution: false })
+    expect(stored).toMatchObject({ schemaVersion: 9, enableCnStatsContribution: false })
     diskPrefs(stored)
     mocks.write.mockClear()
     mocks.rename.mockClear()
@@ -153,13 +154,13 @@ describe('configuration persistence', () => {
         .resolves.toBeUndefined()
         .then(() => {
           expect(runtime.currentPrefs).toMatchObject({
-            schemaVersion: 8,
+            schemaVersion: 9,
             enableCnStatsContribution: true,
             hudScale: 1.2
           })
           expect(mocks.log).toHaveBeenCalledWith(
             'PREFS',
-            expect.stringContaining('sanitized v8 preferences remain active')
+            expect.stringContaining('sanitized v9 preferences remain active')
           )
           expect(JSON.stringify(mocks.log.mock.calls)).not.toContain('PRIVATE')
         })
@@ -168,13 +169,13 @@ describe('configuration persistence', () => {
   it('migrates v5 combat defaults and discards the retired capture privacy setting', async () => {
     diskPrefs({ schemaVersion: 5, excludeHudFromCapture: true })
     await loadSettingsAndPrefs()
-    expect(runtime.currentPrefs).toMatchObject({ schemaVersion: 8, autoHideDuringCombat: true })
+    expect(runtime.currentPrefs).toMatchObject({ schemaVersion: 9, autoHideDuringCombat: true })
     expect(runtime.currentPrefs).not.toHaveProperty('excludeHudFromCapture')
     await savePrefsToDisk({ autoHideDuringCombat: false })
     diskPrefs(JSON.parse(mocks.write.mock.calls.at(-1)![1]))
     mocks.write.mockClear()
     await loadSettingsAndPrefs()
-    expect(runtime.currentPrefs).toMatchObject({ schemaVersion: 8, autoHideDuringCombat: false })
+    expect(runtime.currentPrefs).toMatchObject({ schemaVersion: 9, autoHideDuringCombat: false })
     expect(runtime.currentPrefs).not.toHaveProperty('excludeHudFromCapture')
     expect(mocks.write).not.toHaveBeenCalled()
     diskPrefs({ ...runtime.currentPrefs, excludeHudFromCapture: true })

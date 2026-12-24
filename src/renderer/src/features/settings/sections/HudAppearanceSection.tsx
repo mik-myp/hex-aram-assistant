@@ -29,7 +29,7 @@ export const HudAppearanceSection: React.FC<HudAppearanceSectionProps> = ({
       <HudAppearancePreview prefs={prefs} />
 
       {/* 2. Appearance & Information Density */}
-      <Card>
+      <Card data-tour-card="hud-appearance">
         <CardHeader>
           <div>
             <CardTitle>外观比例、通透度与卡片布局</CardTitle>
@@ -125,7 +125,7 @@ export const HudAppearanceSection: React.FC<HudAppearanceSectionProps> = ({
       </Card>
 
       {/* 3. Visibility Rhythm & Phase Modules */}
-      <Card>
+      <Card data-tour-card="hud-visibility">
         <CardHeader>
           <div>
             <CardTitle>自动显隐节奏与分阶段模块</CardTitle>
@@ -209,7 +209,7 @@ export const HudAppearanceSection: React.FC<HudAppearanceSectionProps> = ({
       </Card>
 
       {/* 4. Coordinate Offset Fine-Tuning */}
-      <Card>
+      <Card data-tour-card="hud-offset">
         <CardHeader>
           <div>
             <CardTitle>原位坐标偏移微调</CardTitle>

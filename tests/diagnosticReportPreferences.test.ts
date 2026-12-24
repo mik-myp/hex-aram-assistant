@@ -1,34 +1,39 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildConfigBackupJson,
+  CURRENT_CONFIG_SCHEMA_VERSION,
   DEFAULT_APP_SETTINGS,
   DEFAULT_USER_PREFERENCES,
   parseConfigBackupJson,
   sanitizeUserPreferences
 } from '../src/shared/configSchema'
 
-describe('diagnostic reporting requires independent consent', () => {
-  it('defaults to disabled independently of enabled anonymous match contributions', () => {
-    expect(DEFAULT_USER_PREFERENCES.enableAutomaticDiagnostics).toBe(false)
+describe('diagnostic reporting defaults, v9 migration, and opt-out', () => {
+  it('defaults to enabled and migrates older schemas (including false) to true', () => {
+    expect(DEFAULT_USER_PREFERENCES.enableAutomaticDiagnostics).toBe(true)
     for (const value of [
       {},
       { enableCnStatsContribution: true },
-      { enableAutomaticDiagnostics: 'true' },
-      { schemaVersion: 1, enableCnStatsContribution: true }
+      { enableAutomaticDiagnostics: false },
+      { schemaVersion: 1, enableAutomaticDiagnostics: false },
+      { schemaVersion: 8, enableAutomaticDiagnostics: false },
+      { schemaVersion: CURRENT_CONFIG_SCHEMA_VERSION, enableAutomaticDiagnostics: 'false' }
     ]) {
-      expect(sanitizeUserPreferences(value).enableAutomaticDiagnostics).toBe(false)
+      expect(sanitizeUserPreferences(value).enableAutomaticDiagnostics).toBe(true)
     }
   })
 
-  it('persists explicit opt-in and opt-out without conflating the two contribution purposes', () => {
+  it('persists explicit opt-out on current schema independently from CN stats contribution', () => {
     expect(
       sanitizeUserPreferences({
+        schemaVersion: CURRENT_CONFIG_SCHEMA_VERSION,
         enableAutomaticDiagnostics: true,
         enableCnStatsContribution: false
       })
     ).toMatchObject({ enableAutomaticDiagnostics: true, enableCnStatsContribution: false })
     expect(
       sanitizeUserPreferences({
+        schemaVersion: CURRENT_CONFIG_SCHEMA_VERSION,
         enableAutomaticDiagnostics: false,
         enableCnStatsContribution: true
       })

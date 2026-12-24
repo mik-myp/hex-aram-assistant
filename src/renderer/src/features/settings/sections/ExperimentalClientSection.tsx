@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import {
   AlertTriangle,
-  Check,
   Clock,
   FlaskConical,
   Lock,
@@ -38,6 +37,7 @@ import {
   CardHeader,
   CardTitle
 } from '@/components/ui/card'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Switch } from '@/components/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 
@@ -216,10 +216,11 @@ export const ExperimentalClientSection: React.FC<ExperimentalClientSectionProps>
 
       {/* Tier Quick-Status & Jump Overview */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-        <button
+        <Button
           type="button"
+          variant="ghost"
           onClick={() => scrollToTier('exp-tier-l1')}
-          className="group rounded-xl border border-accent/25 bg-[#0b1525] px-3.5 py-2.5 text-left transition-colors hover:border-accent/55 hover:bg-[#0e1c30] cursor-pointer"
+          className="h-auto w-full flex-col items-stretch justify-start gap-1.5 whitespace-normal rounded-xl border border-accent/25 bg-[#0b1525] px-3.5 py-2.5 text-left hover:border-accent/55 hover:bg-[#0e1c30]"
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-foreground flex items-center gap-1.5">
@@ -228,18 +229,19 @@ export const ExperimentalClientSection: React.FC<ExperimentalClientSectionProps>
             </span>
             <Badge variant="cyan">低风险</Badge>
           </div>
-          <div className="mt-1.5 flex items-center justify-between text-2xs text-muted-foreground">
+          <div className="flex items-center justify-between text-2xs text-muted-foreground">
             <span>召唤师技能 · 商店多流派</span>
             <span className="font-mono font-semibold text-[#5cf2e5]">
               {masterActive ? `${l1ActiveCount}/2 已开` : '待解锁'}
             </span>
           </div>
-        </button>
+        </Button>
 
-        <button
+        <Button
           type="button"
+          variant="ghost"
           onClick={() => scrollToTier('exp-tier-l2')}
-          className="group rounded-xl border border-amber-400/25 bg-[#0f1422] px-3.5 py-2.5 text-left transition-colors hover:border-amber-400/55 hover:bg-[#151a2a] cursor-pointer"
+          className="h-auto w-full flex-col items-stretch justify-start gap-1.5 whitespace-normal rounded-xl border border-amber-400/25 bg-[#0f1422] px-3.5 py-2.5 text-left hover:border-amber-400/55 hover:bg-[#151a2a]"
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-foreground flex items-center gap-1.5">
@@ -248,18 +250,19 @@ export const ExperimentalClientSection: React.FC<ExperimentalClientSectionProps>
             </span>
             <Badge variant="amber">中低风险</Badge>
           </div>
-          <div className="mt-1.5 flex items-center justify-between text-2xs text-muted-foreground">
+          <div className="flex items-center justify-between text-2xs text-muted-foreground">
             <span>接受对局 · 跳赞誉 · 回房</span>
             <span className="font-mono font-semibold text-amber-200">
               {masterActive ? `${l2ActiveCount}/3 已开` : '待解锁'}
             </span>
           </div>
-        </button>
+        </Button>
 
-        <button
+        <Button
           type="button"
+          variant="ghost"
           onClick={() => scrollToTier('exp-tier-l3')}
-          className="group rounded-xl border border-rose-500/30 bg-[#140e18] px-3.5 py-2.5 text-left transition-colors hover:border-rose-400/60 hover:bg-[#1c1220] cursor-pointer"
+          className="h-auto w-full flex-col items-stretch justify-start gap-1.5 whitespace-normal rounded-xl border border-rose-500/30 bg-[#140e18] px-3.5 py-2.5 text-left hover:border-rose-400/60 hover:bg-[#1c1220]"
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-rose-100 flex items-center gap-1.5">
@@ -268,17 +271,18 @@ export const ExperimentalClientSection: React.FC<ExperimentalClientSectionProps>
             </span>
             <Badge variant="destructive">高 / 极高</Badge>
           </div>
-          <div className="mt-1.5 flex items-center justify-between text-2xs text-muted-foreground">
+          <div className="flex items-center justify-between text-2xs text-muted-foreground">
             <span>CD 直换 · 单目标自动抢</span>
             <span className="font-mono font-semibold text-rose-300">
               {masterActive ? `${l3ActiveCount}/2 已开` : '待解锁'}
             </span>
           </div>
-        </button>
+        </Button>
       </div>
 
       {/* Master Risk Gate & Master Switch */}
       <Card
+        data-tour-card="exp-gate"
         className={
           masterActive ? 'border-amber-400/50 bg-[#12100c]' : 'border-amber-500/35 bg-[#100e0b]'
         }
@@ -301,20 +305,10 @@ export const ExperimentalClientSection: React.FC<ExperimentalClientSectionProps>
           </CardAction>
         </CardHeader>
 
-        <CardContent className="space-y-3">
-          {/* Custom tactile checkbox button */}
-          <button
-            type="button"
-            role="checkbox"
-            aria-checked={exp.riskAcknowledged}
-            onClick={() => {
-              const nextChecked = !exp.riskAcknowledged
-              setNeedsAckHint(false)
-              patchExp({
-                riskAcknowledged: nextChecked,
-                enabled: nextChecked ? exp.enabled : false
-              })
-            }}
+        <CardContent className="flex flex-col gap-3">
+          {/* Risk acknowledgement checkbox using shadcn/Base UI Checkbox */}
+          <label
+            htmlFor="exp-risk-ack-checkbox"
             className={`w-full flex items-start gap-3 rounded-xl border p-3 text-left transition-all cursor-pointer ${
               exp.riskAcknowledged
                 ? 'border-amber-400/55 bg-amber-500/12'
@@ -323,15 +317,19 @@ export const ExperimentalClientSection: React.FC<ExperimentalClientSectionProps>
                   : 'border-amber-500/25 bg-black/30 hover:border-amber-400/45 hover:bg-amber-500/8'
             }`}
           >
-            <span
-              className={`mt-0.5 inline-flex size-4.5 shrink-0 items-center justify-center rounded border transition-colors ${
-                exp.riskAcknowledged
-                  ? 'border-amber-300 bg-amber-400 text-[#0c0a06]'
-                  : 'border-amber-300/60 bg-black/40 text-transparent'
-              }`}
-            >
-              <Check className="size-3 stroke-[3]" />
-            </span>
+            <Checkbox
+              id="exp-risk-ack-checkbox"
+              checked={exp.riskAcknowledged}
+              onCheckedChange={(checked) => {
+                const nextChecked = Boolean(checked)
+                setNeedsAckHint(false)
+                patchExp({
+                  riskAcknowledged: nextChecked,
+                  enabled: nextChecked ? exp.enabled : false
+                })
+              }}
+              className="mt-0.5 size-4.5 border-amber-300/60 bg-black/40 data-[checked]:border-amber-300 data-[checked]:bg-amber-400 data-[checked]:text-[#0c0a06]"
+            />
             <div className="min-w-0 flex-1">
               <div className="text-xs font-medium text-amber-100 leading-relaxed">
                 我已充分了解上述风险，知晓开启客户端写入可能触发风控或封号，并自愿承担相应后果。
@@ -342,7 +340,7 @@ export const ExperimentalClientSection: React.FC<ExperimentalClientSectionProps>
                 </div>
               )}
             </div>
-          </button>
+          </label>
 
           {/* Master switch row */}
           <div className="rounded-xl border border-white/10 bg-[#0b1220]/90 px-4 py-3 flex items-center justify-between gap-4">
@@ -388,7 +386,7 @@ export const ExperimentalClientSection: React.FC<ExperimentalClientSectionProps>
       </Card>
 
       {/* L1: Preparation Convenience */}
-      <Card id="exp-tier-l1" className="scroll-mt-4">
+      <Card id="exp-tier-l1" data-tour-card="exp-l1" className="scroll-mt-4">
         <CardHeader>
           <div className="min-w-0">
             <CardTitle>
@@ -557,7 +555,7 @@ export const ExperimentalClientSection: React.FC<ExperimentalClientSectionProps>
       </Card>
 
       {/* L2: Match Flow Assist */}
-      <Card id="exp-tier-l2" className="scroll-mt-4">
+      <Card id="exp-tier-l2" data-tour-card="exp-l2" className="scroll-mt-4">
         <CardHeader>
           <div className="min-w-0">
             <CardTitle>
@@ -704,7 +702,7 @@ export const ExperimentalClientSection: React.FC<ExperimentalClientSectionProps>
       </Card>
 
       {/* L3: Right-Side Bench Interactions */}
-      <Card id="exp-tier-l3" className="scroll-mt-4 border-rose-500/40">
+      <Card id="exp-tier-l3" data-tour-card="exp-l3" className="scroll-mt-4 border-rose-500/40">
         <CardHeader>
           <div className="min-w-0">
             <CardTitle className="text-rose-200">

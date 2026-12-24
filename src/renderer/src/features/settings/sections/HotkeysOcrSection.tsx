@@ -38,7 +38,7 @@ export const HotkeysOcrSection: React.FC<HotkeysOcrSectionProps> = ({
         </p>
       </div>
 
-      <Card>
+      <Card data-tour-card="hotkeys-bindings">
         <CardHeader>
           <div>
             <CardTitle>快捷键绑定（支持按键直录与冲突检测）</CardTitle>
@@ -77,7 +77,7 @@ export const HotkeysOcrSection: React.FC<HotkeysOcrSectionProps> = ({
         </CardContent>
       </Card>
 
-      <Card id="settings-hotkeys-ocr" tabIndex={-1}>
+      <Card id="settings-hotkeys-ocr" data-tour-card="hotkeys-ocr" tabIndex={-1}>
         <CardHeader>
           <div>
             <CardTitle>自动识屏与当前识卡通道</CardTitle>

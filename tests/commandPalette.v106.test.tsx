@@ -16,6 +16,7 @@ import { CommandPalette } from '../src/renderer/src/components/CommandPalette'
 import { CommandItemDetail } from '../src/renderer/src/components/CommandItemDetail'
 import { Dialog, DialogContent } from '../src/renderer/src/components/ui/dialog'
 import { Button } from '../src/renderer/src/components/ui/button'
+import { Input } from '../src/renderer/src/components/ui/input'
 
 type DialogKeyEvent = Parameters<
   NonNullable<React.ComponentProps<typeof DialogContent>['onKeyDownCapture']>
@@ -87,7 +88,7 @@ function palette(overrides: Partial<Props> = {}) {
     mocks.hooks = hooks
     return hooks.render(() => CommandPalette(props) as ReactNode)
   }
-  const input = () => byType<React.ComponentProps<'input'>>(render(), 'input')
+  const input = () => byType<React.ComponentProps<'input'>>(render(), Input)
   const search = (query: string) => {
     input().props.onChange?.({
       target: { value: query }
@@ -227,7 +228,7 @@ describe('v1.0.6 equipment command palette', () => {
     button(view.detail(), '← 返回搜索列表').props.onClick?.(
       {} as React.MouseEvent<HTMLButtonElement>
     )
-    expect(byType<React.ComponentProps<'input'>>(view.render(), 'input').props.value).toBe('wjzr')
+    expect(byType<React.ComponentProps<'input'>>(view.render(), Input).props.value).toBe('wjzr')
     expect(view.rows()).toHaveLength(1)
   })
 
@@ -264,7 +265,7 @@ describe('v1.0.6 equipment command palette', () => {
     view.render()
     view.props.open = true
     view.render()
-    expect(byType<React.ComponentProps<'input'>>(view.render(), 'input').props.value).toBe('')
+    expect(byType<React.ComponentProps<'input'>>(view.render(), Input).props.value).toBe('')
     expect(nodes(view.render()).some((node) => node.type === CommandItemDetail)).toBe(false)
   })
 
@@ -280,7 +281,7 @@ describe('v1.0.6 equipment command palette', () => {
     expect(details.cancel).toHaveBeenCalledOnce()
     expect(view.props.onOpenChange).not.toHaveBeenCalled()
     expect(view.rows()).toHaveLength(1)
-    expect(byType<React.ComponentProps<'input'>>(view.render(), 'input').props.value).toBe('wjzr')
+    expect(byType<React.ComponentProps<'input'>>(view.render(), Input).props.value).toBe('wjzr')
   })
 
   it.each<[string, SettingsSectionId]>([

@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { Compass, ShieldAlert, Sparkles } from 'lucide-react'
 import type { ArchetypeCard, AugmentMeta, ItemMeta } from '@shared/types'
 
@@ -20,7 +20,14 @@ export function HeroArchetypeStrip({
   onOpenInAugmentDex
 }: HeroArchetypeStripProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const detailScrollRef = useRef<HTMLDivElement | null>(null)
   const selected = archetypes.find((card) => card.id === selectedId) ?? archetypes[0]
+
+  useEffect(() => {
+    const el = detailScrollRef.current as unknown as { scrollTop: number } | null
+    if (el) el.scrollTop = 0
+  }, [selected?.id])
+
   if (!selected) return null
 
   const starters = selected.starterAugmentIds ?? selected.coreAugmentIds
@@ -28,89 +35,104 @@ export function HeroArchetypeStrip({
   return (
     <section
       aria-label="单核弹性流派"
-      className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start"
+      className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 lg:divide-x lg:divide-primary/14 overflow-y-auto lg:overflow-hidden"
     >
-      {/* Left Rail: Route Cards */}
-      <div aria-label="选择流派" className="lg:col-span-4 flex flex-col gap-2">
-        {archetypes.map((card, idx) => {
-          const active = card.id === selected.id
-          return (
-            <button
-              key={card.id}
-              type="button"
-              aria-pressed={active}
-              onClick={() => setSelectedId(card.id)}
-              className={`w-full rounded-xl border p-3.5 text-left transition cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring ${
-                active
-                  ? 'border-primary/55 bg-gradient-to-r from-[#162540] to-[#0e182c] shadow-[inset_0_1px_0_rgba(232,210,157,0.12)]'
-                  : 'border-white/[0.08] bg-[#0b1220] hover:border-primary/30 hover:bg-[#101a2d]'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span
-                    className={`text-[11px] font-mono tabular-nums ${active ? 'text-primary font-bold' : 'text-muted-foreground'}`}
-                  >
-                    0{idx + 1}
-                  </span>
-                  <span
-                    className={`text-sm font-bold truncate ${active ? 'text-secondary-foreground' : 'text-foreground'}`}
-                  >
-                    {card.title}
-                  </span>
+      {/* Left Column: Fixed Header + Independent Scrollable Route Cards */}
+      <div className="lg:col-span-4 flex min-h-0 min-w-0 flex-col bg-[#070b14] border-b border-primary/14 lg:border-b-0">
+        <div className="px-4 py-2 border-b border-white/[0.07] bg-[#0b1220] flex items-center justify-between text-xs font-semibold text-[#F0E6D2] shrink-0">
+          <span>可选流派路线</span>
+          <span className="text-[11px] text-muted-foreground font-normal tabular-nums">
+            {archetypes.length} 套
+          </span>
+        </div>
+
+        <div
+          aria-label="选择流派"
+          className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain p-3 flex flex-col gap-2"
+        >
+          {archetypes.map((card, idx) => {
+            const active = card.id === selected.id
+            return (
+              <button
+                key={card.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setSelectedId(card.id)}
+                className={`w-full rounded-xl border p-3 text-left transition cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring ${
+                  active
+                    ? 'border-primary/55 bg-gradient-to-r from-[#162540] to-[#0e182c] shadow-[inset_0_1px_0_rgba(232,210,157,0.12)]'
+                    : 'border-white/[0.08] bg-[#0b1220] hover:border-primary/30 hover:bg-[#101a2d]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className={`text-[11px] font-mono tabular-nums ${active ? 'text-primary font-bold' : 'text-muted-foreground'}`}
+                    >
+                      0{idx + 1}
+                    </span>
+                    <span
+                      className={`text-sm font-bold truncate ${active ? 'text-secondary-foreground' : 'text-foreground'}`}
+                    >
+                      {card.title}
+                    </span>
+                  </div>
+                  {card.badge && (
+                    <span
+                      className={`text-[10px] px-2 py-0.5 rounded-md border shrink-0 font-medium ${
+                        active
+                          ? 'border-accent/40 bg-accent/14 text-[#64f4e8]'
+                          : 'border-white/10 bg-white/[0.04] text-muted-foreground'
+                      }`}
+                    >
+                      {card.badge}
+                    </span>
+                  )}
                 </div>
-                {card.badge && (
-                  <span
-                    className={`text-[10px] px-2 py-0.5 rounded-md border shrink-0 font-medium ${
-                      active
-                        ? 'border-accent/40 bg-accent/14 text-[#64f4e8]'
-                        : 'border-white/10 bg-white/[0.04] text-muted-foreground'
-                    }`}
-                  >
-                    {card.badge}
-                  </span>
+                {card.summary && (
+                  <p className="mt-1.5 text-xs text-muted-foreground leading-relaxed line-clamp-2">
+                    {card.summary}
+                  </p>
                 )}
-              </div>
-              {card.summary && (
-                <p className="mt-1.5 text-xs text-muted-foreground leading-relaxed line-clamp-2">
-                  {card.summary}
-                </p>
-              )}
-            </button>
-          )
-        })}
+              </button>
+            )
+          })}
+        </div>
       </div>
 
-      {/* Right Stage: Spacious Route Blueprint */}
-      <div className="lg:col-span-8 flex flex-col gap-4">
-        <div className="rounded-2xl border border-primary/24 bg-[#0b1220] p-5 space-y-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] pb-3.5">
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="font-runeterra text-lg font-bold text-secondary-foreground">
-                  {selected.title}
-                </h2>
-                {selected.badge && (
-                  <span className="text-[11px] px-2 py-0.5 rounded-md border border-accent/35 bg-accent/12 text-[#64f4e8] font-medium">
-                    {selected.badge}
-                  </span>
-                )}
-              </div>
-              {selected.summary && (
-                <p className="mt-1 text-xs text-muted-foreground leading-relaxed">
-                  {selected.summary}
-                </p>
+      {/* Right Column: Fixed Route Header + Independent Scrollable Blueprint */}
+      <div className="lg:col-span-8 flex min-h-0 min-w-0 flex-col bg-[#060A12]">
+        <div className="px-4 py-3 xl:px-5 border-b border-primary/18 bg-[#0a111f] flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="font-runeterra text-base xl:text-lg font-bold text-secondary-foreground">
+                {selected.title}
+              </h2>
+              {selected.badge && (
+                <span className="text-[11px] px-2 py-0.5 rounded-md border border-accent/35 bg-accent/12 text-[#64f4e8] font-medium">
+                  {selected.badge}
+                </span>
               )}
             </div>
-            <span className="text-[11px] text-muted-foreground/80">
-              机制与单卡参考，未验证组合胜率
-            </span>
+            {selected.summary && (
+              <p className="mt-1 text-xs text-muted-foreground leading-relaxed">
+                {selected.summary}
+              </p>
+            )}
           </div>
+          <span className="text-[11px] text-muted-foreground/80 shrink-0">
+            机制与单卡参考，未验证组合胜率
+          </span>
+        </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div
+          ref={detailScrollRef}
+          className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain p-4 xl:p-5 flex flex-col gap-4"
+        >
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
             {/* Starter Augments */}
-            <div className="rounded-xl border border-white/[0.08] bg-[#080e1a] p-4 space-y-3">
-              <div className="flex items-center justify-between">
+            <div className="rounded-xl border border-white/[0.08] bg-[#0b1220] p-4 flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-2">
                 <p className="text-xs font-semibold text-foreground flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5 text-primary" />
                   <span>单核启动卡</span>
@@ -157,8 +179,8 @@ export function HeroArchetypeStrip({
             </div>
 
             {/* Recommended Items */}
-            <div className="rounded-xl border border-white/[0.08] bg-[#080e1a] p-4 space-y-3">
-              <div className="flex items-center justify-between">
+            <div className="rounded-xl border border-white/[0.08] bg-[#0b1220] p-4 flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-2">
                 <p className="text-xs font-semibold text-foreground flex items-center gap-1.5">
                   <Compass className="w-3.5 h-3.5 text-accent" />
                   <span>装备参考</span>
@@ -201,8 +223,8 @@ export function HeroArchetypeStrip({
           </div>
 
           {/* Tactical Notes Footer */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-            <div className="rounded-xl border border-white/[0.07] bg-[#080e1a] px-3.5 py-2.5 text-xs">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="rounded-xl border border-white/[0.07] bg-[#0b1220] px-3.5 py-2.5 text-xs">
               <div className="text-[11px] font-semibold text-secondary-foreground mb-1">
                 优选词条
               </div>

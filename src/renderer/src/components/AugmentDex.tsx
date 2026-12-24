@@ -1,6 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, Crown, Search, Sparkles } from 'lucide-react'
 import { matchesSearchQuery } from '@shared/pinyin'
+import { Input } from '@/components/ui/input'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { RARITY_BADGE, RARITY_LABEL } from './HeroGuide'
 import { TIER_STYLE } from './TierRadar'
 import type { AugmentMeta, AugmentRarity, AugmentReverseDetail, HeroMeta } from '@shared/types'
@@ -24,6 +26,9 @@ export const AugmentDex: React.FC<AugmentDexProps> = ({
   const [query, setQuery] = useState('')
   const [selectedId, setSelectedId] = useState<string | null>(initialAugmentId || null)
   const [detail, setDetail] = useState<AugmentReverseDetail | null>(null)
+  const mainScrollRef = useRef<HTMLElement | null>(null)
+  const bestScrollRef = useRef<HTMLDivElement | null>(null)
+  const trapScrollRef = useRef<HTMLDivElement | null>(null)
   useEffect(() => {
     if (initialAugmentId) setSelectedId(initialAugmentId)
   }, [initialAugmentId, focusSeq])
@@ -51,6 +56,9 @@ export const AugmentDex: React.FC<AugmentDexProps> = ({
 
   useEffect(() => {
     if (!selectedId) return
+    mainScrollRef.current?.scrollTo({ top: 0 })
+    bestScrollRef.current?.scrollTo({ top: 0 })
+    trapScrollRef.current?.scrollTo({ top: 0 })
     let current = true
     setDetail(null)
     window.hexbuddy
@@ -69,19 +77,26 @@ export const AugmentDex: React.FC<AugmentDexProps> = ({
   return (
     <div className="flex-1 flex min-h-0">
       {/* Left Rail: Full Augments Catalog */}
-      <aside className="w-92 shrink-0 border-r border-primary/18 bg-[#080e1a] flex flex-col h-full">
-        <div className="p-3 space-y-2.5 border-b border-white/[0.06] bg-[#0a111f]">
+      <aside className="w-72 lg:w-84 xl:w-92 shrink-0 border-r border-primary/18 bg-[#080e1a] flex flex-col min-h-0 h-full">
+        <div className="p-3 flex flex-col gap-2.5 border-b border-white/[0.06] bg-[#0a111f]">
           <div className="relative">
-            <Search className="w-3.5 h-3.5 text-primary/75 absolute left-2.5 top-1/2 -translate-y-1/2" />
-            <input
+            <Search className="size-3.5 text-primary/75 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="搜海克斯名 / 效果词 / 拼音 (如 zghs, 暴击)"
-              className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#0f192b] border border-primary/20 text-xs text-foreground placeholder:text-[#7f93ad] focus:outline-none focus:border-primary/65 transition"
+              className="h-7.5 pl-8 pr-3 bg-[#0f192b] border-primary/20 placeholder:text-[#7f93ad]"
             />
           </div>
 
-          <div className="grid grid-cols-4 gap-1 rounded-lg bg-[#060b14] p-0.5 border border-white/[0.06]">
+          <ToggleGroup
+            value={[rarity]}
+            onValueChange={(vals) => {
+              const next = vals[0] as 'all' | AugmentRarity | undefined
+              if (next) setRarity(next)
+            }}
+            className="grid grid-cols-4 w-full gap-1 bg-[#060b14] p-0.5 border-white/[0.06]"
+          >
             {(
               [
                 { key: 'all', label: '全部品阶' },
@@ -90,19 +105,15 @@ export const AugmentDex: React.FC<AugmentDexProps> = ({
                 { key: 'silver', label: '白银' }
               ] as const
             ).map((r) => (
-              <button
+              <ToggleGroupItem
                 key={r.key}
-                onClick={() => setRarity(r.key)}
-                className={`py-1 rounded-md text-2xs cursor-pointer transition ${
-                  rarity === r.key
-                    ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
-                    : 'text-muted-foreground hover:text-foreground hover:bg-white/[0.04]'
-                }`}
+                value={r.key}
+                className="px-1 py-1 text-2xs justify-center"
               >
                 {r.label}
-              </button>
+              </ToggleGroupItem>
             ))}
-          </div>
+          </ToggleGroup>
         </div>
 
         <div className="px-3.5 py-1.5 text-[11px] text-muted-foreground border-b border-white/[0.05] bg-[#070c16] flex justify-between tabular-nums">
@@ -110,7 +121,7 @@ export const AugmentDex: React.FC<AugmentDexProps> = ({
           <span>点击反查天选英雄</span>
         </div>
 
-        <div className="flex-1 overflow-y-auto divide-y divide-white/[0.045]">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain divide-y divide-white/[0.045]">
           {filteredList.map((aug) => {
             const active = aug.id === selectedId
             return (
@@ -154,13 +165,16 @@ export const AugmentDex: React.FC<AugmentDexProps> = ({
         </div>
       </aside>
 
-      {/* Right Stage: Augment Reverse Fit Leaderboard */}
-      <main className="flex-1 overflow-y-auto p-6 space-y-5 bg-[#060A12]">
+      {/* Right Stage: Fixed Augment Dossier Banner + 2 Independently Scrollable Columns */}
+      <main
+        ref={mainScrollRef}
+        className="flex-1 min-w-0 min-h-0 flex flex-col overflow-y-auto lg:overflow-hidden bg-[#060A12]"
+      >
         {detail ? (
           <>
-            {/* Editorial Augment Dossier Banner */}
+            {/* Fixed Editorial Augment Dossier Banner */}
             <div
-              className={`rounded-2xl p-5 flex flex-wrap items-center justify-between gap-5 ${
+              className={`shrink-0 px-5 py-4 border-b border-primary/18 flex flex-wrap items-center justify-between gap-4 ${
                 detail.augment.rarity === 'prismatic'
                   ? 'rarity-frame-prismatic'
                   : detail.augment.rarity === 'gold'
@@ -168,17 +182,17 @@ export const AugmentDex: React.FC<AugmentDexProps> = ({
                     : 'rarity-frame-silver'
               }`}
             >
-              <div className="flex items-start gap-4 max-w-3xl">
+              <div className="flex items-start gap-3.5 max-w-3xl min-w-0">
                 {detail.augment.iconUrl && (
                   <img
                     src={detail.augment.iconUrl}
                     alt={detail.augment.name}
-                    className="w-17 h-17 rounded-xl bg-black/55 p-1 border border-white/20 shadow-lg shrink-0"
+                    className="size-14 xl:size-16 rounded-xl bg-black/55 p-1 border border-white/20 shadow-lg shrink-0"
                   />
                 )}
-                <div className="space-y-2">
+                <div className="flex flex-col gap-1.5 min-w-0">
                   <div className="flex items-center gap-2.5 flex-wrap">
-                    <h1 className="font-runeterra text-2xl font-bold text-[#F0E6D2] tracking-tight">
+                    <h1 className="font-runeterra text-xl xl:text-2xl font-bold text-[#F0E6D2] tracking-tight">
                       {detail.augment.name}
                     </h1>
                     <span
@@ -189,155 +203,169 @@ export const AugmentDex: React.FC<AugmentDexProps> = ({
                       {RARITY_LABEL[detail.augment.rarity]}阶强化
                     </span>
                   </div>
-                  <p className="text-sm text-[#dce6f4] leading-relaxed">{detail.augment.desc}</p>
+                  <p className="text-xs xl:text-sm text-[#dce6f4] leading-relaxed">
+                    {detail.augment.desc}
+                  </p>
                 </div>
               </div>
 
-              <div className="flex items-center gap-5 bg-[#070c16]/85 px-5 py-3.5 rounded-xl border border-white/12 tabular-nums">
+              <div className="flex items-center gap-4 xl:gap-5 bg-[#070c16]/85 px-4 py-2.5 xl:px-5 xl:py-3 rounded-xl border border-white/12 tabular-nums shrink-0">
                 <div>
                   <div className="text-[11px] text-muted-foreground">全英雄合并观测胜率</div>
-                  <div className="text-xl font-bold text-accent mt-0.5">
+                  <div className="text-lg xl:text-xl font-bold text-accent mt-0.5">
                     {detail.avgWinRate === null
                       ? '暂无样本'
                       : `${(detail.avgWinRate * 100).toFixed(1)}%`}
                   </div>
                 </div>
-                <div className="h-9 w-px bg-white/10" />
+                <div className="h-8 w-px bg-white/10" />
                 <div>
                   <div className="text-[11px] text-muted-foreground">总选取人次</div>
-                  <div className="text-xl font-bold text-foreground mt-0.5">
+                  <div className="text-lg xl:text-xl font-bold text-foreground mt-0.5">
                     {detail.totalPickGames.toLocaleString()}
                   </div>
                 </div>
               </div>
             </div>
 
-            {/* Best Abusers vs Worst Traps */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-              <section className="lg:col-span-7 hex-panel rounded-xl p-4.5 space-y-3.5">
-                <div className="flex items-baseline justify-between gap-2 flex-wrap border-b border-white/[0.06] pb-2.5">
-                  <h2 className="text-sm font-semibold text-[#F0E6D2] flex items-center gap-2">
-                    <Crown className="w-4 h-4 text-accent" />
-                    <span>Top 10 天选适配英雄（拿到直接质变 · 点击跳转英雄出装）</span>
+            {/* Best Abusers vs Worst Traps: Independent Fixed-Header Columns on lg+ */}
+            <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 lg:divide-x lg:divide-primary/14">
+              <section className="lg:col-span-7 flex min-h-0 min-w-0 flex-col bg-[#070b14] border-b border-primary/14 lg:border-b-0">
+                <div className="px-4 py-2.5 border-b border-white/[0.07] bg-[#0b1220] flex items-baseline justify-between gap-2 flex-wrap shrink-0">
+                  <h2 className="text-xs xl:text-sm font-semibold text-[#F0E6D2] flex items-center gap-2">
+                    <Crown className="size-4 text-accent shrink-0" />
+                    <span>Top 10 天选适配英雄（点击跳转英雄出装）</span>
                   </h2>
                   <span className="text-[11px] text-muted-foreground">
                     按平滑胜率及相对英雄基准差排序，非选择收益；pp 为百分点
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                  {detail.bestHeroes.map((fit, idx) => {
-                    const h = heroes[fit.heroId]
-                    if (!h) return null
-                    return (
-                      <button
-                        key={fit.heroId}
-                        onClick={() => onJumpToHero(fit.heroId)}
-                        className="p-2.5 rounded-lg bg-[#0d1627] hover:bg-[#14223a] border border-primary/18 hover:border-accent/45 flex items-center justify-between gap-2.5 text-left cursor-pointer transition"
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <span
-                            className={`text-xs font-bold w-5 text-center tabular-nums rounded py-0.5 ${
-                              idx === 0
-                                ? 'bg-primary/20 text-secondary-foreground'
-                                : idx < 3
-                                  ? 'text-primary'
-                                  : 'text-muted-foreground'
-                            }`}
-                          >
-                            {idx + 1}
-                          </span>
-                          <img
-                            src={h.avatarUrl}
-                            alt={h.name}
-                            className="w-9 h-9 rounded-lg border border-primary/35 shrink-0"
-                          />
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <span className="text-xs font-semibold text-foreground truncate">
-                                {h.name}
-                              </span>
-                              <span
-                                className={`text-[10px] px-1 rounded border ${TIER_STYLE[h.tier]}`}
-                              >
-                                {h.tier}
-                              </span>
-                            </div>
-                            <div className="text-[11px] text-muted-foreground tabular-nums">
-                              样本 {fit.games.toLocaleString()} 局
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="text-right shrink-0 tabular-nums">
-                          <div className="text-xs font-bold text-foreground">
-                            {(fit.smoothedWinRate * 100).toFixed(1)}%
-                          </div>
-                          <div className="text-[11px] font-semibold text-accent">
-                            {fit.deltaWinRate >= 0 ? '+' : ''}
-                            {(fit.deltaWinRate * 100).toFixed(1)}pp
-                          </div>
-                        </div>
-                      </button>
-                    )
-                  })}
-                </div>
-              </section>
-
-              <section className="lg:col-span-5 rounded-xl p-4.5 bg-gradient-to-b from-rose-950/24 via-[#0b1220] to-[#0b1220] border border-rose-500/28 space-y-3.5">
-                <div className="flex items-center gap-2 border-b border-rose-500/15 pb-2.5">
-                  <AlertTriangle className="w-4 h-4 text-rose-400" />
-                  <h2 className="text-sm font-semibold text-rose-200">
-                    千万慎拿 · 该海克斯避坑英雄榜
-                  </h2>
-                </div>
-
-                {detail.trapHeroes.length === 0 ? (
-                  <p className="text-xs text-muted-foreground py-6 leading-relaxed">
-                    该海克斯通用性极佳，暂无高频选出且胜率大幅暴跌的英雄。
-                  </p>
-                ) : (
-                  <div className="space-y-2">
-                    {detail.trapHeroes.map((fit) => {
+                <div
+                  ref={bestScrollRef}
+                  className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain p-3.5 xl:p-4"
+                >
+                  <div className="grid grid-cols-1 xl:grid-cols-2 gap-2.5">
+                    {detail.bestHeroes.map((fit, idx) => {
                       const h = heroes[fit.heroId]
                       if (!h) return null
                       return (
                         <button
                           key={fit.heroId}
                           onClick={() => onJumpToHero(fit.heroId)}
-                          className="w-full p-2.5 rounded-lg bg-[#090f1b]/90 hover:bg-[#131d30] border border-rose-500/25 hover:border-rose-400/50 flex items-center justify-between gap-2 text-left cursor-pointer transition"
+                          className="p-2.5 rounded-lg bg-[#0d1627] hover:bg-[#14223a] border border-primary/18 hover:border-accent/45 flex items-center justify-between gap-2.5 text-left cursor-pointer transition"
                         >
-                          <div className="flex items-center gap-2.5">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span
+                              className={`text-xs font-bold w-5 text-center tabular-nums rounded py-0.5 shrink-0 ${
+                                idx === 0
+                                  ? 'bg-primary/20 text-secondary-foreground'
+                                  : idx < 3
+                                    ? 'text-primary'
+                                    : 'text-muted-foreground'
+                              }`}
+                            >
+                              {idx + 1}
+                            </span>
                             <img
                               src={h.avatarUrl}
                               alt={h.name}
-                              className="w-8.5 h-8.5 rounded-lg border border-rose-500/35"
+                              className="w-9 h-9 rounded-lg border border-primary/35 shrink-0"
                             />
-                            <div>
-                              <div className="text-xs font-semibold text-foreground">{h.name}</div>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-xs font-semibold text-foreground truncate">
+                                  {h.name}
+                                </span>
+                                <span
+                                  className={`text-[10px] px-1 rounded border shrink-0 ${TIER_STYLE[h.tier]}`}
+                                >
+                                  {h.tier}
+                                </span>
+                              </div>
                               <div className="text-[11px] text-muted-foreground tabular-nums">
-                                持有样本 {fit.games.toLocaleString()} 局
+                                样本 {fit.games.toLocaleString()} 局
                               </div>
                             </div>
                           </div>
-                          <div className="text-right tabular-nums">
-                            <div className="text-xs font-bold text-rose-400">
-                              {(fit.deltaWinRate * 100).toFixed(1)}pp
+
+                          <div className="text-right shrink-0 tabular-nums">
+                            <div className="text-xs font-bold text-foreground">
+                              {(fit.smoothedWinRate * 100).toFixed(1)}%
                             </div>
-                            <div className="text-[11px] text-muted-foreground">
-                              平滑 {(fit.smoothedWinRate * 100).toFixed(1)}%
+                            <div className="text-[11px] font-semibold text-accent">
+                              {fit.deltaWinRate >= 0 ? '+' : ''}
+                              {(fit.deltaWinRate * 100).toFixed(1)}pp
                             </div>
                           </div>
                         </button>
                       )
                     })}
                   </div>
-                )}
+                </div>
+              </section>
+
+              <section className="lg:col-span-5 flex min-h-0 min-w-0 flex-col bg-gradient-to-b from-rose-950/20 via-[#070b14] to-[#070b14]">
+                <div className="px-4 py-2.5 border-b border-rose-500/18 bg-[#120b14] flex items-center gap-2 shrink-0">
+                  <AlertTriangle className="size-4 text-rose-400 shrink-0" />
+                  <h2 className="text-xs xl:text-sm font-semibold text-rose-200">
+                    千万慎拿 · 该海克斯避坑英雄榜
+                  </h2>
+                </div>
+
+                <div
+                  ref={trapScrollRef}
+                  className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain p-3.5 xl:p-4"
+                >
+                  {detail.trapHeroes.length === 0 ? (
+                    <p className="text-xs text-muted-foreground py-6 leading-relaxed">
+                      该海克斯通用性极佳，暂无高频选出且胜率大幅暴跌的英雄。
+                    </p>
+                  ) : (
+                    <div className="flex flex-col gap-2">
+                      {detail.trapHeroes.map((fit) => {
+                        const h = heroes[fit.heroId]
+                        if (!h) return null
+                        return (
+                          <button
+                            key={fit.heroId}
+                            onClick={() => onJumpToHero(fit.heroId)}
+                            className="w-full p-2.5 rounded-lg bg-[#090f1b]/90 hover:bg-[#131d30] border border-rose-500/25 hover:border-rose-400/50 flex items-center justify-between gap-2 text-left cursor-pointer transition"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <img
+                                src={h.avatarUrl}
+                                alt={h.name}
+                                className="w-8.5 h-8.5 rounded-lg border border-rose-500/35 shrink-0"
+                              />
+                              <div className="min-w-0">
+                                <div className="text-xs font-semibold text-foreground truncate">
+                                  {h.name}
+                                </div>
+                                <div className="text-[11px] text-muted-foreground tabular-nums">
+                                  持有样本 {fit.games.toLocaleString()} 局
+                                </div>
+                              </div>
+                            </div>
+                            <div className="text-right shrink-0 tabular-nums">
+                              <div className="text-xs font-bold text-rose-400">
+                                {(fit.deltaWinRate * 100).toFixed(1)}pp
+                              </div>
+                              <div className="text-[11px] text-muted-foreground">
+                                平滑 {(fit.smoothedWinRate * 100).toFixed(1)}%
+                              </div>
+                            </div>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
               </section>
             </div>
           </>
         ) : (
-          <div className="text-xs text-muted-foreground flex items-center gap-2">
+          <div className="p-6 text-xs text-muted-foreground flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-primary" />
             <span>点击左侧任意海克斯查看天选适配英雄...</span>
           </div>

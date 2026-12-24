@@ -54,7 +54,7 @@ export function collectDiagnosticExtra(): DiagnosticExtra {
     trackedWindowSummary: bounds
       ? `${runtime.gameState.targetWindowKind || 'game'} ${bounds.width}x${bounds.height} @(${bounds.x},${bounds.y})`
       : '未锁定游戏窗口',
-    ocrEngineSummary: getOcrDiagnosticStatus(runtime.currentPrefs.ocrEngineMode),
+    ocrEngineSummary: getOcrDiagnosticStatus('auto'),
     winrtOcrBackend: getWinrtOcrBackend(),
     datasetSummary: `${meta.patch} (${meta.modeLabel} · seq#${meta.seq} · ${meta.fromSource})`,
     cnSkillTimelineSummary: cnStatsCollector.getSkillTimelineDiagnostic(),

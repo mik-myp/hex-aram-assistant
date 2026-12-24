@@ -14,11 +14,11 @@ function AlertDialogContent({
   return (
     <AlertDialogPrimitive.Portal>
       <AlertDialogPrimitive.Backdrop className="fixed inset-0 z-50 bg-black/75 backdrop-blur-[2px]" />
-      <AlertDialogPrimitive.Viewport className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <AlertDialogPrimitive.Viewport className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto p-4">
         <AlertDialogPrimitive.Popup
           data-slot="alert-dialog-content"
           className={cn(
-            'relative w-full max-w-md rounded-lg border border-primary/35 bg-popover p-5 text-popover-foreground shadow-2xl outline-none flex flex-col gap-3',
+            'relative w-full max-w-md max-h-[88vh] overflow-y-auto overscroll-contain rounded-lg border border-primary/35 bg-popover p-5 text-popover-foreground shadow-2xl outline-none flex flex-col gap-3',
             className
           )}
           {...props}

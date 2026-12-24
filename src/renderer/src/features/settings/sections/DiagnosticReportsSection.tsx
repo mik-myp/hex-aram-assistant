@@ -3,7 +3,9 @@ import type { UserPreferences } from '@shared/types'
 import { CheckCircle2, ExternalLink, FileSearch, RefreshCw, Send, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Switch } from '@/components/ui/switch'
+import { Textarea } from '@/components/ui/textarea'
 import {
   AlertDialog,
   AlertDialogClose,
@@ -28,12 +30,12 @@ export const DiagnosticReportsSection: React.FC<DiagnosticReportsSectionProps> =
   const [confirmCancel, setConfirmCancel] = useState(false)
 
   return (
-    <Card id="diagnostic-reports">
+    <Card id="diagnostic-reports" data-tour-card="about-feedback">
       <CardHeader>
         <CardTitle>公开故障报告与问题反馈</CardTitle>
         <CardDescription>
-          可以先提交手动反馈，不必开启自动报告。两种方式都会发送脱敏诊断，并创建公开可见的 GitHub
-          Issue。
+          默认开启严重故障自动脱敏报告（可随时关闭），也可随时提交手动反馈；两种方式均发送脱敏诊断并创建公开可见的
+          GitHub Issue。
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4 text-xs">
@@ -187,7 +189,7 @@ export const DiagnosticReportsSection: React.FC<DiagnosticReportsSectionProps> =
             </div>
           </div>
 
-          <textarea
+          <Textarea
             id="diagnostic-report-description"
             aria-label="问题描述"
             aria-describedby="diagnostic-description-privacy"
@@ -197,7 +199,7 @@ export const DiagnosticReportsSection: React.FC<DiagnosticReportsSectionProps> =
             onChange={(event) => reports.changeDescription(event.currentTarget.value)}
             placeholder="发生了什么？你当时在做什么？例如：切换分辨率后，HUD 无法恢复。"
             disabled={reports.busy}
-            className="w-full resize-y rounded-lg border border-primary/20 bg-[#0d1626] px-3 py-2 text-xs leading-relaxed text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50"
+            className="resize-y border-primary/20"
           />
 
           <div className="flex items-center justify-between gap-3 flex-wrap">
@@ -246,16 +248,15 @@ export const DiagnosticReportsSection: React.FC<DiagnosticReportsSectionProps> =
 
               <label
                 htmlFor="diagnostic-report-consent"
-                className="flex items-start gap-2 leading-relaxed text-foreground cursor-pointer"
+                className="flex items-start gap-2.5 leading-relaxed text-foreground cursor-pointer"
               >
-                <input
+                <Checkbox
                   id="diagnostic-report-consent"
-                  type="checkbox"
                   aria-label="我同意将本次描述与脱敏诊断公开到 GitHub"
-                  className="mt-0.5 accent-accent cursor-pointer"
+                  className="mt-0.5"
                   checked={reports.consent}
                   disabled={reports.busy}
-                  onChange={(event) => reports.changeConsent(event.currentTarget.checked)}
+                  onCheckedChange={(checked) => reports.changeConsent(Boolean(checked))}
                 />
                 <span>我已检查预览，并同意将本次描述与脱敏诊断公开发布到 GitHub</span>
               </label>

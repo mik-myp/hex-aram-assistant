@@ -10,6 +10,8 @@ import type { UserPreferences } from '../src/shared/types'
 import { ReactHookHarness } from './helpers/reactHookHarness'
 import { findTreeElement, treeText } from './helpers/reactTreeUtils'
 import { Button } from '../src/renderer/src/components/ui/button'
+import { Checkbox } from '../src/renderer/src/components/ui/checkbox'
+import { Textarea } from '../src/renderer/src/components/ui/textarea'
 
 const mocks = vi.hoisted(() => ({ hooks: null as unknown as ReactHookHarness }))
 vi.mock('react', async (original) => ({
@@ -111,14 +113,14 @@ afterEach(() => {
 })
 
 describe('diagnostic report settings UI', () => {
-  it('keeps automatic public reports off by default and separate from manual consent', async () => {
+  it('enables automatic public reports by default and allows opting out independently from manual consent', async () => {
     const view = mount()
     const tree = await view.flush()
     const automatic = findTreeElement(
       tree,
       (node) => node.props['aria-label'] === '自动公开报告严重故障'
     )
-    expect(automatic.props.checked).toBe(false)
+    expect(automatic.props.checked).toBe(true)
     for (const disclosure of [
       '项目服务器',
       '公开 GitHub Issue',
@@ -137,10 +139,10 @@ describe('diagnostic report settings UI', () => {
     expect(treeText(tree)).toContain('下一步：预览脱敏内容')
     expect(treeText(tree)).not.toContain('公开提交反馈')
     const toggle = automatic.props.onCheckedChange as (checked: boolean) => void
-    toggle(true)
+    toggle(false)
     await view.flush()
     expect(view.props.onPatchPref).toHaveBeenCalledExactlyOnceWith({
-      enableAutomaticDiagnostics: true
+      enableAutomaticDiagnostics: false
     })
     expect(view.api.previewDiagnosticReport).not.toHaveBeenCalled()
     expect(view.api.submitDiagnosticReport).not.toHaveBeenCalled()
@@ -153,7 +155,7 @@ describe('diagnostic report settings UI', () => {
     const view = mount()
     let tree: ReactNode = await view.flush()
     for (const text of [
-      '不必开启自动报告',
+      '默认开启严重故障自动脱敏报告',
       '公开可见',
       '所有人都能查看',
       '不能撤回',
@@ -164,7 +166,7 @@ describe('diagnostic report settings UI', () => {
     }
     const description = findTreeElement(
       tree,
-      (node) => node.type === 'textarea'
+      (node) => node.type === Textarea
     ) as unknown as React.ReactElement<React.ComponentProps<'textarea'>>
     description.props.onChange?.({
       currentTarget: { value: '窗口无法显示' }
@@ -182,12 +184,10 @@ describe('diagnostic report settings UI', () => {
     const consent = findTreeElement(
       tree,
       (node) =>
-        node.type === 'input' &&
+        node.type === Checkbox &&
         node.props['aria-label'] === '我同意将本次描述与脱敏诊断公开到 GitHub'
     )
-    consent.props.onChange?.({
-      currentTarget: { checked: true }
-    } as unknown as React.ChangeEvent<HTMLInputElement>)
+    ;(consent.props.onCheckedChange as (checked: boolean) => void)(true)
     expect(send().props.disabled).toBe(false)
     await send().props.onClick?.({} as React.MouseEvent<HTMLButtonElement>)
     await view.flush()

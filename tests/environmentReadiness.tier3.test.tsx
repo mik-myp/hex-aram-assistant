@@ -17,6 +17,7 @@ vi.mock('react', async (original) => ({
   useEffect: (effect: EffectCallback, deps?: DependencyList) => mocks.hooks.useEffect(effect, deps)
 }))
 import { EnvironmentReadinessStrip } from '../src/renderer/src/components/EnvironmentReadinessStrip'
+import { Button } from '../src/renderer/src/components/ui/button'
 
 type Props = React.ComponentProps<typeof EnvironmentReadinessStrip>
 const harnesses: ReactHookHarness[] = []
@@ -117,7 +118,8 @@ function mount(overrides: Partial<Props> = {}) {
 function click(tree: ReactNode, label: string) {
   findTreeElement(
     tree,
-    (node) => node.type === 'button' && treeText(node.props.children) === label
+    (node) =>
+      (node.type === 'button' || node.type === Button) && treeText(node.props.children) === label
   ).props.onClick?.({} as React.MouseEvent<HTMLElement>)
 }
 
@@ -215,12 +217,12 @@ describe('Tier 3 environment readiness strip', () => {
     const tree = await view.flush()
     const permission = findTreeElement(
       tree,
-      (node) => node.type === 'button' && treeText(node.props.children) === '需管理员权限一致'
+      (node) => node.type === Button && treeText(node.props.children) === '需管理员权限一致'
     )
     expect(permission.props.className).toContain('text-red-300')
     const display = findTreeElement(
       tree,
-      (node) => node.type === 'button' && treeText(node.props.children) === '疑似独占全屏'
+      (node) => node.type === Button && treeText(node.props.children) === '疑似独占全屏'
     )
     expect(display.props.className).toContain('text-amber-200')
     expect(display.props.title).toContain('无边框')
@@ -234,29 +236,22 @@ describe('Tier 3 environment readiness strip', () => {
   })
 
   it.each([
-    ['auto', { winrtHits: 1 }, 'WinRT 曾成功'],
-    ['auto', { tesseractHits: 1 }, '兜底曾成功'],
-    ['auto', { iconFastHit: 1 }, '图标识别曾命中'],
-    ['tesseract', { tesseractEmpty: 1 }, 'Tesseract 曾成功'],
-    ['tesseract', { iconFastHit: 1 }, 'Tesseract 就绪'],
-    ['auto', { winrtErrors: 1 }, '识屏待检查'],
-    ['tesseract', { tesseractFailures: 1 }, 'Tesseract 待检查'],
-    ['auto', {}, 'WinRT 就绪']
+    [{ winrtHits: 1 }, 'WinRT 曾成功'],
+    [{ tesseractHits: 1 }, '兜底曾成功'],
+    [{ iconFastHit: 1 }, '图标识别曾命中'],
+    [{ winrtErrors: 1 }, '识屏待检查'],
+    [{}, 'WinRT 就绪']
   ] as const)(
-    'uses telemetry and selected mode %s to establish OCR readiness',
-    async (ocrEngineMode, observed, label) => {
+    'uses telemetry under the fixed auto OCR pipeline to establish OCR readiness (%j -> %s)',
+    async (observed, label) => {
       const ocrTelemetry = { ...diagnostic().ocrTelemetry!, ...observed }
       mocks.getDiagnostics.mockResolvedValue(
         diagnostic({
-          ocrEngineSummary: `GDI局部抓屏 + 图标指纹(100张) + ${ocrEngineMode === 'tesseract' ? 'Tesseract' : 'WinRT常驻管道'} | 尚未触发选卡识屏`,
+          ocrEngineSummary: 'GDI局部抓屏 + 图标指纹(100张) + WinRT常驻管道 | 尚未触发选卡识屏',
           ocrTelemetry
         })
       )
-      const prefs = {
-        ...DEFAULT_USER_PREFERENCES,
-        ocrEngineMode: ocrEngineMode as 'auto' | 'tesseract'
-      }
-      const html = treeText(await mount({ prefs }).flush())
+      const html = treeText(await mount().flush())
       expect(html).toContain(label)
       if (label.includes('曾成功')) expect(html).not.toContain('无边框就绪')
     }
@@ -269,7 +264,7 @@ describe('Tier 3 environment readiness strip', () => {
     expect(
       findTreeElement(
         unobservedTree,
-        (node) => node.type === 'button' && treeText(node.props.children) === '等待首次抓屏'
+        (node) => node.type === Button && treeText(node.props.children) === '等待首次抓屏'
       ).props.className
     ).toContain('text-muted-foreground')
     mocks.getDiagnostics.mockResolvedValue(
@@ -290,7 +285,7 @@ describe('Tier 3 environment readiness strip', () => {
     const healthyTree = await healthy.flush()
     const healthyDisplay = findTreeElement(
       healthyTree,
-      (node) => node.type === 'button' && treeText(node.props.children) === '局内抓屏正常'
+      (node) => node.type === Button && treeText(node.props.children) === '局内抓屏正常'
     )
     expect(healthyDisplay.props.className).toContain('text-emerald-300')
     expect(treeText(healthyTree)).not.toContain('无边框就绪')
@@ -306,12 +301,12 @@ describe('Tier 3 environment readiness strip', () => {
     const fallbackTree = await fallback.flush()
     const fallbackDisplay = findTreeElement(
       fallbackTree,
-      (node) => node.type === 'button' && treeText(node.props.children) === '抓屏已尝试'
+      (node) => node.type === Button && treeText(node.props.children) === '抓屏已尝试'
     )
     expect(fallbackDisplay.props.className).toContain('text-muted-foreground')
   })
 
-  it('keeps successful telemetry in the selected OCR mode without calling it a fallback engine', async () => {
+  it('reports automatic fallback success when Tesseract fallback succeeded during auto OCR', async () => {
     mocks.getDiagnostics.mockResolvedValue(
       diagnostic({
         ocrEngineSummary:
@@ -320,8 +315,7 @@ describe('Tier 3 environment readiness strip', () => {
         ocrTelemetry: { ...diagnostic().ocrTelemetry!, tesseractTriggers: 1, tesseractHits: 1 }
       })
     )
-    const prefs = { ...DEFAULT_USER_PREFERENCES, ocrEngineMode: 'tesseract' as const }
-    expect(treeText(await mount({ prefs }).flush())).toContain('Tesseract 曾成功')
+    expect(treeText(await mount().flush())).toContain('兜底曾成功')
   })
 
   it('does not reuse the prior match capture warning during champion select or while disconnected', async () => {
@@ -350,7 +344,7 @@ describe('Tier 3 environment readiness strip', () => {
     view.props.gameState = { ...view.props.gameState, connectionMode: 'lcu-champ-select' }
     await view.flush()
     expect(mocks.getDiagnostics).toHaveBeenCalledTimes(2)
-    view.props.prefs = { ...view.props.prefs, ocrEngineMode: 'tesseract' }
+    view.props.gameState = { ...view.props.gameState, candidateAugmentIds: ['1048'] }
     await view.flush()
     expect(mocks.getDiagnostics).toHaveBeenCalledTimes(3)
     await vi.advanceTimersByTimeAsync(60_000)
@@ -374,7 +368,7 @@ describe('Tier 3 environment readiness strip', () => {
     expect(
       findTreeElement(
         tree,
-        (node) => node.type === 'button' && treeText(node.props.children) === '显示模式检查中'
+        (node) => node.type === Button && treeText(node.props.children) === '显示模式检查中'
       ).props.className
     ).toContain('text-muted-foreground')
   })
@@ -421,7 +415,7 @@ describe('Tier 3 environment readiness strip', () => {
     expect(html).not.toContain('抓屏已就绪')
     const diagnosticAction = findTreeElement(
       view.render(),
-      (node) => node.type === 'button' && treeText(node.props.children) === '权限待检查'
+      (node) => node.type === Button && treeText(node.props.children) === '权限待检查'
     )
     expect(diagnosticAction.props.title).toContain('环境自检读取失败')
     await vi.advanceTimersByTimeAsync(60_000)

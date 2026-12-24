@@ -129,8 +129,10 @@ export const HotkeyRecorderRow: React.FC<HotkeyRecorderRowProps> = ({
           <p className="text-2xs text-muted-foreground mt-0.5">{description}</p>
         </div>
         <div className="flex items-center gap-1.5">
-          <button
+          <Button
             type="button"
+            size="sm"
+            variant={recording ? 'cyan' : 'outline'}
             disabled={phase === 'saving'}
             data-shortcut-recording={active.current}
             aria-label={`修改${label}快捷键`}
@@ -141,18 +143,18 @@ export const HotkeyRecorderRow: React.FC<HotkeyRecorderRowProps> = ({
             onBlur={() => {
               if (active.current && phase !== 'saving') void finish()
             }}
-            className={`h-8 min-w-36 px-3 rounded-md border text-xs font-mono font-semibold cursor-pointer ${
+            className={
               recording
-                ? 'bg-accent/20 border-accent text-[#5cf2e5]'
-                : 'bg-[#0b1220] border-primary/40 text-[#f0e6d2] hover:border-primary'
-            }`}
+                ? 'h-8 min-w-36 px-3 font-mono font-semibold'
+                : 'h-8 min-w-36 px-3 font-mono font-semibold bg-[#0b1220] border-primary/40 text-[#f0e6d2] hover:border-primary'
+            }
           >
             {busy
               ? '正在保存 / 准备…'
               : recording
                 ? '请按组合键（Esc 取消）'
                 : value || '未绑定（点击录制）'}
-          </button>
+          </Button>
           <Button
             type="button"
             variant="ghost"

@@ -22,7 +22,11 @@ describe('v1.0.1 augment preference and honest ranking', () => {
       expect(parseConfigBackupJson(JSON.stringify(raw)).prefs).not.toHaveProperty('preferredRoles')
       expect(
         parseConfigBackupJson(buildConfigBackupJson(clean, DEFAULT_APP_SETTINGS)).prefs
-      ).toEqual({ ...clean, enableCnStatsContribution: false })
+      ).toEqual({
+        ...clean,
+        enableCnStatsContribution: false,
+        enableAutomaticDiagnostics: false
+      })
     }
   })
   it('drops retired augment lists from flat and enveloped backups while preserving hero favorites and contribution opt-out', () => {
@@ -48,7 +52,7 @@ describe('v1.0.1 augment preference and honest ranking', () => {
         expect(parsed.prefs.enableCnStatsContribution).toBe(false)
       }
     }
-    expect(CURRENT_CONFIG_SCHEMA_VERSION).toBe(8)
+    expect(CURRENT_CONFIG_SCHEMA_VERSION).toBe(9)
   })
   it('does not let route or shared tags hijack ranking', () => {
     const bundle = readSeedBundle()

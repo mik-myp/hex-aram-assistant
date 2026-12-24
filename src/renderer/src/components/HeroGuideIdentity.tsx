@@ -1,5 +1,6 @@
 import React from 'react'
 import { Star } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { TIER_STYLE } from './TierRadar'
 import type { HeroMeta } from '@shared/types'
 
@@ -29,19 +30,21 @@ export const HeroGuideIdentity: React.FC<HeroGuideIdentityProps> = ({
       <span className="text-base font-bold text-accent tabular-nums leading-none">
         {(hero.smoothedWinRate * 100).toFixed(1)}%
       </span>
-      <button
+      <Button
         type="button"
+        variant="outline"
+        size="xs"
         onClick={onToggleFavorite}
         title="设为本命英雄（选人时原位 HUD 高亮提醒）"
-        className={`ml-0.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] cursor-pointer transition ${
+        className={`ml-0.5 h-auto px-2 py-0.5 text-[11px] ${
           isFavorite
-            ? 'bg-amber-500/20 text-amber-300 border-amber-400/50 font-semibold'
+            ? 'bg-amber-500/20 text-amber-300 border-amber-400/50 font-semibold hover:bg-amber-500/30 hover:text-amber-200'
             : 'bg-[#101a2d] text-muted-foreground border-white/12 hover:text-foreground hover:border-primary/40'
         }`}
       >
-        <Star className={`w-3 h-3 ${isFavorite ? 'fill-amber-300' : ''}`} />
+        <Star data-icon="inline-start" className={`size-3 ${isFavorite ? 'fill-amber-300' : ''}`} />
         <span>{isFavorite ? '本命' : '收藏'}</span>
-      </button>
+      </Button>
     </div>
 
     {(hero.skillOrder || bestSpellLabel) && (

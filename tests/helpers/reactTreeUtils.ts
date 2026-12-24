@@ -44,14 +44,34 @@ export function findTreeElement(
 }
 
 export function clickText(tree: ReactNode, label: string): unknown {
-  return findTreeElement(
-    tree,
+  const elements = treeElements(tree)
+  const clickable = elements.find(
     (node) => Boolean(node.props.onClick) && treeText(node.props.children) === label
-  ).props.onClick?.({} as React.MouseEvent<HTMLElement>)
+  )
+  if (clickable) return clickable.props.onClick?.({} as React.MouseEvent<HTMLElement>)
+
+  for (const container of elements) {
+    if (typeof container.props.onValueChange !== 'function') continue
+    const item = treeElements(container.props.children).find(
+      (child) =>
+        child.props.value !== undefined && treeText(child.props.children).trim() === label.trim()
+    )
+    if (!item) continue
+    const onValueChange = container.props.onValueChange as (next: unknown) => unknown
+    return Array.isArray(container.props.value)
+      ? onValueChange([item.props.value])
+      : onValueChange(item.props.value)
+  }
+  throw new Error(`Expected clickable element "${label}" missing from React tree`)
 }
 
 export function changeQuery(tree: ReactNode, value: string): void {
-  findTreeElement(tree, (node) => node.type === 'input').props.onChange?.({
+  findTreeElement(
+    tree,
+    (node) =>
+      node.type === 'input' ||
+      (typeof node.type === 'function' && (node.type as { name?: string }).name === 'Input')
+  ).props.onChange?.({
     target: { value }
   } as unknown as React.ChangeEvent<HTMLInputElement>)
 }

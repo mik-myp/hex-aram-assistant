@@ -8,6 +8,7 @@ import type { AugmentMeta, HeroMeta, ItemMeta, SettingsSectionId } from '@shared
 import { RARITY_BADGE, RARITY_LABEL } from './HeroGuide'
 import { TIER_STYLE } from './TierRadar'
 import { Badge } from '@/components/ui/badge'
+import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 
 interface CommandPaletteProps {
@@ -255,9 +256,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           输入中文或拼音首字母快速检索英雄攻略、海克斯符文、装备详情或设置项
         </DialogDescription>
 
-        <div className="flex items-center gap-2.5 px-3.5 py-2.5 border-b border-border bg-[#09101d]">
+        <div className="flex items-center gap-2.5 px-3.5 py-2 border-b border-border bg-[#09101d]">
           <Search className="size-4 text-primary shrink-0" />
-          <input
+          <Input
             ref={inputRef}
             value={query}
             onChange={(e) => {
@@ -266,12 +267,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             }}
             onKeyDown={inspectedItem ? undefined : handleKeyDown}
             placeholder="秒搜英雄 / 海克斯 / 装备 / 设置项（支持拼音首字母，如 gl、zghs、wjzr、热键）..."
-            className="flex-1 bg-transparent text-xs text-foreground placeholder:text-muted-foreground outline-none select-text"
+            className="h-7 flex-1 border-0 bg-transparent px-0 py-0 text-xs shadow-none focus-visible:ring-0 select-text"
           />
           <Badge variant="outline">{inspectedItem ? 'Esc 返回' : 'Esc 关闭'}</Badge>
         </div>
 
-        <div className="max-h-96 overflow-y-auto p-1.5 flex flex-col gap-0.5">
+        <div className="max-h-[min(24rem,56vh)] overflow-y-auto overscroll-contain p-1.5 flex flex-col gap-0.5">
           {inspectedItem ? (
             <CommandItemDetail
               key={inspectedItem.id}

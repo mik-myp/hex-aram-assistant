@@ -2,7 +2,6 @@ import type {
   AppSettings,
   HudAnchorPosition,
   HudDensityMode,
-  OcrEngineMode,
   OverlayOpacityMode,
   UiFontScale,
   UserPreferences
@@ -11,12 +10,11 @@ import { DEFAULT_CN_STATS_ENDPOINT, parseCnStatsEndpoint } from './cnStatsEndpoi
 import { DEFAULT_EXPERIMENTAL_CLIENT_WRITE } from './experimentalTypes'
 import type { ExperimentalClientWritePreferences } from './experimentalTypes'
 
-export const CURRENT_CONFIG_SCHEMA_VERSION = 8
+export const CURRENT_CONFIG_SCHEMA_VERSION = 9
 
 const VALID_OPACITY = new Set<OverlayOpacityMode>(['solid', 'glass', 'clear'])
 const VALID_DENSITY = new Set<HudDensityMode>(['detailed', 'compact'])
 const VALID_FONT_SCALE = new Set<UiFontScale>(['normal', 'comfortable', 'large'])
-const VALID_OCR_MODE = new Set<OcrEngineMode>(['auto', 'tesseract'])
 const LEGACY_CN_STATS_ENDPOINTS = new Set([
   'https://cn-stats.hexbuddy.invalid',
   'https://hex.000328.xyz'
@@ -36,7 +34,7 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   updateChannel: 'stable',
   enableCnStatsContribution: true,
   enableCnStatsOverlay: true,
-  enableAutomaticDiagnostics: false,
+  enableAutomaticDiagnostics: true,
   cnStatsEndpoint: DEFAULT_CN_STATS_ENDPOINT,
   ocrEngineMode: 'auto',
   onboardingDismissed: false,
@@ -189,11 +187,6 @@ export function sanitizeUserPreferences(raw: unknown): UserPreferences {
       ? (src.uiFontScale as UiFontScale)
       : DEFAULT_USER_PREFERENCES.uiFontScale
 
-  const ocrEngineMode =
-    typeof src.ocrEngineMode === 'string' && VALID_OCR_MODE.has(src.ocrEngineMode as OcrEngineMode)
-      ? (src.ocrEngineMode as OcrEngineMode)
-      : DEFAULT_USER_PREFERENCES.ocrEngineMode
-
   const badgePosition =
     src.badgePosition === 'bottom' || src.badgePosition === 'top'
       ? src.badgePosition
@@ -232,12 +225,13 @@ export function sanitizeUserPreferences(raw: unknown): UserPreferences {
         ? true
         : asBool(src.enableCnStatsContribution, true),
     enableCnStatsOverlay: asBool(src.enableCnStatsOverlay, true),
-    enableAutomaticDiagnostics: asBool(src.enableAutomaticDiagnostics, false),
+    enableAutomaticDiagnostics:
+      rawSchemaVersion < 9 ? true : asBool(src.enableAutomaticDiagnostics, true),
     cnStatsEndpoint: (() => {
       const parsed = parseCnStatsEndpoint(src.cnStatsEndpoint, true)
       return parsed && !LEGACY_CN_STATS_ENDPOINTS.has(parsed) ? parsed : DEFAULT_CN_STATS_ENDPOINT
     })(),
-    ocrEngineMode,
+    ocrEngineMode: 'auto',
     onboardingDismissed: asBool(
       src.onboardingDismissed,
       DEFAULT_USER_PREFERENCES.onboardingDismissed

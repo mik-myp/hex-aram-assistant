@@ -46,6 +46,7 @@
     "tests/hudSubsetCardCompare.test.tsx",
     "tests/hudChampSelectActionPanel.test.tsx",
     "tests/experimentalClientSection.test.tsx",
-    "tests/environmentReadiness.tier3.test.tsx"
+    "tests/environmentReadiness.tier3.test.tsx",
+    "tests/onboardingAndShadcnUi.test.tsx"
   ]
 }

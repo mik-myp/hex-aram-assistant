@@ -248,11 +248,7 @@ export function registerDataAndGameplayIpc(): void {
   ipcMain.handle('ocr:recognize-image', async (_, imageDataUrl: string) => {
     const bundle = syncService.getBundle()
     const token = selectionToken(runtime.gameState)
-    const res = await recognizeAugmentsFromDataUrl(
-      imageDataUrl,
-      bundle.augments,
-      runtime.currentPrefs.ocrEngineMode
-    )
+    const res = await recognizeAugmentsFromDataUrl(imageDataUrl, bundle.augments, 'auto')
     if (
       runtime.simulatorActive &&
       res.matchedAugmentIds.length > 0 &&

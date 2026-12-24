@@ -16,11 +16,11 @@ function DialogContent({
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Backdrop className="fixed inset-0 z-50 bg-black/70 backdrop-blur-[2px]" />
-      <DialogPrimitive.Viewport className="fixed inset-0 z-50 flex items-start justify-center pt-[12vh] p-4">
+      <DialogPrimitive.Viewport className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto pt-[6vh] sm:pt-[10vh] p-4">
         <DialogPrimitive.Popup
           data-slot="dialog-content"
           className={cn(
-            'relative w-full max-w-lg rounded-lg border border-primary/35 bg-popover text-popover-foreground shadow-2xl outline-none overflow-hidden',
+            'relative w-full max-w-lg max-h-[86vh] flex flex-col rounded-lg border border-primary/35 bg-popover text-popover-foreground shadow-2xl outline-none overflow-hidden',
             className
           )}
           {...props}

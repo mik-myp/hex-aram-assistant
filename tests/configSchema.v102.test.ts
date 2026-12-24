@@ -7,18 +7,36 @@ import {
   sanitizeUserPreferences
 } from '../src/shared/configSchema'
 
-describe('v8 preferences migration and defaults', () => {
-  it('enables new installations and missing fields with schema v8', () => {
-    expect(CURRENT_CONFIG_SCHEMA_VERSION).toBe(8)
+describe('v9 preferences migration and defaults', () => {
+  it('enables new installations and missing fields with schema v9', () => {
+    expect(CURRENT_CONFIG_SCHEMA_VERSION).toBe(9)
     expect(DEFAULT_USER_PREFERENCES.autoHideDuringCombat).toBe(true)
     expect(DEFAULT_USER_PREFERENCES.enableCnStatsContribution).toBe(true)
+    expect(DEFAULT_USER_PREFERENCES.enableAutomaticDiagnostics).toBe(true)
+    expect(DEFAULT_USER_PREFERENCES.ocrEngineMode).toBe('auto')
     expect(sanitizeUserPreferences({})).toMatchObject({
-      schemaVersion: 8,
+      schemaVersion: 9,
       enableCnStatsContribution: true,
+      enableAutomaticDiagnostics: true,
+      ocrEngineMode: 'auto',
       autoHideDuringCombat: true,
       updateChannel: 'stable'
     })
     expect(sanitizeUserPreferences(null)).toEqual(sanitizeUserPreferences({}))
+  })
+  it('hardcodes ocrEngineMode to auto regardless of legacy saved preferences', () => {
+    expect(sanitizeUserPreferences({ schemaVersion: 9, ocrEngineMode: 'tesseract' })).toMatchObject(
+      {
+        schemaVersion: 9,
+        ocrEngineMode: 'auto'
+      }
+    )
+    expect(sanitizeUserPreferences({ schemaVersion: 8, ocrEngineMode: 'tesseract' })).toMatchObject(
+      {
+        schemaVersion: 9,
+        ocrEngineMode: 'auto'
+      }
+    )
   })
   it.each([1, 2, 3])(
     'upgrades schema %s and enables contribution once while retaining other valid choices',
@@ -32,8 +50,9 @@ describe('v8 preferences migration and defaults', () => {
       })
       expect(hasOlderConfigSchema({ schemaVersion })).toBe(true)
       expect(migrated).toMatchObject({
-        schemaVersion: 8,
+        schemaVersion: 9,
         enableCnStatsContribution: true,
+        enableAutomaticDiagnostics: true,
         hudScale: 1.2,
         favoriteHeroIds: ['22'],
         onboardingDismissed: true
@@ -53,13 +72,14 @@ describe('v8 preferences migration and defaults', () => {
     { schemaVersion: 6 },
     { schemaVersion: 7 },
     { schemaVersion: 8 },
+    { schemaVersion: 9 },
     { schemaVersion: '3' },
     { schemaVersion: NaN },
     { schemaVersion: Infinity }
   ])('respects an explicit opt-out without an older numeric schema (%j)', (raw) => {
-    expect(hasOlderConfigSchema(raw)).toBe(raw.schemaVersion !== 8)
+    expect(hasOlderConfigSchema(raw)).toBe(raw.schemaVersion !== 9)
     expect(sanitizeUserPreferences({ ...raw, enableCnStatsContribution: false })).toMatchObject({
-      schemaVersion: 8,
+      schemaVersion: 9,
       enableCnStatsContribution: false
     })
   })
@@ -67,7 +87,7 @@ describe('v8 preferences migration and defaults', () => {
     const prefs = { schemaVersion, enableCnStatsContribution: true, hudScale: 1.1 }
     for (const raw of [prefs, { app: 'HexBuddy', schemaVersion, prefs }]) {
       expect(parseConfigBackupJson(JSON.stringify(raw)).prefs).toMatchObject({
-        schemaVersion: 8,
+        schemaVersion: 9,
         enableCnStatsContribution: false,
         hudScale: 1.1
       })
@@ -76,7 +96,7 @@ describe('v8 preferences migration and defaults', () => {
   it('ignores the retired screen-capture preference without losing other choices', () => {
     expect(
       sanitizeUserPreferences({
-        schemaVersion: 8,
+        schemaVersion: 9,
         excludeHudFromCapture: true,
         autoHideDuringCombat: false
       })
@@ -87,7 +107,7 @@ describe('v8 preferences migration and defaults', () => {
         excludeHudFromCapture: true,
         autoHideDuringCombat: false
       })
-    ).toMatchObject({ schemaVersion: 8, autoHideDuringCombat: false })
+    ).toMatchObject({ schemaVersion: 9, autoHideDuringCombat: false })
   })
   it.each([undefined, false, true])(
     'migrates combat auto-hide while ignoring capture exclusion (%s)',
@@ -97,7 +117,7 @@ describe('v8 preferences migration and defaults', () => {
         autoHideDuringCombat,
         excludeHudFromCapture: true
       })
-      expect(migrated).toMatchObject({ schemaVersion: 8, autoHideDuringCombat: true })
+      expect(migrated).toMatchObject({ schemaVersion: 9, autoHideDuringCombat: true })
       expect(migrated).not.toHaveProperty('excludeHudFromCapture')
     }
   )
@@ -108,7 +128,7 @@ describe('v8 preferences migration and defaults', () => {
       for (const raw of [prefs, { app: 'HexBuddy', schemaVersion, prefs }]) {
         const migrated = parseConfigBackupJson(JSON.stringify(raw)).prefs
         expect(migrated).toMatchObject({
-          schemaVersion: 8,
+          schemaVersion: 9,
           autoHideDuringCombat: schemaVersion < 6
         })
         expect(migrated).not.toHaveProperty('excludeHudFromCapture')

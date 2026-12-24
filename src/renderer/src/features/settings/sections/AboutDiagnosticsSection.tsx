@@ -74,7 +74,7 @@ export const AboutDiagnosticsSection: React.FC<AboutDiagnosticsSectionProps> = (
       </div>
 
       {diag && (
-        <Card id="settings-env-diagnostics" tabIndex={-1}>
+        <Card id="settings-env-diagnostics" data-tour-card="about-health" tabIndex={-1}>
           <CardHeader>
             <div>
               <CardTitle>运行环境健康度自检</CardTitle>

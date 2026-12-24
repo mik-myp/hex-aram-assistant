@@ -45,7 +45,7 @@ export async function triggerManualHudOcr(): Promise<ExtendedOcrResult> {
     const result = await captureScreenAndRecognizeAugments(
       bundle.augments,
       runtime.lastTrackedDipBounds,
-      runtime.currentPrefs.ocrEngineMode,
+      'auto',
       {
         mode: 'manual',
         offerCurrentlyOpen: hasHudOffer(runtime.gameState),

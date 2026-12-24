@@ -49,7 +49,7 @@ export const CnStatsPrivacySection: React.FC<Props> = ({ prefs, onPatchPref, onN
     }
   }
   return (
-    <Card id="cn-stats-privacy" tabIndex={-1}>
+    <Card id="cn-stats-privacy" data-tour-card="data-cn-stats" tabIndex={-1}>
       <CardHeader>
         <CardTitle>国服众包统计与隐私</CardTitle>
         <CardDescription>

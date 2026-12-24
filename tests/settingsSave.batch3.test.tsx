@@ -354,9 +354,9 @@ it('switches among five focused settings sections with clean functional grouping
       /lg:(?:grid-cols|col-start|row-span|sticky)/.test(node.props.className ?? '')
     )
   ).toBe(false)
-  const nav = nodes(general).filter((node) => node.type === 'button') as React.ReactElement<
-    React.ComponentProps<'button'>
-  >[]
+  const nav = nodes(general).filter(
+    (node) => typeof (node.props as Record<string, unknown>)['data-settings-nav'] === 'string'
+  ) as React.ReactElement<React.ComponentProps<'button'>>[]
   expect(nav).toHaveLength(6)
   expect(nav.map((node) => text(node.props.children))).toEqual([
     expect.stringContaining('常规与系统'),

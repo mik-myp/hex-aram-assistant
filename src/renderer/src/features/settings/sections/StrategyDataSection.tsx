@@ -70,7 +70,7 @@ export const StrategyDataSection: React.FC<StrategyDataSectionProps> = ({
         </p>
       </div>
 
-      <Card>
+      <Card data-tour-card="data-sync">
         <CardHeader>
           <div>
             <CardTitle>当前生效的全量统计数据</CardTitle>

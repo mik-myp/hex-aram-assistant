@@ -44,7 +44,7 @@ export const GeneralSection: React.FC<GeneralSectionProps> = ({
         </p>
       </div>
 
-      <Card>
+      <Card data-tour-card="general-font">
         <CardHeader>
           <div>
             <CardTitle>主界面文字大小与护眼清晰度</CardTitle>
@@ -75,7 +75,7 @@ export const GeneralSection: React.FC<GeneralSectionProps> = ({
         </CardContent>
       </Card>
 
-      <Card>
+      <Card data-tour-card="general-memory">
         <CardHeader>
           <div>
             <CardTitle>后台驻留与低内存休眠策略</CardTitle>
@@ -132,7 +132,7 @@ export const GeneralSection: React.FC<GeneralSectionProps> = ({
         </CardContent>
       </Card>
 
-      <Card>
+      <Card data-tour-card="general-backup">
         <CardHeader>
           <div>
             <CardTitle>配置备份迁移与恢复出厂默认</CardTitle>

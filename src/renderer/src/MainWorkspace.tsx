@@ -1,9 +1,10 @@
-import React, { Suspense, lazy, useEffect, useState } from 'react'
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { SimulatorBar } from './components/SimulatorBar'
 import { TierRadar } from './components/TierRadar'
 import { HeroGuide } from './components/HeroGuide'
 import { EnvironmentReadinessStrip } from './components/EnvironmentReadinessStrip'
 import { SettingsCenter } from './features/settings/SettingsCenter'
+import { Button } from '@/components/ui/button'
 import { useWorkspaceBootstrap } from './hooks/useWorkspaceBootstrap'
 import type { MainViewTab, SettingsSectionId } from '@shared/types'
 import { matchesShortcut } from '@shared/shortcutKeys'
@@ -28,16 +29,33 @@ export const MainWorkspace: React.FC = () => {
   )
   const [dexFocus, setDexFocus] = useState<{ id: string; seq: number } | null>(null)
   const [commandOpen, setCommandOpen] = useState(false)
+  const [firstRunTourActive, setFirstRunTourActive] = useState(false)
+  const autoGuidedRef = useRef(false)
+
   const jumpToAugment = (aid: string): void => {
     setDexFocus((prev) => ({ id: aid, seq: (prev?.seq ?? 0) + 1 }))
     setMainView('augments')
   }
+
   useEffect(() => {
     document.documentElement.dataset.fontScale = ws.prefs?.uiFontScale || 'comfortable'
     return () => {
       delete document.documentElement.dataset.fontScale
     }
   }, [ws.prefs?.uiFontScale])
+
+  // On first launch, enter Settings with the unified Settings Guide active.
+  // Players can customize as they walk through, or skip anytime to use the pre-tuned defaults.
+  useEffect(() => {
+    if (!ws.prefs || autoGuidedRef.current) return
+    autoGuidedRef.current = true
+    if (ws.prefs.onboardingDismissed === false) {
+      setSettingsSection('general')
+      setMainView('settings')
+      setFirstRunTourActive(true)
+    }
+  }, [ws.prefs])
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
       if (e.defaultPrevented || document.querySelector('[data-shortcut-recording="true"]')) return
@@ -87,6 +105,16 @@ export const MainWorkspace: React.FC = () => {
     }
   }
 
+  const finishFirstRunTour = (jumpToHeroes: boolean): void => {
+    setFirstRunTourActive(false)
+    if (!ws.prefs?.onboardingDismissed) {
+      void updatePrefs({ onboardingDismissed: true })
+    }
+    if (jumpToHeroes) {
+      setMainView('heroes')
+    }
+  }
+
   return (
     <div
       className={`h-screen w-screen flex flex-col bg-background text-foreground overflow-hidden ${
@@ -98,7 +126,12 @@ export const MainWorkspace: React.FC = () => {
         gameState={ws.gameState}
         updateState={ws.updateState}
         mainView={mainView}
-        onChangeMainView={setMainView}
+        onChangeMainView={(nextView) => {
+          if (firstRunTourActive && nextView !== 'settings') {
+            finishFirstRunTour(false)
+          }
+          setMainView(nextView)
+        }}
         onOpenCommandPalette={() => setCommandOpen(true)}
         onLaunchSimDemo={handleLaunchSimDemo}
         onToggleHud={async () => {
@@ -134,22 +167,26 @@ export const MainWorkspace: React.FC = () => {
           {ws.gameState.experimentalFlow.pendingAutoAcceptAt ? (
             <>
               <span>即将自动接受对局…</span>
-              <button
+              <Button
                 type="button"
-                className="rounded bg-amber-500/25 px-2 py-0.5 font-semibold text-amber-200 hover:bg-amber-500/40 cursor-pointer"
+                variant="ghost"
+                size="xs"
+                className="h-auto bg-amber-500/25 px-2 py-0.5 font-semibold text-amber-200 hover:bg-amber-500/40 hover:text-amber-100"
                 onClick={() => {
                   void window.hexbuddy.skipAutoAccept().then((res) => ws.showNotice(res.message))
                 }}
               >
                 本次跳过
-              </button>
+              </Button>
             </>
           ) : (
             <>
               <span>结算完成，即将自动回到房间…</span>
-              <button
+              <Button
                 type="button"
-                className="rounded bg-amber-500/25 px-2 py-0.5 font-semibold text-amber-200 hover:bg-amber-500/40 cursor-pointer"
+                variant="ghost"
+                size="xs"
+                className="h-auto bg-amber-500/25 px-2 py-0.5 font-semibold text-amber-200 hover:bg-amber-500/40 hover:text-amber-100"
                 onClick={() => {
                   void window.hexbuddy
                     .cancelAutoPlayAgain()
@@ -157,7 +194,7 @@ export const MainWorkspace: React.FC = () => {
                 }}
               >
                 留在结算页
-              </button>
+              </Button>
             </>
           )}
         </div>
@@ -174,6 +211,8 @@ export const MainWorkspace: React.FC = () => {
           activeSection={settingsSection}
           focusHotkeysOcrRequest={focusHotkeysOcrRequest}
           focusDiagnosticsRequest={focusDiagnosticsRequest}
+          firstRunTour={firstRunTourActive}
+          onFinishFirstRunTour={() => finishFirstRunTour(true)}
           onSelectSection={setSettingsSection}
           onSyncNow={ws.handleSyncNow}
           onUpdatePrefs={updatePrefs}

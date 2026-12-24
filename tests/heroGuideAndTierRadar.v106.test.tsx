@@ -25,6 +25,8 @@ import { HeroGuideHover } from '../src/renderer/src/components/HeroGuideHover'
 import { HeroArchetypeStrip } from '../src/renderer/src/components/HeroArchetypeStrip'
 import { HeroPivotBuilds } from '../src/renderer/src/components/HeroPivotBuilds'
 import { TierRadar } from '../src/renderer/src/components/TierRadar'
+import { Button } from '../src/renderer/src/components/ui/button'
+import { Tabs } from '../src/renderer/src/components/ui/tabs'
 
 const seed = readSeedBundle()
 const harnesses: ReactHookHarness[] = []
@@ -154,21 +156,22 @@ describe('v1.0.6 HeroGuide interactions', () => {
       ) as ReactNode
     expect(treeText(identity())).toContain(seed.heroes['99'].name)
     expect(treeText(identity())).toContain('闪现 + 雪球')
-    findTreeElement(identity(), (node) => node.type === 'button').props.onClick?.(
+    findTreeElement(identity(), (node) => node.type === Button).props.onClick?.(
       {} as React.MouseEvent<HTMLElement>
     )
     expect(view.props.onToggleFavorite).toHaveBeenCalledOnce()
     view.props.isFavorite = true
-    expect(findTreeElement(identity(), (node) => node.type === 'button').props.className).toContain(
+    expect(findTreeElement(identity(), (node) => node.type === Button).props.className).toContain(
       'text-amber-300'
     )
     expect(treeText(tree)).toContain(seed.items['4645'].name)
     expect(treeText(tree)).toContain('流派参考')
     expect(treeText(tree)).toContain('特定海克斯变阵首件')
-    findTreeElement(
-      view.render(),
-      (node) => node.type === 'button' && treeText(node.props.children).includes('流派参考')
-    ).props.onClick?.({} as React.MouseEvent<HTMLButtonElement>)
+    ;(
+      findTreeElement(view.render(), (node) => node.type === Tabs).props.onValueChange as (
+        v: string
+      ) => void
+    )('archetypes')
     const archetypeProps = childProps<React.ComponentProps<typeof HeroArchetypeStrip>>(
       view.render(),
       HeroArchetypeStrip
@@ -177,11 +180,11 @@ describe('v1.0.6 HeroGuide interactions', () => {
     expect(treeText(archetypes)).toContain('法术暴击')
     expect(treeText(archetypes)).toContain('抽歪沿用核心')
     expect(treeText(archetypes)).toContain(seed.augments['1048'].name)
-    findTreeElement(
-      view.render(),
-      (node) =>
-        node.type === 'button' && treeText(node.props.children).includes('特定海克斯变阵首件')
-    ).props.onClick?.({} as React.MouseEvent<HTMLButtonElement>)
+    ;(
+      findTreeElement(view.render(), (node) => node.type === Tabs).props.onValueChange as (
+        v: string
+      ) => void
+    )('pivots')
     const pivotProps = childProps<React.ComponentProps<typeof HeroPivotBuilds>>(
       view.render(),
       HeroPivotBuilds
@@ -223,19 +226,20 @@ describe('v1.0.6 HeroGuide interactions', () => {
         treeElements(group).some((node) => node.props.className?.includes('overflow-y-auto'))
       ).toBe(true)
     }
-    findTreeElement(
-      view.render(),
-      (node) => node.type === 'button' && treeText(node.props.children).includes('流派参考')
-    ).props.onClick?.({} as React.MouseEvent<HTMLButtonElement>)
+    ;(
+      findTreeElement(view.render(), (node) => node.type === Tabs).props.onValueChange as (
+        v: string
+      ) => void
+    )('archetypes')
     expect(
       childProps<React.ComponentProps<typeof HeroArchetypeStrip>>(view.render(), HeroArchetypeStrip)
         .archetypes
     ).toHaveLength(2)
-    findTreeElement(
-      view.render(),
-      (node) =>
-        node.type === 'button' && treeText(node.props.children).includes('特定海克斯变阵首件')
-    ).props.onClick?.({} as React.MouseEvent<HTMLButtonElement>)
+    ;(
+      findTreeElement(view.render(), (node) => node.type === Tabs).props.onValueChange as (
+        v: string
+      ) => void
+    )('pivots')
     expect(
       childProps<React.ComponentProps<typeof HeroPivotBuilds>>(view.render(), HeroPivotBuilds)
         .pivots
@@ -408,7 +412,7 @@ describe('v1.0.6 TierRadar filters and callbacks', () => {
     expect(view.props.onSelectHero).toHaveBeenCalledExactlyOnceWith('99')
     view.props.onSelectHero.mockClear()
     const stopPropagation = vi.fn()
-    findTreeElement(row, (node) => node.type === 'button').props.onClick?.({
+    findTreeElement(row, (node) => node.type === Button).props.onClick?.({
       stopPropagation
     } as unknown as React.MouseEvent<HTMLElement>)
     expect(stopPropagation).toHaveBeenCalledOnce()
