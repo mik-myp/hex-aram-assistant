@@ -285,4 +285,38 @@ describe('BUG-002 spatial OCR', () => {
     expect(recovered.slotMap.get(1)).toBe('1007')
     expect(recovered.matchedIds).toEqual(['1048', '1007', '1006'])
   })
+
+  it('records missedSlotRaw when single-slot recovery still cannot match an augment', async () => {
+    const { augments } = readSeedBundle()
+    const bandRect = { x: 0, y: 300, width: 1920, height: 420 }
+    const bandBgra = Buffer.alloc(bandRect.width * bandRect.height * 4, 128)
+    const current = {
+      matchedIds: ['1048', '1006'],
+      slotMap: new Map<0 | 1 | 2, string>([
+        [0, '1048'],
+        [2, '1006']
+      ]),
+      totalSlots: 3 as const,
+      rawLines: ['珠光护手', '利刃华尔兹'],
+      avgConf: 0.96
+    }
+    const recovered = await recoverMissingOcrSlots({
+      bandBgra,
+      bandRect,
+      gameW: 1920,
+      gameH: 1080,
+      totalSlots: 3,
+      current,
+      augments,
+      runOcr: async () => ({ matchedIds: [], slotMap: new Map(), rawLines: [], avgConf: 0 }),
+      runOcrBgra: async () => ({
+        matchedIds: [],
+        slotMap: new Map(),
+        rawLines: ['未知错字卡片'],
+        avgConf: 0
+      })
+    })
+    expect(recovered.slotMap.has(1)).toBe(false)
+    expect(recovered.missedSlotRaw).toEqual({ 1: '未知错字卡片' })
+  })
 })

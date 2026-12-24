@@ -45,10 +45,12 @@ export function hudSessionReducer(
   if (action.type === 'set-drawer') {
     return { ...state, drawerPreference: action.expanded ? 'expanded' : 'collapsed' }
   }
+  const modeChanged =
+    state.gameState !== null && state.gameState.connectionMode !== action.state.connectionMode
   return {
     gameState: action.state,
     drawerPreference:
-      hasActiveAugmentOffer(action.state) && state.drawerPreference === 'expanded'
+      (modeChanged || hasActiveAugmentOffer(action.state)) && state.drawerPreference === 'expanded'
         ? 'auto'
         : state.drawerPreference
   }

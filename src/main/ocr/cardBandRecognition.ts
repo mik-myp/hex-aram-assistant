@@ -39,6 +39,8 @@ let lastAutoTesseractRescueAt = -Infinity
 let combatFrameFirstAt: number | null = null
 let lastHotWindowKey = ''
 let lastIconShadowAt = -Infinity
+let lastPartialMissAt = -Infinity
+let lastPartialMissKey = ''
 const HOT_WINDOW_TEXT_RETRY_MS = 700
 const OFFER_OPEN_TEXT_RETRY_MS = 350
 const COLD_EVIDENCE_TEXT_RETRY_MS = 1_500
@@ -46,6 +48,7 @@ const COLD_TEXT_RETRY_MS = 5_000
 const AUTO_TESSERACT_RESCUE_COOLDOWN_MS = 2_000
 const AUTO_TESSERACT_CONFIRM_COOLDOWN_MS = 650
 const ICON_SHADOW_LOG_INTERVAL_MS = 10_000
+const PARTIAL_MISS_LOG_INTERVAL_MS = 6_000
 export function getLastOcrStatsSummary(): string {
   return lastOcrStatsSummary
 }
@@ -57,6 +60,8 @@ export function resetAutoOcrVisualCache(resetSession = false): void {
     lastHotWindowKey = ''
     combatFrameFirstAt = null
     lastIconShadowAt = -Infinity
+    lastPartialMissAt = -Infinity
+    lastPartialMissKey = ''
   }
 }
 import type { ExtendedOcrResult } from './augmentOcr'
@@ -461,6 +466,7 @@ export async function recognizeFromCardBandBgra(params: {
       iconConfidence: 0
     }
   const totalSlots = fused.totalSlots ?? 3
+  let recoveryMissedRaw: Partial<Record<AugmentOfferSlotIndex, string>> | undefined
   if (
     (totalSlots === 3 || totalSlots === 4) &&
     fused.matchedIds.length > 0 &&
@@ -495,10 +501,41 @@ export async function recognizeFromCardBandBgra(params: {
       runOcrBgra: (bgra, width, height, catalog, geom) =>
         runBestAvailableOcrOnBgra(bgra, width, height, catalog, engineMode, isAutoPoll, geom)
     })
+    recoveryMissedRaw = recovery.missedSlotRaw
     const recovered = mergeIconAndOcrPasses(recoveredIcons, recovery)
     if (recovered.matchedIds.length > fused.matchedIds.length) {
       fused = recovered
       iconFusionContributed = recovered.iconFilledCount > 0
+    }
+  }
+  if (
+    (totalSlots === 3 || totalSlots === 4) &&
+    fused.matchedIds.length > 0 &&
+    fused.matchedIds.length < totalSlots
+  ) {
+    const missingSlots = Array.from(
+      { length: totalSlots },
+      (_, index) => index as 0 | 1 | 2 | 3
+    ).filter((slot) => !fused.slotMap.has(slot))
+    const slotRawSummary = missingSlots
+      .map((slot) => `${slot}:${recoveryMissedRaw?.[slot] || '<empty>'}`)
+      .join(' ')
+      .replace(/[\r\n\t"]+/g, ' ')
+      .trim()
+      .slice(0, 96)
+    const partialKey = `${isAutoPoll ? 'auto' : 'manual'}|${totalSlots}|${missingSlots.join(',')}|${fused.matchedIds.join(',')}|${slotRawSummary}`
+    const now = Date.now()
+    if (
+      !isAutoPoll ||
+      partialKey !== lastPartialMissKey ||
+      now - lastPartialMissAt >= PARTIAL_MISS_LOG_INTERVAL_MS
+    ) {
+      lastPartialMissKey = partialKey
+      lastPartialMissAt = now
+      logDiag(
+        'OCR',
+        `partial-miss mode=${isAutoPoll ? 'auto' : 'manual'} slots=${fused.matchedIds.length}/${totalSlots} missing=${missingSlots.join(',')} matched=${fused.matchedIds.join(',')} slotRaw="${slotRawSummary}" ${gameW}x${gameH}`
+      )
     }
   }
   if (iconFusionContributed) recordOcrTelemetry('iconFusionHit')

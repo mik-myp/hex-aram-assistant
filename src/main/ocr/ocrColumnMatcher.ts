@@ -10,6 +10,7 @@ export interface ParsedOcrPass {
   slotCentersRatio?: Partial<Record<AugmentOfferSlotIndex, number>>
   slotOffsetsByStep?: Partial<Record<AugmentOfferSlotIndex, number>>
   rawLines: string[]
+  missedSlotRaw?: Partial<Record<AugmentOfferSlotIndex, string>>
   avgConf: number
   residual?: number
   diagnosticReason?: 'ocr-error' | 'timeout'

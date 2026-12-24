@@ -45,4 +45,31 @@ describe('respawn drawer idle grace', () => {
     vi.advanceTimersByTime(8000)
     expect(collapse).toHaveBeenCalledOnce()
   })
+
+  it('auto-collapses after eight seconds even when opened while alive, and stays open in simulator', () => {
+    vi.useFakeTimers()
+    const collapse = vi.fn()
+    const render = (connectionMode: 'live-in-game' | 'simulator', hovered: boolean) => {
+      if (dispose) dispose()
+      harness.index = 0
+      useHudDrawerIdleTimer(
+        makeGameState({ connectionMode, isDead: false }),
+        'expanded',
+        hovered,
+        collapse
+      )
+      dispose = harness.effect!()
+    }
+
+    render('live-in-game', false)
+    vi.advanceTimersByTime(7999)
+    expect(collapse).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(collapse).toHaveBeenCalledOnce()
+
+    collapse.mockClear()
+    render('simulator', false)
+    vi.advanceTimersByTime(30000)
+    expect(collapse).not.toHaveBeenCalled()
+  })
 })

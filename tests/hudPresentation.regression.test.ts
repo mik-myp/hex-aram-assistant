@@ -137,6 +137,20 @@ describe('HUD shopping and selection precedence', () => {
     }
   })
 
+  it('resets an expanded shopping drawer when switching connectionMode', () => {
+    let session = hudSessionReducer(INITIAL_HUD_SESSION, {
+      type: 'game-state',
+      state: confirmedState()
+    })
+    session = hudSessionReducer(session, { type: 'set-drawer', expanded: true })
+    expect(session.drawerPreference).toBe('expanded')
+    session = hudSessionReducer(session, {
+      type: 'game-state',
+      state: { ...confirmedState(), connectionMode: 'disconnected' }
+    })
+    expect(session.drawerPreference).toBe('auto')
+  })
+
   it('respects the feature switch and hides shopping outside gameplay', () => {
     const state = confirmedState()
     expect(shouldShowShoppingDrawer(state, 'expanded', false)).toBe(false)

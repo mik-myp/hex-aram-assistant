@@ -385,6 +385,7 @@ export function toggleSpatialHud(forceShow?: boolean, userInitiated = false): bo
     perfTelemetry.setWindowMode(runtime.gameState.hudWindowContext?.mode ?? 'full-canvas')
   })
   hud.on('hide', () => {
+    runtime.hudShoppingDrawerOpen = false
     stopHudCursorHitTestLoop()
     perfTelemetry.setWindowMode('hidden')
   })

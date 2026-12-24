@@ -195,6 +195,7 @@ export function useHudSession() {
   }, [heroes])
 
   const heroId = gameState?.myHeroId || null
+  const isSimulator = gameState?.connectionMode === 'simulator'
   const drawerOpen = Boolean(
     gameState &&
     shouldShowShoppingDrawer(gameState, drawerPreference, prefs?.enableFountainStrip !== false)
@@ -203,6 +204,19 @@ export function useHudSession() {
     window.hexbuddy.setHudDrawerOpen(drawerOpen)
     return () => window.hexbuddy.setHudDrawerOpen(false)
   }, [drawerOpen])
+  useEffect(() => {
+    if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') return
+    const onVisibilityChange = (): void => {
+      if (document.hidden) {
+        setHoveredBar(false)
+        if (!isSimulator && drawerOpen) collapseDrawer()
+      } else {
+        window.hexbuddy.setHudDrawerOpen(drawerOpen)
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange)
+  }, [collapseDrawer, drawerOpen, isSimulator])
   const tacticalFingerprint =
     gameState && heroId ? buildHudStateProjectionKey(gameState, drawerOpen) : ''
   const benchFingerprint = gameState

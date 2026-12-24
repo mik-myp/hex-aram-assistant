@@ -74,6 +74,7 @@ export async function recoverMissingOcrSlots(params: OcrRecoveryParams): Promise
     params.gameH
   )
   let recovered = params.current
+  const missedSlotRaw: Partial<Record<0 | 1 | 2 | 3, string>> = {}
   for (let i = 0; i < plan.missingSlots.length; i++) {
     const rect = plan.titleRects[i]
     const crop = cropBgraSubRegion(
@@ -163,8 +164,16 @@ export async function recoverMissingOcrSlots(params: OcrRecoveryParams): Promise
         }
       }
     }
+    if (!enrichedPass.slotMap.has(targetSlot)) {
+      const rawSnippet = pass.rawLines
+        .map((line) => line.replace(/[\r\n\t"]+/g, ' ').trim())
+        .filter(Boolean)
+        .join('|')
+        .slice(0, 48)
+      missedSlotRaw[targetSlot] = rawSnippet
+    }
     recovered = combinePasses(recovered, enrichedPass, params.totalSlots)
     if (recovered.matchedIds.length >= params.totalSlots) break
   }
-  return recovered
+  return Object.keys(missedSlotRaw).length > 0 ? { ...recovered, missedSlotRaw } : recovered
 }

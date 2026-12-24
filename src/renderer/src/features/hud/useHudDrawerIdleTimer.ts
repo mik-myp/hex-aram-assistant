@@ -1,24 +1,23 @@
-import { useEffect, useRef } from 'react'
+import { useEffect } from 'react'
 import type { GameLiveState } from '@shared/types'
 import { hasActiveAugmentOffer, type HudDrawerPreference } from './hudPresentation'
 
-/** Respawn starts an idle grace period; hovering restarts the full eight seconds. */
+/** Auto-collapse expanded shopping drawer after 8s idle while alive so combat stays unobstructed. */
 export function useHudDrawerIdleTimer(
   state: GameLiveState | null,
   preference: HudDrawerPreference,
   hovered: boolean,
   collapse: () => void
 ): void {
-  const wasDead = useRef(false)
-  const armed = useRef(false)
+  const hasState = Boolean(state)
+  const isSimulator = state?.connectionMode === 'simulator'
   const isDead = state?.isDead ?? false
   const offered = state ? hasActiveAugmentOffer(state) : false
   useEffect(() => {
-    if (wasDead.current && !isDead && preference === 'expanded') armed.current = true
-    wasDead.current = isDead
-    if (!state || isDead || offered || preference !== 'expanded') armed.current = false
-    if (!armed.current || hovered) return
+    if (!hasState || isSimulator || isDead || offered || preference !== 'expanded' || hovered) {
+      return
+    }
     const timer = setTimeout(collapse, 8000)
     return () => clearTimeout(timer)
-  }, [isDead, offered, preference, hovered, collapse])
+  }, [hasState, isSimulator, isDead, offered, preference, hovered, collapse])
 }
