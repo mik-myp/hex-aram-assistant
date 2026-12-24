@@ -701,18 +701,20 @@ export class ExperimentalAutomationController {
     ) {
       return
     }
-    const key = `${snap.gameId ?? ''}:${snap.myHeroId}:${prefs.focusItemSetByDefault}`
+    const phaseBucket = snap.timerPhase === 'GAME_STARTING' ? 'starting' : 'select'
+    const key = `${snap.gameId ?? ''}:${snap.myHeroId}:${prefs.focusItemSetByDefault}:${phaseBucket}`
     if (key === this.autoItemSetKey) return
     this.clearAutoItemSetTimer()
-    // 1100ms debounce allows WeGame's own hero-switch item-set write to settle first so our
-    // Read-Modify-Write preserves WeGame and cleanly applies the chosen HexBuddy/WeGame order.
+    // Wait for WeGame's own hero-switch (1100ms) or GAME_STARTING lock-in (1500ms) item-set write
+    // to settle first so our Read-Modify-Write preserves WeGame and cleanly applies the chosen order.
+    const delayMs = phaseBucket === 'starting' ? 1500 : 1100
     this.autoItemSetTimer = setTimeout(() => {
       this.autoItemSetTimer = null
       const latest = this.deps.getChampSelectSnapshot()
       if (!latest?.inChampSelect || latest.myHeroId !== snap.myHeroId) return
       this.autoItemSetKey = key
       void this.syncCurrentHeroItemSets()
-    }, 1100)
+    }, delayMs)
     this.autoItemSetTimer.unref()
   }
 

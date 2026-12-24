@@ -74,6 +74,26 @@ function emptyLayoutPass(cardCount: 3 | 4): LayoutMatchPass {
   }
 }
 
+export interface IconRecoveryConstraints {
+  excludeIds?: ReadonlySet<string>
+  strictRarity?: AugmentRarity
+}
+
+/** Infers the shared offer tier when >=2 already-matched slots agree on the exact same rarity. */
+export function inferConfirmedOfferRarity(
+  slotMap: ReadonlyMap<AugmentOfferSlotIndex, string>,
+  augments: Record<string, AugmentMeta>
+): AugmentRarity | undefined {
+  if (slotMap.size < 2) return undefined
+  const rarities = new Set<AugmentRarity>()
+  for (const id of slotMap.values()) {
+    const rarity = augments[id]?.rarity
+    if (!rarity) return undefined
+    rarities.add(rarity)
+  }
+  return rarities.size === 1 ? [...rarities][0] : undefined
+}
+
 function layoutPassFromScans(
   rects: LocalIconRect[],
   scans: Map<AugmentOfferSlotIndex, IconCoarseScan>,
@@ -84,32 +104,38 @@ function layoutPassFromScans(
   bandW: number,
   bandH: number,
   isBgra: boolean,
-  recoverySlots: readonly number[]
+  recoverySlots: readonly number[],
+  constraints?: IconRecoveryConstraints
 ): LayoutMatchPass {
   const out = emptyLayoutPass(cardCount)
   for (const { slotIndex, rect } of rects) {
     const scan = scans.get(slotIndex)
     if (!scan || scan.contrast < 14 || scan.bestScore < 0.2) continue
+    const isRecoverySlot = recoverySlots.includes(slotIndex)
     const hit = matchIconSlotFromBuffer(bgra, bandW, bandH, rect, templates, isBgra, undefined, {
       coarseScan: scan,
-      exhaustive: recoverySlots.includes(slotIndex),
-      offsetRatio: recoverySlots.includes(slotIndex) ? 0.075 : 0.055,
-      scales: recoverySlots.includes(slotIndex) ? [0.64, 0.72, 0.82, 0.92, 1.02] : undefined
+      exhaustive: isRecoverySlot,
+      offsetRatio: isRecoverySlot ? 0.075 : 0.055,
+      scales: isRecoverySlot ? [0.64, 0.72, 0.82, 0.92, 1.02] : undefined,
+      excludeIds: isRecoverySlot ? constraints?.excludeIds : undefined,
+      strictRarity: isRecoverySlot ? constraints?.strictRarity : undefined
     })
     if (hit && hit.score >= 0.62) out.slotMatches.set(slotIndex, hit)
   }
-  refineRarityConsensus(
-    out,
-    rects,
-    scans,
-    templates,
-    augments,
-    bgra,
-    bandW,
-    bandH,
-    isBgra,
-    recoverySlots
-  )
+  if (!constraints?.strictRarity) {
+    refineRarityConsensus(
+      out,
+      rects,
+      scans,
+      templates,
+      augments,
+      bgra,
+      bandW,
+      bandH,
+      isBgra,
+      recoverySlots
+    )
+  }
   removeDuplicateMatches(out.slotMatches)
   finishLayoutScores(out, scans)
   return out
@@ -239,7 +265,8 @@ export function matchIconsForCardCount(
   templates: CompiledIconTemplate[],
   augments: Record<string, AugmentMeta>,
   isBgra: boolean,
-  recoverySlots: readonly number[] = []
+  recoverySlots: readonly number[] = [],
+  constraints?: IconRecoveryConstraints
 ): Omit<IconBandMatchPass, 'elapsedMs'> {
   const rects = makeLocalRects(bandW, bandH, bandOffsetX, bandOffsetY, gameW, gameH, cardCount)
   const scans = new Map<AugmentOfferSlotIndex, IconCoarseScan>()
@@ -256,7 +283,8 @@ export function matchIconsForCardCount(
     bandW,
     bandH,
     isBgra,
-    recoverySlots
+    recoverySlots,
+    constraints
   )
   return {
     slotMatches: layout.slotMatches,
@@ -443,7 +471,8 @@ export function rerunIconMatchForCardCount(
   cardCount: 3 | 4,
   augments: Record<string, AugmentMeta>,
   isBgra = true,
-  recoverySlots: readonly number[] = []
+  recoverySlots: readonly number[] = [],
+  constraints?: IconRecoveryConstraints
 ): IconBandMatchPass {
   const startedAt = Date.now()
   const templates = getCompiledIconTemplates(augments)
@@ -459,7 +488,8 @@ export function rerunIconMatchForCardCount(
     templates,
     augments,
     isBgra,
-    recoverySlots
+    recoverySlots,
+    constraints
   )
   return copyWithElapsed(pass, startedAt)
 }

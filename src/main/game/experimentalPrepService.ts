@@ -16,6 +16,14 @@ import {
 
 export const HEXBUDDY_ITEM_SET_UID_PREFIX = 'hexbuddy-aram-mayhem-'
 
+/**
+ * League of Legends in-game shop sorts custom item sets by `sortrank` DESCENDING (higher = top).
+ * Keep the chosen lead group at 50000.. and trailing group at 1000.. so both array order,
+ * `priority`, and descending `sortrank` agree cleanly.
+ */
+const PRIMARY_SORTRANK_BASE = 50_000
+const SECONDARY_SORTRANK_BASE = 1_000
+
 export const SUMMONER_SPELL_NAMES: Record<number, string> = {
   1: '净化',
   3: '虚弱',
@@ -167,7 +175,7 @@ export function buildHeroItemSetPayloads(bundle: SeedBundle, heroId: string): Lc
         map: 'any',
         mode: 'any',
         priority: index === 0,
-        sortrank: index,
+        sortrank: PRIMARY_SORTRANK_BASE - index,
         startedFrom: 'blank',
         associatedMaps: [12],
         associatedChampions: [heroNum],
@@ -206,36 +214,47 @@ function extractExistingItemSets(raw: unknown): {
 
 /**
  * Pure Read-Modify-Write merge preserving all non-HexBuddy item sets (WeGame + player custom sets).
- * Also harmonizes `priority` alongside `sortrank` so the chosen ordering (HexBuddy first vs WeGame
- * first) is honored cleanly by the in-game shop.
+ * Harmonizes array order, `priority`, and DESCENDING `sortrank` (higher = top in LoL in-game shop)
+ * so the chosen ordering (HexBuddy first vs WeGame first) is honored cleanly.
  */
 export function mergeHeroItemSets(
   existingRaw: unknown,
   nextSets: LcuItemSetEntry[],
   focusByDefault: boolean
-): { envelope: LcuItemSetsEnvelope; removedCount: number } {
+): { envelope: LcuItemSetsEnvelope; removedCount: number; preserved: LcuItemSetEntry[] } {
   const { accountId, preserved, removedCount } = extractExistingItemSets(existingRaw)
+  if (nextSets.length === 0) {
+    return {
+      envelope: {
+        accountId,
+        timestamp: Date.now(),
+        itemSets: preserved
+      },
+      removedCount,
+      preserved
+    }
+  }
   const orderedHexSets = nextSets.map((entry, idx) => ({
     ...entry,
-    priority: focusByDefault ? idx === 0 : false
+    priority: focusByDefault ? idx === 0 : false,
+    sortrank: Math.max(0, (focusByDefault ? PRIMARY_SORTRANK_BASE : SECONDARY_SORTRANK_BASE) - idx)
   }))
-  const orderedPreserved = focusByDefault
-    ? preserved.map((entry) => ({ ...entry, priority: false }))
-    : preserved
+  const orderedPreserved = preserved.map((entry, idx) => ({
+    ...entry,
+    priority: focusByDefault ? false : entry.priority,
+    sortrank: Math.max(0, (focusByDefault ? SECONDARY_SORTRANK_BASE : PRIMARY_SORTRANK_BASE) - idx)
+  }))
   const combined = focusByDefault
     ? [...orderedHexSets, ...orderedPreserved]
     : [...orderedPreserved, ...orderedHexSets]
-  const normalized = combined.map((entry, idx) => ({
-    ...entry,
-    sortrank: idx
-  }))
   return {
     envelope: {
       accountId,
       timestamp: Date.now(),
-      itemSets: normalized
+      itemSets: combined
     },
-    removedCount
+    removedCount,
+    preserved
   }
 }
 
@@ -311,7 +330,19 @@ export async function syncHeroItemSetsToClient(params: {
 
   const existing = await readJson<unknown>(`/lol-item-sets/v1/item-sets/${summonerId}/sets`)
   const focusByDefault = prefs?.focusItemSetByDefault !== false
-  const { envelope } = mergeHeroItemSets(existing, sets, focusByDefault)
+  const { envelope, preserved } = mergeHeroItemSets(existing, sets, focusByDefault)
+  const heroNum = validPositiveInt(heroId)
+  const sameHeroPreserved = preserved.filter((entry) => {
+    const champs = Array.isArray(entry.associatedChampions) ? entry.associatedChampions : []
+    return champs.length === 0 || (heroNum !== null && champs.includes(heroNum))
+  }).length
+  const maxPreservedRank = preserved.reduce(
+    (max, entry) =>
+      typeof entry.sortrank === 'number' && Number.isFinite(entry.sortrank)
+        ? Math.max(max, entry.sortrank)
+        : max,
+    0
+  )
   const res = await lcuExperimentalWrite({
     creds,
     prefs,
@@ -323,7 +354,7 @@ export async function syncHeroItemSetsToClient(params: {
   })
   logDiag(
     'EXP-ITEMS',
-    `sync hero=${heroId} sets=${sets.length} focus=${focusByDefault} ok=${res.ok}`
+    `sync hero=${heroId} sets=${sets.length} focus=${focusByDefault} preserved=${preserved.length} sameHero=${sameHeroPreserved} maxRank=${maxPreservedRank} ok=${res.ok}`
   )
   return res.ok
     ? {

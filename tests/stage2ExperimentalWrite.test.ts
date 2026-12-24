@@ -131,20 +131,26 @@ describe('Stage 2: L1 Recommended spells & multi-archetype item sets (Presentati
     expect(focused.removedCount).toBe(1)
     expect(focused.envelope.itemSets[0].uid).toBe(`${HEXBUDDY_ITEM_SET_UID_PREFIX}0`)
     expect(focused.envelope.itemSets[0].priority).toBe(true)
-    expect(focused.envelope.itemSets.find((s) => s.uid === 'wegame-recommended-1')?.priority).toBe(
-      false
-    )
+    const focusedWeGame = focused.envelope.itemSets.find((s) => s.uid === 'wegame-recommended-1')
+    expect(focusedWeGame?.priority).toBe(false)
+    // LoL in-game shop sorts item sets by sortrank DESCENDING (higher = top)
+    expect(focused.envelope.itemSets[0].sortrank).toBeGreaterThan(focusedWeGame!.sortrank)
+    if (heroSets.length >= 2) {
+      expect(focused.envelope.itemSets[0].sortrank).toBeGreaterThan(
+        focused.envelope.itemSets[1].sortrank
+      )
+    }
     expect(focused.envelope.itemSets.map((s) => s.uid)).toContain('wegame-recommended-1')
     expect(focused.envelope.itemSets.map((s) => s.uid)).toContain('player-custom-1')
 
     const nonFocused = mergeHeroItemSets(existing, heroSets, false)
     expect(nonFocused.envelope.itemSets[0].uid).toBe('wegame-recommended-1')
     expect(nonFocused.envelope.itemSets[0].priority).toBe(true)
-    expect(
-      nonFocused.envelope.itemSets
-        .filter((s) => s.uid.startsWith(HEXBUDDY_ITEM_SET_UID_PREFIX))
-        .every((s) => s.priority === false)
-    ).toBe(true)
+    const nonFocusedHex = nonFocused.envelope.itemSets.filter((s) =>
+      s.uid.startsWith(HEXBUDDY_ITEM_SET_UID_PREFIX)
+    )
+    expect(nonFocusedHex.every((s) => s.priority === false)).toBe(true)
+    expect(nonFocused.envelope.itemSets[0].sortrank).toBeGreaterThan(nonFocusedHex[0].sortrank)
     expect(nonFocused.envelope.itemSets.at(-1)?.uid.startsWith(HEXBUDDY_ITEM_SET_UID_PREFIX)).toBe(
       true
     )
@@ -257,6 +263,73 @@ describe('Stage 2: L1 Recommended spells & multi-archetype item sets (Presentati
     controller.onChampSelectUpdate(currentSnap)
     await vi.advanceTimersByTimeAsync(1000)
     expect(writes).toHaveLength(1)
+
+    controller.stop()
+    vi.useRealTimers()
+  })
+
+  it('re-asserts HexBuddy/WeGame item-set ordering once on GAME_STARTING so WeGame lock-in writes do not steal top slot', async () => {
+    vi.useFakeTimers()
+    const writes: Array<{ path: string; method: string; body?: unknown }> = []
+    const prefs = enabledExpPrefs({
+      enableItemSets: true,
+      autoSyncItemSetsOnHeroChange: true,
+      focusItemSetByDefault: true
+    })
+    let currentSnap: LcuChampSelectSnapshot = {
+      inChampSelect: true,
+      gameId: '2002',
+      modeSupport: {
+        status: 'supported',
+        queueId: 2400,
+        gameId: '2002',
+        ruleset: 'unverified',
+        reason: 'test'
+      },
+      myHeroId: '54',
+      allyHeroIds: ['54'],
+      benchHeroIds: [],
+      timerPhase: 'FINALIZATION'
+    }
+    const controller = new ExperimentalAutomationController({
+      getPrefs: () => prefs,
+      getBundle: () => seed,
+      getCredentials: () => creds,
+      getChampSelectSnapshot: () => currentSnap,
+      onFlowStateChanged: () => {},
+      readJson: async (_c, path) => {
+        if (path === '/lol-summoner/v1/current-summoner') return { summonerId: 777 } as never
+        return {
+          accountId: 888,
+          timestamp: 100,
+          itemSets: [{ uid: 'wegame-lockin', title: 'WeGame', priority: true, sortrank: 9999 }]
+        } as never
+      },
+      transport: async (req) => {
+        writes.push({ path: req.path, method: req.method, body: req.body })
+        return { ok: true, statusCode: 201 }
+      }
+    })
+
+    // Initial hero selection writes once after 1100ms
+    controller.onChampSelectUpdate(currentSnap)
+    await vi.advanceTimersByTimeAsync(1200)
+    expect(writes).toHaveLength(1)
+
+    // Entering GAME_STARTING re-asserts ordering once after 1500ms with HexBuddy higher sortrank than WeGame
+    currentSnap = { ...currentSnap, timerPhase: 'GAME_STARTING' }
+    controller.onChampSelectUpdate(currentSnap)
+    await vi.advanceTimersByTimeAsync(1600)
+    expect(writes).toHaveLength(2)
+    const body = writes[1].body as { itemSets: Array<{ uid: string; sortrank: number }> }
+    const hex0 = body.itemSets.find((s) => s.uid === `${HEXBUDDY_ITEM_SET_UID_PREFIX}0`)!
+    const wegame = body.itemSets.find((s) => s.uid === 'wegame-lockin')!
+    expect(hex0.sortrank).toBeGreaterThan(wegame.sortrank)
+
+    // Repeated GAME_STARTING ticks do NOT spam extra PUTs
+    controller.onChampSelectUpdate(currentSnap)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(writes).toHaveLength(2)
 
     controller.stop()
     vi.useRealTimers()

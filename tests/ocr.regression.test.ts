@@ -25,6 +25,17 @@ import { matchWordsAdaptiveColumns } from '../src/main/ocr/ocrColumnMatcher'
 import { mergeIconAndOcrPasses } from '../src/main/ocr/iconFusionPass'
 import type { IconBandMatchPass } from '../src/main/ocr/iconFusionPass'
 import { recoverMissingOcrSlots } from '../src/main/ocr/ocrRecoveryPipeline'
+import {
+  createOcrSlotRecoveryPlan,
+  preprocessInvertedDarkOnWhiteBgra
+} from '../src/main/ocr/ocrSlotRecovery'
+import { inferConfirmedOfferRarity } from '../src/main/ocr/iconFusionPass'
+import {
+  compileIconTemplate,
+  decodeFingerprintBytesBase64,
+  matchIconSlotFromBuffer
+} from '../src/shared/iconMatcher'
+import { readFileSync } from 'node:fs'
 
 const userDataPath = mkdtempSync(join(tmpdir(), 'hex-ocr-regression-'))
 paths.userData = userDataPath
@@ -323,10 +334,10 @@ describe('BUG-002 spatial OCR', () => {
     expect(recovered.missedSlotRaw).toEqual({ 1: '未知错字卡片' })
   })
 
-  it('retries raw 2x and upper-only title crops when grayscale recovery only reads a "[伤害]" pill below 溢流', async () => {
+  it('retries dark-on-white inverted inner crops when grayscale recovery only reads a "[伤害]" pill below 溢流', async () => {
     const { augments } = readSeedBundle()
     const bandRect = { x: 0, y: 317, width: 1920, height: 367 }
-    const bandBgra = Buffer.alloc(bandRect.width * bandRect.height * 4, 128)
+    const bandBgra = Buffer.alloc(bandRect.width * bandRect.height * 4, 30)
     const current = {
       matchedIds: ['3039', '3132'],
       slotMap: new Map<0 | 1 | 2, string>([
@@ -337,7 +348,7 @@ describe('BUG-002 spatial OCR', () => {
       rawLines: ['拯救', '王冠之重'],
       avgConf: 0.96
     }
-    const callHeights: number[] = []
+    const callDims: Array<{ width: number; height: number; topLeftLuma: number }> = []
     const recovered = await recoverMissingOcrSlots({
       bandBgra,
       bandRect,
@@ -347,21 +358,169 @@ describe('BUG-002 spatial OCR', () => {
       current,
       augments,
       runOcr: async () => ({ matchedIds: [], slotMap: new Map(), rawLines: [], avgConf: 0 }),
-      runOcrBgra: async (_bgra, _width, height) => {
-        callHeights.push(height)
-        if (callHeights.length === 1) {
+      runOcrBgra: async (bgra, width, height) => {
+        callDims.push({ width, height, topLeftLuma: bgra[0] })
+        if (callDims.length === 1) {
           return { matchedIds: [], slotMap: new Map(), rawLines: ['| 伤 宝 |'], avgConf: 0 }
-        }
-        if (callHeights.length === 2) {
-          return { matchedIds: [], slotMap: new Map(), rawLines: ['伤 害'], avgConf: 0 }
         }
         return { matchedIds: [], slotMap: new Map(), rawLines: ['溢流'], avgConf: 0 }
       }
     })
-    expect(callHeights).toHaveLength(3)
-    // Upper-only title crop (0.350H..0.412H) must be strictly shorter than the full 2x recovery crop
-    expect(callHeights[2]).toBeLessThan(callHeights[1])
+    expect(callDims).toHaveLength(2)
+    // Attempt 2 uses dark-on-white inverted + 24px white padding on inner-trimmed upperTitleRect
+    expect(callDims[1].topLeftLuma).toBe(255)
     expect(recovered.slotMap.get(0)).toBe('1311')
     expect(recovered.matchedIds).toEqual(['1311', '3039', '3132'])
+  })
+
+  it('trims ornate card borders horizontally and turns light-on-dark strokes into black-on-white padded images', () => {
+    const plan = createOcrSlotRecoveryPlan(3, [1, 2], 1920, 1440)
+    expect(plan.upperTitleRects[0].width).toBeLessThan(plan.titleRects[0].width)
+    expect(plan.upperTitleRects[0].x).toBeGreaterThan(plan.titleRects[0].x)
+    expect(plan.upperTitleRects[0].height).toBeLessThan(plan.innerTitleRects[0].height)
+
+    // Synthetic dark card background (luma ~28) with bright centered text bar (luma ~240)
+    const w = 80
+    const h = 30
+    const src = Buffer.alloc(w * h * 4, 255)
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const idx = (y * w + x) * 4
+        const isStroke = x >= 30 && x <= 50 && y >= 10 && y <= 20
+        const v = isStroke ? 240 : 28
+        src[idx] = v
+        src[idx + 1] = v
+        src[idx + 2] = v
+        src[idx + 3] = 255
+      }
+    }
+    const inv = preprocessInvertedDarkOnWhiteBgra(src, w, h, 2, 24)
+    expect(inv.width).toBe(w * 2 + 48)
+    expect(inv.height).toBe(h * 2 + 48)
+    // Outer padding & dark card background must become pure white (255)
+    expect(inv.bgra[0]).toBe(255)
+    const bgIdx = ((24 + 4) * inv.width + (24 + 4)) * 4
+    expect(inv.bgra[bgIdx]).toBe(255)
+    // Bright text stroke in center must become dark (< 40)
+    const strokeIdx = ((24 + 30) * inv.width + (24 + 80)) * 4
+    expect(inv.bgra[strokeIdx]).toBeLessThan(40)
+  })
+
+  it('resolves shared-icon 1311 溢流 deterministically via excludeIds + strictRarity when 1029 虚幻武器 is already on screen', () => {
+    const { augments } = readSeedBundle()
+    const fpRaw = JSON.parse(
+      readFileSync(
+        join(process.cwd(), 'resources/seed-data/augment-icon-fingerprints.json'),
+        'utf8'
+      )
+    ) as { entries: Record<string, string> }
+    const templates = Object.entries(fpRaw.entries)
+      .map(([id, b64]) =>
+        compileIconTemplate(id, decodeFingerprintBytesBase64(b64), augments[id]?.rarity)
+      )
+      .filter((t): t is NonNullable<typeof t> => t !== null)
+
+    // Render 1311 溢流's official 16x16 silhouette into a 128x128 BGRA icon crop
+    const fp1311 = decodeFingerprintBytesBase64(fpRaw.entries['1311'])
+    const size = 128
+    const img = new Uint8Array(size * size * 4)
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const gx = Math.min(15, Math.floor((x * 16) / size))
+        const gy = Math.min(15, Math.floor((y * 16) / size))
+        const v = fp1311[gy * 16 + gx]
+        const idx = (y * size + x) * 4
+        img[idx] = v
+        img[idx + 1] = v
+        img[idx + 2] = v
+        img[idx + 3] = 255
+      }
+    }
+    const rect = { x: 0, y: 0, width: size, height: size }
+
+    // Without constraints: 1029 and 1311 tie identically -> confident=false, tiedCandidateIds includes both
+    const unconstrained = matchIconSlotFromBuffer(img, size, size, rect, templates, true)
+    expect(unconstrained).not.toBeNull()
+    expect(unconstrained!.confident).toBe(false)
+    expect(unconstrained!.tiedCandidateIds).toContain('1311')
+    expect(unconstrained!.tiedCandidateIds).toContain('1029')
+
+    // With slot 1 (1151 gold) & slot 2 (1029 gold) already matched: excludeIds + strictRarity='gold' resolves 1311!
+    const confirmedRarity = inferConfirmedOfferRarity(
+      new Map([
+        [1, '1151'],
+        [2, '1029']
+      ]),
+      augments
+    )
+    expect(confirmedRarity).toBe('gold')
+    const constrained = matchIconSlotFromBuffer(img, size, size, rect, templates, true, undefined, {
+      exhaustive: true,
+      excludeIds: new Set(['1151', '1029']),
+      strictRarity: confirmedRarity
+    })
+    expect(constrained).not.toBeNull()
+    expect(constrained!.augmentId).toBe('1311')
+    expect(constrained!.confident).toBe(true)
+  })
+
+  it('disambiguates tied shared-icon candidates with a single unique character while ignoring generic tag pills', async () => {
+    const { augments } = readSeedBundle()
+    const bandRect = { x: 0, y: 317, width: 1920, height: 367 }
+    const bandBgra = Buffer.alloc(bandRect.width * bandRect.height * 4, 40)
+    const current = {
+      matchedIds: ['1151', '1373'],
+      slotMap: new Map<0 | 1 | 2, string>([
+        [1, '1151'],
+        [2, '1373']
+      ]),
+      totalSlots: 3 as const,
+      rawLines: ['面包和奶酪', '缩小引擎'],
+      avgConf: 0.96
+    }
+    const slotIconCandidates = new Map<0 | 1 | 2, { score: number; candidateIds: string[] }>([
+      [0, { score: 0.96, candidateIds: ['1029', '1311'] }]
+    ])
+
+    // Generic tag pill "伤害" must NEVER falsely pick a candidate
+    const pillOnly = await recoverMissingOcrSlots({
+      bandBgra,
+      bandRect,
+      gameW: 1920,
+      gameH: 1440,
+      totalSlots: 3,
+      current,
+      augments,
+      slotIconCandidates,
+      runOcr: async () => ({ matchedIds: [], slotMap: new Map(), rawLines: [], avgConf: 0 }),
+      runOcrBgra: async () => ({
+        matchedIds: [],
+        slotMap: new Map(),
+        rawLines: ['伤 害'],
+        avgConf: 0
+      })
+    })
+    expect(pillOnly.slotMap.has(0)).toBe(false)
+
+    // Even a single surviving character "流" uniquely identifies 1311 溢流 over 1029 虚幻武器
+    const singleChar = await recoverMissingOcrSlots({
+      bandBgra,
+      bandRect,
+      gameW: 1920,
+      gameH: 1440,
+      totalSlots: 3,
+      current,
+      augments,
+      slotIconCandidates,
+      runOcr: async () => ({ matchedIds: [], slotMap: new Map(), rawLines: [], avgConf: 0 }),
+      runOcrBgra: async () => ({ matchedIds: [], slotMap: new Map(), rawLines: ['流'], avgConf: 0 })
+    })
+    expect(singleChar.slotMap.get(0)).toBe('1311')
+  })
+
+  it('rescues colon-prefixed augments when OCR garbles the 2-char prefix (江西．风暴狂涌 -> 3150 升级：风暴狂涌)', () => {
+    const { augments } = readSeedBundle()
+    const res = matchAugmentsFromOcrText(['江 西 ． 风 暴 狂 涌'], augments, 3)
+    expect(res.matchedIds[0]).toBe('3150')
   })
 })

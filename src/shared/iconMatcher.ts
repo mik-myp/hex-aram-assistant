@@ -36,6 +36,8 @@ export interface IconSlotMatchResult {
   score: number
   margin: number
   confident: boolean
+  /** Near-tied high-scoring candidate IDs when shared official icons leave margin too small. */
+  tiedCandidateIds?: string[]
   candidateCount?: number
   probeCount?: number
   dotProducts?: number
@@ -47,6 +49,10 @@ export interface IconSearchOptions {
   coarseScan?: IconCoarseScan
   /** Ignore the low-cost shortlist for a direct, deterministic match. */
   exhaustive?: boolean
+  /** Exclude augment IDs already confirmed on other slots in the same offer. */
+  excludeIds?: ReadonlySet<string>
+  /** Restrict candidates strictly to the offer's confirmed rarity tier (when >=2 slots agree). */
+  strictRarity?: AugmentRarity
 }
 
 export interface IconCoarseScan {
@@ -492,12 +498,23 @@ export function matchIconSlotFromBuffer(
   let secondScore = -1
 
   const coarse = searchOptions.coarseScan
-  const candidates = searchOptions.exhaustive
+  const rawCandidates = searchOptions.exhaustive
     ? templates
     : coarse
       ? coarse.candidateTemplates
       : templates
+  const excludeIds = searchOptions.excludeIds
+  const strictRarity = searchOptions.strictRarity
+  const candidates =
+    excludeIds || strictRarity
+      ? rawCandidates.filter(
+          (tpl) =>
+            (!excludeIds || !excludeIds.has(tpl.augmentId)) &&
+            (!strictRarity || tpl.rarity === strictRarity)
+        )
+      : rawCandidates
   if (candidates.length === 0) return null
+  const highScores: Array<{ id: string; score: number }> = []
   for (const tpl of candidates) {
     let tplBest = -1
     for (const pr of probes) {
@@ -508,6 +525,9 @@ export function matchIconSlotFromBuffer(
     }
     if (preferredRarity && tpl.rarity === preferredRarity) {
       tplBest += 0.015
+    }
+    if (tplBest >= 0.78) {
+      highScores.push({ id: tpl.augmentId, score: tplBest })
     }
     if (tplBest > bestScore) {
       secondScore = bestScore
@@ -521,12 +541,21 @@ export function matchIconSlotFromBuffer(
   if (!bestId || bestScore < 0) return null
   const margin = Math.max(0, Number((bestScore - Math.max(0, secondScore)).toFixed(12)))
   const confident = (bestScore >= 0.78 && margin >= 0.005) || (bestScore >= 0.72 && margin >= 0.12)
+  const tiedCandidateIds =
+    !confident && bestScore >= 0.8
+      ? highScores
+          .filter((entry) => entry.score >= bestScore - 0.02)
+          .sort((a, b) => b.score - a.score)
+          .slice(0, 4)
+          .map((entry) => entry.id)
+      : undefined
 
   return {
     augmentId: bestId,
     score: Number(bestScore.toFixed(4)),
     margin: Number(margin.toFixed(4)),
     confident,
+    ...(tiedCandidateIds && tiedCandidateIds.length >= 2 ? { tiedCandidateIds } : {}),
     candidateCount: candidates.length,
     probeCount: probes.length,
     dotProducts: candidates.length * probes.length * 2

@@ -15,6 +15,7 @@ import type {
 import { recordOcrTelemetry, setLastIconShadow } from './ocrTelemetry'
 import type { ParsedOcrPass } from './ocrColumnMatcher'
 import {
+  inferConfirmedOfferRarity,
   mergeIconAndOcrPasses,
   probeOcrMatchedSlotIcon,
   rerunIconMatchForCardCount,
@@ -22,7 +23,7 @@ import {
   type IconBandMatchPass
 } from './iconFusionPass'
 import { runBestAvailableOcrOnBuffer, runBestAvailableOcrOnBgra } from './ocrEngineRouter'
-import { recoverMissingOcrSlots } from './ocrRecoveryPipeline'
+import { recoverMissingOcrSlots, type SlotIconCandidateHint } from './ocrRecoveryPipeline'
 import { maskHudPixelsFromCapture } from './ocrCaptureMask'
 import { computeBgraVisualSignature, hasVisualFrameChanged } from './tesseractOcrAdapter'
 import { cropBgraSubRegion } from './win32ScreenCapture'
@@ -467,6 +468,7 @@ export async function recognizeFromCardBandBgra(params: {
     }
   const totalSlots = fused.totalSlots ?? 3
   let recoveryMissedRaw: Partial<Record<AugmentOfferSlotIndex, string>> | undefined
+  let recoveryIconCandidates: Map<AugmentOfferSlotIndex, SlotIconCandidateHint> | undefined
   if (
     (totalSlots === 3 || totalSlots === 4) &&
     fused.matchedIds.length > 0 &&
@@ -475,6 +477,8 @@ export async function recognizeFromCardBandBgra(params: {
     const unresolved = Array.from({ length: totalSlots }, (_, index) => index).filter(
       (index) => !fused.slotMap.has(index as 0 | 1 | 2 | 3)
     )
+    const knownIds = new Set(fused.slotMap.values())
+    const confirmedRarity = inferConfirmedOfferRarity(fused.slotMap, augments)
     const recoveredIcons = rerunIconMatchForCardCount(
       bandBgra,
       bandRect.width,
@@ -486,26 +490,68 @@ export async function recognizeFromCardBandBgra(params: {
       totalSlots,
       augments,
       true,
-      unresolved
+      unresolved,
+      { excludeIds: knownIds, strictRarity: confirmedRarity }
     )
-    const recovery = await recoverMissingOcrSlots({
-      bandBgra,
-      bandRect,
-      gameW,
-      gameH,
-      totalSlots,
-      current: fused,
-      augments,
-      runOcr: (png, width, catalog, geom) =>
-        runBestAvailableOcrOnBuffer(png, width, catalog, engineMode, isAutoPoll, geom),
-      runOcrBgra: (bgra, width, height, catalog, geom) =>
-        runBestAvailableOcrOnBgra(bgra, width, height, catalog, engineMode, isAutoPoll, geom)
-    })
-    recoveryMissedRaw = recovery.missedSlotRaw
-    const recovered = mergeIconAndOcrPasses(recoveredIcons, recovery)
-    if (recovered.matchedIds.length > fused.matchedIds.length) {
-      fused = recovered
-      iconFusionContributed = recovered.iconFilledCount > 0
+    // Apply icon exclusion/rarity-resolved hits immediately before spending time on slot OCR:
+    // e.g. when "虚幻武器" (1029) is already matched on slot 2, its duplicate-icon twin "溢流" (1311)
+    // becomes uniquely confident on slot 0 in ~2ms with zero OCR calls needed.
+    const iconOnlyRecovered = mergeIconAndOcrPasses(recoveredIcons, fused)
+    if (iconOnlyRecovered.matchedIds.length > fused.matchedIds.length) {
+      fused = iconOnlyRecovered
+      iconFusionContributed = iconOnlyRecovered.iconFilledCount > 0
+    }
+
+    if (fused.matchedIds.length < totalSlots) {
+      recoveryIconCandidates = new Map()
+      for (const [slotIdx, hit] of recoveredIcons?.slotMatches ?? []) {
+        if (fused.slotMap.has(slotIdx)) continue
+        if (hit.score >= 0.8 && hit.tiedCandidateIds && hit.tiedCandidateIds.length >= 2) {
+          recoveryIconCandidates.set(slotIdx, {
+            score: hit.score,
+            candidateIds: hit.tiedCandidateIds
+          })
+        }
+      }
+      const recovery = await recoverMissingOcrSlots({
+        bandBgra,
+        bandRect,
+        gameW,
+        gameH,
+        totalSlots,
+        current: fused,
+        augments,
+        slotIconCandidates: recoveryIconCandidates,
+        runOcr: (png, width, catalog, geom) =>
+          runBestAvailableOcrOnBuffer(png, width, catalog, engineMode, isAutoPoll, geom),
+        runOcrBgra: (bgra, width, height, catalog, geom, allowRescue) =>
+          runBestAvailableOcrOnBgra(
+            bgra,
+            width,
+            height,
+            catalog,
+            engineMode,
+            isAutoPoll,
+            geom,
+            allowRescue &&
+              isAutoPoll &&
+              engineMode === 'auto' &&
+              Date.now() - lastAutoTesseractRescueAt >= AUTO_TESSERACT_RESCUE_COOLDOWN_MS
+              ? {
+                  allow: true,
+                  onTriggered: () => {
+                    lastAutoTesseractRescueAt = Date.now()
+                  }
+                }
+              : undefined
+          )
+      })
+      recoveryMissedRaw = recovery.missedSlotRaw
+      const recovered = mergeIconAndOcrPasses(recoveredIcons, recovery)
+      if (recovered.matchedIds.length > fused.matchedIds.length) {
+        fused = recovered
+        iconFusionContributed = recovered.iconFilledCount > 0
+      }
     }
   }
   if (
@@ -523,7 +569,13 @@ export async function recognizeFromCardBandBgra(params: {
       .replace(/[\r\n\t"]+/g, ' ')
       .trim()
       .slice(0, 96)
-    const partialKey = `${isAutoPoll ? 'auto' : 'manual'}|${totalSlots}|${missingSlots.join(',')}|${fused.matchedIds.join(',')}|${slotRawSummary}`
+    const iconCandSummary = missingSlots
+      .flatMap((slot) => {
+        const hint = recoveryIconCandidates?.get(slot)
+        return hint ? [`${slot}:${hint.candidateIds.join('|')}@${hint.score.toFixed(2)}`] : []
+      })
+      .join(' ')
+    const partialKey = `${isAutoPoll ? 'auto' : 'manual'}|${totalSlots}|${missingSlots.join(',')}|${fused.matchedIds.join(',')}|${slotRawSummary}|${iconCandSummary}`
     const now = Date.now()
     if (
       !isAutoPoll ||
@@ -532,9 +584,10 @@ export async function recognizeFromCardBandBgra(params: {
     ) {
       lastPartialMissKey = partialKey
       lastPartialMissAt = now
+      const iconCandPart = iconCandSummary ? ` iconCand=${iconCandSummary}` : ''
       logDiag(
         'OCR',
-        `partial-miss mode=${isAutoPoll ? 'auto' : 'manual'} slots=${fused.matchedIds.length}/${totalSlots} missing=${missingSlots.join(',')} matched=${fused.matchedIds.join(',')} slotRaw="${slotRawSummary}" ${gameW}x${gameH}`
+        `partial-miss mode=${isAutoPoll ? 'auto' : 'manual'} slots=${fused.matchedIds.length}/${totalSlots} missing=${missingSlots.join(',')} matched=${fused.matchedIds.join(',')} slotRaw="${slotRawSummary}"${iconCandPart} ${gameW}x${gameH}`
       )
     }
   }
