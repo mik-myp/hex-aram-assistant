@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path, { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
@@ -19,6 +19,25 @@ export function resolveSeedOutputDir(scriptDir, pathApi = path) {
   return pathApi.resolve(scriptDir, '..', 'resources', 'seed-data')
 }
 const OUT_DIR = resolveSeedOutputDir(__dirname)
+
+const DEFAULT_FALLBACK_SKILL_SOURCE = 'MLOL 通用模式兜底，非 Mayhem 专属统计'
+
+/** Preserve previously bundled fallback skill order when overseas CI cannot reach mlol.qt.qq.com. */
+export function resolveFallbackSkillOrder(freshOrder, existingHero) {
+  const fresh = typeof freshOrder === 'string' ? freshOrder.trim() : ''
+  if (fresh) {
+    return { skillOrder: fresh, skillOrderSource: DEFAULT_FALLBACK_SKILL_SOURCE }
+  }
+  const existing =
+    typeof existingHero?.skillOrder === 'string' ? existingHero.skillOrder.trim() : ''
+  if (existing) {
+    return {
+      skillOrder: existing,
+      skillOrderSource: existingHero.skillOrderSource || DEFAULT_FALLBACK_SKILL_SOURCE
+    }
+  }
+  return { skillOrder: undefined, skillOrderSource: undefined }
+}
 
 /** Keep measured rows authoritative; supplement only the live recognition catalog. */
 export function mergeActiveKiwiAugmentRows(rawAugments, kiwiRows, cdragonCherryRows = []) {
@@ -143,9 +162,24 @@ async function main() {
   ])
 
   console.log('3/5 Fetching Q/W/E skill max orders (non-Mayhem fallback) for 173 champions...')
+  let existingHeroes = {}
+  try {
+    const existingRaw = await readFile(resolve(OUT_DIR, 'seed-bundle.json'), 'utf8')
+    const existingParsed = JSON.parse(existingRaw)
+    if (existingParsed && typeof existingParsed.heroes === 'object' && existingParsed.heroes) {
+      existingHeroes = existingParsed.heroes
+    }
+  } catch {
+    // First-time seed fetch with no previous bundle on disk.
+  }
   const heroExtras = await fetchHeroMlolExtras(Object.keys(rawHeroes))
+  let preservedSkillCount = 0
+  for (const id of Object.keys(rawHeroes)) {
+    if (!heroExtras.get(id)?.skillOrder && existingHeroes[id]?.skillOrder) preservedSkillCount++
+  }
   console.log(
-    `   -> Enriched ${heroExtras.size}/${Object.keys(rawHeroes).length} champions with fallback skill orders`
+    `   -> Enriched ${heroExtras.size}/${Object.keys(rawHeroes).length} champions from MLOL` +
+      (preservedSkillCount > 0 ? ` (preserved ${preservedSkillCount} from existing seed)` : '')
   )
 
   console.log('4/5 Indexing champions, 100% complete augments, items with 1-line briefs...')
@@ -258,6 +292,7 @@ async function main() {
     const kw = gt?.keywords || `${h.name},${h.title},${alias}`
     const py = pyIndex(`${h.name}${h.title}`)
 
+    const resolvedSkill = resolveFallbackSkillOrder(ex?.skillOrder, existingHeroes[id])
     heroes[id] = {
       id,
       alias,
@@ -273,8 +308,8 @@ async function main() {
       pickRate: h.pick_rate,
       rank: h.rank,
       tier: computeTier(smoothedWinRate, h.pick_rate, tempHeroWr),
-      skillOrder: ex?.skillOrder || undefined,
-      skillOrderSource: ex?.skillOrder ? 'MLOL 通用模式兜底，非 Mayhem 专属统计' : undefined,
+      skillOrder: resolvedSkill.skillOrder,
+      skillOrderSource: resolvedSkill.skillOrderSource,
       pinyinFull: `${py.full},${kw.toLowerCase()}`,
       pinyinInitials: py.initials
     }

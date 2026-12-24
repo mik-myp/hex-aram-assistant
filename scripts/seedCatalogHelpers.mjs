@@ -151,8 +151,10 @@ export function computeTier(smoothedWr, pickRate, allHeroWrSorted) {
 export async function fetchHeroMlolExtras(heroIds) {
   const extras = new Map()
   const queue = [...heroIds]
+  let failures = 0
+  let abortUnreachable = false
   const workers = Array.from({ length: 16 }, async () => {
-    while (queue.length > 0) {
+    while (queue.length > 0 && !abortUnreachable) {
       const hid = queue.shift()
       if (!hid) break
       try {
@@ -163,7 +165,11 @@ export async function fetchHeroMlolExtras(heroIds) {
             signal: AbortSignal.timeout(8000)
           }
         )
-        if (!res.ok) continue
+        if (!res.ok) {
+          failures++
+          if (extras.size === 0 && failures >= 16) abortUnreachable = true
+          continue
+        }
         const data = await res.json()
         const fv = data?.data?._fieldValues
         if (!fv) continue
@@ -186,7 +192,8 @@ export async function fetchHeroMlolExtras(heroIds) {
 
         extras.set(hid, { skillOrder })
       } catch {
-        // Non-fatal fallback
+        failures++
+        if (extras.size === 0 && failures >= 16) abortUnreachable = true
       }
     }
   })
