@@ -77,17 +77,30 @@ export function HeroArchetypeStrip({
                       {card.title}
                     </span>
                   </div>
-                  {card.badge && (
-                    <span
-                      className={`text-[10px] px-2 py-0.5 rounded-md border shrink-0 font-medium ${
-                        active
-                          ? 'border-accent/40 bg-accent/14 text-[#64f4e8]'
-                          : 'border-white/10 bg-white/[0.04] text-muted-foreground'
-                      }`}
-                    >
-                      {card.badge}
-                    </span>
-                  )}
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {card.winRate !== undefined && (
+                      <span
+                        className={`text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded border ${
+                          card.winRate >= 0.5
+                            ? 'border-emerald-400/35 bg-emerald-500/12 text-emerald-300'
+                            : 'border-white/10 bg-white/[0.04] text-muted-foreground'
+                        }`}
+                      >
+                        {(card.winRate * 100).toFixed(1)}%
+                      </span>
+                    )}
+                    {card.badge && (
+                      <span
+                        className={`text-[10px] px-2 py-0.5 rounded-md border shrink-0 font-medium ${
+                          active
+                            ? 'border-accent/40 bg-accent/14 text-[#64f4e8]'
+                            : 'border-white/10 bg-white/[0.04] text-muted-foreground'
+                        }`}
+                      >
+                        {card.badge}
+                      </span>
+                    )}
+                  </div>
                 </div>
                 {card.summary && (
                   <p className="mt-1.5 text-xs text-muted-foreground leading-relaxed line-clamp-2">
@@ -108,6 +121,14 @@ export function HeroArchetypeStrip({
               <h2 className="font-runeterra text-base xl:text-lg font-bold text-secondary-foreground">
                 {selected.title}
               </h2>
+              {selected.winRate !== undefined && (
+                <span className="text-[11px] font-mono tabular-nums px-2 py-0.5 rounded-md border border-emerald-400/30 bg-emerald-500/10 text-emerald-300 font-medium">
+                  胜率 {(selected.winRate * 100).toFixed(1)}%
+                  {selected.buildPathGames
+                    ? ` · ${selected.buildPathGames.toLocaleString()}场`
+                    : ''}
+                </span>
+              )}
               {selected.badge && (
                 <span className="text-[11px] px-2 py-0.5 rounded-md border border-accent/35 bg-accent/12 text-[#64f4e8] font-medium">
                   {selected.badge}

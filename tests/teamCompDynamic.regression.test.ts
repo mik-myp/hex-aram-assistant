@@ -155,6 +155,10 @@ describe('live ten-player context and dynamic counter planner', () => {
   })
   it('does not let a derived single-item route manufacture a team build alternative', () => {
     const bundle = readSeedBundle()
+    // Keep only AP real path + derived AD path on Ashe to verify a derived path never triggers a team shift.
+    bundle.heroBuildPaths!['22'] = bundle.heroBuildPaths!['22'].filter(
+      (path) => path.style === 'AP' || path.id.endsWith('-derived')
+    )
     const allies = ['22', '81', '145', '10', '54']
     const state = makeGameState({
       myHeroId: '22',

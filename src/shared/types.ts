@@ -13,7 +13,12 @@ export type {
   LivePickSignals,
   LiveChampionStats
 } from './liveAugmentTypes'
-import type { AugmentSelectionState, BoundItemRecommendation, BoundItemRow } from './buildTypes'
+import type {
+  AugmentSelectionState,
+  BoundItemRecommendation,
+  BoundItemRow,
+  EffectiveBuildStyle
+} from './buildTypes'
 import type { ExperimentalClientWritePreferences, ExperimentalFlowState } from './experimentalTypes'
 import type { GameModeSupport } from './gameMode'
 export type {
@@ -125,6 +130,10 @@ export interface CoreBuild {
 export interface ArchetypeCard {
   buildPathId?: string
   buildPathGames?: number
+  style?: EffectiveBuildStyle
+  shortTitle?: string
+  winRate?: number
+  boots?: string[]
   id: string
   title: string
   badge: string

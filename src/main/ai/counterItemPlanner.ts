@@ -1,6 +1,6 @@
 import type { DynamicBuildStep, GameLiveState, SeedBundle } from '@shared/types'
 import type { GlobalMatchContext } from './matchContext'
-import { canRecommendItem, completedItemIds } from './itemConstraints'
+import { ANTI_HEAL_COMPONENT_IDS, canRecommendItem, completedItemIds } from './itemConstraints'
 import { COUNTER_ITEMS } from './counterItemCategories'
 import { heroItemScore } from './heroItemPool'
 export interface CounterSuggestion {
@@ -70,13 +70,18 @@ export function counterSuggestions(
     .join('/')
   if (radar.enemyHealThreat >= 2) {
     const ally = team.allyAntiHealNames[0]
+    const completedCount = completedItemIds(bundle, state.currentItemIds).length
+    const hasAntiHealComponent = state.currentItemIds.some((id) => ANTI_HEAL_COMPONENT_IDS.has(id))
+    const deferForComponent = hasAntiHealComponent && completedCount < 2
     choose(
       'antiHeal',
       '重伤克制',
       ally
         ? `队友【${ally}】已出重伤，可延后或省格；对方 ${healerNames}`
-        : `补全队缺重伤，克制 ${healerNames}`,
-      Boolean(ally)
+        : deferForComponent
+          ? `已备 800 重伤小件，先出完前两件核心再升级成装；针对 ${healerNames}`
+          : `补全队缺重伤，克制 ${healerNames}`,
+      Boolean(ally) || deferForComponent
     )
   }
   if (ctx.enemyShieldThreat >= 2) {
@@ -97,14 +102,19 @@ export function counterSuggestions(
     const resistant = ap
       ? team.enemies.filter((p) => p.mrStacker)
       : team.enemies.filter((p) => p.armorStacker)
+    const heavyResistant = ap
+      ? team.enemies.filter((p) => p.mrItemCount >= 2)
+      : team.enemies.filter((p) => p.armorItemCount >= 2)
     const frontlines = team.enemies.filter((p) => p.style === 'TANK')
-    if (frontlines.length >= 2 || resistant.length >= 2)
+    if (frontlines.length >= 2 || resistant.length >= 2 || heavyResistant.length >= 1)
       choose(
         'penetration',
         '打坦穿透',
-        frontlines.length >= 2
-          ? `对抗敌方前排 ${frontlines.map((p) => p.name).join('/')}，考虑百分比穿透`
-          : `敌方 ${resistant.map((p) => p.name).join('/')} 堆${ap ? '魔抗' : '护甲'}，考虑百分比穿透`
+        heavyResistant.length >= 1
+          ? `敌方【${heavyResistant.map((p) => p.name).join('/')}】已堆 2+ 件${ap ? '魔抗' : '护甲'}装，提前补百分比穿透`
+          : frontlines.length >= 2
+            ? `对抗敌方前排 ${frontlines.map((p) => p.name).join('/')}，考虑百分比穿透`
+            : `敌方 ${resistant.map((p) => p.name).join('/')} 堆${ap ? '魔抗' : '护甲'}，考虑百分比穿透`
       )
     else {
       const health = team.enemies.filter((p) => p.healthStacker)
@@ -151,9 +161,13 @@ export function counterSuggestions(
     choose('peel', '团队补位', `保护我方超神大核【${team.allyFedCarry.name}】，优先保排`)
   // Delay counters before the first core unless the live matchup is already high pressure.
   const early = completedItemIds(bundle, state.currentItemIds).length === 0
+  const hasHeavyEnemyResist = ap
+    ? team.enemies.some((p) => p.mrItemCount >= 2)
+    : team.enemies.some((p) => p.armorItemCount >= 2)
   const urgent =
     (radar.enemyHealThreat >= 3 && team.allyAntiHealNames.length === 0) ||
     radar.enemyTankCount >= 3 ||
+    hasHeavyEnemyResist ||
     Boolean(ctx.fedBoss) ||
     (ctx.enemyShieldThreat >= 3 && team.allyAntiShieldNames.length === 0)
   return result.map((row) => ({ ...row, defer: row.defer || (early && !urgent) }))

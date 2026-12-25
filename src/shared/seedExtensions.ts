@@ -56,7 +56,7 @@ export interface HeroBuildPath {
   coreItems: string[]
   boots: string[]
   laterItems: Array<{ itemId: string; games: number }>
-  source?: 'derived-from-aramhex'
+  source?: 'derived-from-aramhex' | 'cn-crowdsourced'
 }
 export interface SeedBundleV2Extensions {
   /** Calibrated probabilities are separate from the retained integer observation counters. */

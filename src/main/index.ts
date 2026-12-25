@@ -220,7 +220,8 @@ if (!gotSingleInstanceLock) {
       },
       readGameflowMode,
       onInternalLiveTick,
-      () => runtime.hudShoppingDrawerOpen
+      () => runtime.hudShoppingDrawerOpen,
+      () => syncService.getBundle().items
     )
 
     startLeagueWindowTracker()

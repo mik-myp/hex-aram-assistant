@@ -95,8 +95,9 @@ describe('Batch 1B real observations and item commitments', () => {
       const guide = buildHeroDetailGuide(seed, heroId)!
       const supportCards = guide.archetypes.filter(
         (card) =>
+          card.style === 'SUPPORT' ||
           archetypeBuildStyle(seed.heroes[heroId], seed, card.id.slice(heroId.length + 1)) ===
-          'SUPPORT'
+            'SUPPORT'
       )
       expect(supportCards.length, heroId).toBeGreaterThan(0)
       for (const card of supportCards) {

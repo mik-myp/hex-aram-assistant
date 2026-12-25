@@ -3,6 +3,8 @@ import { evaluateSpecialConflicts, findGoldenAugmentCombo } from './augmentCombo
 import type { GlobalMatchContext } from './matchContext'
 import { evaluateAugmentFunSignal } from './augmentFunSignals'
 import { itemToAugmentSynergy } from './itemToAugmentSynergy'
+import { augmentEffect } from './augmentItemRules'
+import { ROUTE_LABELS } from './buildProfiles'
 import {
   completedItemIds,
   findAugmentRequiredItemConflict,
@@ -14,6 +16,8 @@ import { cnRate } from '../data/cnPriorCalibration'
 import { currentAugmentStage } from './scoringBaseline'
 import { classifyCardTraits, type ScoreBucket, type ScoreFactor } from './augmentTraits'
 const clamp = (n: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, n))
+
+const RANDOM_TRANSMUTE_RE = /^质变[：:]|潘朵拉的盒子|潘多拉的魔盒|全能龙魂/
 
 export function scoreFactors(
   bundle: SeedBundle,
@@ -135,6 +139,29 @@ export function scoreFactors(
     ? undefined
     : itemToAugmentSynergy(bundle, state, meta)
   if (ownedSynergy) add('route', ownedSynergy.score, ownedSynergy.reason, ownedSynergy.label, 89)
+  if (!conflict?.hardConflict && RANDOM_TRANSMUTE_RE.test(meta.name)) {
+    add('timing', 0, '随机盲盒上限高，但可能开出与现有海克斯或出装互斥的组合', '🎲 随机盲盒', 74)
+  }
+  const completedCount = completedItemIds(bundle, state.currentItemIds).length
+  // Option B: during the 1-3 completed-item window, keep strong cross-style pivot cards visible
+  // with a clear mid-match pivot hint instead of suppressing them.
+  const shiftTarget = augmentEffect(bundle, meta.id).shiftsStyleTo
+  if (
+    !conflict?.hardConflict &&
+    shiftTarget &&
+    shiftTarget !== ctx.effectiveStyle &&
+    completedCount >= 1 &&
+    completedCount <= 3 &&
+    baseline >= 45
+  ) {
+    add(
+      'route',
+      0,
+      `已有 ${completedCount} 件成装仍可中途转型至 ${ROUTE_LABELS[shiftTarget]}（保留已有成装）`,
+      '🔄 可中途转型',
+      76
+    )
+  }
   const fun = evaluateAugmentFunSignal(bundle, state, ctx, meta)
   if (ctx.builtTankCount >= 2 && traits.isFragilePenalty) {
     add('route', -1.2, '减生命机制背离已有坦克投入', '与肉装背离', 65)

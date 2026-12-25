@@ -15,10 +15,18 @@ export const HudFountainItemStrip: React.FC<HudFountainItemStripProps> = ({ advi
       ? requestedNext
       : advice.dynamicBuildPlan.find((step) => !step.owned && Boolean(items[step.itemId]))
   const nextItem = nextStep ? items[nextStep.itemId] : undefined
-  const routeSteps = [
-    ...(advice.recommendedShoe ? [advice.recommendedShoe] : []),
-    ...advice.dynamicBuildPlan
-  ].filter((step) => step.itemId !== nextStep?.itemId)
+  const remainingPlanSteps = advice.dynamicBuildPlan.filter(
+    (step) => step.itemId !== nextStep?.itemId
+  )
+  // Always prioritize unowned future items + shoe so late-game owned items never crowd out
+  // route differences when switching styles.
+  const unownedPlanSteps = remainingPlanSteps.filter((step) => !step.owned)
+  const ownedPlanSteps = remainingPlanSteps.filter((step) => step.owned)
+  const shoeStep =
+    advice.recommendedShoe && advice.recommendedShoe.itemId !== nextStep?.itemId
+      ? [advice.recommendedShoe]
+      : []
+  const routeSteps = [...shoeStep, ...unownedPlanSteps, ...ownedPlanSteps]
 
   const visibleRouteSteps = nextStep ? routeSteps.slice(0, 5) : routeSteps.slice(0, 6)
 

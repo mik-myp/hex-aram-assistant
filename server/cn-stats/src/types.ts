@@ -33,6 +33,13 @@ export interface OverlaySummary {
   qualifiedAugmentCombos: number
   qualifiedAugmentItems: number
 }
+export interface HeroStyleBucket {
+  games: number
+  wins: number
+  boots: Row[]
+  items: Row[]
+  coreBuilds: Array<{ items: string[]; games: number; wins: number }>
+}
 export interface Overlay {
   schemaVersion: 1
   patch: string
@@ -50,6 +57,7 @@ export interface Overlay {
   heroSkillOrders?: Record<string, Row[]>
   heroAugmentItems?: Record<string, Record<string, Row[]>>
   styleAugmentItems?: Partial<Record<BuildStyle, Record<string, Row[]>>>
+  heroStyleBuilds?: Record<string, Partial<Record<BuildStyle, HeroStyleBucket>>>
   heroItems: Record<string, Row[]>
   heroSpells: Record<string, Row[]>
   coreBuilds: Record<string, Array<{ items: string[]; games: number; wins: number }>>

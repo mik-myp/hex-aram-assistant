@@ -18,12 +18,13 @@ const sections: Array<keyof OverlayData> = [
   'heroAugmentItems',
   'styleAugmentItems',
   'heroSkillOrders',
+  'heroStyleBuilds',
   'heroBoots',
   'heroItems',
   'heroSpells',
   'coreBuilds'
 ]
-const representations = ['.legacy', '.v1', '.v2'] as const
+const representations = ['.legacy', '.v1', '.v2', '.v3'] as const
 
 /** Keep per-hero fragments and one bounded style table; assemble the wire contract on disk. */
 export async function writeOverlay(
@@ -79,7 +80,8 @@ export async function writeOverlay(
       await output.writeFile(JSON.stringify(meta).slice(0, -1))
       for (const section of sections) {
         if (
-          (section === 'heroSkillOrders' && representation !== '.v2') ||
+          (section === 'heroStyleBuilds' && representation !== '.v3') ||
+          (section === 'heroSkillOrders' && representation !== '.v2' && representation !== '.v3') ||
           (section === 'styleAugmentItems' && representation === '.legacy')
         )
           continue

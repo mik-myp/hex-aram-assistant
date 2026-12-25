@@ -36,13 +36,13 @@ export const ITEM_EXCLUSIVE_GROUPS: Readonly<Record<string, readonly string[]>> 
 export const SHEEN_COMPLETE_ITEM_IDS: readonly string[] = ITEM_EXCLUSIVE_GROUPS.sheen.filter(
   (id) => id !== '3057'
 )
-const FALLBACK_BOOTS: Record<EffectiveBuildStyle, string[]> = {
-  AP: ['3020', '3158'],
-  AD_CRIT: ['3006'],
-  AD_ONHIT: ['3006'],
-  AD_CASTER: ['3158'],
-  TANK: ['3111', '3047'],
-  SUPPORT: ['3158']
+const STYLE_COMPATIBLE_BOOTS: Record<EffectiveBuildStyle, readonly string[]> = {
+  AP: ['3020', '3158', '3111', '3047', '3009'],
+  AD_CRIT: ['3006', '3047', '3111', '3009', '3158', '3008'],
+  AD_ONHIT: ['3006', '3047', '3111', '3009', '3158', '3008'],
+  AD_CASTER: ['3158', '3111', '3047', '3009', '3006'],
+  TANK: ['3111', '3047', '3009', '3158'],
+  SUPPORT: ['3158', '3009', '3111', '3047', '3020']
 }
 
 export function isObservedFinishedBoot(
@@ -418,6 +418,11 @@ function buildHeroPaths(
   const paths: NonNullable<SeedBundleV2Extensions['heroBuildPaths']> = {}
   for (const [heroId, builds] of Object.entries(bundle.coreBuilds)) {
     const itemSamples = collectHeroItemSamples(bundle, heroId)
+    const topItemGames = (bundle.heroItems[heroId] ?? []).reduce(
+      (max, row) => Math.max(max, row[1]),
+      0
+    )
+    const minLaterItemGames = Math.max(80, Math.round(topItemGames * 0.015))
     const rows = builds.flatMap((build, index) => {
       const coreItems = build.items.filter((id) => Boolean(id))
       if (coreItems.length < 3 || build.games < 50) return []
@@ -427,20 +432,26 @@ function buildHeroPaths(
         itemConstraints,
         bundle.heroes[heroId]?.damageType
       )
+      const heroPrior = bundle.heroes[heroId]?.smoothedWinRate ?? 0.5
       const laterItems = [...itemSamples.entries()]
         .filter(
-          ([itemId, games]) =>
+          ([itemId, sample]) =>
             !coreItems.includes(itemId) &&
-            games >= 80 &&
-            games <= build.games &&
+            sample.games >= minLaterItemGames &&
             styleForItem(
               bundle.items[itemId],
               itemConstraints[itemId],
               bundle.heroes[heroId]?.damageType
             ) === style
         )
-        .slice(0, 8)
-        .map(([itemId, games]) => ({ itemId, games }))
+        .sort((a, b) => {
+          const scoreOf = (s: { games: number; wins: number }) =>
+            (s.wins + heroPrior * 200) / (s.games + 200) +
+            Math.min(0.018, Math.log10(Math.max(10, s.games)) * 0.005)
+          return scoreOf(b[1]) - scoreOf(a[1]) || b[1].games - a[1].games
+        })
+        .slice(0, 10)
+        .map(([itemId, sample]) => ({ itemId, games: Math.min(sample.games, build.games) }))
       return [
         {
           id: `${heroId}-${style.toLowerCase()}-${index + 1}`,
@@ -457,6 +468,7 @@ function buildHeroPaths(
     })
     const existingStyles = new Set(rows.map((row) => row.style))
     const hero = bundle.heroes[heroId]
+    const minDerivedItemGames = Math.max(80, Math.round(topItemGames * 0.015))
     const byStyle = new Map<
       EffectiveBuildStyle,
       Array<{ itemId: string; games: number; wins: number }>
@@ -464,7 +476,16 @@ function buildHeroPaths(
     for (const [itemId, games, wins] of bundle.heroItems[heroId] ?? []) {
       const item = bundle.items[itemId]
       const style = item ? styleForItem(item, itemConstraints[itemId], hero?.damageType) : undefined
-      if (!style || existingStyles.has(style) || games < 80) continue
+      if (!style || existingStyles.has(style) || games < minDerivedItemGames) continue
+      // Pure enchanter supports should not synthesize low-pick AP derived routes from stray AP items.
+      if (
+        style === 'AP' &&
+        existingStyles.has('SUPPORT') &&
+        hero?.roles[0] === 'support' &&
+        games < Math.round(topItemGames * 0.04)
+      ) {
+        continue
+      }
       const samples = byStyle.get(style) ?? []
       samples.push({ itemId, games, wins })
       byStyle.set(style, samples)
@@ -503,30 +524,52 @@ function buildHeroPaths(
   return paths
 }
 
+const FALLBACK_BOOTS: Record<EffectiveBuildStyle, string[]> = {
+  AP: ['3020', '3158'],
+  AD_CRIT: ['3006'],
+  AD_ONHIT: ['3006'],
+  AD_CASTER: ['3158'],
+  TANK: ['3111', '3047'],
+  SUPPORT: ['3158']
+}
+
 function heroPathBoots(
   bundle: Pick<SeedBundle, 'heroes' | 'items'>,
   heroId: string,
   style: EffectiveBuildStyle
 ): string[] {
+  const compatible = STYLE_COMPATIBLE_BOOTS[style]
+  const preferredOrder = FALLBACK_BOOTS[style]
   const observed = (bundle.heroes[heroId]?.topShoes ?? [])
     .map((row) => row.itemId)
-    .filter((itemId) => Boolean(bundle.items[itemId]))
+    .filter((itemId) => Boolean(bundle.items[itemId]) && compatible.includes(itemId))
+    .sort(
+      (a, b) =>
+        Number(preferredOrder.includes(b)) - Number(preferredOrder.includes(a)) ||
+        compatible.indexOf(a) - compatible.indexOf(b)
+    )
     .slice(0, 2)
-  return observed.length
-    ? observed
-    : FALLBACK_BOOTS[style].filter((itemId) => Boolean(bundle.items[itemId])).slice(0, 2)
+  if (observed.length) return observed
+  return preferredOrder.filter((itemId) => Boolean(bundle.items[itemId])).slice(0, 2)
 }
 
 function collectHeroItemSamples(
   bundle: Pick<SeedBundle, 'heroItems' | 'heroAugmentItems'>,
   heroId: string
-): Map<string, number> {
+): Map<string, { games: number; wins: number }> {
   const samples = new Map(
-    (bundle.heroItems[heroId] ?? []).map(([itemId, games]) => [itemId, games])
+    (bundle.heroItems[heroId] ?? []).map(([itemId, games, wins]) => [
+      itemId,
+      { games, wins: Math.min(games, wins) }
+    ])
   )
   for (const rows of Object.values(bundle.heroAugmentItems[heroId] ?? {})) {
-    for (const [itemId, , games] of rows)
-      samples.set(itemId, Math.max(samples.get(itemId) ?? 0, games))
+    for (const [itemId, , games, wins] of rows) {
+      const prev = samples.get(itemId)
+      if (!prev || games > prev.games) {
+        samples.set(itemId, { games, wins: Math.min(games, wins) })
+      }
+    }
   }
   return samples
 }
@@ -545,9 +588,13 @@ function styleForItem(
     (constraint.mr ?? 0) >= 40
   )
     return 'TANK'
+  const isHybridOnHitCarry =
+    (constraint.hasOnHit || item.types.includes('OnHit')) &&
+    item.types.includes('AttackSpeed') &&
+    (item.types.includes('Damage') || !item.types.includes('SpellDamage'))
+  if (isHybridOnHitCarry) return 'AD_ONHIT'
   if (constraint.ap && constraint.ap > (constraint.ad ?? 0) * 1.2) return 'AP'
   if (item.types.includes('SpellDamage')) return 'AP'
-  if (constraint.hasOnHit && item.types.includes('AttackSpeed')) return 'AD_ONHIT'
   if (item.types.includes('CriticalStrike') || constraint.hasCrit) return 'AD_CRIT'
   if (item.types.includes('AbilityHaste') || item.types.includes('ArmorPenetration'))
     return 'AD_CASTER'

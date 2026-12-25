@@ -9,7 +9,7 @@ import type { GlobalMatchContext } from './matchContext'
 import type { ScoredItem } from './dynamicItemScorer'
 import { augmentEffect } from './augmentItemRules'
 import { playerCombatProfile, type PlayerCombatProfile } from './teamCompAnalyzer'
-import { itemConstraint } from './itemConstraints'
+import { isBackToBasicsPicked, isDrownedGiftPicked, itemConstraint } from './itemConstraints'
 
 function shortName(value: string, maxLength: number): string {
   return Array.from(value).slice(0, maxLength).join('')
@@ -20,7 +20,11 @@ function makeRationale(
   text: string,
   detail: string
 ): FountainRationale | null {
-  return text.length >= 10 && text.length <= 28 ? { kind, text, detail } : null
+  const trimmed = text.trim()
+  if (trimmed.length < 8) return null
+  const normalized =
+    trimmed.length <= 28 ? trimmed : `${Array.from(trimmed).slice(0, 27).join('')}…`
+  return { kind, text: normalized, detail }
 }
 
 function conciseHeroNames(values: readonly string[]): string[] {
@@ -251,6 +255,34 @@ export function computeFountainRationale(
       'augment',
       text,
       pivotAugment.name + '支持切换' + pivot.title + '；' + pivot.reason
+    )
+    if (result) return result
+  }
+
+  // Surface rule-rewriting augment overrides clearly when no urgent counter/combo rationale took precedence.
+  if (isBackToBasicsPicked(bundle, state.pickedAugmentIds)) {
+    const result = makeRationale(
+      'augment',
+      '回归基本功已封R，自动避开大招装',
+      '已选【回归基本功】禁用大招，出装已自动跳过残疫、公理圆弧等依赖大招的装备'
+    )
+    if (result) return result
+  }
+  if (
+    state.pickedAugmentIds.some((id) => id === '1134' || bundle.augments[id]?.name === '亮出你的剑')
+  ) {
+    const result = makeRationale(
+      'augment',
+      '亮出你的剑转近战，已按近战重排',
+      '已选【亮出你的剑】转为近战形态，已禁用远程专属装并适配近战出装'
+    )
+    if (result) return result
+  }
+  if (isDrownedGiftPicked(bundle, state.pickedAugmentIds)) {
+    const result = makeRationale(
+      'augment',
+      '溺水之赠礼转穿甲，已避开叠血装',
+      '已选【溺水之赠礼】转化额外生命，已自动跳过心之钢与狂徒铠甲'
     )
     if (result) return result
   }

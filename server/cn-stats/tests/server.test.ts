@@ -319,7 +319,11 @@ describe('isolated CN stats HTTP, SQLite, quotas and aggregation', () => {
     const response = await fetch(base + '/api/v1/health')
     const health = await response.json()
     assert.deepEqual(health.ingestFeatures, ['skillOrder'])
-    assert.deepEqual(health.overlayFeatures, ['styleAugmentItems', 'heroSkillOrders'])
+    assert.deepEqual(health.overlayFeatures, [
+      'styleAugmentItems',
+      'heroSkillOrders',
+      'heroStyleBuilds'
+    ])
     assert(!/client|192\.|participants|payload/.test(JSON.stringify(health)))
   })
   it('publishes a consistent snapshot in cooperative batches without blocking health responses', async () => {
@@ -394,11 +398,13 @@ describe('isolated CN stats HTTP, SQLite, quotas and aggregation', () => {
       'cn-overlay.json.v1.gz',
       'cn-overlay.json.v2',
       'cn-overlay.json.v2.gz',
+      'cn-overlay.json.v3',
+      'cn-overlay.json.v3.gz',
       'summary.json',
       'summary.json.gz'
     ])
   })
-  it('publishes and negotiates legacy, v1 and v2 overlay representations', async () => {
+  it('publishes and negotiates legacy, v1, v2 and v3 overlay representations', async () => {
     for (let i = 0; i < 30; i++) {
       const match = fixture(i)
       match.participants[0].skillOrder = 'QWE'
@@ -406,14 +412,15 @@ describe('isolated CN stats HTTP, SQLite, quotas and aggregation', () => {
     }
     await service.runAggregation()
     const representations = [
-      { headers: { 'Accept-Encoding': 'identity' }, style: false, skills: false },
+      { headers: { 'Accept-Encoding': 'identity' }, style: false, skills: false, builds: false },
       {
         headers: {
           'Accept-Encoding': 'identity',
           'X-HexBuddy-Stats-Features': 'styleAugmentItems'
         },
         style: true,
-        skills: false
+        skills: false,
+        builds: false
       },
       {
         headers: {
@@ -421,7 +428,17 @@ describe('isolated CN stats HTTP, SQLite, quotas and aggregation', () => {
           'X-HexBuddy-Stats-Features-V2': 'heroSkillOrders'
         },
         style: true,
-        skills: true
+        skills: true,
+        builds: false
+      },
+      {
+        headers: {
+          'Accept-Encoding': 'identity',
+          'X-HexBuddy-Stats-Features-V3': 'heroStyleBuilds'
+        },
+        style: true,
+        skills: true,
+        builds: true
       }
     ]
     for (const expected of representations) {
@@ -429,14 +446,23 @@ describe('isolated CN stats HTTP, SQLite, quotas and aggregation', () => {
       assert.equal(response.status, 200)
       assert.equal(
         response.headers.get('vary'),
-        'Accept-Encoding, X-HexBuddy-Stats-Features, X-HexBuddy-Stats-Features-V2'
+        'Accept-Encoding, X-HexBuddy-Stats-Features, X-HexBuddy-Stats-Features-V2, X-HexBuddy-Stats-Features-V3'
       )
       const overlay = await response.json()
       assert.equal(Object.hasOwn(overlay, 'styleAugmentItems'), expected.style)
       assert.equal(Object.hasOwn(overlay, 'heroSkillOrders'), expected.skills)
+      assert.equal(Object.hasOwn(overlay, 'heroStyleBuilds'), expected.builds)
       if (expected.skills) assert.deepEqual(overlay.heroSkillOrders['22'], [['QWE', 30, 30]])
+      if (expected.builds) {
+        assert(overlay.heroStyleBuilds['22'])
+        const styles = Object.values(overlay.heroStyleBuilds['22']) as Array<{
+          games: number
+          items: unknown[]
+        }>
+        assert(styles.length > 0 && styles[0].games >= 10)
+      }
     }
-    for (const suffix of ['legacy', 'v1', 'v2']) {
+    for (const suffix of ['legacy', 'v1', 'v2', 'v3']) {
       const path = join(directory, 'stats/16.23/cn-overlay.json.' + suffix)
       assert((await readFile(path)).byteLength > 0)
       assert((await readFile(path + '.gz')).byteLength > 0)

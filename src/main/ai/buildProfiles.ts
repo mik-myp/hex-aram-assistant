@@ -59,7 +59,7 @@ function inferDominantStyleFromTopItems(
 }
 
 export function defaultBuildStyle(hero: HeroMeta, bundle?: SeedBundle): EffectiveBuildStyle {
-  const totals = new Map<EffectiveBuildStyle, number>()
+  const totals = new Map<EffectiveBuildStyle, { games: number; wins: number }>()
   if (bundle)
     for (const path of bundle.heroBuildPaths?.[hero.id] ?? []) {
       if (
@@ -68,11 +68,28 @@ export function defaultBuildStyle(hero: HeroMeta, bundle?: SeedBundle): Effectiv
       )
         continue
       const style = effectiveBuildPathStyle(bundle, path)
-      if (path.coreItems.some((id) => itemFitsStyle(bundle, id, style)))
-        totals.set(style, (totals.get(style) ?? 0) + path.games)
+      if (path.coreItems.some((id) => itemFitsStyle(bundle, id, style))) {
+        const prev = totals.get(style) ?? { games: 0, wins: 0 }
+        totals.set(style, { games: prev.games + path.games, wins: prev.wins + path.wins })
+      }
     }
-  const measured = [...totals].sort((a, b) => b[1] - a[1])[0]
-  if (measured) {
+  const byGames = [...totals.entries()].sort((a, b) => b[1].games - a[1].games)
+  if (byGames.length > 0) {
+    const totalRealGames = byGames.reduce((sum, [, stat]) => sum + stat.games, 0)
+    const prior = hero.smoothedWinRate || 0.5
+    const smooth = (stat: { games: number; wins: number }) =>
+      (stat.wins + prior * 400) / (stat.games + 400)
+    let chosen = byGames[0]
+    const topWr = smooth(chosen[1])
+    // Promote a high-confidence alternative real style when the most popular route is
+    // substantially weaker (e.g. AP Ashe 41.7% vs AD Crit 47.9%, AP Malphite 45.8% vs Tank 51.5%).
+    const strongerAlt = byGames
+      .slice(1)
+      .filter(([, stat]) => stat.games >= 2000 && stat.games >= totalRealGames * 0.065)
+      .sort((a, b) => smooth(b[1]) - smooth(a[1]))[0]
+    if (strongerAlt && smooth(strongerAlt[1]) - topWr >= 0.025) {
+      chosen = strongerAlt
+    }
     if (bundle && hero.damageType !== 'MIXED') {
       const topThree = (bundle.heroItems[hero.id] ?? [])
         .filter((row) => {
@@ -84,13 +101,14 @@ export function defaultBuildStyle(hero: HeroMeta, bundle?: SeedBundle): Effectiv
         .slice(0, 3)
       if (
         topThree.length >= 2 &&
-        topThree.every(([itemId]) => !itemFitsStyle(bundle, itemId, measured[0], true))
+        topThree.every(([itemId]) => !itemFitsStyle(bundle, itemId, chosen[0], true)) &&
+        chosen === byGames[0]
       ) {
         const dominant = inferDominantStyleFromTopItems(hero, bundle)
         if (dominant) return dominant
       }
     }
-    return measured[0]
+    return chosen[0]
   }
   if (
     hero.damageType === 'TANK' ||

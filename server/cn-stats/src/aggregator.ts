@@ -5,8 +5,8 @@ import { setImmediate } from 'node:timers/promises'
 import type { DatabaseSync } from 'node:sqlite'
 import { latestPatches, MIN_RETAINED_MATCHES } from './db.ts'
 import { isValidPatch } from './validator.ts'
-import type { BuildStyle, OverlaySummary, Participant, Row } from './types.ts'
-import { StyleAugmentItemCounts } from './styleAugmentItems.ts'
+import type { BuildStyle, HeroStyleBucket, OverlaySummary, Participant, Row } from './types.ts'
+import { inferInventoryStyle, StyleAugmentItemCounts } from './styleAugmentItems.ts'
 import {
   publishLatest,
   writeIndex,
@@ -84,6 +84,14 @@ async function* aggregateHeroes(
     spells: Counts = new Map(),
     cores: Counts = new Map()
   const skills: Counts = new Map()
+  interface StyleBucketAcc {
+    games: number
+    wins: number
+    boots: Counts
+    items: Counts
+    cores: Counts
+  }
+  const styleBuckets = new Map<BuildStyle, StyleBucketAcc>()
   const bootIds = new Set(catalog.boots)
   const itemIds = new Set(catalog.completedItems)
   if (catalog.patch !== patch && !catalogMismatchWarned) {
@@ -136,6 +144,37 @@ async function* aggregateHeroes(
       if (g < 5) continue
       ;(overlay.coreBuilds[hero] ??= []).push({ items: core.split('_'), games: g, wins: w })
     }
+    const perHeroStyles: Partial<Record<BuildStyle, HeroStyleBucket>> = {}
+    for (const [style, bucket] of styleBuckets) {
+      if (bucket.games < 10) continue
+      const bucketBoots = [...bucket.boots]
+        .sort((a, b) => b[1][0] - a[1][0] || a[0].localeCompare(b[0]))
+        .slice(0, 3)
+        .map(([id, [g, w]]): Row => [id, g, w])
+      const bucketItems = [...bucket.items]
+        .filter(([, [g]]) => g >= 5)
+        .sort((a, b) => b[1][0] - a[1][0] || a[0].localeCompare(b[0]))
+        .slice(0, 12)
+        .map(([id, [g, w]]): Row => [id, g, w])
+      const bucketCores = [...bucket.cores]
+        .filter(([, [g]]) => g >= 5)
+        .sort((a, b) => b[1][0] - a[1][0] || a[0].localeCompare(b[0]))
+        .slice(0, 4)
+        .map(([core, [g, w]]) => ({ items: core.split('_'), games: g, wins: w }))
+      if (bucketItems.length > 0 || bucketCores.length > 0) {
+        perHeroStyles[style] = {
+          games: bucket.games,
+          wins: bucket.wins,
+          boots: bucketBoots,
+          items: bucketItems,
+          coreBuilds: bucketCores
+        }
+      }
+    }
+    if (Object.keys(perHeroStyles).length > 0) {
+      overlay.heroStyleBuilds = { [hero]: perHeroStyles }
+    }
+    styleBuckets.clear()
     for (const table of [
       augmentItems,
       augments,
@@ -173,14 +212,29 @@ async function* aggregateHeroes(
     for (const ids of combinations([...new Set(p.augments)].sort(), 2))
       add(pairs, ids.join('_'), win)
     const uniqueItems = [...new Set(p.items)]
-    for (const id of uniqueItems.filter((id) => bootIds.has(id))) add(boots, id, win)
+    const playerBoots = uniqueItems.filter((id) => bootIds.has(id))
+    for (const id of playerBoots) add(boots, id, win)
     const complete = uniqueItems.filter((id) => itemIds.has(id) && !bootIds.has(id)).sort()
     styleItems.add(p, complete, catalog.itemStyles ?? {})
     for (const id of complete) add(items, id, win)
     for (const augmentId of new Set(p.augments))
       for (const itemId of complete) add(augmentItems, `${augmentId}:${itemId}`, win)
     // Final inventories provide unordered co-occurrence evidence, never a purchase sequence.
-    for (const ids of combinations(complete, 3)) add(cores, ids.join('_'), win)
+    const coreTriples = combinations(complete, 3)
+    for (const ids of coreTriples) add(cores, ids.join('_'), win)
+    const invStyle = inferInventoryStyle(complete, catalog.itemStyles ?? {})
+    if (invStyle && complete.length >= 2) {
+      let bucket = styleBuckets.get(invStyle)
+      if (!bucket) {
+        bucket = { games: 0, wins: 0, boots: new Map(), items: new Map(), cores: new Map() }
+        styleBuckets.set(invStyle, bucket)
+      }
+      bucket.games++
+      bucket.wins += Number(win)
+      for (const id of playerBoots) add(bucket.boots, id, win)
+      for (const id of complete) add(bucket.items, id, win)
+      for (const ids of coreTriples) add(bucket.cores, ids.join('_'), win)
+    }
     add(spells, [...p.spells].sort((a, b) => Number(a) - Number(b)).join('_'), win)
     if (++samples % 1000 === 0) await setImmediate()
   }

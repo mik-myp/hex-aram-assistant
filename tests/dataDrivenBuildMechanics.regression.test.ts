@@ -214,14 +214,25 @@ describe('honest sparse pools and scoped defensive exceptions', () => {
     ])
   })
 
-  it('resolves a heal card and its manual lock consistently without inventing an unobserved support route', () => {
+  it('resolves tank archetype cards and legacy heal IDs consistently without inventing an unobserved support route', () => {
     const bundle = readSeedBundle()
     bundle.augments.healTest = { ...bundle.augments['1048'], id: 'healTest', tags: ['heal'] }
     bundle.heroAugments['12'] = [['healTest', 5000, 4000, 0]]
-    const card = buildHeroDetailGuide(bundle, '12')!.archetypes.find((row) => row.id === '12-heal')
+    const card = buildHeroDetailGuide(bundle, '12')!.archetypes[0]
     expect(card).toBeDefined()
-    const state = makeGameState({ myHeroId: '12', selectedArchetypeId: card!.id })
+    expect(card.style).toBe('TANK')
+    const state = makeGameState({ myHeroId: '12', selectedArchetypeId: card.id })
     expect(inferBuildRoute(bundle, state, bundle.heroes['12'])).toMatchObject({
+      style: 'TANK',
+      source: 'manual'
+    })
+    expect(
+      inferBuildRoute(
+        bundle,
+        makeGameState({ myHeroId: '12', selectedArchetypeId: '12-heal' }),
+        bundle.heroes['12']
+      )
+    ).toMatchObject({
       style: 'TANK',
       source: 'manual'
     })

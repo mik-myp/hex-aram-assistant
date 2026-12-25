@@ -116,15 +116,21 @@ describe('all-hero offline data-driven builds', () => {
     })
   })
 
-  it('does not attribute the tank hero’s own AP default to a team shift', () => {
+  it('promotes high-win-rate Tank Malphite as default and pivots to measured AP when allies are 4+ AD', () => {
     const heroId = '54'
-    const route = inferBuildRoute(
+    expect(defaultBuildStyle(seed.heroes[heroId], seed)).toBe('TANK')
+    const soloRoute = inferBuildRoute(
+      seed,
+      makeGameState({ myHeroId: heroId }),
+      seed.heroes[heroId]
+    )
+    expect(soloRoute).toMatchObject({ style: 'TANK', source: 'hero-default' })
+    const allAdRoute = inferBuildRoute(
       seed,
       makeGameState({ myHeroId: heroId, allyHeroIds: [heroId, '22', '238', '11', '67'] }),
       seed.heroes[heroId]
     )
-    expect(route.style).toBe(defaultBuildStyle(seed.heroes[heroId], seed))
-    expect(route.source).toBe('hero-default')
+    expect(allAdRoute).toMatchObject({ style: 'AP', source: 'team' })
   })
 
   it('offers AP as a team alternative when its share of real paths exceeds twenty percent', () => {

@@ -1,71 +1,69 @@
-import type { ArchetypeCard, HeroAugmentStat, HeroMeta, SeedBundle } from '@shared/types'
-import { archetypeBuildStyle } from '../ai/buildProfiles'
-import { isDerivedBuildPath, preferredStylePaths, rankHeroStyleItems } from '../ai/heroItemPool'
-import { canRecommendItem, type ItemRecommendationState } from '../ai/itemConstraints'
+import type {
+  ArchetypeCard,
+  EffectiveBuildStyle,
+  HeroAugmentStat,
+  HeroMeta,
+  SeedBundle
+} from '@shared/types'
+import type { HeroBuildPath } from '@shared/seedExtensions'
+import { smoothWinRate } from '@shared/statistics'
+import { defaultBuildStyle } from '../ai/buildProfiles'
+import {
+  effectiveBuildPathStyle,
+  isDerivedBuildPath,
+  preferredStylePaths,
+  rankHeroStyleItems
+} from '../ai/heroItemPool'
+import {
+  canRecommendItem,
+  isBootlessHero,
+  type ItemRecommendationState
+} from '../ai/itemConstraints'
 import { itemFitsStyle, selectBoundFirstItem } from './boundItemSelection'
 
-interface ArchetypeTemplate {
-  tag: string
+interface StylePresentation {
   title: string
-  badge: string
-  summary: string
+  shortTitle: string
+  fallbackTip: string
+  preferredTags: readonly string[]
 }
 
-/** Presentation and mechanics only: every equipment ID comes from this hero's observations. */
-const ARCHETYPE_TEMPLATES: ArchetypeTemplate[] = [
-  {
-    tag: 'crit',
-    title: '暴击核弹爆发流',
-    badge: '质变爽局',
-    summary: '围绕暴击海克斯强化爆发'
+export const STYLE_ARCHETYPE_META: Record<EffectiveBuildStyle, StylePresentation> = {
+  AP: {
+    title: 'AP 法强爆发流',
+    shortTitle: 'AP爆发',
+    fallbackTip: '海克斯未成套时沿用法强常规核心，按敌方魔抗补法穿或中娅保命。',
+    preferredTags: ['burn', 'haste', 'crit', 'mobility', 'ap']
   },
-  {
-    tag: 'tank',
-    title: '巨神叠肉战神流',
-    badge: '极高容错',
-    summary: '围绕生命与双抗提升承伤'
+  AD_CRIT: {
+    title: '暴击攻速流',
+    shortTitle: '暴击攻速',
+    fallbackTip: '抽歪时优先保证前两件暴击攻速成型，第三件按前排坦度补穿甲或无尽。',
+    preferredTags: ['crit', 'onhit', 'mobility', 'haste']
   },
-  {
-    tag: 'burn',
-    title: '炼狱灼烧折磨流',
-    badge: '融化前排',
-    summary: '围绕持续伤害与减抗处理前排'
+  AD_ONHIT: {
+    title: '攻速特效流',
+    shortTitle: '攻速特效',
+    fallbackTip: '未抽到攻速特效海克斯时仍可凭破败/羊刀稳定打前排，注意补保命装。',
+    preferredTags: ['onhit', 'crit', 'mobility', 'heal']
   },
-  {
-    tag: 'haste',
-    title: '无限火力急速流',
-    badge: '丝滑连招',
-    summary: '围绕技能急速缩短技能真空期'
+  AD_CASTER: {
+    title: '技能消耗/战士流',
+    shortTitle: '技能战士',
+    fallbackTip: '抽歪时按常规技能急速与穿甲核心发育，遇爆发阵容适时补死舞或血手。',
+    preferredTags: ['haste', 'mobility', 'crit', 'tank', 'heal']
   },
-  {
-    tag: 'onhit',
-    title: '攻速特效机关枪',
-    badge: '打坦神器',
-    summary: '围绕普攻特效维持持续输出'
+  TANK: {
+    title: '坦克开团承伤流',
+    shortTitle: '坦克开团',
+    fallbackTip: '未抽到叠血或巨神海克斯时优先按敌方主伤害类型补抗性与开团装。',
+    preferredTags: ['tank', 'heal', 'mobility', 'haste']
   },
-  {
-    tag: 'heal',
-    title: '永动机续航护盾流',
-    badge: '残血反杀',
-    summary: '围绕回复与护盾提升续航'
-  },
-  {
-    tag: 'mobility',
-    title: '雪球切入爆发流',
-    badge: '进场质变',
-    summary: '围绕机动与进场寻找团战机会'
-  }
-]
-
-function appendLegalItems(
-  bundle: SeedBundle,
-  state: ItemRecommendationState,
-  result: string[],
-  ids: string[]
-): void {
-  for (const id of ids) {
-    if (result.length >= 4) break
-    if (!result.includes(id) && canRecommendItem(bundle, state, id, result)) result.push(id)
+  SUPPORT: {
+    title: '辅助护盾续航流',
+    shortTitle: '辅助续航',
+    fallbackTip: '未抽到回复护盾海克斯时优先月石/救赎保核心，按敌方控制补坩埚。',
+    preferredTags: ['heal', 'shield', 'haste', 'tank']
   }
 }
 
@@ -79,27 +77,170 @@ const TAG_LABELS: Record<string, string> = {
   shield: '护盾',
   mobility: '机动进场'
 }
-function flexTags(augments: HeroAugmentStat[], bundle: SeedBundle, primary?: string): string[] {
+
+const STYLE_FALLBACK_BOOTS: Record<EffectiveBuildStyle, readonly string[]> = {
+  AP: ['3020', '3158'],
+  AD_CRIT: ['3006', '3047'],
+  AD_ONHIT: ['3006', '3047'],
+  AD_CASTER: ['3158', '3111'],
+  TANK: ['3111', '3047'],
+  SUPPORT: ['3158', '3009']
+}
+
+const STYLE_COMPATIBLE_BOOTS: Record<EffectiveBuildStyle, readonly string[]> = {
+  AP: ['3020', '3158', '3111', '3047', '3009'],
+  AD_CRIT: ['3006', '3047', '3111', '3009', '3158', '3008'],
+  AD_ONHIT: ['3006', '3047', '3111', '3009', '3158', '3008'],
+  AD_CASTER: ['3158', '3111', '3047', '3009', '3006'],
+  TANK: ['3111', '3047', '3009', '3158'],
+  SUPPORT: ['3158', '3009', '3111', '3047', '3020']
+}
+
+export function resolveStyleBoots(
+  bundle: SeedBundle,
+  hero: HeroMeta,
+  style: EffectiveBuildStyle,
+  pathBoots?: readonly string[]
+): string[] {
+  if (isBootlessHero(hero.id)) return []
+  const compatible = STYLE_COMPATIBLE_BOOTS[style]
+  const preferred = STYLE_FALLBACK_BOOTS[style]
+  const isOffensiveStyle = style === 'AP' || style === 'AD_CRIT' || style === 'AD_ONHIT'
+  const candidates = [...(pathBoots ?? []), ...(hero.topShoes?.map((s) => s.itemId) ?? [])].filter(
+    (id, idx, arr) =>
+      arr.indexOf(id) === idx && Boolean(bundle.items[id]) && compatible.includes(id)
+  )
+  // For offensive styles (e.g. AP Alistar or AD Ashe), prefer offensive boots that match the
+  // target style over inherited defensive boots from another primary style.
+  const prefRank = (id: string): number => {
+    const idx = preferred.indexOf(id)
+    return idx === -1 ? 99 : idx
+  }
+  const offensivePreferred = isOffensiveStyle
+    ? candidates.filter((id) => preferred.includes(id))
+    : candidates
+  if (offensivePreferred.length > 0) {
+    offensivePreferred.sort(
+      (a, b) => prefRank(a) - prefRank(b) || compatible.indexOf(a) - compatible.indexOf(b)
+    )
+    const extras = candidates.filter((id) => !offensivePreferred.includes(id))
+    return [...offensivePreferred, ...extras].slice(0, 2)
+  }
+  if (isOffensiveStyle) {
+    const fallback = preferred.filter((id) => Boolean(bundle.items[id]))
+    if (fallback.length > 0) return [...fallback, ...candidates].slice(0, 2)
+  }
+  candidates.sort(
+    (a, b) =>
+      Number(preferred.includes(b)) - Number(preferred.includes(a)) ||
+      compatible.indexOf(a) - compatible.indexOf(b)
+  )
+  if (candidates.length > 0) return candidates.slice(0, 2)
+  return preferred.filter((id) => Boolean(bundle.items[id])).slice(0, 2)
+}
+
+function appendLegalStyleItems(
+  bundle: SeedBundle,
+  state: ItemRecommendationState,
+  style: EffectiveBuildStyle,
+  result: string[],
+  ids: readonly string[],
+  maxCount = 4,
+  strictStyle = true
+): void {
+  for (const id of ids) {
+    if (result.length >= maxCount) break
+    if (
+      !result.includes(id) &&
+      bundle.items[id] &&
+      (!strictStyle || itemFitsStyle(bundle, id, style, style === 'AD_CRIT')) &&
+      canRecommendItem(bundle, state, id, result)
+    ) {
+      result.push(id)
+    }
+  }
+}
+
+const EXACT_SHORT_ITEM_NAMES: Readonly<Record<string, string>> = {
+  海克斯科技枪刃: '科技枪',
+  裂隙制造者: '裂隙',
+  瑞莱的冰晶节杖: '冰杖',
+  兰德里的折磨: '兰德里',
+  黯炎火炬: '黑火炬',
+  海克斯镜片: '镜片',
+  '海克斯镜片 C44': '镜片',
+  无终恨意: '无终',
+  千变者贾修: '贾修',
+  放血者的诅咒: '放血者',
+  灭世者的死亡之帽: '帽子',
+  多米尼克领主的致意: '多米尼克',
+  育恩塔尔荒野箭: '育恩塔尔',
+  卢安娜的飓风: '飓风',
+  卢登的回声: '卢登',
+  无尽之刃: '无尽',
+  破败王者之刃: '破败',
+  鬼索的狂暴之刃: '羊刀',
+  收集者: '收集者',
+  三相之力: '三相',
+  夺萃之镰: '吸蓝刀',
+  心之钢: '心之钢',
+  月石再生器: '月石',
+  风暴狂涌: '风暴狂涌',
+  星界驱驰: '星界驱驰',
+  斯塔缇克电刃: '电刃',
+  海妖杀手: '海妖',
+  毁坏仪式: '毁坏仪式',
+  霸王血铠: '血铠',
+  凛冬之临: '凛冬',
+  炽热香炉: '香炉',
+  黎明核心: '黎明核心'
+}
+
+export function shortItemLabel(name: string): string {
+  const trimmed = name.trim()
+  if (EXACT_SHORT_ITEM_NAMES[trimmed]) return EXACT_SHORT_ITEM_NAMES[trimmed]
+  const cleaned = trimmed
+    .replace(/^灭世者的/, '')
+    .replace(/^多米尼克领主的/, '多米尼克')
+    .replace(/^海克斯科技/, '科技')
+    .replace(/^卢安娜的/, '')
+    .replace(/^卢登的/, '卢登')
+    .replace(/的.+$/, '')
+  return Array.from(cleaned).slice(0, 4).join('')
+}
+
+function flexTagsForStyle(
+  augments: HeroAugmentStat[],
+  bundle: SeedBundle,
+  style: EffectiveBuildStyle
+): string[] {
+  const preferred = STYLE_ARCHETYPE_META[style].preferredTags
   const counts = new Map<string, number>()
-  for (const row of augments.filter((row) => row.games >= 80 && !row.lowSample)) {
+  for (const row of augments.filter((r) => r.games >= 80 && !r.lowSample)) {
     for (const tag of bundle.augments[row.augmentId]?.tags ?? []) {
       if (TAG_LABELS[tag]) counts.set(tag, (counts.get(tag) ?? 0) + 1)
     }
   }
   return [...counts.keys()]
-    .sort(
-      (a, b) => Number(b === primary) - Number(a === primary) || counts.get(b)! - counts.get(a)!
-    )
+    .sort((a, b) => {
+      const pa = preferred.includes(a) ? preferred.indexOf(a) : 99
+      const pb = preferred.includes(b) ? preferred.indexOf(b) : 99
+      if (pa !== pb) return pa - pb
+      return (counts.get(b) ?? 0) - (counts.get(a) ?? 0)
+    })
     .slice(0, 3)
     .map((tag) => TAG_LABELS[tag])
 }
-function compatibleStarters(
+
+function selectStyleStarters(
   bundle: SeedBundle,
   state: ItemRecommendationState,
-  rows: HeroAugmentStat[],
-  items: string[]
+  augments: HeroAugmentStat[],
+  style: EffectiveBuildStyle,
+  items: readonly string[]
 ): HeroAugmentStat[] {
-  return rows.filter((row) =>
+  const preferredTags = STYLE_ARCHETYPE_META[style].preferredTags
+  const compatible = augments.filter((row) =>
     items.every((id, index) =>
       canRecommendItem(
         bundle,
@@ -109,6 +250,135 @@ function compatibleStarters(
       )
     )
   )
+  const qualified = compatible.filter((row) => row.games >= 80 && !row.lowSample)
+  const pool = qualified.length >= 2 ? qualified : compatible
+  const ranked = [...pool].sort((a, b) => {
+    const scoreOf = (row: HeroAugmentStat): number => {
+      const tags = bundle.augments[row.augmentId]?.tags ?? []
+      const tagAffinity = tags.some((tag) => preferredTags.includes(tag)) ? 0.018 : 0
+      const boundMatch = row.boundItems?.some((bi) => !bi.lowSample && items.includes(bi.itemId))
+        ? 0.015
+        : 0
+      return row.smoothedWinRate + tagAffinity + boundMatch
+    }
+    return scoreOf(b) - scoreOf(a)
+  })
+  return ranked.slice(0, 4)
+}
+
+function pathQualityScore(path: HeroBuildPath, heroPrior: number): number {
+  const swr = smoothWinRate(path.wins, path.games, heroPrior, 300)
+  return swr + Math.min(0.02, Math.log10(Math.max(50, path.games)) * 0.004)
+}
+
+function formatGamesCompact(games: number): string {
+  return games >= 10_000 ? `${(games / 10_000).toFixed(1)}万场` : `${games}场`
+}
+
+function buildItemsForPath(
+  bundle: SeedBundle,
+  hero: HeroMeta,
+  path: HeroBuildPath,
+  style: EffectiveBuildStyle,
+  augments: HeroAugmentStat[]
+): string[] {
+  const state: ItemRecommendationState = {
+    myHeroId: hero.id,
+    currentItemIds: [],
+    pickedAugmentIds: []
+  }
+  const items: string[] = []
+  // When a measured path only has 2 core items (e.g. partial build evidence), allow a high-sample
+  // style-matched bound first item ahead of the path's own items.
+  if (path.coreItems.length < 3) {
+    const bound = selectBoundFirstItem(
+      augments
+        .filter((row) => row.deltaWinRate >= 0.01 && row.games >= 80 && !row.lowSample)
+        .flatMap((row) => row.boundItems ?? [])
+        .filter((row) => row.games >= 80 && canRecommendItem(bundle, state, row.itemId))
+        .sort((a, b) => b.games - a.games),
+      style,
+      bundle
+    )
+    if (bound) appendLegalStyleItems(bundle, state, style, items, [bound.itemId], 4, false)
+  }
+  // Core items from the measured path always come first (without cross-style pollution).
+  appendLegalStyleItems(bundle, state, style, items, path.coreItems, 4, false)
+  // Fill 4th slot strictly from this style's later items, then hero's style-filtered pool.
+  appendLegalStyleItems(
+    bundle,
+    state,
+    style,
+    items,
+    path.laterItems.map((row) => row.itemId),
+    4,
+    true
+  )
+  appendLegalStyleItems(
+    bundle,
+    state,
+    style,
+    items,
+    rankHeroStyleItems(bundle, hero.id, style),
+    4,
+    true
+  )
+  return items
+}
+
+function makeCardFromPath(params: {
+  bundle: SeedBundle
+  hero: HeroMeta
+  augments: HeroAugmentStat[]
+  path: HeroBuildPath
+  style: EffectiveBuildStyle
+  title: string
+  shortTitle: string
+  badge: string
+  isMeasured: boolean
+  items: string[]
+}): ArchetypeCard | null {
+  const { bundle, hero, augments, path, style, title, shortTitle, badge, isMeasured, items } =
+    params
+  if (items.length < 3) return null
+  const state: ItemRecommendationState = {
+    myHeroId: hero.id,
+    currentItemIds: [],
+    pickedAugmentIds: []
+  }
+  const starters = selectStyleStarters(bundle, state, augments, style, items)
+  const augmentNames = starters.map((row) => bundle.augments[row.augmentId]?.name ?? row.augmentId)
+  const itemNames = items.map((id) => bundle.items[id]?.name ?? id)
+  const rawWr = path.games > 0 ? path.wins / path.games : hero.smoothedWinRate
+  const boots = resolveStyleBoots(bundle, hero, style, path.boots)
+  const meta = STYLE_ARCHETYPE_META[style]
+  const statsPrefix = isMeasured
+    ? `实测 ${formatGamesCompact(path.games)} · 胜率 ${(rawWr * 100).toFixed(1)}%`
+    : '单品观测衍生方向'
+  const augmentText = augmentNames.length ? `，适配【${augmentNames.slice(0, 2).join(' / ')}】` : ''
+  return {
+    buildPathId: isMeasured ? path.id : undefined,
+    buildPathGames: isMeasured ? path.games : undefined,
+    style,
+    shortTitle,
+    winRate: isMeasured ? Number(rawWr.toFixed(4)) : undefined,
+    boots,
+    id: isMeasured ? path.id : `${hero.id}-derived-${style.toLowerCase().replaceAll('_', '-')}`,
+    title,
+    badge,
+    starterAugmentIds: starters.map((row) => row.augmentId),
+    flexTagPool: flexTagsForStyle(augments, bundle, style),
+    pivotFallbackTip: meta.fallbackTip,
+    summary: `${statsPrefix}${augmentText}；核心参考【${itemNames.slice(0, 3).join(' → ')}】。`,
+    coreAugmentIds: starters.map((row) => row.augmentId),
+    recommendedItems: items,
+    itemPivotTip: `${title}实测核心：【${itemNames.slice(0, 3).join('、')}】；后续按敌方阵容灵活调整。`,
+    meanSingleAugmentDelta: starters.length
+      ? Number(
+          (starters.reduce((sum, row) => sum + row.deltaWinRate, 0) / starters.length).toFixed(4)
+        )
+      : 0
+  }
 }
 
 export function deriveHeroArchetypes(
@@ -116,143 +386,209 @@ export function deriveHeroArchetypes(
   augments: HeroAugmentStat[],
   bundle: SeedBundle
 ): ArchetypeCard[] {
-  const byTag = new Map<string, HeroAugmentStat[]>()
-  for (const stat of augments.filter(
-    (row) => row.deltaWinRate >= 0.01 && row.games >= 80 && !row.lowSample
-  )) {
-    for (const tag of bundle.augments[stat.augmentId]?.tags ?? []) {
-      const list = byTag.get(tag) ?? []
-      list.push(stat)
-      byTag.set(tag, list)
-    }
-  }
-  const defaultCore = bundle.coreBuilds[hero.id]?.[0]?.items ?? []
+  const defaultStyle = defaultBuildStyle(hero, bundle)
+  const allPaths = (bundle.heroBuildPaths?.[hero.id] ?? []).map((path) => ({
+    path,
+    style: effectiveBuildPathStyle(bundle, path),
+    measured: !isDerivedBuildPath(path)
+  }))
+  const measuredPaths = allPaths.filter((entry) => entry.measured && entry.path.games > 0)
+
   const cards: ArchetypeCard[] = []
-  const signatures = new Set<string>()
-  const state: ItemRecommendationState = {
-    myHeroId: hero.id,
-    currentItemIds: [],
-    pickedAugmentIds: []
+  const seenSignatures = new Set<string>()
+  const pushCard = (card: ArchetypeCard | null): void => {
+    if (!card || cards.length >= 3) return
+    const sig = [...card.recommendedItems.slice(0, 3)].sort().join(',')
+    if (seenSignatures.has(sig)) return
+    seenSignatures.add(sig)
+    cards.push(card)
   }
-  for (const template of ARCHETYPE_TEMPLATES) {
-    const matched = byTag.get(template.tag) ?? []
-    if (!matched.length) continue
-    const style = archetypeBuildStyle(hero, bundle, template.tag)
-    const topAugments = [...matched]
-      .sort((a, b) => b.smoothedWinRate - a.smoothedWinRate)
-      .slice(0, 4)
-    const cardState = {
-      ...state,
-      pickedAugmentIds: [topAugments[0].augmentId]
+
+  // Group measured paths by effective build style.
+  const byStyle = new Map<EffectiveBuildStyle, HeroBuildPath[]>()
+  for (const entry of measuredPaths) {
+    const list = byStyle.get(entry.style) ?? []
+    list.push(entry.path)
+    byStyle.set(entry.style, list)
+  }
+
+  const realStyles = [...byStyle.keys()].sort((a, b) => {
+    if (a === defaultStyle) return -1
+    if (b === defaultStyle) return 1
+    const bestA = Math.max(...byStyle.get(a)!.map((p) => pathQualityScore(p, hero.smoothedWinRate)))
+    const bestB = Math.max(...byStyle.get(b)!.map((p) => pathQualityScore(p, hero.smoothedWinRate)))
+    return bestB - bestA
+  })
+
+  if (realStyles.length >= 2) {
+    // Multi-style hero (e.g. Ashe AD_CRIT + AP, Malphite TANK + AP, Kai'Sa AD_ONHIT + AP)
+    let leadWr = 0
+    for (let idx = 0; idx < realStyles.length && cards.length < 3; idx++) {
+      const style = realStyles[idx]
+      const stylePaths = [...byStyle.get(style)!].sort(
+        (a, b) =>
+          pathQualityScore(b, hero.smoothedWinRate) - pathQualityScore(a, hero.smoothedWinRate) ||
+          b.games - a.games
+      )
+      for (const path of stylePaths) {
+        const items = buildItemsForPath(bundle, hero, path, style, augments)
+        if (items.length < 3) continue
+        const wr = path.wins / Math.max(1, path.games)
+        if (idx === 0) leadWr = wr
+        let badge = '热门流派'
+        if (idx === 0) {
+          badge = '主力上分'
+        } else if (wr <= leadWr - 0.035) {
+          badge = '热门娱乐'
+        } else if (wr >= leadWr + 0.01) {
+          badge = '高胜变阵'
+        }
+        const meta = STYLE_ARCHETYPE_META[style]
+        pushCard(
+          makeCardFromPath({
+            bundle,
+            hero,
+            augments,
+            path,
+            style,
+            title: meta.title,
+            shortTitle: meta.shortTitle,
+            badge,
+            isMeasured: true,
+            items
+          })
+        )
+        break
+      }
     }
-    const bound = selectBoundFirstItem(
-      topAugments
-        .flatMap((row) => row.boundItems ?? [])
-        .filter((row) => row.games >= 80 && canRecommendItem(bundle, cardState, row.itemId))
-        .sort((a, b) => b.games - a.games),
+  } else if (realStyles.length === 1) {
+    // Single-style hero: pick up to 2-3 genuinely distinct measured core variants
+    const style = realStyles[0]
+    const meta = STYLE_ARCHETYPE_META[style]
+    const stylePaths = [...byStyle.get(style)!].sort(
+      (a, b) =>
+        pathQualityScore(b, hero.smoothedWinRate) - pathQualityScore(a, hero.smoothedWinRate) ||
+        b.games - a.games
+    )
+    const distinctCandidates: Array<{ path: HeroBuildPath; items: string[] }> = []
+    const sigs = new Set<string>()
+    for (const path of stylePaths) {
+      const items = buildItemsForPath(bundle, hero, path, style, augments)
+      if (items.length < 3) continue
+      const sig = [...items.slice(0, 3)].sort().join(',')
+      if (sigs.has(sig)) continue
+      // Keep the primary path plus any meaningful secondary variant (>= 500 games or >= 15% of lead)
+      if (
+        distinctCandidates.length > 0 &&
+        path.games < 500 &&
+        path.games < distinctCandidates[0].path.games * 0.15
+      )
+        continue
+      sigs.add(sig)
+      distinctCandidates.push({ path, items })
+      if (distinctCandidates.length >= 3) break
+    }
+    const leadFirstItem = distinctCandidates[0]?.items[0]
+    const usedShortTitles = new Set<string>()
+    for (let idx = 0; idx < distinctCandidates.length; idx++) {
+      const { path, items } = distinctCandidates[idx]
+      const distinguishingItem =
+        idx === 0
+          ? items[0]
+          : (items.find((id) => !distinctCandidates[0].items.slice(0, 3).includes(id)) ?? items[0])
+      const distName = shortItemLabel(bundle.items[distinguishingItem]?.name ?? '')
+      const useVariantTitle = distinctCandidates.length >= 2 && Boolean(distName)
+      let shortTitle =
+        idx === 0
+          ? useVariantTitle && leadFirstItem
+            ? `${shortItemLabel(bundle.items[leadFirstItem]?.name ?? '')}主力`
+            : meta.shortTitle
+          : `${distName}变阵`
+      let title =
+        idx === 0
+          ? useVariantTitle && leadFirstItem
+            ? `${meta.shortTitle} · ${shortItemLabel(bundle.items[leadFirstItem]?.name ?? '')}流`
+            : meta.title
+          : `${meta.shortTitle} · ${distName}变阵`
+      if (usedShortTitles.has(shortTitle)) {
+        const firstShort = shortItemLabel(bundle.items[items[0]]?.name ?? '')
+        const secondShort = shortItemLabel(bundle.items[items[1]]?.name ?? '')
+        const combo =
+          firstShort && secondShort && firstShort !== secondShort
+            ? `${Array.from(firstShort).slice(0, 2).join('')}+${Array.from(secondShort).slice(0, 2).join('')}`
+            : `${distName}${idx + 1}`
+        shortTitle = combo
+        title = `${meta.shortTitle} · ${firstShort}＋${secondShort}`
+      }
+      usedShortTitles.add(shortTitle)
+      pushCard(
+        makeCardFromPath({
+          bundle,
+          hero,
+          augments,
+          path,
+          style,
+          title,
+          shortTitle,
+          badge: idx === 0 ? '主力上分' : '核心变体',
+          isMeasured: true,
+          items
+        })
+      )
+    }
+  }
+
+  // Fallback when hero has no measured paths (e.g. sparse unit-test bundle)
+  if (cards.length === 0) {
+    const style = defaultStyle
+    const state: ItemRecommendationState = {
+      myHeroId: hero.id,
+      currentItemIds: [],
+      pickedAugmentIds: []
+    }
+    const items: string[] = []
+    const fallbackCore = bundle.coreBuilds[hero.id]?.[0]?.items ?? []
+    appendLegalStyleItems(bundle, state, style, items, fallbackCore, 4, false)
+    appendLegalStyleItems(
+      bundle,
+      state,
       style,
-      bundle
+      items,
+      rankHeroStyleItems(bundle, hero.id, style),
+      4,
+      true
     )
-    const paths = preferredStylePaths(bundle, hero.id, style)
-    const recommendedItems: string[] = []
-    appendLegalItems(bundle, cardState, recommendedItems, bound ? [bound.itemId] : [])
-    appendLegalItems(
-      bundle,
-      cardState,
-      recommendedItems,
-      paths.flatMap((path) => [...path.coreItems, ...path.laterItems.map((row) => row.itemId)])
-    )
-    appendLegalItems(
-      bundle,
-      cardState,
-      recommendedItems,
-      rankHeroStyleItems(bundle, hero.id, style)
-    )
-    if (recommendedItems.length < 3)
-      appendLegalItems(
-        bundle,
-        cardState,
-        recommendedItems,
-        defaultCore.filter((id) => itemFitsStyle(bundle, id, style))
+    if (items.length >= 3) {
+      const meta = STYLE_ARCHETYPE_META[style]
+      const measuredPath = preferredStylePaths(bundle, hero.id, style).find(
+        (path) => !isDerivedBuildPath(path) && path.games >= 500
       )
-    if (recommendedItems.length < 3) continue
-    const signature = recommendedItems.slice(0, 3).join(',')
-    if (signatures.has(signature)) continue
-    signatures.add(signature)
-    const starters = compatibleStarters(bundle, state, topAugments, recommendedItems)
-    const augmentNames = starters.map(
-      (row) => bundle.augments[row.augmentId]?.name ?? row.augmentId
-    )
-    const itemNames = recommendedItems.map((id) => bundle.items[id].name)
-    const measuredPath = paths.find(
-      (path) =>
-        !isDerivedBuildPath(path) &&
-        path.games >= 500 &&
-        recommendedItems.slice(0, 3).every((id) => path.coreItems.includes(id))
-    )
-    cards.push({
-      buildPathId: measuredPath?.id,
-      buildPathGames: measuredPath?.games,
-      id: `${hero.id}-${template.tag}`,
-      title: template.title,
-      badge: template.badge,
-      starterAugmentIds: starters.map((row) => row.augmentId),
-      flexTagPool: flexTags(augments, bundle, template.tag),
-      pivotFallbackTip: `若前两轮未抽到${template.tag === 'crit' ? '暴击联动' : '核心机制'}，沿用英雄常规核心，不硬赌。`,
-      summary: `${hero.name}抽到任意一张即可启动，可参考【${augmentNames.slice(0, 2).join(' / ')}】${template.summary}；机制参考，未验证组合胜率。`,
-      coreAugmentIds: starters.map((row) => row.augmentId),
-      recommendedItems,
-      itemPivotTip: `英雄实战装备池参考：【${itemNames.slice(0, 3).join('、')}】；独立样本不代表组合胜率。`,
-      meanSingleAugmentDelta: Number(
-        (topAugments.reduce((sum, row) => sum + row.deltaWinRate, 0) / topAugments.length).toFixed(
-          4
-        )
-      )
-    })
-  }
-  cards.sort((a, b) => b.meanSingleAugmentDelta - a.meanSingleAugmentDelta)
-  if (cards.length < 2) {
-    const top = augments.filter((row) => !row.lowSample).slice(0, 4)
-    const recommendedItems: string[] = []
-    appendLegalItems(
-      bundle,
-      {
-        ...state,
-        pickedAugmentIds: top.slice(0, 1).map((row) => row.augmentId)
-      },
-      recommendedItems,
-      defaultCore
-    )
-    const starters = compatibleStarters(bundle, state, top, recommendedItems)
-    const signature = recommendedItems.slice(0, 3).join(',')
-    const measuredPath = preferredStylePaths(
-      bundle,
-      hero.id,
-      archetypeBuildStyle(hero, bundle, 'staple')
-    ).find(
-      (path) =>
-        !isDerivedBuildPath(path) &&
-        path.games >= 500 &&
-        recommendedItems.slice(0, 3).every((id) => path.coreItems.includes(id))
-    )
-    if (starters.length && recommendedItems.length >= 3 && !signatures.has(signature))
-      cards.push({
-        buildPathId: measuredPath?.id,
-        buildPathGames: measuredPath?.games,
+      const pseudoPath: HeroBuildPath = measuredPath ?? {
         id: `${hero.id}-staple`,
-        title: '常规高胜率稳健流',
-        badge: '稳健上分',
-        summary: '参考英雄自身常规核心与单卡观测表现，未验证海克斯组合胜率。',
-        starterAugmentIds: starters.map((row) => row.augmentId),
-        flexTagPool: flexTags(augments, bundle),
-        pivotFallbackTip: '抽歪时沿用英雄常规核心，不强凑四轮组合。',
-        coreAugmentIds: starters.map((row) => row.augmentId),
-        recommendedItems,
-        itemPivotTip: '参考英雄常规核心；结合实时阵容与装备合法性调整，不代表组合胜率。',
-        meanSingleAugmentDelta: Number(
-          (top.reduce((sum, row) => sum + row.deltaWinRate, 0) / top.length).toFixed(4)
-        )
-      })
+        style,
+        label: '常规核心',
+        games: hero.games,
+        wins: hero.wins,
+        coreItems: items.slice(0, 3),
+        boots: resolveStyleBoots(bundle, hero, style),
+        laterItems: []
+      }
+      pushCard(
+        makeCardFromPath({
+          bundle,
+          hero,
+          augments,
+          path: pseudoPath,
+          style,
+          title: meta.title,
+          shortTitle: meta.shortTitle,
+          badge: '稳健上分',
+          isMeasured: Boolean(measuredPath),
+          items
+        })
+      )
+    }
   }
+
   return cards.slice(0, 3)
 }

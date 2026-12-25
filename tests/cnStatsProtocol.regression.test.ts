@@ -28,7 +28,8 @@ describe('independent client/server wire contract', () => {
       )
       expect(fetchSpy.mock.calls[0][1]?.headers).toEqual({
         'X-HexBuddy-Stats-Features': 'styleAugmentItems',
-        'X-HexBuddy-Stats-Features-V2': 'heroSkillOrders'
+        'X-HexBuddy-Stats-Features-V2': 'heroSkillOrders',
+        'X-HexBuddy-Stats-Features-V3': 'heroStyleBuilds'
       })
     } finally {
       vi.unstubAllGlobals()

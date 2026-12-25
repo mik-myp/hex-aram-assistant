@@ -9,6 +9,83 @@ export type ItemRecommendationState = Pick<
   'myHeroId' | 'currentItemIds' | 'pickedAugmentIds' | 'liveStats'
 >
 
+export const BOOTLESS_HERO_IDS = new Set(['69'])
+export const ANTI_HEAL_COMPONENT_IDS = new Set(['3123', '3916', '3076'])
+
+/**
+ * Ornn Masterwork (70xx) upgrade IDs mapped back to their base completed item IDs so
+ * ownership, unique-group exclusivity, and build-plan slots stay accurate when Ornn upgrades gear.
+ */
+export const ORNN_MASTERWORK_BASE_MAP: Readonly<Record<string, string>> = {
+  '7000': '6693',
+  '7001': '2065',
+  '7002': '6691',
+  '7003': '3068',
+  '7004': '3001',
+  '7005': '6662',
+  '7006': '6671',
+  '7007': '6672',
+  '7008': '6673',
+  '7009': '6653',
+  '7010': '6655',
+  '7011': '6656',
+  '7012': '3152',
+  '7013': '4633',
+  '7014': '4636',
+  '7015': '6630',
+  '7016': '6631',
+  '7017': '6632',
+  '7018': '3078',
+  '7019': '3190',
+  '7020': '2065',
+  '7021': '6617',
+  '7022': '4644',
+  '7023': '3001',
+  '7024': '6692',
+  '7025': '3084',
+  '7026': '6665',
+  '7027': '6657',
+  '7028': '3031',
+  '7029': '3089',
+  '7030': '3124',
+  '7031': '3142',
+  '7032': '6675',
+  '7033': '6620',
+  '7034': '3118',
+  '7035': '3074',
+  '7036': '3748',
+  '7037': '3153',
+  '7038': '6610',
+  '7039': '3157',
+  '7040': '2502',
+  '7041': '2503',
+  '7042': '3083',
+  '7043': '3065',
+  '7044': '6676',
+  '7045': '3107',
+  '7046': '3032',
+  '7047': '4645',
+  '7048': '6333',
+  '7049': '3071',
+  '7050': '3085'
+}
+
+export function isBootlessHero(heroId: string | null | undefined): boolean {
+  return Boolean(heroId && BOOTLESS_HERO_IDS.has(heroId))
+}
+
+export function resolveBaseItemId(id: string): string {
+  return ORNN_MASTERWORK_BASE_MAP[id] ?? id
+}
+
+export function isOrnnMasterworkId(id: string): boolean {
+  const num = Number(id)
+  return (
+    Boolean(ORNN_MASTERWORK_BASE_MAP[id]) ||
+    (Number.isSafeInteger(num) && num >= 7000 && num < 7100)
+  )
+}
+
 export const ULTIMATE_DEPENDENT_ITEM_IDS = new Set(['6696', '3118', '3073', '2512', '3050'])
 const ULTIMATE_DEPENDENT_ITEM_RE =
   /(?<!非)终极技能急速|施放你的终极技能|终极技能对一个英雄造成伤害|终极技能总冷却时间|返还.*终极技能/
@@ -105,10 +182,13 @@ export function ownsItemOrEvolution(
   id: string,
   visited = new Set<string>()
 ): boolean {
-  if (owned.includes(id)) return true
-  if (visited.has(id)) return false
-  visited.add(id)
-  return (itemConstraint(bundle, id).evolvesInto ?? []).some((next) =>
+  const normalizedTarget = resolveBaseItemId(id)
+  if (owned.some((ownedId) => ownedId === id || resolveBaseItemId(ownedId) === normalizedTarget)) {
+    return true
+  }
+  if (visited.has(normalizedTarget)) return false
+  visited.add(normalizedTarget)
+  return (itemConstraint(bundle, normalizedTarget).evolvesInto ?? []).some((next) =>
     ownsItemOrEvolution(bundle, owned, next, visited)
   )
 }
@@ -149,6 +229,7 @@ export function canRecommendItem(
   planned: readonly string[] = []
 ): boolean {
   if (!bundle.items[id]) return false
+  if (isBootlessHero(state.myHeroId) && bundle.items[id].types.includes('Boots')) return false
   if (isBackToBasicsPicked(bundle, state.pickedAugmentIds) && isUltimateDependentItem(bundle, id))
     return false
   if (
@@ -202,12 +283,17 @@ export function canRecommendItem(
       )
       .flatMap((effect) => effect.allowsExclusiveGroups ?? [])
   )
-  const conflicts = (other: string) =>
-    other !== id &&
-    rule.exclusiveGroups?.some(
-      (group) =>
-        !allowed.has(group) && itemConstraint(bundle, other).exclusiveGroups?.includes(group)
+  const conflicts = (other: string) => {
+    const resolvedOther = resolveBaseItemId(other)
+    return (
+      resolvedOther !== id &&
+      rule.exclusiveGroups?.some(
+        (group) =>
+          !allowed.has(group) &&
+          itemConstraint(bundle, resolvedOther).exclusiveGroups?.includes(group)
+      )
     )
+  }
   // Owned evolutions may be displayed as satisfied; planned items must never coexist in a unique group.
   return (
     !state.currentItemIds.some(
@@ -304,7 +390,15 @@ export function findAugmentRequiredItemConflict(
   return null
 }
 export function completedItemIds(bundle: SeedBundle, ids: readonly string[]): string[] {
-  return ids.filter(
-    (id) => bundle.items[id]?.totalGold >= 2000 && !bundle.items[id].types.includes('Boots')
-  )
+  const result: string[] = []
+  for (const rawId of ids) {
+    const baseId = resolveBaseItemId(rawId)
+    const item = bundle.items[baseId]
+    if (item && item.totalGold >= 2000 && !item.types.includes('Boots')) {
+      result.push(baseId)
+    } else if (isOrnnMasterworkId(rawId)) {
+      result.push(rawId)
+    }
+  }
+  return result
 }

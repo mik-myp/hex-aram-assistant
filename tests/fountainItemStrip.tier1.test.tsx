@@ -124,4 +124,83 @@ describe('Tier 1 fountain next completed-item presentation', () => {
     expect(markup).not.toContain('picked-augment')
     expect(markup).not.toContain('刚选了哪张')
   })
+
+  it('prioritizes unowned items ahead of owned items in late game and shows fountain shopping components in roadmap', () => {
+    const view = advice()
+    view.dynamicBuildPlan = [
+      step('3031', true),
+      step('3033', true),
+      step('3157', true),
+      step('4645', false),
+      step('6653', false)
+    ]
+    const tree = HudFountainItemStrip({ advice: view, items: seed.items }) as ReactNode
+    const images = treeElements(tree).filter((node) => node.type === 'img')
+    expect(images[0].props.alt).toBe(seed.items['4645'].name)
+    expect(images.some((img) => img.props.alt === seed.items['6653'].name)).toBe(true)
+
+    view.fountainShopping = {
+      targetItemId: '4645',
+      targetFullGold: 3200,
+      targetEffectiveCost: 2200,
+      targetGoldRemaining: 900,
+      canCompleteNow: false,
+      freeSlots: 2,
+      recommendedComponents: [
+        {
+          itemId: '1058',
+          name: seed.items['1058']?.name ?? '无用大棒',
+          cost: 1200,
+          combinesOwned: false,
+          reason: '优先合成'
+        }
+      ]
+    }
+    const markup = renderToStaticMarkup(
+      <HudFountainRoadmap
+        advice={view}
+        items={seed.items}
+        opacityMode="glass"
+        maxHeight={180}
+        enterInteractive={() => {}}
+        leaveInteractive={() => {}}
+      />
+    )
+    expect(markup).toContain('fountain-shopping-bar')
+    expect(markup).toContain('差 900金')
+  })
+
+  it('shows full-build stat anvil prompt and compact picked/pending augment strip in roadmap', () => {
+    const view = advice()
+    view.dynamicBuildPlan = view.dynamicBuildPlan.map((row) => ({ ...row, owned: true }))
+    view.anvilFocus = {
+      primary: '攻击速度 / 暴击',
+      secondary: '移速',
+      reason: '满神装买铁砧',
+      highlightInFountain: true
+    }
+    const augIds = Object.keys(seed.augments).slice(0, 3)
+    const markup = renderToStaticMarkup(
+      <HudFountainRoadmap
+        advice={view}
+        items={seed.items}
+        augments={seed.augments}
+        pickedAugmentIds={[augIds[0]]}
+        pendingConfirmation={{
+          offerId: 'offer-1',
+          milestone: 7,
+          candidateIds: [augIds[1], augIds[2]],
+          createdAt: 1
+        }}
+        opacityMode="glass"
+        maxHeight={180}
+        enterInteractive={() => {}}
+        leaveInteractive={() => {}}
+      />
+    )
+    expect(markup).toContain('神装已齐 · 购 750金属性铁砧')
+    expect(markup).toContain('fountain-augment-strip')
+    expect(markup).toContain(seed.augments[augIds[0]].name)
+    expect(markup).toContain(seed.augments[augIds[1]].name)
+  })
 })

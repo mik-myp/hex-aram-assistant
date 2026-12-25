@@ -10,7 +10,13 @@ import type {
 import type { GlobalMatchContext } from './matchContext'
 import { shoppingAvailability } from '@shared/augmentSelection'
 import { itemFitsStyle, selectBoundFirstItem } from '../data/boundItemSelection'
-import { canRecommendItem, ownsItemOrEvolution, completedItemIds } from './itemConstraints'
+import {
+  canRecommendItem,
+  completedItemIds,
+  isBootlessHero,
+  isBootQuestAugmentPicked,
+  ownsItemOrEvolution
+} from './itemConstraints'
 import { pickedItemRequirements } from './augmentItemRules'
 import {
   buildLegalItemPool,
@@ -43,7 +49,18 @@ export function planDynamicItems(
   // Frontline / melee champions (or champions whose observed topShoes already favor defensive boots >= 18%)
   // switch to Mercury/Steelcaps under normal AP/CC/AD pressure; fragile long-range carries keep offensive boots
   // unless facing extreme single-damage/dive pressure.
+  const heroIdForBoots = myHero?.id ?? state.myHeroId
   const ownedBootId = state.currentItemIds.find((id) => BOOT_IDS.has(id))
+  const ownedCompletedCountEarly = completedItemIds(bundle, state.currentItemIds).length
+  const bootlessHero = isBootlessHero(heroIdForBoots)
+  const soldBootsForSixth =
+    !ownedBootId &&
+    ownedCompletedCountEarly >= 5 &&
+    (state.currentLevel >= 16 || (state.liveStats?.gameTime ?? 0) >= 900)
+  const targetCompletedSlots =
+    bootlessHero || isBootQuestAugmentPicked(bundle, state.pickedAugmentIds) || soldBootsForSixth
+      ? 6
+      : 5
   const heroRange =
     state.liveStats?.stats.attackRange ??
     (myHero ? bundle.heroCombatProfiles?.[myHero.id]?.attackRange : undefined) ??
@@ -66,7 +83,9 @@ export function planDynamicItems(
     (threatRadar.enemyApRatio <= 0.18 && threatRadar.enemyDiveThreat >= 2)
 
   let recommendedShoe: TacticalAdvice['recommendedShoe'] = null
-  if (
+  if (bootlessHero || soldBootsForSixth) {
+    recommendedShoe = null
+  } else if (
     ctx.enemies.length >= 3 &&
     allowMrBootOverride &&
     (threatRadar.mrFocus || (threatRadar.enemyCcThreat ?? 0) >= 3) &&
@@ -88,15 +107,21 @@ export function planDynamicItems(
       owned: ownedSet.has('3047'),
       reason: '克制敌方物理菜刀队普攻'
     }
-  } else if (customRoute && bundle.items[route.bootId]) {
-    const cnBoot =
-      myHero &&
-      bundle.componentSources?.[`cn-boots:${myHero.id}`] &&
-      myHero.topShoes?.some((row) => row.itemId === route.bootId)
+  } else if (bundle.items[route.bootId]) {
+    const observedMatch = myHero?.topShoes?.some((row) => row.itemId === route.bootId)
+    const cnBoot = Boolean(
+      myHero && bundle.componentSources?.[`cn-boots:${myHero.id}`] && observedMatch
+    )
     recommendedShoe = {
       itemId: route.bootId,
       owned: ownedSet.has(route.bootId),
-      reason: `配合${route.title}${cnBoot ? ' · 国服海斗实测常见鞋' : ''}`
+      reason: customRoute
+        ? `配合${route.title}${cnBoot ? ' · 国服海斗实测常见鞋' : ''}`
+        : cnBoot
+          ? '国服海斗实测常见鞋'
+          : observedMatch
+            ? `配合${route.title} · 同版本流派常见鞋`
+            : `配合${route.title} · 常规鞋参考`
     }
   } else if (myHero?.topShoes?.[0] && bundle.items[myHero.topShoes[0].itemId]) {
     recommendedShoe = {
@@ -105,12 +130,6 @@ export function planDynamicItems(
       reason: bundle.componentSources?.[`cn-boots:${myHero.id}`]
         ? '国服海斗实测常见鞋'
         : '同版本 Mayhem 装备池·常见鞋参考'
-    }
-  } else if (bundle.items[route.bootId]) {
-    recommendedShoe = {
-      itemId: route.bootId,
-      owned: ownedSet.has(route.bootId),
-      reason: `配合${route.title} · 常规鞋参考`
     }
   }
   if (ownedBootId && recommendedShoe && recommendedShoe.itemId !== ownedBootId) {
@@ -346,19 +365,36 @@ export function planDynamicItems(
   }))
   planMap.clear()
   for (const step of ownedSteps) planMap.set(step.itemId, step)
+  const manualLock = route.source === 'manual'
+  const routePreferredIds = [
+    ...new Set([
+      ...(selectedPath
+        ? [...selectedPath.coreItems, ...selectedPath.laterItems.map((r) => r.itemId)]
+        : []),
+      ...(activeArchetype?.recommendedItems ?? []),
+      ...route.itemIds
+    ])
+  ]
+  const effectiveBaselineIds =
+    manualLock && !selectedPath && route.itemIds.length > 0
+      ? [...new Set([...route.itemIds, ...baseCore])]
+      : baseCore
   const scored = scoreDynamicItemPool({
     bundle,
     state,
     context: ctx,
     style: route.style,
-    candidateIds: [...new Set([...previousPlan.keys(), ...legalPool])],
+    candidateIds: [...new Set([...previousPlan.keys(), ...legalPool, ...routePreferredIds])],
     requiredIds,
     preferredIds: augmentSynergy.map((row) => row.itemId),
     preferredAugmentItems: augmentSynergy.map(({ itemId, augmentId }) => ({ itemId, augmentId })),
     contextualIds,
     priorityIds: urgentCounterIds,
-    baselineIds: baseCore,
-    take: Math.max(0, 5 - ownedCompleted.length)
+    baselineIds: effectiveBaselineIds,
+    routePreferredIds,
+    manualLock,
+    manualVariant: Boolean(selectedPath),
+    take: Math.max(0, targetCompletedSlots - ownedCompleted.length)
   })
   for (const row of scored) {
     const existing = previousPlan.get(row.itemId)

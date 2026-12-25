@@ -1,10 +1,13 @@
 import type { EffectiveBuildStyle, GameLiveState, HeroMeta, SeedBundle } from '@shared/types'
 import type { LiveTeamPlayer, ResistanceFocus } from '@shared/teamTypes'
-import { itemConstraint } from './itemConstraints'
+import { itemConstraint, resolveBaseItemId } from './itemConstraints'
 import { SUPPORT_ITEM_IDS } from '../data/boundItemSelection'
 
 const ANTI_HEAL = new Set(['3123', '3916', '3076', '3033', '3165', '3075', '6609'])
 const ANTI_SHIELD = new Set(['6695'])
+const STRONG_HEAL_ITEMS = new Set(['3072', '6610', '2502', '6617', '3074', '3146', '3107'])
+const LIGHT_SUSTAIN_ITEMS = new Set(['3153', '4633', '3065', '6631'])
+const ENEMY_SHIELD_ITEMS = new Set(['6692', '3053', '6673', '3190', '3156', '3119', '3121', '3040'])
 const ENCHANTERS = new Set(['16', '37', '40', '43', '117', '267', '350', '902'])
 const ENGAGE = new Set([
   '12',
@@ -48,12 +51,16 @@ export interface PlayerCombatProfile {
   magicWeight: number
   armorStacker: boolean
   mrStacker: boolean
+  armorItemCount: number
+  mrItemCount: number
   healthStacker: boolean
   attackRange: number
   isShortRange: boolean
   hasHeartsteel: boolean
   hasAntiHeal: boolean
   hasAntiShield: boolean
+  hasHealItem: boolean
+  hasShieldItem: boolean
   isFed: boolean
   hasEngage: boolean
   isHealer: boolean
@@ -79,22 +86,35 @@ export function playerCombatProfile(
   let supportGold = 0
   let armorStacker = false
   let mrStacker = false
+  let armorItemCount = 0
+  let mrItemCount = 0
   let healthStacker = false
   let hasAntiHeal = false
   let hasAntiShield = false
+  let strongHealCount = 0
+  let sustainItemCount = 0
+  let shieldItemCount = 0
   let isCrit = false
   let totalBonusHp = 0
-  const hasHeartsteel = player?.itemIds.includes('3084') === true
+  const normalizedItemIds = (player?.itemIds ?? []).map((rawId) => resolveBaseItemId(rawId))
+  const hasHeartsteel = normalizedItemIds.includes('3084')
   const attackRange =
     profile?.attackRange ??
     (hero.roles.some((role) => ['tank', 'fighter', 'assassin'].includes(role)) ? 175 : 550)
-  for (const id of player?.itemIds ?? []) {
+  for (const id of normalizedItemIds) {
     const item = bundle.items[id]
     if (!item) continue
     const c = itemConstraint(bundle, id)
     totalBonusHp += c.hp ?? 0
     hasAntiHeal ||= c.hasAntiHeal === true || ANTI_HEAL.has(id)
     hasAntiShield ||= ANTI_SHIELD.has(id)
+    if (STRONG_HEAL_ITEMS.has(id)) {
+      strongHealCount++
+      sustainItemCount++
+    } else if (LIGHT_SUSTAIN_ITEMS.has(id)) {
+      sustainItemCount++
+    }
+    if (ENEMY_SHIELD_ITEMS.has(id)) shieldItemCount++
     if (item.types.includes('Boots')) continue
     const ap = c.ap ?? (item.types.includes('SpellDamage') ? 50 : 0)
     const ad = c.ad ?? (item.types.includes('Damage') ? 40 : 0)
@@ -108,14 +128,22 @@ export function playerCombatProfile(
     const armor = c.armor ?? 0
     const mr = c.mr ?? 0
     const hp = c.hp ?? 0
-    armorStacker ||= armor >= 40
-    mrStacker ||= mr >= 40
+    if (armor >= 40) {
+      armorStacker = true
+      armorItemCount++
+    }
+    if (mr >= 40) {
+      mrStacker = true
+      mrItemCount++
+    }
     healthStacker ||= hp >= 600
     isCrit ||= c.hasCrit === true || item.types.includes('CriticalStrike')
     if (ap + ad === 0 && (armor >= 40 || mr >= 40 || hp >= 400 || item.category === 'tank'))
       tankGold += item.totalGold
     if (SUPPORT_ITEM_IDS.has(id) || item.category === 'support') supportGold += item.totalGold
   }
+  const hasHealItem = strongHealCount >= 1 || sustainItemCount >= 2
+  const hasShieldItem = shieldItemCount >= 1
   const isFed = Boolean(player && player.kills >= 6 && player.kills - player.deaths >= 4)
   const magicShare = magicWeight / (physicalWeight + magicWeight)
   let style: PlayerCombatProfile['style'] =
@@ -147,16 +175,20 @@ export function playerCombatProfile(
     magicWeight: magicWeight * (isFed ? 1.5 : 1),
     armorStacker,
     mrStacker,
+    armorItemCount,
+    mrItemCount,
     healthStacker: healthStacker || hasHeartsteel || totalBonusHp >= 800,
     attackRange,
     isShortRange: hero.id !== '10' && attackRange <= 350,
     hasHeartsteel,
     hasAntiHeal,
     hasAntiShield,
+    hasHealItem,
+    hasShieldItem,
     isFed,
     hasEngage: ENGAGE.has(hero.id) && (style === 'TANK' || style === 'AD' || style === 'MIXED'),
-    isHealer: profile?.isHeavyHealer === true || HEALERS.has(hero.id),
-    isShielder: profile?.isHeavyShielder === true || SHIELDERS.has(hero.id),
+    isHealer: profile?.isHeavyHealer === true || HEALERS.has(hero.id) || hasHealItem,
+    isShielder: profile?.isHeavyShielder === true || SHIELDERS.has(hero.id) || hasShieldItem,
     isPoke: profile?.isHeavyPoke === true || POKE.has(hero.id),
     isDive:
       profile?.isDiveThreat ?? hero.roles.some((role) => role === 'assassin' || role === 'fighter'),

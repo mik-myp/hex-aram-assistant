@@ -10,6 +10,7 @@ import {
   X
 } from 'lucide-react'
 import type {
+  AugmentMeta,
   GameLiveState,
   HeroMeta,
   ItemMeta,
@@ -25,6 +26,7 @@ import type { HudDragHandleProps } from '../useHudDraggable'
 interface HudTopControlBarProps {
   currentHero?: HeroMeta
   gameState: GameLiveState
+  augments?: Record<string, AugmentMeta>
   items: Record<string, ItemMeta>
   advice: TacticalAdvice | null
   isChampSelect: boolean
@@ -52,6 +54,7 @@ interface HudTopControlBarProps {
 export const HudTopControlBar: React.FC<HudTopControlBarProps> = ({
   currentHero,
   gameState,
+  augments,
   items,
   advice,
   isChampSelect,
@@ -224,6 +227,9 @@ export const HudTopControlBar: React.FC<HudTopControlBarProps> = ({
         <HudFountainRoadmap
           advice={advice}
           items={items}
+          augments={augments}
+          pickedAugmentIds={gameState.pickedAugmentIds}
+          pendingConfirmation={gameState.pendingAugmentConfirmation}
           opacityMode={opacityMode}
           maxHeight={maxPanelHeight}
           enterInteractive={enterInteractive}

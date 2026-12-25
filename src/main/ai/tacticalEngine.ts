@@ -18,8 +18,9 @@ export function computeLocalTacticalAdvice(
   selectedHeroId: string | null,
   options: { forHud?: boolean; drawerOpen?: boolean } = {}
 ): TacticalAdvice {
+  const hudDetailed = !options.forHud || Boolean(state.isDead || options.drawerOpen)
   if (options.forHud) {
-    const detailed = state.isDead || options.drawerOpen
+    const detailed = Boolean(state.isDead || options.drawerOpen)
     const normalizePlayer = <Player extends { kills: number; deaths: number }>(
       player: Player
     ): Player => ({
@@ -31,9 +32,10 @@ export function computeLocalTacticalAdvice(
           : 0,
       deaths: detailed ? player.deaths : 0
     })
+    const quantizedGold = detailed ? Math.floor(Math.max(0, state.currentGold) / 50) * 50 : 0
     state = {
       ...state,
-      currentGold: 0,
+      currentGold: quantizedGold,
       allyPlayers: state.allyPlayers?.map(normalizePlayer),
       enemyPlayers: state.enemyPlayers.map(normalizePlayer),
       lastKillerHeroId: state.isDead ? state.lastKillerHeroId : null,
@@ -89,7 +91,7 @@ export function computeLocalTacticalAdvice(
     fountainShopping,
     fountainRationale,
     counterItemIds
-  } = planDynamicItems(bundle, state, guide, ctx, !options.forHud)
+  } = planDynamicItems(bundle, state, guide, ctx, hudDetailed)
 
   const rawSituationalCandidates = evaluateSituationalAugments(
     bundle,

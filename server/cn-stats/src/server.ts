@@ -150,7 +150,7 @@ export function createCnStatsServer(
         totalMatchesCount: patches.reduce((total, row) => total + row.matchesCount, 0),
         patches,
         ingestFeatures: ['skillOrder'],
-        overlayFeatures: ['styleAugmentItems', 'heroSkillOrders']
+        overlayFeatures: ['styleAugmentItems', 'heroSkillOrders', 'heroStyleBuilds']
       })
       return
     }
@@ -173,7 +173,16 @@ export function createCnStatsServer(
     const overlay = name === 'latest.json' || name.endsWith('cn-overlay.json')
     const extended = req.headers['x-hexbuddy-stats-features'] === 'styleAugmentItems'
     const skillOrders = req.headers['x-hexbuddy-stats-features-v2'] === 'heroSkillOrders'
-    const representation = overlay ? (skillOrders ? '.v2' : extended ? '.v1' : '.legacy') : ''
+    const styleBuilds = req.headers['x-hexbuddy-stats-features-v3'] === 'heroStyleBuilds'
+    const representation = overlay
+      ? styleBuilds
+        ? '.v3'
+        : skillOrders
+          ? '.v2'
+          : extended
+            ? '.v1'
+            : '.legacy'
+      : ''
     const suffix = useGzip ? '.gz' : ''
     try {
       bytes = await readFile(join(config.outDir, `${name}${representation}${suffix}`))
@@ -184,8 +193,9 @@ export function createCnStatsServer(
         const payload = JSON.parse(
           (useGzip ? gunzipSync(bytes) : bytes).toString('utf8')
         ) as Record<string, unknown>
-        if (!skillOrders) delete payload.heroSkillOrders
-        if (!extended && !skillOrders) delete payload.styleAugmentItems
+        if (!styleBuilds) delete payload.heroStyleBuilds
+        if (!skillOrders && !styleBuilds) delete payload.heroSkillOrders
+        if (!extended && !skillOrders && !styleBuilds) delete payload.styleAugmentItems
         const compatible = Buffer.from(JSON.stringify(payload))
         bytes = useGzip ? gzipSync(compatible) : compatible
       } catch {
@@ -200,7 +210,7 @@ export function createCnStatsServer(
     )
     res.setHeader(
       'Vary',
-      `Accept-Encoding${overlay ? ', X-HexBuddy-Stats-Features, X-HexBuddy-Stats-Features-V2' : ''}`
+      `Accept-Encoding${overlay ? ', X-HexBuddy-Stats-Features, X-HexBuddy-Stats-Features-V2, X-HexBuddy-Stats-Features-V3' : ''}`
     )
     res.setHeader('Content-Type', 'application/json; charset=utf-8')
     res.setHeader('X-Content-Type-Options', 'nosniff')

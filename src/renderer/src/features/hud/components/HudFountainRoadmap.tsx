@@ -1,11 +1,20 @@
 import React, { useRef, useState } from 'react'
-import type { ItemMeta, OverlayOpacityMode, TacticalAdvice } from '@shared/types'
+import type {
+  AugmentMeta,
+  GameLiveState,
+  ItemMeta,
+  OverlayOpacityMode,
+  TacticalAdvice
+} from '@shared/types'
 import { resolveFountainSurface } from '../hudConstants'
 import { HudFountainItemStrip } from './HudFountainItemStrip'
 
 interface HudFountainRoadmapProps {
   advice: TacticalAdvice
   items: Record<string, ItemMeta>
+  augments?: Record<string, AugmentMeta>
+  pickedAugmentIds?: readonly string[]
+  pendingConfirmation?: GameLiveState['pendingAugmentConfirmation']
   opacityMode: OverlayOpacityMode
   maxHeight: number
   enterInteractive: () => void
@@ -15,6 +24,9 @@ interface HudFountainRoadmapProps {
 export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
   advice,
   items,
+  augments,
+  pickedAugmentIds,
+  pendingConfirmation,
   opacityMode,
   maxHeight,
   enterInteractive,
@@ -53,6 +65,44 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
       setChangingRoute(false)
     }
   }
+  const handleRemoveAugment = async (id: string): Promise<void> => {
+    try {
+      await window.hexbuddy.removeLiveAugmentPick(id)
+    } catch {
+      setRouteError('移除已选海克斯失败，请重试')
+    }
+  }
+  const handleConfirmPendingAugment = async (id: string, offerId: string): Promise<void> => {
+    try {
+      await window.hexbuddy.confirmLiveAugmentPick(id, offerId)
+    } catch {
+      setRouteError('确认海克斯失败，请重试')
+    }
+  }
+
+  const isFullBuild =
+    advice.dynamicBuildPlan.length >= 5 &&
+    advice.dynamicBuildPlan.every((step) => step.owned) &&
+    (!advice.recommendedShoe || advice.recommendedShoe.owned)
+  const shoppingPlan = advice.fountainShopping
+  const shoppingComponents = (shoppingPlan?.recommendedComponents ?? [])
+    .filter((comp) => Boolean(items[comp.itemId]))
+    .slice(0, 2)
+  const showShoppingBar =
+    (isFullBuild && Boolean(advice.anvilFocus)) ||
+    (Boolean(shoppingPlan) &&
+      (shoppingPlan!.canCompleteNow ||
+        (shoppingPlan!.targetGoldRemaining > 0 && shoppingComponents.length > 0)))
+
+  const visiblePickedAugments = (pickedAugmentIds ?? [])
+    .filter((id) => Boolean(augments?.[id]))
+    .slice(0, 4)
+  const visiblePendingCandidates = pendingConfirmation
+    ? pendingConfirmation.candidateIds.filter((id) => Boolean(augments?.[id])).slice(0, 3)
+    : []
+  const showAugmentStrip =
+    Boolean(augments) && (visiblePickedAugments.length > 0 || visiblePendingCandidates.length > 0)
+
   return (
     <div
       data-hud-role="shopping-panel"
@@ -61,9 +111,52 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
       onMouseEnter={enterInteractive}
       onMouseLeave={leaveInteractive}
       style={{ maxHeight: Math.min(180, maxHeight) }}
-      className={`pointer-events-auto mt-1.5 w-[440px] max-w-[90vw] overflow-hidden rounded-lg border p-2.5 shadow-xl space-y-2 ${resolveFountainSurface(opacityMode)}`}
+      className={`pointer-events-auto mt-1.5 w-[440px] max-w-[90vw] overflow-hidden rounded-lg border p-2.5 shadow-xl space-y-1.5 ${resolveFountainSurface(opacityMode)}`}
     >
       <HudFountainItemStrip advice={advice} items={items} />
+      {showShoppingBar && (
+        <div
+          data-hud-role="fountain-shopping-bar"
+          className="flex min-w-0 items-center gap-1.5 rounded bg-white/[0.04] px-2 py-1 text-[10px]"
+        >
+          {isFullBuild && advice.anvilFocus ? (
+            <span className="truncate font-semibold text-[#5CF2E5]">
+              神装已齐 · 购 750金属性铁砧（优选：{advice.anvilFocus.primary}）
+            </span>
+          ) : shoppingPlan?.canCompleteNow ? (
+            <span className="truncate font-semibold text-[#5CF2E5]">
+              金币充足，可直接合成 {items[shoppingPlan.targetItemId]?.name ?? '下件核心'}
+            </span>
+          ) : shoppingPlan ? (
+            <>
+              <span className="shrink-0 tabular-nums text-amber-200/90">
+                差 {shoppingPlan.targetGoldRemaining}金 · 先买
+              </span>
+              <div className="flex min-w-0 items-center gap-1.5 overflow-hidden">
+                {shoppingComponents.map((comp) => {
+                  const compMeta = items[comp.itemId]
+                  return (
+                    <span
+                      key={comp.itemId}
+                      title={`${comp.name} (${comp.cost}金) · ${comp.reason}`}
+                      className="inline-flex min-w-0 items-center gap-1 rounded border border-white/15 bg-black/30 px-1 py-0.5 text-[#F0E6D2]"
+                    >
+                      {compMeta?.iconUrl && (
+                        <img
+                          src={compMeta.iconUrl}
+                          alt={comp.name}
+                          className="h-4 w-4 shrink-0 rounded-sm"
+                        />
+                      )}
+                      <span className="truncate max-w-[76px]">{comp.name}</span>
+                    </span>
+                  )
+                })}
+              </div>
+            </>
+          ) : null}
+        </div>
+      )}
       <div
         data-hud-role="fountain-key-tags"
         className="flex h-6 min-w-0 items-center gap-1 overflow-hidden text-[9px] text-amber-200"
@@ -94,11 +187,58 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
           </span>
         )}
       </div>
-      {(routes.length > 0 || advice.activeArchetypeId || advice.route.pivotSuggestion) && (
+      {showAugmentStrip && augments && (
         <div
-          className="flex h-6 items-center gap-1 overflow-hidden text-[9px]"
-          aria-label="快速切换流派"
+          data-hud-role="fountain-augment-strip"
+          className="flex min-w-0 items-center gap-1.5 overflow-hidden text-[9px] text-slate-300"
         >
+          {visiblePickedAugments.length > 0 && (
+            <div className="flex shrink-0 items-center gap-1">
+              <span className="text-slate-400">已拿</span>
+              {visiblePickedAugments.map((id) => {
+                const aug = augments[id]
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    title={`${aug.name}（点击移除误识）`}
+                    onClick={() => void handleRemoveAugment(id)}
+                    className="inline-flex items-center gap-0.5 rounded border border-white/15 bg-black/35 px-1 py-0.5 hover:border-rose-400/60 hover:text-rose-200 cursor-pointer"
+                  >
+                    {aug.iconUrl && (
+                      <img src={aug.iconUrl} alt={aug.name} className="h-3.5 w-3.5 rounded-sm" />
+                    )}
+                    <span className="max-w-[54px] truncate">{aug.name}</span>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+          {pendingConfirmation && visiblePendingCandidates.length > 0 && (
+            <div className="flex min-w-0 items-center gap-1 overflow-hidden">
+              <span className="shrink-0 text-amber-200">补选</span>
+              {visiblePendingCandidates.map((id) => {
+                const aug = augments[id]
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    title={`确认已选【${aug.name}】`}
+                    onClick={() =>
+                      void handleConfirmPendingAugment(id, pendingConfirmation.offerId)
+                    }
+                    className="truncate rounded border border-amber-300/35 bg-amber-500/10 px-1 py-0.5 text-amber-100 hover:bg-amber-500/20 cursor-pointer"
+                  >
+                    {aug.name}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+        </div>
+      )}
+      {(routes.length > 0 || advice.activeArchetypeId || advice.route.pivotSuggestion) && (
+        <div className="flex flex-wrap items-center gap-1 text-[9px]" aria-label="快速切换流派">
           <button
             type="button"
             disabled={changingRoute}

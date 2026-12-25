@@ -247,8 +247,8 @@ export function parseCnStatsOverlay(v: unknown): CnStatsOverlay | null {
       'heroItems',
       'heroSpells',
       'coreBuilds',
-      ...['heroAugmentItems', 'styleAugmentItems', 'heroSkillOrders'].filter((key) =>
-        Object.hasOwn(v, key)
+      ...['heroAugmentItems', 'styleAugmentItems', 'heroSkillOrders', 'heroStyleBuilds'].filter(
+        (key) => Object.hasOwn(v, key)
       )
     ]) ||
     v.schemaVersion !== 1 ||
@@ -310,6 +310,31 @@ export function parseCnStatsOverlay(v: unknown): CnStatsOverlay | null {
             ['AP', 'AD_CRIT', 'AD_ONHIT', 'AD_CASTER', 'TANK', 'SUPPORT'].includes(style) &&
             map(rows, (r) => triples(r, false, Number(v.playerSamples)))
         ))) ||
+    (v.heroStyleBuilds !== undefined &&
+      !map(
+        v.heroStyleBuilds,
+        (byStyle) =>
+          cnRecord(byStyle) &&
+          Object.entries(byStyle).every(
+            ([style, bucket]) =>
+              ['AP', 'AD_CRIT', 'AD_ONHIT', 'AD_CASTER', 'TANK', 'SUPPORT'].includes(style) &&
+              cnRecord(bucket) &&
+              exact(bucket, ['games', 'wins', 'boots', 'items', 'coreBuilds']) &&
+              counts(bucket.games, bucket.wins, max) &&
+              triples(bucket.boots, false, Number(bucket.games)) &&
+              triples(bucket.items, false, Number(bucket.games)) &&
+              list(
+                bucket.coreBuilds,
+                (r) =>
+                  cnRecord(r) &&
+                  exact(r, ['items', 'games', 'wins']) &&
+                  ids(r.items, 3) &&
+                  r.items.length === 3 &&
+                  new Set(r.items).size === 3 &&
+                  counts(r.games, r.wins, Number(bucket.games))
+              )
+          )
+      )) ||
     !map(v.heroItems, (row) => triples(row)) ||
     !map(v.heroSpells, (row) => triples(row, true)) ||
     !map(

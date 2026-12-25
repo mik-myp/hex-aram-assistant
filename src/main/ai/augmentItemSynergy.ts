@@ -152,6 +152,7 @@ export function augmentItemSynergy(
     AugmentItemSynergy & {
       conditional: boolean
       observed: boolean
+      flagship?: boolean
       score: number
     }
   > = []
@@ -228,6 +229,7 @@ export function augmentItemSynergy(
           augmentId,
           conditional: false,
           observed: observed.has(itemId),
+          flagship: index === 0,
           score: observed.has(itemId) ? heroItemScore(bundle, heroId, itemId) : -index,
           reason: `【${augment.name}】${family.reason}（机制参考）`
         })
@@ -241,18 +243,36 @@ export function augmentItemSynergy(
       b.score - a.score
   )
   const result: AugmentItemSynergy[] = []
+  const legalCandidates: typeof candidates = []
   for (const row of candidates) {
-    if (result.length >= 2) break
     if (
       planned.includes(row.itemId) ||
-      result.some((existing) => existing.itemId === row.itemId) ||
+      legalCandidates.some((existing) => existing.itemId === row.itemId) ||
       ownsItemOrEvolution(bundle, state.currentItemIds, row.itemId) ||
       !canRecommendItem(bundle, state, row.itemId, [
         ...planned,
-        ...result.map((existing) => existing.itemId)
+        ...legalCandidates.slice(0, 2).map((existing) => existing.itemId)
       ])
     )
       continue
+    legalCandidates.push(row)
+  }
+  const picked = legalCandidates.slice(0, 2)
+  // Keep an observed flagship mechanism item (e.g. 3003 Archangel's for Overflow) from being
+  // crowded out of the 2-item cap by a lower-priority secondary item when 3+ family items are observed.
+  const missedFlagship = legalCandidates
+    .slice(2)
+    .find((row) => row.flagship && row.observed && !row.conditional)
+  if (
+    missedFlagship &&
+    picked.length === 2 &&
+    !picked[1].conditional &&
+    !picked[1].flagship &&
+    canRecommendItem(bundle, state, missedFlagship.itemId, [...planned, picked[0].itemId])
+  ) {
+    picked[1] = missedFlagship
+  }
+  for (const row of picked) {
     result.push({ itemId: row.itemId, augmentId: row.augmentId, reason: row.reason })
   }
   return result

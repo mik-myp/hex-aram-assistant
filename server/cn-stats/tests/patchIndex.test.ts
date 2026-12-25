@@ -101,7 +101,7 @@ it('keeps 136 old / 4 new matches stable across all public contracts, then switc
       ok: true,
       schemaVersion: 1,
       ingestFeatures: ['skillOrder'],
-      overlayFeatures: ['styleAugmentItems', 'heroSkillOrders'],
+      overlayFeatures: ['styleAugmentItems', 'heroSkillOrders', 'heroStyleBuilds'],
       patch: '16.23',
       matchesCount: 136,
       activePatch: '16.23',

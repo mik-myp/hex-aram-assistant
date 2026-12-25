@@ -42,6 +42,13 @@ export interface CnStatsIndex {
   totalMatchesCount: number
   patches: Array<Omit<CnStatsSummary, 'schemaVersion'>>
 }
+export interface CnHeroStyleBucket {
+  games: number
+  wins: number
+  boots: CnCountRow[]
+  items: CnCountRow[]
+  coreBuilds: Array<{ items: string[]; games: number; wins: number }>
+}
 export interface CnStatsOverlay {
   schemaVersion: 1
   patch: string
@@ -60,6 +67,10 @@ export interface CnStatsOverlay {
   heroAugmentItems?: Record<string, Record<string, CnCountRow[]>>
   styleAugmentItems?: Partial<
     Record<import('./buildTypes').EffectiveBuildStyle, Record<string, CnCountRow[]>>
+  >
+  heroStyleBuilds?: Record<
+    string,
+    Partial<Record<import('./buildTypes').EffectiveBuildStyle, CnHeroStyleBucket>>
   >
   heroItems: Record<string, CnCountRow[]>
   heroSpells: Record<string, CnCountRow[]>

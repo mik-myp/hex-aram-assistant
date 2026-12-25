@@ -9,7 +9,7 @@ import {
 } from './cnOverlayPolicy'
 import { CN_PRIOR_CAP, CN_PRIOR_MINIMUM, cnObservationSource } from './cnOverlayPolicy'
 import { fuseWithPriorCap } from './cnPriorCalibration'
-import { mergeCnStyleItems } from './cnStyleFusion'
+import { mergeCnHeroStyleBuilds, mergeCnStyleItems } from './cnStyleFusion'
 export { isAdjacentMinorPatch } from './cnOverlayPolicy'
 export { fuseWithPriorCap } from './cnPriorCalibration'
 
@@ -278,7 +278,9 @@ function mergeSingleOverlay(
   const hasAugment = (id: string) =>
     Boolean(base.augments[id]) && !base.excludedAugmentIds?.includes(id)
   const hasItem = (id: string) => Boolean(base.items[id])
-  let highDimensionsChanged = mergeCnStyleItems(base, next, overlay, provenance)
+  const styleItemsChanged = mergeCnStyleItems(base, next, overlay, provenance)
+  const styleBuildsChanged = mergeCnHeroStyleBuilds(base, next, overlay, policy.weight, provenance)
+  let highDimensionsChanged = styleItemsChanged || styleBuildsChanged
   for (const [heroId, prior] of Object.entries(base.heroes)) {
     highDimensionsChanged =
       mergeHighDimensions(base, next, overlay, heroId, policy, provenance, primary) ||

@@ -12,6 +12,7 @@ import type {
   EnemyPlayerLiveInfo,
   GameModeSupport,
   HeroMeta,
+  ItemMeta,
   LivePickSignals
 } from '@shared/types'
 import { assessLiveMode, type GameflowModeEvidence } from './gameflowMode'
@@ -108,7 +109,8 @@ export class ReadOnlyLiveWatcher {
     onUpdate: (snapshot: LiveMatchSnapshot | null) => void,
     readMode: () => Promise<GameflowModeEvidence | null> = async () => null,
     private onLiveTick: (snapshot: LiveMatchSnapshot) => void = () => {},
-    private detailsVisible: () => boolean = () => false
+    private detailsVisible: () => boolean = () => false,
+    private getItems: () => Record<string, ItemMeta> = () => ({})
   ) {
     this.getHeroes = getHeroes
     this.onUpdate = onUpdate
@@ -229,18 +231,24 @@ export class ReadOnlyLiveWatcher {
       }
       this.consecutiveLiveFailures = 0
       const heroes = this.getHeroes()
+      const items = this.getItems()
       const active = data.activePlayer
       const mePlayer = findLocalPlayer(active, data.allPlayers)
 
       const myHeroId = mePlayer ? resolveHeroIdFromPlayer(mePlayer, heroes) : null
-      const { allyPlayers, enemyPlayers, lastKillerHeroId } = readLiveRoster(data, mePlayer, heroes)
+      const { allyPlayers, enemyPlayers, lastKillerHeroId } = readLiveRoster(
+        data,
+        mePlayer,
+        heroes,
+        items
+      )
       const allyHeroIds = allyPlayers.map((player) => player.heroId)
       const enemyHeroIds = enemyPlayers.map((player) => player.heroId)
 
       const level = active?.level ?? 3
       const currentGold = active?.currentGold ?? 1400
       const isDead = Boolean(mePlayer?.isDead)
-      const currentItemIds = liveItemIds(mePlayer)
+      const currentItemIds = liveItemIds(mePlayer, items)
       const gameTimeSec = Math.max(0, Math.round(data.gameData?.gameTime ?? 0))
       const gameEnded = data.events?.Events?.some((event) => event.EventName === 'GameEnd') === true
       if (gameEnded && this.endedGameReported) return

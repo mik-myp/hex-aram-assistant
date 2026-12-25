@@ -1,5 +1,6 @@
 import type {
   HeroMeta,
+  ItemMeta,
   LiveChampionStats,
   LivePickSignals,
   AllyPlayerLiveInfo,
@@ -7,6 +8,11 @@ import type {
 } from '@shared/types'
 import { findLocalPlayer } from './liveIdentity'
 import { normalizeCritChance } from '@shared/liveStats'
+import {
+  isOrnnMasterworkId,
+  ORNN_MASTERWORK_BASE_MAP,
+  resolveBaseItemId
+} from '../ai/itemConstraints'
 
 export interface RawLivePlayer {
   summonerName?: string
@@ -18,7 +24,7 @@ export interface RawLivePlayer {
   isDead?: boolean
   level?: number
   scores?: { kills?: number; deaths?: number; assists?: number }
-  items?: Array<{ itemID: number; slot?: number; consumable?: boolean }>
+  items?: Array<{ itemID: number; displayName?: string; slot?: number; consumable?: boolean }>
   summonerSpells?: {
     summonerSpellOne?: { rawDisplayName?: string; displayName?: string }
     summonerSpellTwo?: { rawDisplayName?: string; displayName?: string }
@@ -60,7 +66,41 @@ export function resolveHeroIdFromPlayer(
     )?.id ?? null
   )
 }
-export function liveItemIds(p: RawLivePlayer | undefined): string[] {
+const ORNN_NAME_PREFIX_RE = /^(?:奥恩)?杰作[：:\-\s]+|^(?:Masterwork|Ornn)\s+/iu
+
+function resolveLiveItemId(
+  item: { itemID: number; displayName?: string },
+  items?: Record<string, ItemMeta>
+): string {
+  const rawId = String(item.itemID)
+  if (ORNN_MASTERWORK_BASE_MAP[rawId]) return resolveBaseItemId(rawId)
+  if (
+    items &&
+    !items[rawId] &&
+    (isOrnnMasterworkId(rawId) || (item.itemID >= 7000 && item.itemID < 8000)) &&
+    typeof item.displayName === 'string' &&
+    item.displayName.trim().length > 0
+  ) {
+    const cleaned = item.displayName.trim().replace(ORNN_NAME_PREFIX_RE, '').trim()
+    const lowerCleaned = cleaned.toLowerCase()
+    const completedItems = Object.values(items).filter(
+      (meta) =>
+        meta.totalGold >= 2000 && !meta.types.includes('Boots') && meta.name.trim().length >= 2
+    )
+    const exact = completedItems.find((meta) => meta.name.trim().toLowerCase() === lowerCleaned)
+    if (exact) return exact.id
+    const contained = completedItems
+      .filter((meta) => lowerCleaned.includes(meta.name.trim().toLowerCase()))
+      .sort((a, b) => b.name.length - a.name.length)[0]
+    if (contained) return contained.id
+  }
+  return rawId
+}
+
+export function liveItemIds(
+  p: RawLivePlayer | undefined,
+  items?: Record<string, ItemMeta>
+): string[] {
   return (p?.items ?? [])
     .filter(
       (item) =>
@@ -69,7 +109,7 @@ export function liveItemIds(p: RawLivePlayer | undefined): string[] {
         !item.consumable &&
         (item.slot === undefined || (item.slot >= 0 && item.slot < 6))
     )
-    .map((item) => String(item.itemID))
+    .map((item) => resolveLiveItemId(item, items))
 }
 export function readLiveSignals(
   data: RawLiveAllGameData,
@@ -125,7 +165,8 @@ export function readLiveSignals(
 export function readLiveRoster(
   data: RawLiveAllGameData,
   me: RawLivePlayer | undefined,
-  heroes: Record<string, HeroMeta>
+  heroes: Record<string, HeroMeta>,
+  items?: Record<string, ItemMeta>
 ) {
   const allies: AllyPlayerLiveInfo[] = []
   const enemies: EnemyPlayerLiveInfo[] = []
@@ -140,7 +181,7 @@ export function readLiveRoster(
       deaths,
       assists: Math.max(0, player.scores?.assists ?? 0),
       level: player.level,
-      itemIds: liveItemIds(player)
+      itemIds: liveItemIds(player, items)
     }
     const fed = kills >= 6 && kills - deaths >= 4
     if (player.team === me?.team) allies.push({ ...row, isFedCarry: fed })

@@ -263,7 +263,7 @@ export function mapRawDatasetTables(params: {
 
   const coreBuilds: SeedBundle['coreBuilds'] = {}
   for (const [heroId, list] of Object.entries(rawCoreBuilds)) {
-    coreBuilds[heroId] = (list || []).slice(0, 3).map((b) => ({
+    coreBuilds[heroId] = (list || []).slice(0, 8).map((b) => ({
       items: b.items,
       ordered: Boolean(b.ordered),
       games: b.games,

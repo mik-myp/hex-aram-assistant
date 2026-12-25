@@ -1,7 +1,12 @@
 import { analyzeTeamComposition } from './teamCompAnalyzer'
 import { augmentEffect } from './augmentItemRules'
 import { trackBuildPath } from './buildPathTracker'
-import { canRecommendItem, completedItemIds, itemConstraint } from './itemConstraints'
+import {
+  canRecommendItem,
+  completedItemIds,
+  isBootlessHero,
+  itemConstraint
+} from './itemConstraints'
 import type {
   BuildRouteDecision,
   EffectiveBuildStyle,
@@ -20,9 +25,56 @@ import {
   routePlaystyleTip
 } from './buildProfiles'
 import { itemFitsStyle } from '../data/boundItemSelection'
+import { resolveStyleBoots } from '../data/archetypeBuilder'
 import { measuredTeamAlternative, suggestBuildPivot } from './buildPivotSignals'
 import { AD_CASTER_HERO_IDS } from './buildProfiles'
 import { effectiveBuildPathStyle, isDerivedBuildPath } from './heroItemPool'
+
+/**
+ * Strictly directional starter/component items that unambiguously signal a player's intended build
+ * direction at 0 completed items. Universal pieces (boots, potions, Tear, Sheen, Ruby Crystal,
+ * Kindlegem, basic Long Sword/Amp Tome, 800g anti-heal components) are deliberately excluded.
+ */
+const DIRECTIONAL_STARTER_COMPONENTS: Readonly<Record<EffectiveBuildStyle, readonly string[]>> = {
+  AP: ['3802', '3112', '3145', '1058', '1026', '2508', '3108', '4630', '3113', '3191', '4632'],
+  AD_CRIT: ['1038', '1018', '6670', '3086', '3144', '3184'],
+  AD_ONHIT: ['1043', '3051'],
+  AD_CASTER: ['3134', '2020', '3133', '3077', '3044', '3177'],
+  TANK: ['2051', '1011', '6660', '3211', '3082', '1031', '1057', '3024', '3801'],
+  SUPPORT: ['3114', '4642']
+}
+
+export function inferStarterComponentIntent(
+  bundle: SeedBundle,
+  hero: HeroMeta,
+  itemIds: readonly string[],
+  defaultStyle: EffectiveBuildStyle
+): { style: EffectiveBuildStyle; itemId: string; itemName: string } | null {
+  if (completedItemIds(bundle, itemIds).length > 0) return null
+  const styles = availableBuildStyles(hero, bundle)
+  const votes = new Map<EffectiveBuildStyle, { count: number; itemId: string }>()
+  for (const id of itemIds) {
+    for (const style of styles) {
+      if (DIRECTIONAL_STARTER_COMPONENTS[style].includes(id)) {
+        const prev = votes.get(style)
+        votes.set(style, { count: (prev?.count ?? 0) + 1, itemId: prev?.itemId ?? id })
+      }
+    }
+  }
+  if (votes.size === 0) return null
+  const ranked = [...votes.entries()].sort(
+    (a, b) =>
+      b[1].count - a[1].count || Number(b[0] === defaultStyle) - Number(a[0] === defaultStyle)
+  )
+  const [style, info] = ranked[0]
+  // Only override default direction when the player explicitly bought an unambiguous directional piece
+  if (style === defaultStyle) return null
+  return {
+    style,
+    itemId: info.itemId,
+    itemName: bundle.items[info.itemId]?.name ?? info.itemId
+  }
+}
 
 export function inferItemCommitment(
   bundle: SeedBundle,
@@ -103,6 +155,11 @@ function lockedStyle(
   if (!selected?.startsWith(`${hero.id}-`)) return null
   const legacy = selected.slice(hero.id.length + 1)
   if (legacy === 'staple') return defaultBuildStyle(hero, bundle)
+  if (legacy.startsWith('derived-')) {
+    const derivedStyle = legacy.slice('derived-'.length).toUpperCase().replaceAll('-', '_')
+    const matchedStyle = styles.find((s) => s === derivedStyle)
+    if (matchedStyle) return matchedStyle
+  }
   if (['crit', 'tank', 'burn', 'haste', 'onhit', 'heal', 'mobility'].includes(legacy)) {
     return archetypeBuildStyle(hero, bundle, legacy)
   }
@@ -193,6 +250,10 @@ export function inferBuildRoute(
     : trackBuildPath(bundle, state, hero.id, state.buildPathId)
   const counts = inferItemCommitment(bundle, state.currentItemIds, defaultStyle)
   const fromItems = committedStyle(counts, defaultStyle)
+  const starterIntent =
+    completed.length === 0
+      ? inferStarterComponentIntent(bundle, hero, state.currentItemIds, defaultStyle)
+      : null
   // A derived path cannot turn ambiguous equipment into evidence for an unrelated style.
   const investedPath =
     completed.length > 0 &&
@@ -202,10 +263,17 @@ export function inferBuildRoute(
       : null
   const manual = lockedStyle(hero, bundle, state.selectedArchetypeId)
   const earlyTransform = evidence.length > 0 && completed.length < 2
+  // When the player already bought an unambiguous directional starter (e.g. Lost Chapter on Ashe/Malphite)
+  // before any strong augment conversion, follow their zero-click shopping intent immediately.
+  const followStarter = Boolean(starterIntent && !manual && !transformation && !earlyTransform)
   const style =
     manual ||
     transformation ||
-    (earlyTransform ? proposed : fromItems || investedPath?.style || proposed)
+    (earlyTransform
+      ? proposed
+      : followStarter && starterIntent
+        ? starterIntent.style
+        : fromItems || investedPath?.style || proposed)
   const source = manual
     ? 'manual'
     : transformation
@@ -214,11 +282,16 @@ export function inferBuildRoute(
         ? teamShift
           ? 'team'
           : 'augments'
-        : fromItems || investedPath
+        : followStarter || fromItems || investedPath
           ? 'items'
           : evidence.length
             ? 'augments'
             : 'hero-default'
+  if (followStarter && starterIntent) {
+    evidence.push(
+      `已随出门/散件【${starterIntent.itemName}】切至 ${ROUTE_LABELS[starterIntent.style]}`
+    )
+  }
   const tempo =
     style === 'TANK'
       ? 'frontline'
@@ -286,15 +359,22 @@ export function inferBuildRoute(
           .filter(Boolean)
           .join('；'),
     itemIds,
-    bootId:
-      path && path.style === style && path.boots[0]
-        ? path.boots[0]
-        : style === 'AD_CASTER' || (style === 'AP' && skill)
+    bootId: isBootlessHero(hero.id)
+      ? ''
+      : (resolveStyleBoots(
+          bundle,
+          hero,
+          style,
+          path && path.style === style ? path.boots : undefined
+        )[0] ??
+        (style === 'AD_CASTER' || (style === 'AP' && skill)
           ? '3158'
           : style === 'AP'
             ? '3020'
-            : style.startsWith('AD_')
-              ? '3006'
-              : '3158'
+            : style === 'TANK'
+              ? '3111'
+              : style.startsWith('AD_')
+                ? '3006'
+                : '3158'))
   }
 }

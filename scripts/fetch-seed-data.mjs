@@ -341,7 +341,7 @@ async function main() {
 
   const coreBuilds = {}
   for (const [heroId, list] of Object.entries(rawCoreBuilds)) {
-    coreBuilds[heroId] = (list || []).slice(0, 3).map((b) => ({
+    coreBuilds[heroId] = (list || []).slice(0, 8).map((b) => ({
       items: b.items,
       ordered: Boolean(b.ordered),
       games: b.games,
@@ -358,7 +358,7 @@ async function main() {
           st.games >= 80 && items[itemId] && !(items[itemId].types || []).includes('Boots')
       )
       .sort((a, b) => b[1].games - a[1].games)
-      .slice(0, 18)
+      .slice(0, 28)
       .map(([itemId, st]) => [itemId, st.games, st.wins])
   }
 

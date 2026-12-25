@@ -108,6 +108,7 @@ describe('v1.0.1 untrusted index and double-snapshot client', () => {
       expect(init?.headers).toEqual({
         'X-HexBuddy-Stats-Features': 'styleAugmentItems',
         'X-HexBuddy-Stats-Features-V2': 'heroSkillOrders',
+        'X-HexBuddy-Stats-Features-V3': 'heroStyleBuilds',
         ...(cached ? { 'If-None-Match': tag } : {})
       })
       return cached
@@ -221,7 +222,8 @@ describe('v1.0.1 untrusted index and double-snapshot client', () => {
       if (String(url).endsWith('index.json')) return Response.json(cnIndex(150))
       expect(init?.headers).toEqual({
         'X-HexBuddy-Stats-Features': 'styleAugmentItems',
-        'X-HexBuddy-Stats-Features-V2': 'heroSkillOrders'
+        'X-HexBuddy-Stats-Features-V2': 'heroSkillOrders',
+        'X-HexBuddy-Stats-Features-V3': 'heroStyleBuilds'
       })
       return Response.json(snapshot('16.24', 150), { headers: { ETag: '"old"' } })
     })
@@ -234,7 +236,8 @@ describe('v1.0.1 untrusted index and double-snapshot client', () => {
           ? {}
           : {
               'X-HexBuddy-Stats-Features': 'styleAugmentItems',
-              'X-HexBuddy-Stats-Features-V2': 'heroSkillOrders'
+              'X-HexBuddy-Stats-Features-V2': 'heroSkillOrders',
+              'X-HexBuddy-Stats-Features-V3': 'heroStyleBuilds'
             }
       )
       if (String(url).endsWith('index.json')) return Response.json(cnIndex(300))

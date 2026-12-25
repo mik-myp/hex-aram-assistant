@@ -119,7 +119,7 @@ export function validSeedExtensions(v: Record<string, unknown>): boolean {
                 count(it.games) &&
                 Number(it.games) <= Number(r.games)
             ) &&
-            optional(r, 'source', enumOf(['derived-from-aramhex']))
+            optional(r, 'source', enumOf(['derived-from-aramhex', 'cn-crowdsourced']))
         )
       )
     ) &&

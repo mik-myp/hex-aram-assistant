@@ -13,7 +13,12 @@ import {
 } from './augmentMechanicsIndex'
 import { buildItemFeatureIndex, type ItemFeature, type ItemFeatureVector } from './itemFeatureIndex'
 import { itemFitsStyle } from '../data/boundItemSelection'
-import { canRecommendItem, completedItemIds, ownsItemOrEvolution } from './itemConstraints'
+import {
+  ANTI_HEAL_COMPONENT_IDS,
+  canRecommendItem,
+  completedItemIds,
+  ownsItemOrEvolution
+} from './itemConstraints'
 import { hasConfidentHeroItem, heroItemScore } from './heroItemPool'
 import { augmentEffect } from './augmentItemRules'
 import { CLOSE_COMBAT_RANGED_IDS } from './teamCompAnalyzer'
@@ -46,6 +51,12 @@ export interface DynamicScorerInput {
   contextualIds?: readonly string[]
   priorityIds?: readonly string[]
   baselineIds?: readonly string[]
+  /** Items that belong to the explicitly selected route/archetype (kept sticky even in late game). */
+  routePreferredIds?: readonly string[]
+  /** True when the player manually selected a route/style in HUD; enforces strict style boundary. */
+  manualLock?: boolean
+  /** True when the player explicitly selected a concrete measured build-path variant. */
+  manualVariant?: boolean
   take?: number
 }
 
@@ -233,23 +244,35 @@ function matchupWeight(
 ): number {
   const { threatRadar: radar, team } = input.context
   let score = 0
+  const heavyEnemyArmor = team.enemies.some((p) => p.armorItemCount >= 2)
+  const heavyEnemyMr = team.enemies.some((p) => p.mrItemCount >= 2)
   if (
     radar.enemyTankCount >= 2 ||
     (radar.enemyHeartsteelCount ?? 0) >= 2 ||
     (radar.enemyHealthStackers ?? 0) >= 2 ||
-    input.context.enemyArmorStackers + input.context.enemyMrStackers >= 2
+    input.context.enemyArmorStackers + input.context.enemyMrStackers >= 2 ||
+    (input.style === 'AP' && heavyEnemyMr) ||
+    (styleIsAd(input.style) && heavyEnemyArmor)
   ) {
     const penScore =
       input.style === 'AP'
-        ? f.magicPenPct * 8
+        ? f.magicPenPct * (heavyEnemyMr ? 12 : 8)
         : styleIsAd(input.style)
-          ? f.armorPenPct * 8 +
+          ? f.armorPenPct * (heavyEnemyArmor ? 12 : 8) +
             (input.context.myHero?.damageType === 'MIXED' ? f.magicPenPct * 3 : 0)
           : Math.max(f.armorPenPct, f.magicPenPct) * 5
     score += f.maxHpDamage * 9 + penScore + f.onHit * 2
   } else if (radar.enemyTankCount === 0) score += f.lethality * 8 + f.crit * 4 - f.maxHpDamage * 5
-  if (radar.enemyHealThreat >= 2 && team.allyAntiHealNames.length === 0)
-    score += f.antiHeal * (radar.enemyHealThreat >= 3 ? 22 : 14)
+  if (radar.enemyHealThreat >= 2 && team.allyAntiHealNames.length === 0) {
+    const holdingAntiHealComponent = input.state.currentItemIds.some((itemId) =>
+      ANTI_HEAL_COMPONENT_IDS.has(itemId)
+    )
+    // When already holding an 800g anti-heal component early (slots 0-1), let core items finish
+    // before upgrading the full anti-heal item in slots 2-4.
+    const antiHealWeight =
+      holdingAntiHealComponent && slot < 2 ? 4 : radar.enemyHealThreat >= 3 ? 22 : 14
+    score += f.antiHeal * antiHealWeight
+  }
   if (
     styleIsAd(input.style) &&
     input.context.enemyShieldThreat >= 2 &&
@@ -438,14 +461,29 @@ export function scoreDynamicItemPool(input: DynamicScorerInput): ScoredItem[] {
       const hasCoreAugmentOverride =
         input.requiredIds?.includes(id) ||
         input.preferredIds?.includes(id) ||
-        input.baselineIds?.[0] === id
+        input.baselineIds?.[0] === id ||
+        (context.route.source === 'manual' && context.route.itemIds[0] === id)
       if (slot === 0 && owned.length < 2 && lateMultiplier && !hasCoreAugmentOverride) return false
       const styleOverride =
         required.includes(id) ||
         input.preferredIds?.includes(id) ||
         input.contextualIds?.includes(id) ||
         input.priorityIds?.includes(id) ||
-        context.route.itemIds.includes(id)
+        context.route.itemIds.includes(id) ||
+        Boolean(input.routePreferredIds?.includes(id))
+      // When the player explicitly locks a route/style in HUD, enforce strict style boundaries so
+      // late-game switching never collapses every route back into the hero's generic pool, while
+      // still permitting scoped defensive responses under extreme single-damage pressure.
+      if (input.manualLock) {
+        const extremeDefensiveNeed =
+          (context.threatRadar.enemyApRatio >= 0.72 && vector.mr > 0) ||
+          (context.threatRadar.enemyApRatio <= 0.28 && vector.armor > 0)
+        return (
+          styleOverride ||
+          itemFitsStyle(bundle, id, style, style === 'AD_CRIT') ||
+          (extremeDefensiveNeed && hasConfidentHeroItem(bundle, heroId, id))
+        )
+      }
       return (
         styleOverride ||
         hasConfidentHeroItem(bundle, heroId, id) ||
@@ -475,6 +513,40 @@ export function scoreDynamicItemPool(input: DynamicScorerInput): ScoredItem[] {
           input.priorityIds?.includes(id)
         )
         const fitsActiveStyle = itemFitsStyle(bundle, id, style, true)
+        const baselineIndex = input.baselineIds?.indexOf(id) ?? -1
+        const inBaselineCore = baselineIndex >= 0
+        const inRoutePreferred = Boolean(input.routePreferredIds?.includes(id))
+        // For concrete measured variants (e.g. Collector vs Yun Tal, or Annie Malignance+Shadowflame+Deathcap
+        // vs Malignance+Rylai), preserve the variant's core order across slots.
+        // For broad style locks (e.g. "AP"), keep late-game slots (owned > 0) sticky without suppressing
+        // early augment/matchup responses (e.g. Goliath or full-AP MR).
+        const manualRouteBonus = input.manualVariant
+          ? inBaselineCore
+            ? baselineIndex === slot
+              ? 12
+              : 6
+            : inRoutePreferred
+              ? 3
+              : 0
+          : input.manualLock && owned.length > 0
+            ? inBaselineCore
+              ? 7
+              : inRoutePreferred
+                ? 4
+                : 0
+            : 0
+        const extremeDefensiveItem =
+          (context.threatRadar.enemyApRatio >= 0.72 && vector.mr > 0) ||
+          (context.threatRadar.enemyApRatio <= 0.28 && vector.armor > 0)
+        const offStylePenalty = fitsActiveStyle
+          ? 0
+          : input.manualLock
+            ? explicitOverride || inRoutePreferred || extremeDefensiveItem
+              ? 4
+              : 22
+            : explicitOverride || inRoutePreferred || extremeDefensiveItem
+              ? 4
+              : 14
         const weights: UtilityWeights = {
           hero:
             heroWeight(
@@ -483,10 +555,11 @@ export function scoreDynamicItemPool(input: DynamicScorerInput): ScoredItem[] {
               id,
               [...new Set([...context.route.itemIds, ...(input.baselineIds ?? [])])],
               index === 0 && owned.length === 0 ? input.baselineIds?.[0] : undefined,
-              explicitOverride,
+              explicitOverride || inRoutePreferred,
               fitsActiveStyle
-            ) -
-            (fitsActiveStyle ? 0 : explicitOverride ? 4 : 8) +
+            ) +
+            manualRouteBonus -
+            offStylePenalty +
             casterRoleWeight(input, id, vector),
           augment: augment.score,
           matchup:

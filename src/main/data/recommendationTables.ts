@@ -64,7 +64,7 @@ export function mapRawRecommendationTables(
           st.games >= 80 && items[itemId] && !(items[itemId].types || []).includes('Boots')
       )
       .sort((a, b) => b[1].games - a[1].games)
-      .slice(0, 18)
+      .slice(0, 28)
       .map(([itemId, st]) => [itemId, st.games, st.wins])
   }
 
