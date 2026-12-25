@@ -75,3 +75,16 @@ pnpm ops:query cn-hero 222
   chmod 600 /var/lib/hexbuddy-cn-stats/matches.db
   systemctl start hexbuddy-cn-stats
   ```
+
+## 4. 线上服务器部署拓扑速查（仅路径与结构，不含任何凭据）
+
+- **域名与反代**：`https://hex.vectio.cc`（Cloudflare 代理 + 服务器 `/etc/caddy/Caddyfile`）：
+  - `/api/v1/*` → 反代 `127.0.0.1:8787`（`hexbuddy-cn-stats.service`，用户 `hexbuddy-stats`，`--max-old-space-size=64`）；
+  - `/admin/` 与 `/admin/*` → Caddy 直接静态托管 `/srv/hexbuddy/site/admin/`（SPA `try_files {path} /index.html`，`X-Frame-Options: DENY`，HTML `no-store`，`/assets/*` `immutable`）；
+  - `/` → 官网静态目录 `/srv/hexbuddy/site/`。
+- **关键路径**：
+  - 服务端代码：`/opt/hexbuddy-cn-stats/`（`src/`、`dist/`、`data/`、`scripts/`、`backup.sh`）
+  - 数据目录：`/var/lib/hexbuddy-cn-stats/`（`matches.db`、`public/stats/`、`admin-initial-password.txt`、`admin-read-token.txt`、`backup-status.json`）
+  - 备份目录：`/var/backups/hexbuddy-cn-stats/`（每日 `04:15` 由 `/etc/cron.d/hexbuddy-cn-stats-backup` 执行，保留 14 天 `.db.gz` + `.sha256`）
+  - CI 部署白名单分发脚本：`/usr/local/sbin/hexbuddy-cn-stats-deploy-dispatch`（仓库源码 `scripts/hexbuddy-cn-stats-deploy-dispatch.sh`）
+- **变更部署结构的先同步铁律**：若后续在 `.github/workflows/deploy-cn-stats.yml` 中增加新的归档目录或文件后缀，必须先更新服务器上的 `/usr/local/sbin/hexbuddy-cn-stats-deploy-dispatch`（以及如需新路由则更新 `/etc/caddy/Caddyfile` 并 `caddy validate && systemctl reload caddy`），再推送 `main`。

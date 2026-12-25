@@ -39,7 +39,7 @@
 2. **第二步（再发 `vX.Y.Z` 标签）**：确认 `main` 上 Windows CI 全绿后，再更新 `package.json` 版本号与 `CHANGELOG.md` 对应章节，提交并推送 `vX.Y.Z` 标签触发 `Build Windows (.exe)` 正式打包与 GitHub Release 发布。
 3. **禁止在同一轮把未经 Windows CI 验证的新功能代码与 `v*` 发布标签一并直接推送**。
 
-## 4. 运维数据后台与线上日志排查（AI / 维护者统一只读入口）
+## 4. 运维数据后台、备份与线上日志排查（AI / 维护者统一只读入口）
 
 排查线上玩家闪退、异常退出、匿名行为埋点或国服众包数据时，优先使用只读查询 CLI 直接拉取结构化脱敏数据（不读取管理员密码、严禁写操作）：
 
@@ -50,8 +50,14 @@ pnpm ops:query detail "<groupKey>"
 pnpm ops:query telemetry --days 14
 pnpm ops:query cn-stats
 pnpm ops:query cn-hero <heroId>
+pnpm ops:backup          # 拉取最新服务端压缩备份到本地 ~/.hexbuddy-backups/ 并做 SHA-256 校验
 ```
 
-详细用法、本地联调方式与只读 Token 机制见 [docs/admin-ops-guide.md](./docs/admin-ops-guide.md)。
+## 5. 已拍板决策与协作红线
+
+- **严禁未经用户明确确认执行 `git commit`、`git push` 或 `git tag`**；推送后**不轮询 GitHub Actions**，等待用户反馈结果。
+- 匿名产品埋点永久默认开启且不设关闭开关（零 PII、零局内开销）；服务端继续使用 SQLite WAL 与零依赖 Node 24；桌面端与运维后台 `admin/` 统一使用官方 `shadcn/ui`（`base-nova`）组件库。
+- `pnpm check:win` 已包含 `pnpm typecheck:admin`；修改部署包新增目录/文件类型前，必须先同步服务器白名单脚本与 Caddyfile 再推送 `main`。
+- 完整跨会话工程决策、回归防踩坑清单与当前里程碑见 [docs/engineering-context.md](./docs/engineering-context.md)；线上后台拓扑、只读 Token 与备份恢复手册见 [docs/admin-ops-guide.md](./docs/admin-ops-guide.md)。
 
 模块按单一职责与可读性自然拆分，不设机械行数硬上限；严禁为了凑行数挤压多条语句到同一行或过度切碎高内聚代码。更多架构分层、合规只读红线与发布说明格式，见 [CONTRIBUTING.md](./CONTRIBUTING.md)。
