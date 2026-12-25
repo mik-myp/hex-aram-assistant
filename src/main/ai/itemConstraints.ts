@@ -96,6 +96,33 @@ const QUEST_CONSUMED_BASES: Readonly<Record<string, readonly string[]>> = {
 }
 const DROWNED_GIFT_BLOCKED_ITEM_IDS = new Set(['3083', '3084'])
 
+/**
+ * Non-ARAM / Arena / SR-only / quest-only items that must never enter ARAM shop recommendations
+ * even if present in an offline or LCU-healed item dictionary (e.g. 4015 困惑, 443064 飞升护符,
+ * 3026 守护天使, 2520 破垒者, 6697 SR 狂妄, 22xxxx/32xxxx/44xxxx/66xxxx/99xxxx mode items).
+ */
+const NON_ARAM_SHOP_ITEM_IDS = new Set([
+  '2520',
+  '3026',
+  '4015',
+  '6697',
+  '223069',
+  '226668',
+  '228002',
+  '443064',
+  '447118',
+  '663064',
+  '994403'
+])
+
+function isNonAramShopItemId(id: string): boolean {
+  if (NON_ARAM_SHOP_ITEM_IDS.has(id)) return true
+  const numId = Number(id)
+  // ARAM Mayhem shop items live in standard 4-digit IDs and 12xxxx (123430/124011/126697);
+  // 200000+ entries are Arena prismatic/quest/Swarm/Brawl mode copies that are not ARAM shop buys.
+  return Number.isSafeInteger(numId) && numId >= 200_000
+}
+
 export function isBackToBasicsPicked(
   bundle: SeedBundle,
   pickedAugmentIds: readonly string[]
@@ -199,10 +226,8 @@ export function itemConstraint(bundle: SeedBundle, id: string): ItemConstraint {
     hasCrit: item?.types.includes('CriticalStrike'),
     hasOnHit: item?.types.includes('OnHit'),
     ...stored,
-    // Cached v0.8.0 constraints must not bypass newly completed deterministic rules.
-    ...(['994403', '223069'].includes(id)
-      ? { purchasable: false, acquisition: 'quest' as const }
-      : {}),
+    // Deterministic guard: Arena / SR-only / quest-only / 200000+ mode items are never ARAM shop buys.
+    ...(isNonAramShopItemId(id) ? { purchasable: false, acquisition: 'quest' as const } : {}),
     evolvesInto:
       stored?.evolvesInto || ITEM_EVOLUTIONS[id]
         ? [...new Set([...(stored?.evolvesInto ?? []), ...(ITEM_EVOLUTIONS[id] ?? [])])]

@@ -15,7 +15,9 @@ import {
   buildHeroItemSetPayloads,
   clearHexBuddyItemSetsFromClient,
   HEXBUDDY_ITEM_SET_UID_PREFIX,
+  isItemSetOrderSatisfied,
   mergeHeroItemSets,
+  PRIMARY_SORTRANK_BASE,
   resolveRecommendedSpellIds,
   syncHeroItemSetsToClient
 } from '../src/main/game/experimentalPrepService'
@@ -330,6 +332,139 @@ describe('Stage 2: L1 Recommended spells & multi-archetype item sets (Presentati
     controller.onChampSelectUpdate(currentSnap)
     await vi.advanceTimersByTimeAsync(2000)
     expect(writes).toHaveLength(2)
+
+    controller.stop()
+    vi.useRealTimers()
+  })
+
+  it('outranks high third-party sortranks (1e9/timestamp), re-asserts on external WeGame overwrites & GameStart, and ignores own already-ordered echoes', async () => {
+    vi.useFakeTimers()
+    const writes: Array<{ path: string; method: string; body?: unknown }> = []
+    const prefs = enabledExpPrefs({
+      enableItemSets: true,
+      autoSyncItemSetsOnHeroChange: true,
+      focusItemSetByDefault: true
+    })
+    const expectedSets = buildHeroItemSetPayloads(seed, '54')
+    let serverSets: unknown = {
+      accountId: 888,
+      timestamp: 100,
+      itemSets: [
+        {
+          uid: 'wegame-high-rank',
+          title: 'WeGame 推荐',
+          type: 'custom',
+          priority: true,
+          sortrank: 1_798_220_000,
+          associatedChampions: [54],
+          associatedMaps: [12]
+        }
+      ]
+    }
+    let currentSnap: LcuChampSelectSnapshot | null = {
+      inChampSelect: true,
+      gameId: '2003',
+      modeSupport: {
+        status: 'supported',
+        queueId: 2400,
+        gameId: '2003',
+        ruleset: 'unverified',
+        reason: 'test'
+      },
+      myHeroId: '54',
+      allyHeroIds: ['54'],
+      benchHeroIds: [],
+      timerPhase: 'FINALIZATION'
+    }
+    const controller = new ExperimentalAutomationController({
+      getPrefs: () => prefs,
+      getBundle: () => seed,
+      getCredentials: () => creds,
+      getChampSelectSnapshot: () => currentSnap,
+      onFlowStateChanged: () => {},
+      readJson: async (_c, path) => {
+        if (path === '/lol-summoner/v1/current-summoner') {
+          return { summonerId: 777, accountId: 888 } as never
+        }
+        return serverSets as never
+      },
+      transport: async (req) => {
+        writes.push({ path: req.path, method: req.method, body: req.body })
+        serverSets = req.body
+        return { ok: true, statusCode: 201 }
+      }
+    })
+
+    // 1. Initial sync puts HexBuddy above WeGame with high int32 sortrank (2e9 band)
+    controller.onPhase('ChampSelect', creds)
+    controller.onChampSelectUpdate(currentSnap)
+    await vi.advanceTimersByTimeAsync(1200)
+    expect(writes).toHaveLength(1)
+    const firstBody = writes[0].body as { itemSets: Array<{ uid: string; sortrank: number }> }
+    expect(firstBody.itemSets[0].uid).toBe(`${HEXBUDDY_ITEM_SET_UID_PREFIX}0`)
+    expect(firstBody.itemSets[0].sortrank).toBe(PRIMARY_SORTRANK_BASE)
+    expect(firstBody.itemSets[0].sortrank).toBeLessThanOrEqual(2_147_483_647)
+    expect(isItemSetOrderSatisfied(serverSets, '54', expectedSets.length, true)).toBe(true)
+
+    // 2. Own WS echo with already-satisfied order produces ZERO extra PUTs
+    controller.onItemSetsChanged(serverSets, creds)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(writes).toHaveLength(1)
+
+    // 3. External WeGame write steals top slot during ChampSelect -> controller detects and re-asserts once
+    serverSets = {
+      accountId: 888,
+      timestamp: 200,
+      itemSets: [
+        {
+          uid: 'wegame-late-write',
+          title: 'WeGame 覆盖',
+          type: 'custom',
+          priority: true,
+          sortrank: 1_000_000_000,
+          associatedChampions: [54],
+          associatedMaps: [12]
+        },
+        ...firstBody.itemSets
+      ]
+    }
+    expect(isItemSetOrderSatisfied(serverSets, '54', expectedSets.length, true)).toBe(false)
+    controller.onItemSetsChanged(serverSets, creds)
+    await vi.advanceTimersByTimeAsync(700)
+    expect(writes).toHaveLength(2)
+    expect(isItemSetOrderSatisfied(serverSets, '54', expectedSets.length, true)).toBe(true)
+
+    // 4. Transition to GameStart when already satisfied -> skips redundant PUT
+    currentSnap = null
+    controller.onChampSelectUpdate(null)
+    controller.onPhase('GameStart', creds)
+    await vi.advanceTimersByTimeAsync(500)
+    expect(writes).toHaveLength(2)
+
+    // 5. If WeGame writes at GameStart loading handoff -> GameStart window catches and re-asserts once
+    serverSets = {
+      accountId: 888,
+      timestamp: 300,
+      itemSets: [
+        {
+          uid: 'wegame-gamestart-write',
+          title: 'WeGame 加载写入',
+          type: 'custom',
+          sortrank: 1_999_999_999,
+          associatedChampions: [54],
+          associatedMaps: [12]
+        }
+      ]
+    }
+    controller.onItemSetsChanged(serverSets, creds)
+    await vi.advanceTimersByTimeAsync(700)
+    expect(writes).toHaveLength(3)
+    const finalBody = writes[2].body as { itemSets: Array<{ uid: string; sortrank: number }> }
+    expect(finalBody.itemSets[0].uid).toBe(`${HEXBUDDY_ITEM_SET_UID_PREFIX}0`)
+    expect(finalBody.itemSets.map((s) => s.uid)).toContain('wegame-gamestart-write')
+    expect(finalBody.itemSets[0].sortrank).toBeGreaterThan(
+      finalBody.itemSets.find((s) => s.uid === 'wegame-gamestart-write')!.sortrank
+    )
 
     controller.stop()
     vi.useRealTimers()

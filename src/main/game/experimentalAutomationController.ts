@@ -23,7 +23,9 @@ import {
 } from './lcuExperimentalWrite'
 import {
   applyRecommendedSpellsToClient,
+  buildHeroItemSetPayloads,
   clearHexBuddyItemSetsFromClient,
+  isItemSetOrderSatisfied,
   resolveRecommendedSpellIds,
   syncHeroItemSetsToClient
 } from './experimentalPrepService'
@@ -74,6 +76,13 @@ export class ExperimentalAutomationController {
   private autoSpellSyncKey = ''
   private autoItemSetTimer: NodeJS.Timeout | null = null
   private autoItemSetKey = ''
+  private gameStartItemSetTimer: NodeJS.Timeout | null = null
+  private externalItemSetTimer: NodeJS.Timeout | null = null
+  private lastSupportedChampHeroId: string | null = null
+  private lastSupportedChampGameId: string | null = null
+  private gameStartEnteredAt: number | null = null
+  private externalItemSetReassertKey = ''
+  private externalItemSetReassertCount = 0
 
   private benchSwapInFlight = false
   private snipeTimeoutTimer: NodeJS.Timeout | null = null
@@ -114,6 +123,8 @@ export class ExperimentalAutomationController {
     this.clearPostGameTimers()
     this.clearAutoSpellSyncTimer()
     this.clearAutoItemSetTimer()
+    this.clearGameStartItemSetTimer()
+    this.clearExternalItemSetTimer()
     this.clearSnipeTimers()
     this.autoSpellSyncKey = ''
     this.autoItemSetKey = ''
@@ -121,6 +132,11 @@ export class ExperimentalAutomationController {
     this.currentPhase = null
     this.lastChampHeroId = null
     this.lastChampGameId = null
+    this.lastSupportedChampHeroId = null
+    this.lastSupportedChampGameId = null
+    this.gameStartEnteredAt = null
+    this.externalItemSetReassertKey = ''
+    this.externalItemSetReassertCount = 0
     this.flowState = {
       ...DEFAULT_EXPERIMENTAL_FLOW_STATE,
       snipeTask: { ...DEFAULT_BENCH_SNIPE_TASK }
@@ -135,6 +151,8 @@ export class ExperimentalAutomationController {
       this.clearPostGameTimers()
       this.clearAutoSpellSyncTimer()
       this.clearAutoItemSetTimer()
+      this.clearGameStartItemSetTimer()
+      this.clearExternalItemSetTimer()
       if (this.flowState.snipeTask.status === 'watching') {
         this.finishSnipeTask('cancelled', '实验性客户端交互已关闭')
       }
@@ -152,6 +170,8 @@ export class ExperimentalAutomationController {
     }
     if (!prefs.enableItemSets || !prefs.autoSyncItemSetsOnHeroChange) {
       this.clearAutoItemSetTimer()
+      this.clearGameStartItemSetTimer()
+      this.clearExternalItemSetTimer()
     }
     if (!prefs.enableBenchAutoSnipe || !prefs.benchAutoSnipeAcknowledged) {
       if (this.flowState.snipeTask.status === 'watching') {
@@ -181,10 +201,28 @@ export class ExperimentalAutomationController {
       this.clearPostGameTimers()
       this.clearAutoSpellSyncTimer()
       this.clearAutoItemSetTimer()
+      this.clearGameStartItemSetTimer()
+      this.clearExternalItemSetTimer()
+      this.lastSupportedChampHeroId = null
+      this.lastSupportedChampGameId = null
+      this.gameStartEnteredAt = null
       if (this.flowState.snipeTask.status === 'watching') {
         this.finishSnipeTask('cancelled', '客户端连接已断开')
       }
       return
+    }
+
+    if (phase === 'GameStart' && prevPhase !== 'GameStart') {
+      this.gameStartEnteredAt = Date.now()
+      this.scheduleGameStartItemSetReassertIfNeeded()
+    } else if (phase !== 'GameStart' && phase !== 'ChampSelect') {
+      this.clearGameStartItemSetTimer()
+      this.clearExternalItemSetTimer()
+      this.gameStartEnteredAt = null
+      if (phase !== 'InProgress' && phase !== 'Reconnect') {
+        this.lastSupportedChampHeroId = null
+        this.lastSupportedChampGameId = null
+      }
     }
 
     if (phase === 'ReadyCheck' && prevPhase !== 'ReadyCheck') {
@@ -588,15 +626,21 @@ export class ExperimentalAutomationController {
     return res
   }
 
-  async syncCurrentHeroItemSets(): Promise<ExperimentalWriteActionResult> {
+  async syncCurrentHeroItemSets(options?: {
+    heroIdOverride?: string | null
+    skipIfSatisfied?: boolean
+    trigger?: string
+  }): Promise<ExperimentalWriteActionResult> {
     const snap = this.deps.getChampSelectSnapshot()
-    const heroId = snap?.inChampSelect ? snap.myHeroId : null
+    const heroId = options?.heroIdOverride ?? (snap?.inChampSelect ? snap.myHeroId : null)
     const creds = this.activeCreds()
     const res = await syncHeroItemSetsToClient({
       creds,
       prefs: this.deps.getPrefs(),
       bundle: this.deps.getBundle(),
       heroId,
+      skipIfSatisfied: options?.skipIfSatisfied,
+      trigger: options?.trigger,
       readJson: creds ? (path) => this.readJson(creds, path) : undefined,
       transport: this.deps.transport
     })
@@ -691,6 +735,20 @@ export class ExperimentalAutomationController {
     }
   }
 
+  private clearGameStartItemSetTimer(): void {
+    if (this.gameStartItemSetTimer) {
+      clearTimeout(this.gameStartItemSetTimer)
+      this.gameStartItemSetTimer = null
+    }
+  }
+
+  private clearExternalItemSetTimer(): void {
+    if (this.externalItemSetTimer) {
+      clearTimeout(this.externalItemSetTimer)
+      this.externalItemSetTimer = null
+    }
+  }
+
   private scheduleAutoItemSetsIfNeeded(snap: LcuChampSelectSnapshot): void {
     const prefs = this.deps.getPrefs()
     if (
@@ -713,9 +771,117 @@ export class ExperimentalAutomationController {
       const latest = this.deps.getChampSelectSnapshot()
       if (!latest?.inChampSelect || latest.myHeroId !== snap.myHeroId) return
       this.autoItemSetKey = key
-      void this.syncCurrentHeroItemSets()
+      void this.syncCurrentHeroItemSets({
+        trigger: phaseBucket === 'starting' ? 'game-starting' : 'champ-select'
+      })
     }, delayMs)
     this.autoItemSetTimer.unref()
+  }
+
+  private scheduleGameStartItemSetReassertIfNeeded(): void {
+    const prefs = this.deps.getPrefs()
+    const heroId = this.lastSupportedChampHeroId
+    if (
+      !heroId ||
+      !assertExperimentalWriteAllowed(prefs, 'item-sets').allowed ||
+      !prefs?.autoSyncItemSetsOnHeroChange
+    ) {
+      return
+    }
+    this.clearGameStartItemSetTimer()
+    // Re-check once right as loading starts in case WeGame pushed its build at ChampSelect exit / GameStart.
+    this.gameStartItemSetTimer = setTimeout(() => {
+      this.gameStartItemSetTimer = null
+      if (this.currentPhase !== 'GameStart' || this.lastSupportedChampHeroId !== heroId) return
+      const latestPrefs = this.deps.getPrefs()
+      if (
+        !assertExperimentalWriteAllowed(latestPrefs, 'item-sets').allowed ||
+        !latestPrefs?.autoSyncItemSetsOnHeroChange
+      ) {
+        return
+      }
+      void this.syncCurrentHeroItemSets({
+        heroIdOverride: heroId,
+        skipIfSatisfied: true,
+        trigger: 'game-start'
+      })
+    }, 400)
+    this.gameStartItemSetTimer.unref()
+  }
+
+  /**
+   * Reacts to external LCU `/lol-item-sets/v1/item-sets/*` updates (e.g. WeGame writing its build
+   * after HexBuddy) during ChampSelect or the initial GameStart handoff window, re-asserting the
+   * user's chosen HexBuddy/WeGame order without ping-pong loops.
+   */
+  onItemSetsChanged(payload: unknown, credentials: LcuCredentials | null): void {
+    if (credentials) this.latestCreds = credentials
+    const prefs = this.deps.getPrefs()
+    if (
+      !assertExperimentalWriteAllowed(prefs, 'item-sets').allowed ||
+      !prefs?.autoSyncItemSetsOnHeroChange
+    ) {
+      return
+    }
+    const snap = this.deps.getChampSelectSnapshot()
+    const inSupportedChampSelect = Boolean(
+      snap?.inChampSelect && snap.modeSupport?.status === 'supported' && snap.myHeroId
+    )
+    const inGameStartWindow = Boolean(
+      this.currentPhase === 'GameStart' &&
+      this.lastSupportedChampHeroId &&
+      this.gameStartEnteredAt !== null &&
+      Date.now() - this.gameStartEnteredAt <= 10_000
+    )
+    if (!inSupportedChampSelect && !inGameStartWindow) return
+
+    const heroId = inSupportedChampSelect ? snap!.myHeroId! : this.lastSupportedChampHeroId!
+    const gameId = inSupportedChampSelect
+      ? (snap?.gameId ?? '')
+      : (this.lastSupportedChampGameId ?? '')
+    const expectedSets = buildHeroItemSetPayloads(this.deps.getBundle(), heroId)
+    if (expectedSets.length === 0) return
+
+    const focusByDefault = prefs.focusItemSetByDefault !== false
+    if (isItemSetOrderSatisfied(payload, heroId, expectedSets.length, focusByDefault)) {
+      return
+    }
+
+    const budgetKey = `${gameId}:${heroId}:${focusByDefault}`
+    if (this.externalItemSetReassertKey !== budgetKey) {
+      this.externalItemSetReassertKey = budgetKey
+      this.externalItemSetReassertCount = 0
+    }
+    if (this.externalItemSetReassertCount >= 4) return
+
+    this.clearExternalItemSetTimer()
+    this.externalItemSetTimer = setTimeout(() => {
+      this.externalItemSetTimer = null
+      const latestPrefs = this.deps.getPrefs()
+      if (
+        !assertExperimentalWriteAllowed(latestPrefs, 'item-sets').allowed ||
+        !latestPrefs?.autoSyncItemSetsOnHeroChange
+      ) {
+        return
+      }
+      const latestSnap = this.deps.getChampSelectSnapshot()
+      const stillChampSelect = Boolean(
+        latestSnap?.inChampSelect &&
+        latestSnap.modeSupport?.status === 'supported' &&
+        latestSnap.myHeroId === heroId
+      )
+      const stillGameStart = Boolean(
+        this.currentPhase === 'GameStart' && this.lastSupportedChampHeroId === heroId
+      )
+      if (!stillChampSelect && !stillGameStart) return
+      this.externalItemSetReassertCount++
+      void this.syncCurrentHeroItemSets({
+        heroIdOverride: heroId,
+        skipIfSatisfied: true,
+        trigger: 'external-change'
+      })
+    }, 600)
+    this.externalItemSetTimer.unref()
   }
 
   // ==================== L3: Manual Instant Swap & Single-Target One-Shot Snipe ====================
@@ -942,6 +1108,13 @@ export class ExperimentalAutomationController {
     const prevGameId = this.lastChampGameId
     this.lastChampHeroId = snap.myHeroId
     this.lastChampGameId = snap.gameId ?? null
+    if (snap.modeSupport?.status === 'supported' && snap.myHeroId) {
+      this.lastSupportedChampHeroId = snap.myHeroId
+      this.lastSupportedChampGameId = snap.gameId ?? null
+    } else if (snap.modeSupport?.status === 'unsupported') {
+      this.lastSupportedChampHeroId = null
+      this.lastSupportedChampGameId = null
+    }
 
     if (prevGameId !== null && snap.gameId && prevGameId !== snap.gameId) {
       this.autoSpellSyncKey = ''

@@ -8,6 +8,9 @@ import {
   parseLcuPerksCatalog,
   readAndMergeLcuStaticCatalog
 } from '../src/main/data/lcuCatalogSelfHeal'
+import { computeLocalTacticalAdvice } from '../src/main/ai/tacticalEngine'
+import { canRecommendItem } from '../src/main/ai/itemConstraints'
+import { buildHeroItemSetPayloads } from '../src/main/game/experimentalPrepService'
 import { buildSubsetCardComparison } from '../src/main/ai/subsetCardCompare'
 import {
   orderSubsetHeroIdsForClientDisplay,
@@ -21,7 +24,7 @@ import {
   resolveClientEffectiveRect,
   sanitizeClientZoomScale
 } from '../src/shared/layoutGeometry'
-import { readSeedBundle } from './helpers/regressionFixtures'
+import { makeGameState, readSeedBundle } from './helpers/regressionFixtures'
 
 const seed = readSeedBundle()
 
@@ -173,6 +176,178 @@ describe('Stage 1: LCU local static catalog offline self-heal', () => {
     expect(merged.summary.changed).toBe(true)
     expect(merged.summary.healedHeroes).toBe(1)
     expect(merged.bundle.heroes['9998']?.name).toBe('离线兜底英雄')
+  })
+
+  it('filters Arena/non-ARAM items (4015 困惑, 443064 飞升护符) & Jade mode-copy champions and blocks unverified LCU items from ARAM recommendations', async () => {
+    const champRes = mergeLcuChampionSummary(seed.heroes, [
+      { id: 60001, name: '黑暗之女', alias: 'Jade_Annie', roles: ['mage'] },
+      { id: 60022, name: '寒冰射手', alias: 'Jade_Ashe', roles: ['marksman'] }
+    ])
+    expect(champRes.healedCount).toBe(0)
+    expect(champRes.heroes['60001']).toBeUndefined()
+
+    const merged = await readAndMergeLcuStaticCatalog(seed, async (path) => {
+      if (path === LCU_STATIC_CATALOG_PATHS.items) {
+        return [
+          {
+            id: 4015,
+            name: '困惑',
+            inStore: true,
+            displayInItemSets: false,
+            priceTotal: 2500,
+            categories: [
+              'SpellDamage',
+              'CooldownReduction',
+              'NonbootsMovement',
+              'MagicPenetration',
+              'ArmorPenetration',
+              'AbilityHaste'
+            ],
+            description: '<stats>60法术强度 22%护甲穿透 30%法术穿透</stats>'
+          },
+          {
+            id: 443064,
+            name: '飞升护符',
+            inStore: true,
+            displayInItemSets: false,
+            priceTotal: 2750,
+            categories: [
+              'Health',
+              'SpellBlock',
+              'Armor',
+              'Damage',
+              'CriticalStrike',
+              'AttackSpeed',
+              'LifeSteal',
+              'SpellDamage',
+              'Mana',
+              'Active',
+              'ArmorPenetration',
+              'MagicPenetration',
+              'AbilityHaste'
+            ],
+            description: '?攻击力 ?攻击速度 ?暴击几率 ?法术强度 ?护甲 ?魔法抗性 ?生命值'
+          },
+          {
+            id: 3026,
+            name: '守护天使',
+            inStore: true,
+            displayInItemSets: true,
+            priceTotal: 3200,
+            categories: ['Damage', 'Armor'],
+            description: '+55攻击力 +45护甲'
+          },
+          {
+            id: 126697,
+            name: '狂妄',
+            inStore: true,
+            displayInItemSets: true,
+            priceTotal: 2950,
+            categories: ['Damage', 'ArmorPenetration', 'AbilityHaste'],
+            description: '<stats>55攻击力 18穿甲 10技能急速</stats>'
+          }
+        ]
+      }
+      return []
+    })
+
+    // Arena-only 4015 (困惑) and 443064 (飞升护符) must never enter bundle.items
+    expect(merged.bundle.items['4015']).toBeUndefined()
+    expect(merged.bundle.items['443064']).toBeUndefined()
+    // Existing ARAM Mayhem item 126697 keeps purchasable status while healing its description
+    expect(merged.bundle.items['126697']?.fullDesc).toContain('55攻击力')
+    expect(
+      canRecommendItem(
+        merged.bundle,
+        { myHeroId: '22', currentItemIds: [], pickedAugmentIds: [] },
+        '126697'
+      )
+    ).toBe(true)
+    // SR-only 3026 may exist for display lookup, but is strictly non-purchasable for ARAM recommendations
+    expect(merged.bundle.itemConstraints?.['3026']?.purchasable).toBe(false)
+    expect(
+      canRecommendItem(
+        merged.bundle,
+        { myHeroId: '22', currentItemIds: [], pickedAugmentIds: [] },
+        '3026'
+      )
+    ).toBe(false)
+
+    // Defense-in-depth: even if 4015 or 443064 were injected into bundle.items directly, neither
+    // dynamic HUD advice nor in-game shop item sets can recommend them on AD, Tank, or AP heroes.
+    const poisonedBundle = {
+      ...merged.bundle,
+      items: {
+        ...merged.bundle.items,
+        '4015': {
+          id: '4015',
+          name: '困惑',
+          iconUrl: '',
+          category: 'other',
+          types: ['SpellDamage', 'MagicPenetration', 'ArmorPenetration', 'AbilityHaste'],
+          totalGold: 2500,
+          brief: '60法术强度 30%法术穿透',
+          fullDesc: '60法术强度 22%护甲穿透 30%法术穿透'
+        },
+        '443064': {
+          id: '443064',
+          name: '飞升护符',
+          iconUrl: '',
+          category: 'other',
+          types: [
+            'Health',
+            'Armor',
+            'SpellBlock',
+            'Damage',
+            'CriticalStrike',
+            'AttackSpeed',
+            'SpellDamage'
+          ],
+          totalGold: 2750,
+          brief: '飞升护符',
+          fullDesc: '?攻击力 ?攻击速度 ?暴击几率 ?法术强度 ?护甲 ?魔法抗性 ?生命值'
+        }
+      }
+    }
+
+    for (const heroId of ['22', '54', '1']) {
+      expect(
+        canRecommendItem(
+          poisonedBundle,
+          { myHeroId: heroId, currentItemIds: [], pickedAugmentIds: [] },
+          '4015'
+        )
+      ).toBe(false)
+      expect(
+        canRecommendItem(
+          poisonedBundle,
+          { myHeroId: heroId, currentItemIds: [], pickedAugmentIds: [] },
+          '443064'
+        )
+      ).toBe(false)
+
+      const advice = computeLocalTacticalAdvice(
+        poisonedBundle,
+        makeGameState({
+          connectionMode: 'live-in-game',
+          myHeroId: heroId,
+          allyHeroIds: [heroId],
+          enemyHeroIds: ['54', '22', '1']
+        }),
+        heroId
+      )
+      const dynamicIds = advice.dynamicBuildPlan.map((s) => s.itemId)
+      expect(dynamicIds).not.toContain('4015')
+      expect(dynamicIds).not.toContain('443064')
+      expect(dynamicIds).not.toContain('3026')
+
+      const itemSetIds = buildHeroItemSetPayloads(poisonedBundle, heroId).flatMap((set) =>
+        set.blocks.flatMap((b) => b.items.map((i) => i.id))
+      )
+      expect(itemSetIds).not.toContain('4015')
+      expect(itemSetIds).not.toContain('443064')
+      expect(itemSetIds).not.toContain('3026')
+    }
   })
 })
 

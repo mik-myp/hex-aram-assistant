@@ -12,7 +12,7 @@ import { buildHeroDetailGuide } from '../data/synergyEngine'
 import { defaultBuildStyle } from '../ai/buildProfiles'
 import { MANALESS_HERO_IDS } from '../ai/heroResources'
 import { rankHeroStyleItems } from '../ai/heroItemPool'
-import { canRecommendItem, isBootlessHero } from '../ai/itemConstraints'
+import { canRecommendItem, isBootlessHero, itemConstraint } from '../ai/itemConstraints'
 import { logDiag } from '../logger/diagLogger'
 import type { LcuCredentials } from './lcuCredentials'
 import { lcuReadOnlyGet } from './lcuReadOnly'
@@ -26,11 +26,11 @@ export const HEXBUDDY_ITEM_SET_UID_PREFIX = 'hexbuddy-aram-mayhem-'
 
 /**
  * League of Legends in-game shop sorts custom item sets by `sortrank` DESCENDING (higher = top).
- * Keep the chosen lead group at 50000.. and trailing group at 1000.. so both array order,
- * `priority`, and descending `sortrank` agree cleanly.
+ * Use a high int32 lead band (2,000,000,000..) so HexBuddy outranks third-party tools that use
+ * large ranks (e.g. 1,000,000,000 or Unix timestamps ~1.8e9) while staying safely within int32.
  */
-const PRIMARY_SORTRANK_BASE = 50_000
-const SECONDARY_SORTRANK_BASE = 1_000
+export const PRIMARY_SORTRANK_BASE = 2_000_000_000
+export const SECONDARY_SORTRANK_BASE = 1_000
 
 export const SUMMONER_SPELL_NAMES: Record<number, string> = {
   1: '净化',
@@ -150,8 +150,8 @@ const STYLE_COUNTER_AND_DEFENSE_ITEMS: Record<EffectiveBuildStyle, readonly stri
 
 function isShopPurchasable(bundle: SeedBundle, itemId: string): boolean {
   if (!bundle.items[itemId]) return false
-  const constraint = bundle.itemConstraints?.[itemId]
-  return constraint?.purchasable !== false && constraint?.acquisition !== 'quest'
+  const constraint = itemConstraint(bundle, itemId)
+  return constraint.purchasable !== false && constraint.acquisition !== 'quest'
 }
 
 const MANA_STARTER_IDS = new Set(['3802', '3070', '1027', '3803'])
@@ -356,30 +356,101 @@ export function buildHeroItemSetPayloads(bundle: SeedBundle, heroId: string): Lc
   })
 }
 
-function extractExistingItemSets(raw: unknown): {
+function extractExistingItemSets(
+  raw: unknown,
+  fallbackAccountId = 0
+): {
   accountId: number
+  allEntries: LcuItemSetEntry[]
   preserved: LcuItemSetEntry[]
   removedCount: number
 } {
   const obj =
     raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {}
-  const accountId = validPositiveInt(obj.accountId) ?? 0
+  const accountId = validPositiveInt(obj.accountId) ?? fallbackAccountId
   const list = Array.isArray(obj.itemSets) ? obj.itemSets : []
+  const allEntries: LcuItemSetEntry[] = []
   const preserved: LcuItemSetEntry[] = []
   let removedCount = 0
 
   for (const entry of list) {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue
-    const rec = entry as Record<string, unknown>
-    const uid = typeof rec.uid === 'string' ? rec.uid : ''
+    const typed = entry as LcuItemSetEntry
+    allEntries.push(typed)
+    const uid = typeof typed.uid === 'string' ? typed.uid : ''
     if (uid.startsWith(HEXBUDDY_ITEM_SET_UID_PREFIX)) {
       removedCount++
       continue
     }
-    preserved.push(entry as LcuItemSetEntry)
+    preserved.push(typed)
   }
 
-  return { accountId, preserved, removedCount }
+  return { accountId, allEntries, preserved, removedCount }
+}
+
+/**
+ * Verifies whether the current LCU item-set list already contains HexBuddy's sets for `heroId`
+ * in the desired lead/trailing order (both array position and descending `sortrank`).
+ * Used to skip redundant PUTs and ignore our own LCU WebSocket echo events.
+ */
+export function isItemSetOrderSatisfied(
+  existingRaw: unknown,
+  heroId: string,
+  expectedCount: number,
+  focusByDefault: boolean
+): boolean {
+  const heroNum = validPositiveInt(heroId)
+  if (!heroNum || expectedCount <= 0) return false
+  const { allEntries } = extractExistingItemSets(existingRaw)
+  const hexEntries: Array<{ idx: number; entry: LcuItemSetEntry }> = []
+  const preservedEntries: Array<{ idx: number; entry: LcuItemSetEntry }> = []
+
+  for (let idx = 0; idx < allEntries.length; idx++) {
+    const entry = allEntries[idx]
+    const uid = typeof entry.uid === 'string' ? entry.uid : ''
+    if (uid.startsWith(HEXBUDDY_ITEM_SET_UID_PREFIX)) {
+      hexEntries.push({ idx, entry })
+    } else {
+      preservedEntries.push({ idx, entry })
+    }
+  }
+
+  if (hexEntries.length !== expectedCount) return false
+  for (let i = 0; i < expectedCount; i++) {
+    const row = hexEntries[i]
+    if (row.entry.uid !== `${HEXBUDDY_ITEM_SET_UID_PREFIX}${i}`) return false
+    const champs = Array.isArray(row.entry.associatedChampions) ? row.entry.associatedChampions : []
+    const maps = Array.isArray(row.entry.associatedMaps) ? row.entry.associatedMaps : []
+    if (!champs.includes(heroNum) || !maps.includes(12)) return false
+    if (typeof row.entry.sortrank !== 'number' || !Number.isFinite(row.entry.sortrank)) return false
+    if (i > 0 && row.entry.sortrank >= hexEntries[i - 1].entry.sortrank) return false
+  }
+
+  const firstHexIdx = hexEntries[0].idx
+  const lastHexIdx = hexEntries[hexEntries.length - 1].idx
+  const minHexRank = hexEntries[hexEntries.length - 1].entry.sortrank
+  const maxHexRank = hexEntries[0].entry.sortrank
+
+  if (focusByDefault) {
+    if (firstHexIdx !== 0 || lastHexIdx !== expectedCount - 1) return false
+    if (maxHexRank < PRIMARY_SORTRANK_BASE - expectedCount) return false
+    for (const { entry } of preservedEntries) {
+      const rank =
+        typeof entry.sortrank === 'number' && Number.isFinite(entry.sortrank) ? entry.sortrank : 0
+      if (rank >= minHexRank) return false
+    }
+    return true
+  }
+
+  if (preservedEntries.length === 0) return true
+  const lastPreservedIdx = preservedEntries[preservedEntries.length - 1].idx
+  if (firstHexIdx <= lastPreservedIdx) return false
+  for (const { entry } of preservedEntries) {
+    const rank =
+      typeof entry.sortrank === 'number' && Number.isFinite(entry.sortrank) ? entry.sortrank : 0
+    if (rank <= maxHexRank) return false
+  }
+  return true
 }
 
 /**
@@ -390,9 +461,13 @@ function extractExistingItemSets(raw: unknown): {
 export function mergeHeroItemSets(
   existingRaw: unknown,
   nextSets: LcuItemSetEntry[],
-  focusByDefault: boolean
+  focusByDefault: boolean,
+  fallbackAccountId = 0
 ): { envelope: LcuItemSetsEnvelope; removedCount: number; preserved: LcuItemSetEntry[] } {
-  const { accountId, preserved, removedCount } = extractExistingItemSets(existingRaw)
+  const { accountId, preserved, removedCount } = extractExistingItemSets(
+    existingRaw,
+    fallbackAccountId
+  )
   if (nextSets.length === 0) {
     return {
       envelope: {
@@ -459,12 +534,14 @@ export async function applyRecommendedSpellsToClient(params: {
     : { ok: false, code: res.errorCode, message: res.errorMessage ?? '同步召唤师技能失败' }
 }
 
-async function readCurrentSummonerId(
-  creds: LcuCredentials,
+async function readCurrentSummonerIdentity(
   readJson: <T>(path: string) => Promise<T | null>
-): Promise<number | null> {
+): Promise<{ summonerId: number; accountId: number } | null> {
   const summoner = await readJson<Record<string, unknown>>('/lol-summoner/v1/current-summoner')
-  return validPositiveInt(summoner?.summonerId)
+  const summonerId = validPositiveInt(summoner?.summonerId)
+  if (!summonerId) return null
+  const accountId = validPositiveInt(summoner?.accountId) ?? 0
+  return { summonerId, accountId }
 }
 
 export async function syncHeroItemSetsToClient(params: {
@@ -472,10 +549,20 @@ export async function syncHeroItemSetsToClient(params: {
   prefs: ExperimentalClientWritePreferences | undefined | null
   bundle: SeedBundle
   heroId: string | null
+  skipIfSatisfied?: boolean
+  trigger?: string
   readJson?: <T>(path: string) => Promise<T | null>
   transport?: ExperimentalWriteTransport
-}): Promise<ExperimentalWriteActionResult & { syncedCount?: number }> {
-  const { creds, prefs, bundle, heroId, transport } = params
+}): Promise<ExperimentalWriteActionResult & { syncedCount?: number; skipped?: boolean }> {
+  const {
+    creds,
+    prefs,
+    bundle,
+    heroId,
+    skipIfSatisfied = false,
+    trigger = 'manual',
+    transport
+  } = params
   const gate = assertExperimentalWriteAllowed(prefs, 'item-sets')
   if (!gate.allowed) {
     return { ok: false, code: gate.code, message: gate.reason }
@@ -492,20 +579,43 @@ export async function syncHeroItemSetsToClient(params: {
   }
 
   const readJson = params.readJson ?? (<T>(path: string) => lcuReadOnlyGet<T>(creds, path, 3000))
-  const summonerId = await readCurrentSummonerId(creds, readJson)
-  if (!summonerId) {
-    logDiag('EXP-ITEMS', `sync hero=${heroId} ok=false reason=summoner-unavailable`)
+  const identity = await readCurrentSummonerIdentity(readJson)
+  if (!identity) {
+    logDiag(
+      'EXP-ITEMS',
+      `sync hero=${heroId} trigger=${trigger} ok=false reason=summoner-unavailable`
+    )
     return { ok: false, code: 'SUMMONER_UNAVAILABLE', message: '暂时无法读取当前客户端账号信息' }
   }
 
-  const existing = await readJson<unknown>(`/lol-item-sets/v1/item-sets/${summonerId}/sets`)
+  const existing = await readJson<unknown>(
+    `/lol-item-sets/v1/item-sets/${identity.summonerId}/sets`
+  )
   const focusByDefault = prefs?.focusItemSetByDefault !== false
-  const { envelope, preserved } = mergeHeroItemSets(existing, sets, focusByDefault)
+  if (skipIfSatisfied && isItemSetOrderSatisfied(existing, heroId, sets.length, focusByDefault)) {
+    logDiag(
+      'EXP-ITEMS',
+      `sync hero=${heroId} trigger=${trigger} sets=${sets.length} focus=${focusByDefault} skipped=already-ordered ok=true`
+    )
+    return {
+      ok: true,
+      syncedCount: sets.length,
+      skipped: true,
+      message: `商店出装方案顺序已就绪（${focusByDefault ? 'HexBuddy 装备在前' : 'WeGame 装备在前'}）`
+    }
+  }
+  const { envelope, preserved } = mergeHeroItemSets(
+    existing,
+    sets,
+    focusByDefault,
+    identity.accountId
+  )
   const heroNum = validPositiveInt(heroId)
-  const sameHeroPreserved = preserved.filter((entry) => {
+  const sameHeroPreservedEntries = preserved.filter((entry) => {
     const champs = Array.isArray(entry.associatedChampions) ? entry.associatedChampions : []
     return champs.length === 0 || (heroNum !== null && champs.includes(heroNum))
-  }).length
+  })
+  const sameHeroPreserved = sameHeroPreservedEntries.length
   const maxPreservedRank = preserved.reduce(
     (max, entry) =>
       typeof entry.sortrank === 'number' && Number.isFinite(entry.sortrank)
@@ -513,18 +623,32 @@ export async function syncHeroItemSetsToClient(params: {
         : max,
     0
   )
+  const minPreservedRank =
+    preserved.length > 0
+      ? preserved.reduce(
+          (min, entry) =>
+            typeof entry.sortrank === 'number' && Number.isFinite(entry.sortrank)
+              ? Math.min(min, entry.sortrank)
+              : min,
+          Number.POSITIVE_INFINITY
+        )
+      : 0
+  const topPreservedType =
+    typeof sameHeroPreservedEntries[0]?.type === 'string'
+      ? sameHeroPreservedEntries[0].type.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 16) || 'none'
+      : 'none'
   const res = await lcuExperimentalWrite({
     creds,
     prefs,
     feature: 'item-sets',
-    path: `/lol-item-sets/v1/item-sets/${summonerId}/sets`,
+    path: `/lol-item-sets/v1/item-sets/${identity.summonerId}/sets`,
     method: 'PUT',
     body: envelope,
     transport
   })
   logDiag(
     'EXP-ITEMS',
-    `sync hero=${heroId} sets=${sets.length} focus=${focusByDefault} preserved=${preserved.length} sameHero=${sameHeroPreserved} maxRank=${maxPreservedRank} ok=${res.ok}`
+    `sync hero=${heroId} trigger=${trigger} sets=${sets.length} focus=${focusByDefault} preserved=${preserved.length} sameHero=${sameHeroPreserved} maxRank=${maxPreservedRank} minRank=${Number.isFinite(minPreservedRank) ? minPreservedRank : 0} topType=${topPreservedType} ok=${res.ok}`
   )
   return res.ok
     ? {
@@ -550,12 +674,15 @@ export async function clearHexBuddyItemSetsFromClient(params: {
     return { ok: false, code: 'CLIENT_OFFLINE', message: '未检测到正在运行的英雄联盟客户端' }
   }
   const readJson = params.readJson ?? (<T>(path: string) => lcuReadOnlyGet<T>(creds, path, 3000))
-  const summonerId = await readCurrentSummonerId(creds, readJson)
-  if (!summonerId) {
+  const identity = await readCurrentSummonerIdentity(readJson)
+  if (!identity) {
+    logDiag('EXP-ITEMS', 'clear ok=false reason=summoner-unavailable')
     return { ok: false, code: 'SUMMONER_UNAVAILABLE', message: '暂时无法读取当前客户端账号信息' }
   }
-  const existing = await readJson<unknown>(`/lol-item-sets/v1/item-sets/${summonerId}/sets`)
-  const { envelope, removedCount } = mergeHeroItemSets(existing, [], false)
+  const existing = await readJson<unknown>(
+    `/lol-item-sets/v1/item-sets/${identity.summonerId}/sets`
+  )
+  const { envelope, removedCount } = mergeHeroItemSets(existing, [], false, identity.accountId)
   if (removedCount === 0) {
     logDiag('EXP-ITEMS', 'clear removed=0 ok=true')
     return { ok: true, message: '客户端中当前没有 HexBuddy 写入的商店方案' }
@@ -564,7 +691,7 @@ export async function clearHexBuddyItemSetsFromClient(params: {
     creds,
     prefs,
     feature: 'item-sets',
-    path: `/lol-item-sets/v1/item-sets/${summonerId}/sets`,
+    path: `/lol-item-sets/v1/item-sets/${identity.summonerId}/sets`,
     method: 'PUT',
     body: envelope,
     transport

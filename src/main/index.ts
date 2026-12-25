@@ -218,6 +218,9 @@ if (!gotSingleInstanceLock) {
       },
       (readyCheck, credentials) => {
         experimentalController.onReadyCheckUpdate(readyCheck, credentials)
+      },
+      (itemSetsPayload, credentials) => {
+        experimentalController.onItemSetsChanged(itemSetsPayload, credentials)
       }
     )
     runtime.liveWatcher = new ReadOnlyLiveWatcher(

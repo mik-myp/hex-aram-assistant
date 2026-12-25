@@ -1,4 +1,5 @@
 import { toPinyinIndex } from '@shared/pinyin'
+import type { ItemConstraint } from '@shared/seedExtensions'
 import type { AugmentMeta, HeroMeta, HeroRole, ItemMeta, SeedBundle } from '@shared/types'
 import { cleanRiotDescText, mergeCdragonKiwiAugments } from './catalogSelfHeal'
 
@@ -66,9 +67,38 @@ function safeChampionAlias(value: unknown): string {
   return /^[A-Za-z][A-Za-z0-9_]{0,40}$/.test(trimmed) ? trimmed : ''
 }
 
+const MODE_COPY_CHAMPION_ALIAS_RE = /^(?:Jade|Ruby|Strawberry|DoomBot|Practice|TFT)_/i
+const MAX_STANDARD_CHAMPION_ID = 9_999
+const MAX_LCU_SELF_HEAL_ITEM_ID = 199_999
+
+function isModeCopyChampion(id: string, alias: string): boolean {
+  const numId = Number(id)
+  if (!Number.isSafeInteger(numId) || numId > MAX_STANDARD_CHAMPION_ID) return true
+  return Boolean(alias) && MODE_COPY_CHAMPION_ALIAS_RE.test(alias)
+}
+
+function isLcuItemEligibleForSelfHealAdd(id: string, row: Record<string, unknown>): boolean {
+  const numId = Number(id)
+  if (!Number.isSafeInteger(numId) || numId > MAX_LCU_SELF_HEAL_ITEM_ID) return false
+  if (row.inStore === false || row.displayInItemSets === false) return false
+  if (row.isEnchantment === true) return false
+  if (typeof row.specialRecipe === 'number' && row.specialRecipe > 0) return false
+  if (typeof row.requiredChampion === 'string' && row.requiredChampion.trim().length > 0)
+    return false
+  if (typeof row.requiredAlly === 'string' && row.requiredAlly.trim().length > 0) return false
+  if (
+    typeof row.requiredBuffCurrencyName === 'string' &&
+    row.requiredBuffCurrencyName.trim().length > 0
+  ) {
+    return false
+  }
+  return true
+}
+
 /**
  * Pure read-only merge for `/lol-game-data/assets/v1/champion-summary.json`.
- * Never fabricates statistical samples; fills missing heroes or placeholder aliases/avatars only.
+ * Never fabricates statistical samples; fills missing standard heroes or placeholder aliases/avatars only,
+ * while ignoring non-playable mode copies (e.g. `Jade_*` 60000+ entries).
  */
 export function mergeLcuChampionSummary(
   heroes: Record<string, HeroMeta>,
@@ -85,9 +115,10 @@ export function mergeLcuChampionSummary(
     const name = typeof row.name === 'string' ? row.name.trim() : ''
     if (!id || !name || /^none$/i.test(name)) continue
     const alias = safeChampionAlias(row.alias)
+    const existing = (merged ?? heroes)[id]
+    if (!existing && isModeCopyChampion(id, alias)) continue
     const roles = normalizeHeroRoles(row.roles)
     const avatarUrl = alias ? `https://game.gtimg.cn/images/lol/act/img/champion/${alias}.png` : ''
-    const existing = (merged ?? heroes)[id]
 
     if (!existing) {
       merged ??= { ...heroes }
@@ -140,15 +171,18 @@ export function mergeLcuChampionSummary(
 
 /**
  * Pure read-only merge for `/lol-game-data/assets/v1/items.json`.
- * Adds missing item metadata or fills missing descriptions without altering existing catalog items.
+ * Fills missing descriptions on existing catalog items and only adds standard non-mode-exclusive
+ * items (filtering out Arena/Swarm/quest entries such as 4015 困惑 and 443064 飞升护符).
+ * Newly added IDs are returned in `addedIds` so callers can mark them non-purchasable for ARAM recommendations.
  */
 export function mergeLcuItems(
   items: Record<string, ItemMeta>,
   rawPayload: unknown
-): { items: Record<string, ItemMeta>; healedCount: number } {
-  if (!Array.isArray(rawPayload)) return { items, healedCount: 0 }
+): { items: Record<string, ItemMeta>; healedCount: number; addedIds: string[] } {
+  if (!Array.isArray(rawPayload)) return { items, healedCount: 0, addedIds: [] }
   let merged: Record<string, ItemMeta> | null = null
   let healedCount = 0
+  const addedIds: string[] = []
 
   for (const raw of rawPayload) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue
@@ -166,6 +200,7 @@ export function mergeLcuItems(
     const existing = (merged ?? items)[id]
 
     if (!existing) {
+      if (!isLcuItemEligibleForSelfHealAdd(id, row)) continue
       merged ??= { ...items }
       merged[id] = {
         id,
@@ -177,6 +212,7 @@ export function mergeLcuItems(
         brief: desc.slice(0, 48) || name,
         fullDesc: desc || name
       }
+      addedIds.push(id)
       healedCount++
       continue
     }
@@ -194,7 +230,7 @@ export function mergeLcuItems(
     }
   }
 
-  return { items: merged ?? items, healedCount }
+  return { items: merged ?? items, healedCount, addedIds }
 }
 
 /**
@@ -276,6 +312,24 @@ export async function readAndMergeLcuStaticCatalog(
   const augmentResult = mergeLcuCherryAugments(baseBundle.augments, augmentsRaw)
   const perksCatalog = parseLcuPerksCatalog(perksRaw, perkStylesRaw)
 
+  // LCU items.json omits per-map availability (maps["12"]), so newly self-healed items are kept
+  // strictly for display/ownership lookup and marked non-purchasable for ARAM recommendations.
+  let itemConstraints = baseBundle.itemConstraints
+  const unverifiedAddedIds = itemResult.addedIds.filter((id) => !baseBundle.itemConstraints?.[id])
+  if (unverifiedAddedIds.length > 0) {
+    const nextConstraints: Record<string, ItemConstraint> = {
+      ...baseBundle.itemConstraints
+    }
+    for (const id of unverifiedAddedIds) {
+      nextConstraints[id] = {
+        purchasable: false,
+        acquisition: 'quest',
+        exclusiveGroups: []
+      }
+    }
+    itemConstraints = nextConstraints
+  }
+
   const changed =
     heroResult.healedCount > 0 || itemResult.healedCount > 0 || augmentResult.healedCount > 0
   const bundle = changed
@@ -283,7 +337,8 @@ export async function readAndMergeLcuStaticCatalog(
         ...baseBundle,
         heroes: heroResult.heroes,
         items: itemResult.items,
-        augments: augmentResult.augments
+        augments: augmentResult.augments,
+        ...(itemConstraints !== baseBundle.itemConstraints ? { itemConstraints } : {})
       }
     : baseBundle
 

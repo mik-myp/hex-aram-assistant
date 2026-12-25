@@ -238,7 +238,8 @@ export class ReadOnlyLcuWatcher {
     private onReadyCheck?: (
       readyCheck: LcuReadyCheckSnapshot | null,
       credentials: LcuCredentials | null
-    ) => void
+    ) => void,
+    private onItemSetsChanged?: (payload: unknown, credentials: LcuCredentials) => void
   ) {}
 
   start(): void {
@@ -656,6 +657,7 @@ export class ReadOnlyLcuWatcher {
           ws.send(JSON.stringify([5, 'OnJsonApiEvent_lol-champ-select_v1_session']))
           ws.send(JSON.stringify([5, 'OnJsonApiEvent_lol-gameflow_v1_gameflow-phase']))
           ws.send(JSON.stringify([5, 'OnJsonApiEvent_lol-matchmaking_v1_ready-check']))
+          ws.send(JSON.stringify([5, 'OnJsonApiEvent_lol-item-sets_v1_item-sets']))
         }
       } catch {
         // ignore
@@ -678,6 +680,14 @@ export class ReadOnlyLcuWatcher {
           if (rc && rc.state === 'InProgress' && rc.playerResponse === 'None') {
             this.phaseChanged('ReadyCheck', creds)
           }
+          return
+        }
+        if (
+          Array.isArray(parsed) &&
+          typeof parsed[2]?.uri === 'string' &&
+          parsed[2].uri.startsWith('/lol-item-sets/v1/item-sets/')
+        ) {
+          this.onItemSetsChanged?.(parsed[2].data, creds)
           return
         }
         if (Array.isArray(parsed) && parsed[2]?.uri === '/lol-champ-select/v1/session') {
