@@ -614,7 +614,13 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
         textRetryIntervalMs,
         skipIfUnchanged: !pendingCandidate && !returnedToForeground,
         trackedPhysicalBounds: runtime.lastTrackedPhysicalBounds,
-        hudCaptureMaskRects: hasHudOffer(runtime.gameState) ? runtime.hudCaptureMaskRects : []
+        hudCaptureMaskRects:
+          hasHudOffer(runtime.gameState) ||
+          Boolean(
+            runtime.hudWindow && !runtime.hudWindow.isDestroyed() && runtime.hudWindow.isVisible()
+          )
+            ? runtime.hudCaptureMaskRects
+            : []
       }
     )
     const completedAt = Date.now()

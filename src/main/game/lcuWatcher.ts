@@ -355,7 +355,7 @@ export class ReadOnlyLcuWatcher {
         const now = Date.now()
         if (
           this.lastCredentialDiagnosticAt === null ||
-          now - this.lastCredentialDiagnosticAt >= 60_000
+          now - this.lastCredentialDiagnosticAt >= 900_000
         ) {
           this.lastCredentialDiagnosticAt = now
           logDiag(

@@ -72,6 +72,43 @@ function normalizeExactAugmentTitle(input: string): string {
     .replace(/[—–−]/g, '-')
 }
 
+const SINGLE_SLOT_GENERIC_TAG_WORDS = new Set([
+  '伤害',
+  '伤宝',
+  '作宝',
+  '治疗',
+  '护盾',
+  '坦克',
+  '暴击',
+  '冷却',
+  '攻速',
+  '移动',
+  '法力',
+  '生命',
+  '普攻',
+  '特效',
+  '防御',
+  '增益',
+  '控制',
+  '经济',
+  '综合',
+  '辅助',
+  '功能',
+  '通用',
+  '混合',
+  '召唤',
+  '攻击',
+  '法术'
+])
+
+function isOrderedSubsequence(needle: string, haystack: string): boolean {
+  let pos = 0
+  for (let i = 0; i < haystack.length && pos < needle.length; i++) {
+    if (haystack[i] === needle[pos]) pos++
+  }
+  return pos === needle.length
+}
+
 export interface AugmentOcrMatchOptions {
   /** Single-card title crop recovery: permits bounded matching for 2-char names with minor OCR noise. */
   singleSlotRecovery?: boolean
@@ -237,6 +274,58 @@ export function matchAugmentsFromOcrText(
           const hit = uniqueLookalikes[0]
           const prev = candidateScores.get(hit.id) ?? 0
           if (0.76 > prev) candidateScores.set(hit.id, 0.76)
+          lineMatched = true
+        }
+      }
+
+      // Single-slot recovery: rescue truncated 2-character distinctive fragments (e.g. "疾奔" -> "暗影疾奔",
+      // "可破" -> "坚不可破", "倒倒" -> "将他们放倒倒倒") ONLY when the fragment is not a generic card tag
+      // pill word and uniquely matches exactly one augment in the entire catalog.
+      if (
+        singleSlotRecovery &&
+        !lineMatched &&
+        line.length === 2 &&
+        !SINGLE_SLOT_GENERIC_TAG_WORDS.has(line)
+      ) {
+        const uniqueSubstringHits = catalog.filter(
+          (item) => item.norm.length >= 4 && item.norm.includes(line)
+        )
+        if (uniqueSubstringHits.length === 1) {
+          const hit = uniqueSubstringHits[0]
+          const prev = candidateScores.get(hit.id) ?? 0
+          if (0.78 > prev) candidateScores.set(hit.id, 0.78)
+          lineMatched = true
+        }
+      }
+
+      // Single-slot recovery: rescue longer titles with dropped/garbled characters (e.g. "黎使者的坚" ->
+      // "黎明使者的坚决") when either the entire line is an ordered subsequence of a unique longer title
+      // or a 3-char slice uniquely identifies a single augment.
+      if (singleSlotRecovery && !lineMatched && line.length >= 4) {
+        const subseqHits = catalog.filter(
+          (item) =>
+            item.norm.length >= line.length + 1 &&
+            item.norm.length <= line.length + 4 &&
+            isOrderedSubsequence(line, item.norm)
+        )
+        if (subseqHits.length === 1) {
+          const hit = subseqHits[0]
+          const prev = candidateScores.get(hit.id) ?? 0
+          if (0.8 > prev) candidateScores.set(hit.id, 0.8)
+          lineMatched = true
+        } else {
+          const uniqueOwners = new Set<string>()
+          for (let k = 0; k <= line.length - 3; k++) {
+            const slice = line.slice(k, k + 3)
+            const owners = catalog.filter((item) => item.norm.includes(slice))
+            if (owners.length === 1) uniqueOwners.add(owners[0].id)
+          }
+          if (uniqueOwners.size === 1) {
+            const [hitId] = [...uniqueOwners]
+            const prev = candidateScores.get(hitId) ?? 0
+            if (0.78 > prev) candidateScores.set(hitId, 0.78)
+            lineMatched = true
+          }
         }
       }
     }

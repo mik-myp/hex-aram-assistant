@@ -468,7 +468,7 @@ it('logs only bounded discovery states and counts, never lockfile paths, tokens 
     expect.stringContaining('window=missing exePath=unavailable')
   )
   const missingCount = mocks.log.mock.calls.length
-  await vi.advanceTimersByTimeAsync(59_999)
+  await vi.advanceTimersByTimeAsync(899_999)
   await detectLcuCredentials()
   expect(mocks.log).toHaveBeenCalledTimes(missingCount)
   await vi.advanceTimersByTimeAsync(1)

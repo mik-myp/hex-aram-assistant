@@ -136,6 +136,7 @@ vi.mock('../src/main/window/windowManager', () => ({
   clearHudIdleDestroyTimer: vi.fn(),
   createMainWindow: vi.fn(),
   createSystemTray: vi.fn(),
+  recoverCrashedWindow: vi.fn(),
   showMainWindow: vi.fn(),
   syncHudBoundsToLeagueWindow: vi.fn(),
   toggleSpatialHud: mocks.toggle
@@ -199,7 +200,7 @@ it('registers the initial global HUD shortcut as a manual invocation and stops d
     'RENDERER',
     'render-process-gone target=main reason=crashed exitCode=-1'
   )
-  expect(mocks.captureDiagnostic).toHaveBeenCalledWith('renderer-crash', 'crashed')
+  expect(mocks.captureDiagnostic).toHaveBeenCalledWith('renderer-crash', 'main:crashed (exit=-1)')
   mocks.runtime.mainWindow = null
 
   mocks.powerEvents.emit('suspend')

@@ -2,8 +2,14 @@ import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { app, BrowserWindow, screen, shell } from 'electron'
 import { terminateOcrWorker } from '../ocr/augmentOcr'
+import { logDiag } from '../logger/diagLogger'
 import { perfTelemetry } from '../logger/perfTelemetry'
 import { broadcastGameState, runtime } from '../state/runtimeStore'
+import {
+  CrashRateWindow,
+  RENDERER_RECOVERY_MAX_PER_WINDOW,
+  RENDERER_RECOVERY_WINDOW_MS
+} from './gpuFallbackGuard'
 import {
   ensureHudTopmost,
   isLeagueCurrentlyForeground,
@@ -406,6 +412,67 @@ export function toggleSpatialHud(forceShow?: boolean, userInitiated = false): bo
       resetHudVisibility()
     }
   })
+  return true
+}
+
+const mainRecoveryBudget = new CrashRateWindow(
+  RENDERER_RECOVERY_MAX_PER_WINDOW,
+  RENDERER_RECOVERY_WINDOW_MS
+)
+const hudRecoveryBudget = new CrashRateWindow(
+  RENDERER_RECOVERY_MAX_PER_WINDOW,
+  RENDERER_RECOVERY_WINDOW_MS
+)
+
+/**
+ * Safely recovers from an unexpected Chromium `render-process-gone` crash (e.g. GPU driver TDR)
+ * with a bounded per-minute budget so users are never stranded on a permanently blank window.
+ */
+export function recoverCrashedWindow(target: 'main' | 'hud'): boolean {
+  if (runtime.isQuitting) return false
+  const budget = target === 'hud' ? hudRecoveryBudget : mainRecoveryBudget
+  if (!budget.canConsume()) {
+    logDiag('RENDERER', `auto-recovery skipped target=${target} reason=budget-exhausted`)
+    return false
+  }
+  if (target === 'hud') {
+    const hud = runtime.hudWindow
+    resetHudInteractiveState()
+    resetHudVisibility()
+    runtime.hudWindowReady = false
+    runtime.hudLocalCaptureMaskRects = []
+    runtime.hudCaptureMaskRects = []
+    if (hud && !hud.isDestroyed()) {
+      try {
+        hud.destroy()
+      } catch {
+        // ignore teardown error on already-crashed webContents
+      }
+    }
+    if (runtime.hudWindow === hud) runtime.hudWindow = null
+    logDiag('RENDERER', 'auto-recovery target=hud action=destroyed-for-recreate')
+    return true
+  }
+
+  const main = runtime.mainWindow
+  const wasVisible = Boolean(main && !main.isDestroyed() && main.isVisible())
+  if (main && !main.isDestroyed()) {
+    try {
+      main.destroy()
+    } catch {
+      // ignore teardown error on already-crashed webContents
+    }
+  }
+  if (runtime.mainWindow === main) runtime.mainWindow = null
+  const timer = setTimeout(() => {
+    if (runtime.isQuitting || (runtime.mainWindow && !runtime.mainWindow.isDestroyed())) return
+    createMainWindow()
+    if (!wasVisible && runtime.mainWindow && !runtime.mainWindow.isDestroyed()) {
+      runtime.mainWindow.hide()
+    }
+    logDiag('RENDERER', `auto-recovery target=main action=recreated visible=${wasVisible}`)
+  }, 800)
+  timer.unref()
   return true
 }
 

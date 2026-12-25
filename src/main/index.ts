@@ -52,25 +52,49 @@ import {
   clearHudIdleDestroyTimer,
   createMainWindow,
   createSystemTray,
+  recoverCrashedWindow,
   showMainWindow,
   syncHudBoundsToLeagueWindow,
   toggleSpatialHud
 } from './window/windowManager'
+import {
+  CrashRateWindow,
+  GPU_CRASH_LOOP_THRESHOLD,
+  GPU_CRASH_LOOP_WINDOW_MS,
+  persistGpuSoftwareFallback,
+  shouldEnableGpuSoftwareFallback
+} from './window/gpuFallbackGuard'
 
-// Trim Chromium Spare Renderer (~60 MB) while keeping enough V8 headroom for seed bundle + OCR fallback
-app.commandLine.appendSwitch(
-  'disable-features',
-  'SpareRendererForSitePerProcess,BackForwardCache,CalculateNativeWinOcclusion'
-)
+// Trim Chromium Spare Renderer (~60 MB) while keeping enough V8 headroom for seed bundle + OCR fallback.
+// On Windows elevated (requireAdministrator) sessions, Chromium's AppContainer Utility/Network sandbox
+// can also fail with ERROR_ACCESS_DENIED (exitCode=5); disable NetworkServiceSandbox alongside GPU sandbox.
+const disabledChromiumFeatures = [
+  'SpareRendererForSitePerProcess',
+  'BackForwardCache',
+  'CalculateNativeWinOcclusion',
+  ...(process.platform === 'win32' ? ['NetworkServiceSandbox'] : [])
+]
+app.commandLine.appendSwitch('disable-features', disabledChromiumFeatures.join(','))
 app.commandLine.appendSwitch('renderer-process-limit', '2')
 app.commandLine.appendSwitch('js-flags', '--max-old-space-size=384')
 // HexBuddy runs elevated (requireAdministrator) to avoid UIPI HUD occlusion over LOL/WeGame.
 // On Windows, Chromium's GPU AppContainer sandbox fails with SBOX_ERROR_CREATE_PROCESS (18)
 // when an elevated binary lives under user-private folders (e.g. Desktop) or built-in Admin accounts,
 // causing an immediate fatal "GPU process isn't usable. Goodbye." crash on launch.
+let gpuSoftwareFallbackActive = false
 if (process.platform === 'win32') {
   app.commandLine.appendSwitch('disable-gpu-sandbox')
+  try {
+    if (shouldEnableGpuSoftwareFallback(app.getPath('userData'), app.getVersion())) {
+      app.disableHardwareAcceleration()
+      gpuSoftwareFallbackActive = true
+    }
+  } catch {
+    // ignore pre-ready userData probe failure
+  }
 }
+const gpuCrashWindow = new CrashRateWindow(GPU_CRASH_LOOP_THRESHOLD, GPU_CRASH_LOOP_WINDOW_MS)
+let gpuFallbackPersistedThisRun = false
 
 // Prevent fatal crash dialogs on edge-case OS/driver/LCU transient errors
 process.on('uncaughtException', (err) => {
@@ -157,7 +181,10 @@ if (!gotSingleInstanceLock) {
     })
 
     const startedHidden = process.argv.includes('--hidden')
-    logDiag('BOOT', `HexBuddy v${app.getVersion()} ready (hidden=${startedHidden})`)
+    logDiag(
+      'BOOT',
+      `HexBuddy v${app.getVersion()} ready (hidden=${startedHidden}${gpuSoftwareFallbackActive ? ' gpu=software-fallback' : ''})`
+    )
     if (!startedHidden) {
       createMainWindow()
     }
@@ -315,6 +342,28 @@ app.on('child-process-gone', (_, details) => {
     'CHILD-PROCESS',
     `type=${details.type} reason=${details.reason} exitCode=${details.exitCode}`
   )
+  if (
+    process.platform === 'win32' &&
+    details.type === 'GPU' &&
+    !gpuSoftwareFallbackActive &&
+    !gpuFallbackPersistedThisRun &&
+    gpuCrashWindow.record().reachedThreshold
+  ) {
+    gpuFallbackPersistedThisRun = true
+    try {
+      if (
+        persistGpuSoftwareFallback(
+          app.getPath('userData'),
+          app.getVersion(),
+          `${details.reason}:${details.exitCode}`
+        )
+      ) {
+        logDiag('GPU-FALLBACK', 'Persisted software-rendering fallback after repeated GPU crashes')
+      }
+    } catch {
+      // ignore best-effort persistence error
+    }
+  }
 })
 
 app.on('web-contents-created', (_, contents) => {
@@ -330,7 +379,11 @@ app.on('web-contents-created', (_, contents) => {
       'RENDERER',
       `render-process-gone target=${target} reason=${details.reason} exitCode=${details.exitCode}`
     )
-    diagnosticReports.capture('renderer-crash', details.reason)
+    diagnosticReports.capture(
+      'renderer-crash',
+      `${target}:${details.reason} (exit=${details.exitCode})`
+    )
+    recoverCrashedWindow(target)
   })
 })
 

@@ -52,7 +52,13 @@ export async function triggerManualHudOcr(): Promise<ExtendedOcrResult> {
         mode: 'manual',
         offerCurrentlyOpen: hasHudOffer(runtime.gameState),
         trackedPhysicalBounds: runtime.lastTrackedPhysicalBounds,
-        hudCaptureMaskRects: hasHudOffer(runtime.gameState) ? runtime.hudCaptureMaskRects : []
+        hudCaptureMaskRects:
+          hasHudOffer(runtime.gameState) ||
+          Boolean(
+            runtime.hudWindow && !runtime.hudWindow.isDestroyed() && runtime.hudWindow.isVisible()
+          )
+            ? runtime.hudCaptureMaskRects
+            : []
       }
     )
     if (result.diagnosticReason || result.matchedAugmentIds.length === 0) {

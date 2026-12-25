@@ -27,6 +27,8 @@ import type { IconBandMatchPass } from '../src/main/ocr/iconFusionPass'
 import { recoverMissingOcrSlots } from '../src/main/ocr/ocrRecoveryPipeline'
 import {
   createOcrSlotRecoveryPlan,
+  DEFAULT_OCR_ALIASES,
+  normalizeOcrAlias,
   preprocessInvertedDarkOnWhiteBgra
 } from '../src/main/ocr/ocrSlotRecovery'
 import { inferConfirmedOfferRarity } from '../src/main/ocr/iconFusionPass'
@@ -522,5 +524,33 @@ describe('BUG-002 spatial OCR', () => {
     const { augments } = readSeedBundle()
     const res = matchAugmentsFromOcrText(['江 西 ． 风 暴 狂 涌'], augments, 3)
     expect(res.matchedIds[0]).toBe('3150')
+  })
+
+  it('rescues real-game single-slot partial-miss fragments from Issues #9/#14 without false-matching generic tag pills', () => {
+    const { augments } = readSeedBundle()
+    const cases: Array<[string, string]> = [
+      ['疾 奔', '1073'], // 暗影疾奔
+      ['可 破', '3265'], // 坚不可破
+      ['] 倒 倒', '3116'], // 将他们放倒倒倒
+      ["黎 , 使 者 的 坚 '", '1020'], // 黎明使者的坚决
+      ['升 级 ， 尧 之 刳', '1379'], // 升级：花晓之剑
+      ['升 花 畛', '1379'], // 升级：花晓之剑
+      ['恶 怏 感', '1322'], // 罪恶快感
+      ['黄 铜 芙', '3071'], // 黄铜爆音
+      ['更 万 的', '1071'] // 更万用的瞄准镜
+    ]
+    for (const [raw, expectedId] of cases) {
+      const normalized = normalizeOcrAlias(raw, DEFAULT_OCR_ALIASES)
+      const res = matchAugmentsFromOcrText([normalized], augments, 2, {
+        singleSlotRecovery: true
+      })
+      expect(res.matchedIds[0], `raw="${raw}" norm="${normalized}"`).toBe(expectedId)
+    }
+
+    // Generic card tag pills such as "[综合]" / "[伤害]" / "[辅助]" must NEVER false-match
+    for (const pill of ['| 综合 ]', '综合', '伤害', '治疗', '辅助']) {
+      const res = matchAugmentsFromOcrText([pill], augments, 2, { singleSlotRecovery: true })
+      expect(res.matchedIds, `pill="${pill}"`).toEqual([])
+    }
   })
 })

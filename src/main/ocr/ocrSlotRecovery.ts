@@ -80,7 +80,9 @@ export function createOcrSlotRecoveryPlan(
 }
 
 export function normalizeOcrAlias(text: string, aliases: Record<string, string>): string {
-  let normalized = text
+  // WinRT OCR inserts spaces between CJK characters (e.g. "升 级 ， 尧 之 刳", "恶 怏 感");
+  // collapse intra-CJK whitespace first so multi-character visual aliases match reliably.
+  let normalized = text.replace(/([\u4e00-\u9fa5])\s+(?=[\u4e00-\u9fa5])/g, '$1')
   for (const [from, to] of Object.entries(aliases)) normalized = normalized.replaceAll(from, to)
   return normalized
 }

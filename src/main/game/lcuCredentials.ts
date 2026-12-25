@@ -48,9 +48,16 @@ type LockfileParseResult =
       processKind?: LockfileProcessKind
     }
 
+const IDLE_DISCOVERY_DIAG_REPEAT_MS = 900_000
+const ACTIVE_DISCOVERY_DIAG_REPEAT_MS = 60_000
+
 function logDiscoveryDiagnostic(summary: string): void {
   const now = Date.now()
-  if (summary === lastDiscoveryDiagnostic && now - lastDiscoveryDiagnosticAt < 60_000) return
+  const repeatInterval = summary.startsWith('window=missing ')
+    ? IDLE_DISCOVERY_DIAG_REPEAT_MS
+    : ACTIVE_DISCOVERY_DIAG_REPEAT_MS
+  if (summary === lastDiscoveryDiagnostic && now - lastDiscoveryDiagnosticAt < repeatInterval)
+    return
   lastDiscoveryDiagnostic = summary
   lastDiscoveryDiagnosticAt = now
   logDiag('LCU', `ChampSelect discovery ${summary}`)
