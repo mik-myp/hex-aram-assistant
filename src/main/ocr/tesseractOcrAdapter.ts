@@ -17,6 +17,7 @@ const OCR_IDLE_RELEASE_MS = 18_000
 let ocrWorkerPromise: Promise<Worker> | null = null
 let ocrIdleTimer: NodeJS.Timeout | null = null
 let activeTesseractJobs = 0
+let workerGeneration = 0
 
 export function touchTesseractIdleTimer(onIdle?: () => void): void {
   if (ocrIdleTimer) {
@@ -62,6 +63,7 @@ async function getOcrWorker(): Promise<Worker> {
 }
 
 export async function terminateTesseractWorker(): Promise<void> {
+  workerGeneration++
   if (ocrIdleTimer) {
     clearTimeout(ocrIdleTimer)
     ocrIdleTimer = null
@@ -111,9 +113,21 @@ export async function runTesseractPassOnBuffer(
     ocrIdleTimer = null
   }
   try {
+    const generation = workerGeneration
     const worker = await getOcrWorker()
+    if (generation !== workerGeneration || !ocrWorkerPromise) {
+      throw new Error('Tesseract worker terminated before recognize')
+    }
     // Tesseract v6 disables non-text outputs by default; positions live in blocks, not data.words.
-    const ret = await worker.recognize(buf, {}, { blocks: true })
+    let ret: Awaited<ReturnType<Worker['recognize']>>
+    try {
+      ret = await worker.recognize(buf, {}, { blocks: true })
+    } catch (error) {
+      if (generation === workerGeneration) {
+        void terminateTesseractWorker().catch(() => {})
+      }
+      throw error
+    }
     const fullText = ret.data.text || ''
     const rawLines = fullText
       .split(/[\r\n]+/)

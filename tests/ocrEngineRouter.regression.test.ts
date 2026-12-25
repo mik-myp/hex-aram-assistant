@@ -157,4 +157,39 @@ describe('bounded offline fallback', () => {
     await vi.advanceTimersByTimeAsync(4500)
     expect(await pending).toEqual(pass)
   })
+
+  it('absorbs a late post-timeout Tesseract rejection without leaking unhandledRejection (Issue #10)', async () => {
+    vi.useFakeTimers()
+    let rejectLate!: (error: Error) => void
+    const unhandled: unknown[] = []
+    const onUnhandled = (reason: unknown): void => {
+      unhandled.push(reason)
+    }
+    process.on('unhandledRejection', onUnhandled)
+    try {
+      const pass = {
+        matchedIds: ['one'],
+        slotMap: new Map([[0, 'one']]),
+        rawLines: [],
+        avgConf: 0.9
+      }
+      mocks.tryWinRt.mockResolvedValue({ status: 'ok', pass })
+      mocks.runTesseract.mockImplementation(
+        () =>
+          new Promise((_, reject) => {
+            rejectLate = reject
+          })
+      )
+      const pending = runBestAvailableOcrOnBuffer(Buffer.from('png'), 1000, {}, 'auto', false)
+      await vi.advanceTimersByTimeAsync(4500)
+      expect(await pending).toEqual(pass)
+
+      rejectLate(new TypeError("Cannot read properties of null (reading 'postMessage')"))
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(unhandled).toEqual([])
+    } finally {
+      process.off('unhandledRejection', onUnhandled)
+    }
+  })
 })

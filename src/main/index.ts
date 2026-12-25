@@ -96,6 +96,9 @@ function markCleanProcessExit(triggerQuit = false): void {
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGBREAK', 'SIGHUP'] as const) {
   process.on(signal, () => markCleanProcessExit(true))
 }
+process.on('exit', () => {
+  diagnosticReports.stop()
+})
 
 const gotSingleInstanceLock = app.requestSingleInstanceLock()
 if (!gotSingleInstanceLock) {
@@ -163,6 +166,7 @@ if (!gotSingleInstanceLock) {
       onToggleHud: () => toggleSpatialHud(undefined, true),
       onManualOcr: () => triggerManualHudOcr()
     })
+    void diagnosticReports.refreshNow?.()
 
     runtime.lcuWatcher = new ReadOnlyLcuWatcher(
       (snap) => {

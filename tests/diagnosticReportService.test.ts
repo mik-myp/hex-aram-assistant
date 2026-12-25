@@ -468,4 +468,39 @@ describe('DiagnosticReportService 授权与手动快照', () => {
     context.service.resumeMarker()
     expect(existsSync(join(context.directory, 'session.json'))).toBe(true)
   })
+
+  it('恢复 unclean-exit 标记时补齐上次会话落盘的末尾日志，避免 60 秒首帧快照盲区 (Issue #9)', async () => {
+    const previous = makeService()
+    previous.state.diagnostics = {
+      environment: { platform: 'win32', arch: 'x64', memoryRssMb: 190 },
+      runtime: { connectionMode: 'disconnected' },
+      recentLogs: [
+        '2026-12-24T12:24:31.458Z [ICON-FP] Loaded 260 offline augment icon fingerprints'
+      ]
+    }
+    await previous.service.init()
+
+    const restarted = makeService({ directory: previous.directory })
+    restarted.state.diagnostics = {
+      environment: { platform: 'win32', arch: 'x64', memoryRssMb: 195 },
+      runtime: { connectionMode: 'disconnected' },
+      recentLogs: [
+        '2026-12-24T12:24:31.458Z [ICON-FP] Loaded 260 offline augment icon fingerprints',
+        '2026-12-24T12:24:31.510Z [BOOT] HexBuddy v1.1.4 ready (hidden=false)',
+        '2026-12-24T12:24:45.100Z [HUD] shown -> hidden reason=unfocused-x3'
+      ]
+    }
+    await restarted.service.init()
+    await restarted.service.flush()
+
+    const body = requestBody(restarted.fetcher)
+    const diagnostics = body.diagnostics as { recentLogs: string[] }
+    expect(body.category).toBe('unclean-exit')
+    expect(diagnostics.recentLogs).toContain(
+      '2026-12-24T12:24:31.510Z [BOOT] HexBuddy v1.1.4 ready (hidden=false)'
+    )
+    expect(diagnostics.recentLogs).toContain(
+      '2026-12-24T12:24:45.100Z [HUD] shown -> hidden reason=unfocused-x3'
+    )
+  })
 })

@@ -34,8 +34,12 @@ async function safeTesseract(
   recordOcrTelemetry('tesseractTriggers')
   perfTelemetry.record('tesseractOcrCount')
   try {
+    const passTask = runTesseractPassOnBuffer(png, width, augments, geometry)
+    // Always observe late rejections on the raced task so a timeout + worker termination
+    // never leaks TypeError("Cannot read properties of null (reading 'postMessage')") as unhandledRejection.
+    void passTask.catch(() => {})
     const pass = await Promise.race([
-      runTesseractPassOnBuffer(png, width, augments, geometry),
+      passTask,
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
           timedOut = true

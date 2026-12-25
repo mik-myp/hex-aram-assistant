@@ -156,6 +156,24 @@ export class DiagnosticReportService {
       }
       await this.refreshSnapshot()
       if (this.stopped || lifecycle !== this.lifecycle) return
+      if (
+        interruptedReport &&
+        interruptedReport.payload.category === 'unclean-exit' &&
+        this.snapshot.recentLogs.length > 0 &&
+        this.queue.includes(interruptedReport)
+      ) {
+        const merged = [...interruptedReport.payload.diagnostics.recentLogs]
+        const seen = new Set(merged)
+        for (const line of this.snapshot.recentLogs) {
+          if (!seen.has(line)) {
+            seen.add(line)
+            merged.push(line)
+          }
+        }
+        interruptedReport.payload.diagnostics.recentLogs = merged
+        this.trimPayloadToByteLimit(interruptedReport.payload)
+        this.persist()
+      }
       this.applyPreferences()
       this.ready = true
       this.timer = setInterval(() => {
@@ -303,6 +321,11 @@ export class DiagnosticReportService {
       this.lastError = '自动诊断未能保存，将保留已有本地记录。'
       this.log(this.lastError)
     }
+  }
+
+  async refreshNow(): Promise<void> {
+    if (!this.ready || this.stopped) return
+    await this.refreshSnapshot()
   }
 
   async preferencesChanged(): Promise<void> {
@@ -498,6 +521,11 @@ export class DiagnosticReportService {
       diagnostics: sanitizeDiagnosticReportDiagnostics(diagnostics),
       ...(description !== undefined ? { description } : {})
     }
+    this.trimPayloadToByteLimit(payload)
+    return { payload, createdAt: this.now(), attempts: 0, nextAttemptAt: 0 }
+  }
+
+  private trimPayloadToByteLimit(payload: DiagnosticReportPayload): void {
     const isChampSelectLog = (line: string): boolean =>
       /\[HUD-CHAMP\]|\[LCU\] ChampSelect\b/.test(line)
     const champSelectLogs = payload.diagnostics.recentLogs.filter(isChampSelectLog)
@@ -512,7 +540,6 @@ export class DiagnosticReportService {
       payload.diagnostics.recentLogs = [...champSelectLogs, ...ordinaryLogs]
       payload.diagnostics.logsTruncated = true
     }
-    return { payload, createdAt: this.now(), attempts: 0, nextAttemptAt: 0 }
   }
 
   private enqueue(entry: QueuedDiagnosticReport): void {
