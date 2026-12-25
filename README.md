@@ -6,14 +6,14 @@
 
 **面向《英雄联盟》端游海克斯大乱斗（ARAM: Mayhem）的免费开源、默认 100% 纯只读桌面助手**
 
-选人 30 秒 · 选卡 3 秒 · 泉水 10 秒 — 把胜率差、下件大件与敌方克制直接贴在游戏原位，团战自动隐退不挡视野
+选人 30 秒 · 选卡 3 秒 · 泉水 10 秒 — 实测流派隔离、海克斯与装备双向联动、敌方实时出装反制，直接贴在游戏原位，团战自动隐退不挡视野
 
 <p>
   <a href="https://github.com/mik-myp/hex-aram-assistant/releases/latest"><img src="https://img.shields.io/github/v/release/mik-myp/hex-aram-assistant?label=Release&color=c8aa6e&style=flat-square" alt="Latest Release" /></a>
   <a href="https://github.com/mik-myp/hex-aram-assistant/releases"><img src="https://img.shields.io/github/downloads/mik-myp/hex-aram-assistant/total?label=Downloads&color=0ea5e9&style=flat-square" alt="Total Downloads" /></a>
   <a href="https://github.com/mik-myp/hex-aram-assistant/stargazers"><img src="https://img.shields.io/github/stars/mik-myp/hex-aram-assistant?label=Stars&color=eab308&style=flat-square" alt="GitHub Stars" /></a>
   <img src="https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-0078d4?style=flat-square" alt="Windows 10/11 x64" />
-  <img src="https://img.shields.io/badge/Mode-100%25%20Read--Only-16a34a?style=flat-square" alt="100% Read-Only" />
+  <img src="https://img.shields.io/badge/Mode-Default%20100%25%20Read--Only-16a34a?style=flat-square" alt="Default 100% Read-Only" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT%20%7C%20Data%20CC%20BY--NC%204.0-64748b?style=flat-square" alt="License" /></a>
 </p>
 
@@ -39,10 +39,11 @@
 
 ## ✨ 为什么选择 HexBuddy？
 
-- **原位贴标，不用切屏**：全透明鼠标穿透 HUD 直接浮在游戏对应区域，三选一卡片旁直接标出**相对英雄胜率差（`+X.X%` / `-X.X%`）**、首选/避坑标签与 16 组黄金连招，后台静默记录已选海克斯，零确认弹窗。
-- **双通道本地识卡，告别杀软误报**：内置零第三方依赖的原生 C++/WinRT 识别进程 + 260 项离线图标指纹，全程内存直传、零 PowerShell、零临时文件、零画面外传。
-- **高刷满帧无扰显隐**：存活交战期间及 4 海克斯 + 满六神装后自动彻底隐藏释放帧率；支持 `100% ~ 225%` 混合多屏 DPI、`16:9` / `21:9` 带鱼屏与 `4K`，浮窗支持自由拖拽并记忆位置。
-- **100% 纯只读，永久免费开源**：零内存读写、零 DLL 注入、零改 `game.cfg`、零键鼠模拟、零外部账号依赖；代码开源、功能与服务永久免费。
+- **英雄 + 装备 + 海克斯双向动态推荐**：英雄页「流派参考」、写入游戏的「商店装备套」与局内上方 HUD 共用同一套实测与机制流派模型，严格分流派隔离防装备串味；随已选海克斯实时校准出装与首件变阵，结合敌方已购装备动态触发重伤、破盾、穿透与双抗反制。
+- **三通道本地秒识，零杀软误报**：内置零第三方依赖的原生 C++/WinRT 常驻识别管道 + 260 项离线图标指纹（支持同屏已占用排除与同品质秒识，2ms 精准识别【溢流】【夜狩】等共享图标两字卡）+ 去边框 2× 白底黑字自动兜底，全程内存直传、零 PowerShell、零临时文件、零画面外传。
+- **高刷满帧无扰显隐**：存活交战期间及 4 海克斯 + 满六神装后自动彻底隐藏释放帧率；支持客户端缩放倍率自适应、`100% ~ 225%` 混合多屏 DPI、`16:9` / `4:3` / `21:9` 带鱼屏与 `4K`，浮窗支持自由拖拽与位置校准。
+- **跨版本免盯防自动同步**：融合 `aramhex-data`、自有国服 `.v3` 分流派众包（`hex.vectio.cc`）、腾讯静态库与本机客户端离线资源自愈；即使版本更新初期或海外节点不可达，仍能保持准确的英雄、装备与海克斯推荐。
+- **默认 100% 纯只读，永久免费开源**：零内存读写、零 DLL 注入、零改 `game.cfg`、零键鼠模拟、零外部账号依赖；另在设置中心提供默认关闭、主进程物理硬拦截的「实验性客户端交互（L1~L3）」供玩家知情自选。代码开源、功能与服务永久免费。
 
 > [!NOTE]
 > **口径诚信说明**：三选一卡片展示的 `+X.X%` / `-X.X%` 是该英雄持有该海克斯的平滑胜率相对英雄基础胜率的差值，用于横向比较单卡表现，并非本局胜率保证；界面会同步展示样本量与低样本提示。
@@ -51,28 +52,40 @@
 
 ## 🎯 核心场景预览
 
-### 1. 选人 30 秒 · 替补席一眼看清
+### 1. 选人 30 秒 · 开局多卡对比、替补席贴标与可选备战交互
 
-- **10 槽替补席原位贴标**：在替补头像下方安全区直标胜率差、定位缺口与本命高亮；鼠标悬停替补英雄即可预览流派倾向与核心海克斯。
-- **开局速览卡 + 开黑换人指令**：左侧可拖拽/折叠卡片一屏展示主副流派、召唤师技能、加点顺序、模式平衡修正与全队换人建议。
+- **开局英雄多卡并排对比**：原生适配海克斯大乱斗常规 **2 选 1** 与概率出现的 **3 选 1** 初始选卡阶段，在客户端卡片正上方实时并排展示胜率、定位、模式平衡修正与核心海克斯推荐。
+- **10 槽替补席原位贴标 + 缩放感知校准**：读取本机客户端 UI 缩放倍率与窗口几何，在替补头像下方安全区直标胜率差、定位缺口与本命高亮；悬停即可预览流派倾向与核心海克斯。
+- **左侧开局速览卡**：可拖拽/折叠一屏展示主副流派、召唤师技能、加点顺序、模式平衡修正与全队换人建议。
+- **可选「实验性客户端交互（默认全关，知情开启）」**：开启后在选人右侧浮出紧凑交互 HUD，按风险明确分级：
+  - **L1 备战便利**：手动/切英雄自动同步推荐召唤师技能（自动遵循 `D/F` 闪现键位）；写入分流派商店推荐装备套，支持「HexBuddy 在前 / WeGame 在前」明确排序并保留 WeGame 与自建方案。
+  - **L2 流程辅助**：可配置延迟的自动接受对局、自动跳过结算赞誉、结算后自动回到房间（均带取消/跳过保护）。
+  - **L3 替补席交互**：支持手动 CD 内直换与一次性单目标自动抢替补席（设好目标自动盯防，抢到/超时/换人即自动结束）。
 
 <p align="center">
   <img src="./docs/screenshots/hud-bench.png" alt="选人阶段 10 槽替补席原位贴标与可折叠开局速览卡" width="880" />
 </p>
 
-### 2. 泉水 10 秒 · 下件大件一步到位
+### 2. 局内选卡 3 秒 · 原位三选一与连招联动
 
-- **下件核心大件高亮直给**：阵亡及复活后 7 秒泉水缓冲期自动展开，直接高亮下一件核心大件图标与中文名，商店双击合成无需凑小件。
-- **敌方核心威胁点名克制 + 属性铁砧排序**：实时结合敌方阵容与出装点名回复/护盾/前排威胁（动态推荐重伤、破盾、穿透）；拿到「属性！」或满装时给出 14 词条铁砧首选与避坑。
+- **原位空间贴标**：透明鼠标穿透 HUD 直接在三选一卡片上方标出相对胜率差、首选/避坑提示、与已选海克斯的协同连招及机制互斥提醒；后台静默记录已选强化，零确认弹窗打扰。
+- **两字卡与冒号前缀卡深度优化**：攻克【溢流】【夜狩】【神圣干预】及【升级：风暴狂涌】等共享图标/形近字场景的识别盲区；按 Tab 查战绩取消后自动恢复已识别浮层。
+
+### 3. 泉水 10 秒 · 分流派多路线与实时克制出装
+
+- **下件核心大件高亮直给**：阵亡及复活后 7 秒泉水缓冲期自动展开顶部紧凑出装条，直接高亮下件核心大件，支持点击展开抽屉查看完整路线（团战自动隐藏并重置收起，绝不半截残留）。
+- **多路线自由切换 + 坚持赌局不串味**：后期各流派保持独立出装方案而不合并为同一套，既支持玩家按预想玩法（如大招 CD 流、地形流等）坚持赌局，也能在 1–3 件尴尬期平滑查看转阵参考。
+- **敌方实时装备点名反制 + 属性铁砧排序**：实时扫描敌方阵容与已购装备点名回复/护盾/高抗威胁，动态给出重伤、破盾、穿透与双抗时机；支持奥恩杰作 `7xxx` 装备中文名展示及满装 14 词条铁砧排序。
 
 <p align="center">
   <img src="./docs/screenshots/hud-fountain.png" alt="阵亡泉水动态出装、敌方核心威胁点名克制与属性铁砧排序" width="880" />
 </p>
 
-### 3. 主窗口 · 离线海斗攻略图鉴
+### 4. 主窗口 · 离线海斗攻略图鉴与无遮挡设置引导
 
-- **全英雄与海克斯秒查**：支持中文、外号、拼音首字母速搜 173 位英雄与 260 项海克斯，支持按单张海克斯反查 Top 10 天选适配与避坑英雄。
-- **轻量休眠与环境自检**：底部常驻零轮询环境就绪状态条（客户端连接、权限对等、画面模式、识屏引擎一目了然）；进局自动释放主窗口内存。
+- **全英雄与海克斯秒查**：支持中文、外号、拼音首字母速搜 173 位英雄与 260 项海克斯；英雄「流派参考」「特定海克斯变阵首件」与「海克斯反查详情」采用固定头部 + 分栏独立滚动，小中屏阅读依然顺滑。
+- **统一吸顶式「设置引导」**：首次启动自动进入无模糊遮罩的文档流吸顶引导，串联 6 大设置分区、16 项真实卡片，边看边调或一键跳过直接使用开箱推荐默认值。
+- **统一 `shadcn/ui` 质感与轻量休眠**：全界面采用官方 `shadcn/ui`（`base-nova`）组件库与 Hextech 视觉体系；底部常驻环境自检条（客户端连接、权限对等、画面模式、识屏引擎一目了然），进局后自动销毁主窗口释放内存。
 
 <p align="center">
   <img src="./docs/screenshots/main-guide.png" alt="HexBuddy 桌面主窗口英雄攻略图鉴与棱彩黄金白银三列海克斯榜单" width="880" />
@@ -83,10 +96,10 @@
 ## 🚀 3 步快速上手（Windows 10 / 11 x64）
 
 1. **下载程序**：前往 [**官网国内高速镜像**](https://hex.vectio.cc/) 或 [**GitHub Releases**](https://github.com/mik-myp/hex-aram-assistant/releases/latest) 下载：
-   - **安装版（推荐）** `HexBuddy-Setup-<ver>.exe`：支持自定义安装目录、桌面快捷方式与软件内自动更新。
+   - **安装版（推荐）** `HexBuddy-Setup-<ver>.exe`：支持自定义安装目录、桌面快捷方式与软件内自动更新（支持稳定版与预发布渠道切换）。
    - **免安装便携版** `HexBuddy-Portable-<ver>.exe`：单文件双击即用，适合放在个人目录随身携带。
 2. **确认游戏画面模式**：保持英雄联盟默认的 **无边框（Borderless）** 或 **窗口化（Windowed）** 模式。
-3. **启动并进入海克斯大乱斗**：打开 HexBuddy 后自动连接本机客户端，选人、选卡与回泉水时 HUD 会安静浮出，无需手动配置任何账号或 API Key。
+3. **启动并进入海克斯大乱斗**：打开 HexBuddy 后自动连接本机客户端，首次启动可跟着顶部「设置引导」快速了解默认项或直接跳过开玩，无需配置任何账号或 API Key。
 
 > [!TIP]
 > **画面模式提示**：传统「独占全屏」模式会屏蔽 Windows 桌面合成层，导致透明 HUD 无法显示在游戏上方；切回 **无边框** 即可正常叠加且不影响高刷帧率。
@@ -106,7 +119,7 @@
 
 ---
 
-## 🛡️ 100% 纯只读安全与隐私边界
+## 🛡️ 安全与隐私边界
 
 <table>
   <thead>
@@ -118,19 +131,23 @@
   <tbody>
     <tr>
       <td width="140"><strong>游戏通信</strong></td>
-      <td>默认 <strong>100% 纯只读</strong>：LCU 仅执行 <code>GET</code> 查询与事件订阅；局内仅读拳头官方本地只读接口 <code>https://127.0.0.1:2999/liveclientdata/allgamedata</code>。<br />设置中心另提供默认关闭、主进程硬拦截的「实验性客户端交互」选项，开启前需由玩家明确知情并自担风控风险</td>
+      <td>默认 <strong>100% 纯只读</strong>：LCU 仅执行 <code>GET</code> 查询与事件订阅；局内仅读拳头官方本地只读接口 <code>https://127.0.0.1:2999/liveclientdata/allgamedata</code>。<br />设置中心另提供默认关闭、主进程物理硬拦截的「实验性客户端交互（L1~L3）」选项，开启前需由玩家明确知情并自担风控风险</td>
     </tr>
     <tr>
       <td width="140"><strong>进程与文件</strong></td>
-      <td><strong>绝不</strong>读写游戏进程内存、<strong>绝不</strong>注入 DLL、<strong>绝不</strong>修改 <code>game.cfg</code> 等游戏文件、<strong>绝不</strong>模拟键鼠操作</td>
+      <td><strong>绝不</strong>读写游戏进程内存、<strong>绝不</strong>注入 DLL、<strong>绝不</strong>修改 <code>game.cfg</code> 或游戏目录内任何文件、<strong>绝不</strong>模拟键鼠操作</td>
     </tr>
     <tr>
       <td width="140"><strong>视觉识别</strong></td>
-      <td>100% 在本机完成，<strong>绝不</strong>上传游戏截图或原始识别文本</td>
+      <td>100% 在本机内存完成，<strong>绝不</strong>上传游戏截图或原始识别文本</td>
     </tr>
     <tr>
       <td width="140"><strong>国服众包统计</strong></td>
-      <td>默认开启纯匿名统计，局外上传脱敏对局数据至 <a href="https://hex.vectio.cc/"><code>https://hex.vectio.cc</code></a>，<strong>彻底剥离账号、昵称、QQ、Riot ID、PUUID、Account ID、原始对局 ID、精确时间与聊天记录</strong>；<br />设置页可随时预览脱敏 JSON 并一键关闭（关闭或离线仍可只读使用聚合数据与本地种子）</td>
+      <td>默认开启纯匿名统计，局外上传脱敏对局数据（含分流派与技能加点）至 <a href="https://hex.vectio.cc/"><code>https://hex.vectio.cc</code></a>，<strong>彻底剥离账号、昵称、QQ、Riot ID、PUUID、Account ID、原始对局 ID、精确时间与聊天记录</strong>；<br />设置页可随时预览脱敏 JSON 并一键关闭（关闭或离线仍可只读使用聚合数据与本地种子）</td>
+    </tr>
+    <tr>
+      <td width="140"><strong>崩溃诊断与体验统计</strong></td>
+      <td>严重故障自动脱敏诊断默认开启（可在设置页随时关闭），经客户端与服务端双重脱敏（不含截图、OCR 原文、账号或明文用户名），显式崩溃实时建单、偶发异常退出按多设备阈值降噪归档；<br />匿名功能使用计数仅在对局结束或退出时上报（零局内开销、零 PII、按天加盐轮换），用于持续校准推荐与识别准确度</td>
     </tr>
     <tr>
       <td width="140"><strong>更新完整性</strong></td>
@@ -148,7 +165,7 @@
 <details>
 <summary><strong>Q1：使用 HexBuddy 会不会被封号？</strong></summary>
 
-HexBuddy 默认保持 **100% 纯只读**模式：仅读取英雄联盟客户端与本机官方只读接口，绝不读写内存、不注入 DLL、不改写任何游戏配置文件、不模拟任何键鼠输入。设置中另提供默认关闭的「实验性客户端交互（非只读）」分区（如推荐技能/商店出装写入、自动接受与选人替补席交互），并按风险明确分级，玩家可根据自身风险偏好决定是否开启。所有代码完全公开，可随时审查源码。
+HexBuddy 默认保持 **100% 纯只读**模式：仅读取英雄联盟客户端与本机官方只读接口，绝不读写内存、不注入 DLL、不改写任何游戏配置文件、不模拟任何键鼠输入。设置中另提供默认关闭的「实验性客户端交互（非只读）」分区（L1 推荐技能/商店装、L2 自动接受/跳赞誉/回房、L3 替补席直换/单目标自动抢），并按风险明确分级，玩家可根据自身风险偏好决定是否开启。所有代码完全公开，可随时审查源码。
 
 </details>
 
@@ -174,50 +191,67 @@ HexBuddy 默认保持 **100% 纯只读**模式：仅读取英雄联盟客户端�
 </details>
 
 <details>
-<summary><strong>Q5：匿名统计和诊断上报会收集哪些数据？可以关闭吗？</strong></summary>
+<summary><strong>Q5：匿名统计、崩溃诊断和体验计数会收集哪些数据？可以关闭吗？</strong></summary>
 
 - **国服众包统计**：仅记录 10 人英雄、海克斯、装备、技能、胜负与补丁/时长等纯数值统计，不关联任何个人身份或硬件信息；在「设置 → 数据与隐私」中可随时预览最近一条脱敏 JSON 并一键关闭贡献。统计进度公开展示于 [官网看板](https://hex.vectio.cc/#community)。
-- **诊断公开反馈**：默认关闭。仅当你主动开启自动严重故障报告，或在预览脱敏内容后手动确认发送时，才会提交脱敏遥测摘要以创建公开 GitHub Issue（玩家无需 GitHub 账号）。详见 [SECURITY.md](./SECURITY.md)。
+- **严重故障脱敏诊断**：默认开启（可在「设置 → 诊断与更新」随时关闭），用于自动定位闪退、未捕获异常与异常退出；不含截图、原始 OCR、账号信息或本地明文用户名，手动反馈前可完整预览脱敏内容（无需 GitHub 账号）。详见 [SECURITY.md](./SECURITY.md)。
+- **匿名体验计数**：仅在对局结束或应用退出时上报纯数值聚合计数（如海克斯采纳排名、OCR 通道占比与分辨率档位），零局内性能开销、零个人身份字段。
 
 </details>
 
 ---
 
-## 🛠️ 本地开发与架构
+## 🛠️ 本地开发、运维后台与架构
 
-本项目仅面向 **Windows x64** 交付安装版与便携版。技术栈为 **Electron + React 19 + TypeScript + Tailwind CSS v4 + Base UI (`shadcn/ui`) + 零依赖 C++/WinRT OCR Helper**；独立统计服务端（`server/cn-stats/`）与独立静态官网（`site/`）零第三方运行依赖，与桌面端源码严格隔离。
+本项目仅面向 **Windows x64** 交付桌面安装包与便携版：
+- **桌面端（`src/`）**：`Electron + React 19 + TypeScript + Tailwind CSS v4 + Base UI (shadcn/ui) + 零依赖 C++/WinRT OCR Helper`
+- **统计与诊断服务端（`server/cn-stats/`）**：零第三方运行依赖的 `Node 24 + 原生 SQLite WAL` 服务（64MB 内存预算）
+- **独立运维数据后台（`admin/`）**：独立 workspace 的 `React 19 + Vite 8 + Tailwind CSS v4 + shadcn/ui + TanStack Query/Table + Recharts` 静态 SPA，由 Caddy 托管于 `/admin/`，绝不打进桌面 `.exe`
+- **独立静态官网（`site/`）**：零第三方依赖静态页面
 
 ```sh
 pnpm install     # 安装锁定依赖并激活 .githooks/pre-commit
-pnpm dev         # 启动本地开发环境
-pnpm check:win   # 提交前强制门禁：架构隔离 → 补丁规则 → Oxlint/Oxfmt → TS → Win32 全量测试 → 构建
+pnpm dev         # 启动桌面端本地开发环境
+pnpm dev:admin   # 启动 React 运维数据后台（代理 /api/v1 -> 127.0.0.1:8787）
+pnpm check:win   # 提交前强制门禁：架构隔离 → 补丁规则 → Oxlint/Oxfmt → 双端+后台 TS → Win32 全量测试 → 构建
 ```
 
 <details>
-<summary><strong>展开更多开发、打包、服务端与 CI/CD 命令</strong></summary>
+<summary><strong>展开更多开发、打包、运维查询、备份与 CI/CD 命令</strong></summary>
 
 ```sh
 # 数据种子与离线感知回放
 pnpm fetch-seed                           # 刷新国服种子、图标指纹与服务端装备目录
 pnpm eval:replay                          # 离线回放脱敏选卡与 HUD 图像种子用例
 
-# 独立国服统计服务端（零外部 npm 运行依赖）
+# 独立服务端与运维后台
 pnpm --dir server/cn-stats test
 node server/cn-stats/scripts/build.mjs
 node scripts/sync-cn-stats-item-catalog.mjs --check
+pnpm typecheck:admin && pnpm build:admin
+
+# 维护者 / AI 只读运维排查与异地冷备（需本机只读 Token 或部署 SSH 权限）
+pnpm ops:query overview --days 14         # 查看线上总览、版本稳定性与备份健康
+pnpm ops:query diagnostics --status open  # 查看待处理异常分组
+pnpm ops:query detail "<groupKey>"        # 拉取完整 240 行脱敏日志
+pnpm ops:query telemetry --days 14        # 查看匿名体验埋点汇总
+pnpm ops:query cn-stats                   # 查看国服众包补丁统计
+pnpm ops:backup                           # 拉取最新压缩热备到本地 ~/.hexbuddy-backups/ 并校验 SHA-256
 
 # Windows 完整原生编译、打包与安装验收
 pnpm build:ocr-native                     # MSVC 编译零依赖 C++/WinRT OCR Helper
-pnpm audit:deps                           # 全依赖（含 Electron 运行时）安全审计
+pnpm audit:deps                           # 全依赖安全审计
 pnpm build && pnpm test:native            # 生产构建与真实 Electron 冒烟
 pnpm dist:win && pnpm test:package        # 打包 NSIS/Portable 并校验产物
 pnpm manifest:release                     # 生成 release/latest.json 镜像校验清单
 ```
 
 - **开发与发布规范**：[AGENTS.md](./AGENTS.md) · [CONTRIBUTING.md](./CONTRIBUTING.md)
-- **Windows 自动化 QA 说明**：[docs/windows-qa.md](./docs/windows-qa.md)
+- **跨会话工程决策与防踩坑清单**：[docs/engineering-context.md](./docs/engineering-context.md)
+- **运维后台、AI 排查与备份恢复手册**：[docs/admin-ops-guide.md](./docs/admin-ops-guide.md)
+- **迭代路线图与 Windows QA**：[docs/roadmap.md](./docs/roadmap.md) · [docs/windows-qa.md](./docs/windows-qa.md)
 - **独立官网与统计服务部署**：[site/README.md](./site/README.md) · [server/cn-stats/README.md](./server/cn-stats/README.md)
-- **Windows-only CI**：[Verify Windows desktop](.github/workflows/verify-desktop.yml) · [Build Windows (.exe)](.github/workflows/build-windows.yml) · [Sync seed data](.github/workflows/sync-seed-data.yml)
+- **Windows-only CI**：[Verify Windows desktop](.github/workflows/verify-desktop.yml) · [Build Windows (.exe)](.github/workflows/build-windows.yml) · [Deploy CN stats service](.github/workflows/deploy-cn-stats.yml) · [Sync seed data](.github/workflows/sync-seed-data.yml)
 
 </details>
 

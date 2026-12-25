@@ -20,9 +20,13 @@ curl --fail https://实际域名/api/v1/health
 
 Compose 不将 8787 发布到宿主机。API 只在私有 Docker 网络内监听 `0.0.0.0`，Caddy 负责 HTTPS 并覆盖 `X-Real-IP`，应用进行精确的每 IP 限流。Caddy 不开启访问日志，并丢弃默认运行日志，避免反代异常时将 IP 或安装标识写入错误日志。通过应用健康接口和容器状态监控服务，不要在应用外再启用会收集这些信息的访问日志。每日配额在 SQLite 中按 UTC 日期限制为 40 局/安装标识，重复对局不消耗该配额，但仍消耗 IP 请求额度。
 
-### 自动创建公开 GitHub Issues（独立选择加入）
+### 严重故障诊断归档与自动创建 GitHub Issues（Option C 分级降噪）
 
-诊断上报路由为 `POST /api/v1/diagnostics/issues`，与匿名对局贡献拥有独立的用途说明、授权、限流及数据库表。请求体在压缩/解析前硬限为 128 KiB；服务端只选取认可的遥测字段并再次清洗日志，再以 20 KiB UTF-8 最终 Markdown 正文上限创建 Issue。描述、换行、HTML 转义及截断提示均包含在这份预算中；保留最新日志，摘要超限则回退到带提交编号的最短 Issue，不会因日志过大就整单失败。公开内容中写入不含安装标识的随机提交编号，以供服务端在 GitHub 写操作返回不确定时检查 Issue 列表并安全恢复；服务端不存完整诊断日志或安装 UUID。诊断安装标识以用途隔离的 SHA-256 摘要形式仅用于本地配额和去重，并在 30 天内删除；日志和请求访问记录不启用。故障报告同特征 7 日内归并到一个 Issue、不附加评论，降低反复报错的打扰。服务器按单安装标识、IP、小时与全局日配额限流，并尊重 GitHub `Retry-After`。
+诊断上报路由为 `POST /api/v1/diagnostics/issues`，与匿名对局贡献拥有独立的用途说明、限流及数据库表。请求体硬限 128 KiB，服务端二次脱敏并保留 `<app>/out/...` 应用内堆栈定位：
+- **30 天全量脱敏归档**：所有样本（每组最多保留最新 25 条样本，每条最多 240 行脱敏日志，仅以隔离哈希统计去重设备数，绝不存原始安装 UUID、账号、截图或 OCR 原文）均写入服务端 SQLite 归档，供运维后台 `/admin/` 与只读 CLI `pnpm ops:query` 排查；
+- **Option C 分级建单**：显式崩溃（`renderer-crash`、`uncaught-exception`、`unhandled-rejection`）与用户手动反馈立即按 20 KiB UTF-8 预算创建或归并至公开 GitHub Issue；可恢复的 `unclean-exit` 在携带 `X-HexBuddy-Diag-Archive: 1` 请求头的新客户端上先静默归档，直至同一故障分组影响 **≥ 3 台不同设备**（`UNCLEAN_EXIT_ISSUE_THRESHOLD`，默认 `3`）再自动升级创建公开 Issue；不带该头的旧版客户端保持完全向后兼容。
+- **匿名产品埋点**：`POST /api/v1/telemetry/events` 接收零 PII、零局内开销的聚合功能使用计数，服务端按 UTC 日期轮换加盐哈希，滚动保留 90 天。
+- **运维数据后台与只读 Token**：`/api/v1/admin/*` 提供管理员 Cookie 会话鉴权（首次启动自动在 `DB_PATH` 同目录以 `0600` 生成 24 位初始密码 `admin-initial-password.txt`，改密后自动销毁）与严格只读 Bearer Token（`admin-read-token.txt`，仅允许 `GET` 端点，拒绝所有写操作）。详细运维指南见 [`docs/admin-ops-guide.md`](../../docs/admin-ops-guide.md)。
 
 不得在桌面程序或工作流中配置维护者令牌。Docker Compose 将凭据作为只授予统计容器的 secret 文件挂载到 `/run/secrets/diagnostics_github_token`，服务从私有文件读取，不进入进程环境、镜像或部署归档。Compose 的 file secret 是只读宿主机文件 bind mount；Docker Compose 对 file source 不实现 UID/GID/mode 重映射，这不是 Docker Swarm 加密 secret。容器进程以 `node` 用户（UID 1000）运行，并加入专用附加组 GID `10001`，不改变其主组 GID `1000`。常见 rootful Linux Docker 主机上，此 secret 目录设为 `root:10001`、`0710`，文件设为 `root:10001`、`0640`：仅 root 与专用容器组可穿越目录/读取文件，避免把令牌授予应用主组、`docker` 组或所有本机普通用户。只有该 Compose 容器获授权访问令牌；共享内核 file secret 仍不是 Docker Swarm 加密 secret。若使用 rootless Docker 或 user namespace，按容器 GID `10001` 映射到的宿主机 GID 设置属组。首次部署时，以 root 创建权限受限的文件和目录：
 
@@ -51,7 +55,8 @@ SQLite、聚合 JSON 和证书分别存放在独立命名卷。重建镜像不�
 | `/`、`/styles.css`、`/app.js`、`/screenshots/*.png` | `/srv/hexbuddy/site` | `no-cache`，浏览器重新验证；未知路径不回退首页 |
 | `/downloads/latest.json`、`/downloads/prerelease.json` | `/srv/hexbuddy/downloads` 对应清单 | 成功响应缓存 60 秒，缺失返回 404 |
 | `/downloads/HexBuddy-Setup-<ver>.exe`、`Portable` 对应文件 | `/srv/hexbuddy/downloads` | 成功响应长期不可变缓存，缺失返回 404 |
-| `/api/v1/*` | Docker 的 `cn-stats:8787` 或裸机 `127.0.0.1:8787` | 保留完整 API 路径与服务端缓存头 |
+| `/admin/`、`/admin/*` | `/srv/hexbuddy/site/admin`（独立 React SPA 构建产物） | HTML `no-store`、`/assets/*` 长期不可变缓存、`X-Frame-Options: DENY`、SPA 回退 `index.html` |
+| `/api/v1/*` | Docker 的 `cn-stats:8787` 或裸机 `127.0.0.1:8787` | 保留完整 API 路径与服务端缓存头（含统计、埋点、诊断与 `/api/v1/admin/*`） |
 
 Compose 已将宿主机 `/srv/hexbuddy/site` 和 `/srv/hexbuddy/downloads` 只读挂入 Caddy，启动前先准备目录与文件。Web 根目录只能包含公开文件，不得指向仓库根目录、SQLite 卷、配额数据或私钥目录；不要放符号链接，不启用目录列表。Nginx 示例只公开清单和匹配命名的 EXE；Caddy 下载根目录也只能存放准备公开的产物。
 
@@ -90,6 +95,9 @@ sudo systemctl enable --now hexbuddy-cn-stats
 | `TRUST_PROXY` | 关闭 | 仅 `1` 开启代理 IP 信任 |
 | `DIAGNOSTICS_GITHUB_TOKEN_FILE` | 未配置 | 推荐；GitHub Token 私有文件路径；Compose 和 systemd credential 均使用此项 |
 | `DIAGNOSTICS_GITHUB_TOKEN` | 未配置 | 旧 systemd 环境文件兼容项；不用于 Docker Compose |
+| `ADMIN_USERNAME` | `admin` | 运维后台默认管理员账号名 |
+| `ADMIN_READ_TOKEN_FILE` / `ADMIN_READ_TOKEN` | 自动生成 `admin-read-token.txt` | 可选覆盖只读 `GET /api/v1/admin/*` Bearer Token |
+| `UNCLEAN_EXIT_ISSUE_THRESHOLD` | `3` | Option C 模式下 `unclean-exit` 升级建公开 Issue 所需的不同设备阈值 |
 
 ## 客户端配置与协议
 
@@ -149,15 +157,13 @@ SHA256([
 
 ## 备份与数据处理
 
-裸机可安装 `sqlite3` CLI 并每天执行以下脚本；用系统定时器在凌晨运行，保留七天：
+仓库提供了加固版在线热备脚本 [`scripts/backup.sh`](./scripts/backup.sh)（生产环境部署至 `/opt/hexbuddy-cn-stats/backup.sh` 并由 `/etc/cron.d/hexbuddy-cn-stats-backup` 每日 `04:15` 执行）：
+- 使用 `sqlite3 -cmd ".timeout 15000" ... .backup` 进行 WAL 安全在线热备；
+- 备份后自动运行 `PRAGMA quick_check;` 校验完整性，通过后以 `gzip -6` 压缩并生成 `.sha256` 校验文件（权限 `0600`）；
+- 滚动保留 **14 天**（存于 `/var/backups/hexbuddy-cn-stats/`），写入 `systemd journal` 并输出 `/var/lib/hexbuddy-cn-stats/backup-status.json` 供运维后台总览实时展示；
+- 维护者可随时在本机执行根目录的 `pnpm ops:backup`（或 `pnpm ops:backup --fresh`）拉取最新压缩快照到 `~/.hexbuddy-backups/` 并自动做 SHA-256 核验，完整恢复步骤见 [`docs/admin-ops-guide.md`](../../docs/admin-ops-guide.md)。
 
-```sh
-install -d -m 700 /var/backups/hexbuddy-cn-stats
-sqlite3 /var/lib/hexbuddy-cn-stats/matches.db ".backup '/var/backups/hexbuddy-cn-stats/matches-$(date +%F).db'"
-find /var/backups/hexbuddy-cn-stats -type f -name 'matches-*.db' -mtime +6 -delete
-```
-
-使用 SQLite 在线备份接口或 `.backup`，不要只复制运行中的 `.db` 而遗漏 WAL。SQLite WAL 数据必须使用同一主机本地磁盘，不能放在网络文件系统。容器也可通过 `node:sqlite` 的 `backup()` 从数据库卷备份到独立卷。配额表只保留最近七天，安装标识不写入对局表；IP 限流仅存于最多一小时的内存窗口中。客户端清理操作重置本地安装标识、去重队列、预览与计数，不声称能从无法反查个人的匿名统计池中撤回某个玩家。
+不要只复制运行中的 `.db` 而遗漏 WAL。SQLite WAL 数据必须使用同一主机本地磁盘，不能放在网络文件系统。配额表只保留最近七天，安装标识不写入对局表；IP 限流仅存于最多一小时的内存窗口中。客户端清理操作重置本地安装标识、去重队列、预览与计数，不声称能从无法反查个人的匿名统计池中撤回某个玩家。
 
 统计 JSON 可以由负责人镜像到公开数据仓库；不要上传 SQLite、配额或任何请求日志。按规格原样保留十人 JSON 的 1000 局夹具数据库约 2.17MB，不能承诺百万局低于 500MB；现通过三个补丁保留策略控制历史数据规模，删除后的 SQLite 页可复用，不代表文件立即缩小。Linux arm64 / Node 24.23.0 下，生产参数的 1000 局分散样本在每秒聚合一次的压力条件下 RSS 峰值约 99.2MiB，50 次健康探测全部成功、最大耗时约 12.1ms。按 2026-12-02 修复任务书，该占用在 2C2G 主机上健康，本轮不再追求 60MB 目标，也不改变堆参数或进行额外内存压缩重构。更大规模部署应按实际容量重跑压测。
 

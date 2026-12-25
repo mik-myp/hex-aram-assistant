@@ -25,6 +25,8 @@ Renderer Features (features/*)
 | **`src/preload/`** | 最小权限上下文隔离桥接（`contextBridge`） | **禁止**将裸 `ipcRenderer` 或 Node `fs/child_process` 直接暴露给 `window`。 |
 | **`src/renderer/src/components/ui/`** | 无业务语义的原子 UI 组件库（`@base-ui/react` + `shadcn/ui`） | **禁止**访问 `window.hexbuddy`、**禁止**导入业务领域模块（`features/*`），确保 100% 纯受控可复用。 |
 | **`src/renderer/src/features/`** | 按业务领域内聚的模块（`settings/`、`hud/`、`command/`、`onboarding/`），内部按 `sections/`、`components/`、`hooks/` 拆分 | `#mini` 原位穿透 HUD（`features/hud/**`）**禁止**导入带 Portal / Focus Trap 的浮层原语（`dialog`、`select`、`alert-dialog`、`tooltip`），防止破坏鼠标穿透或抢夺游戏焦点。 |
+| **`admin/`** | 独立 React 19 + Vite 8 + `shadcn/ui` 运维数据后台（pnpm workspace 子包），CI 构建静态产物由 Caddy 托管于 `/admin/` | **禁止**与 `src/` 互相导入，**绝不**打进桌面端 `.exe` 安装包或便携包；通过 `pnpm typecheck:admin` 纳入提交前门禁。 |
+| **`server/cn-stats/`** | 零第三方运行依赖的 Node 24 + 原生 SQLite WAL 独立服务端（众包统计、匿名埋点、诊断归档、后台只读/管理 API） | **禁止**与 `src/` 互相导入；使用 Node `stripTypeScriptTypes` 编译，严禁不可擦除 TS 语法（如 `enum`、constructor 参数属性）。 |
 
 ---
 
@@ -93,7 +95,7 @@ HexBuddy 仅交付 Windows（`win32`）安装包与便携版，因此**本地提
 1. **提交前本地强制门禁（`pnpm check:win` + `.githooks/pre-commit`）**：
    - 仓库自带 `.githooks/pre-commit`（`pnpm install` 或 `pnpm prepare:hooks` 会自动配置 `core.hooksPath=.githooks`），每次 `git commit` 前强制执行 `pnpm check:win`，**禁止 `--no-verify` 跳过**：
      1. **`pnpm check:arch`**：校验分层与隔离合规性（禁止硬编码 `/` 路径边界，须通过 `path.win32` 回归测试）、HUD Portal 禁令与全仓零显式 `any` 规范。
-     2. **`pnpm typecheck`**：Node 主进程与 Web 渲染进程双 `tsconfig` 严格类型检查。
+     2. **`pnpm typecheck` 与 `pnpm typecheck:admin`**：Node 主进程、Web 渲染进程与独立运维后台 `admin/` 三端 `tsconfig` 严格类型检查。
      3. **`pnpm test:win`**（`HEXBUDDY_TARGET_PLATFORM=win32`）：在 `process.platform === 'win32'` 模拟环境下运行全量 `vitest` 单元测试，确保在 macOS/Linux 上提交前即可拦截 Windows 专属分支与 Mock 遗漏。
      4. **`pnpm build`**：`electron-vite` 主进程、Preload 与渲染层生产打包验证。
 2. **Windows-only CI 验证（`verify-desktop.yml`）**：
@@ -109,7 +111,9 @@ HexBuddy 仅交付 Windows（`win32`）安装包与便携版，因此**本地提
 
 - SignPath 尚未启用自动签名。启用前需配置 SIGNPATH_API_TOKEN Secret，以及 SIGNPATH_ORGANIZATION_ID、SIGNPATH_PROJECT_SLUG、SIGNPATH_SIGNING_POLICY_SLUG 和可选 SIGNPATH_ARTIFACT_CONFIGURATION_SLUG Actions Variables；只允许版本标签触发的 GitHub-hosted windows-latest 构建提交签名请求。Committer、Reviewer、Approver 按 SECURITY.md 分离，Approver 不得批准自己的请求。
 - build-windows.yml 的下载镜像流程使用 MIRROR_SSH_HOST、MIRROR_SSH_USER、MIRROR_SSH_KEY、MIRROR_SSH_KNOWN_HOSTS 和 MIRROR_DEPLOY_PATH；官网部署另用 SITE_SSH_HOST、SITE_SSH_USER、SITE_SSH_KEY、SITE_SSH_KNOWN_HOSTS 和 SITE_DEPLOY_PATH，避免下载流程尚未配置时意外把镜像凭据交给官网部署脚本。两个目标目录必须分别指向 /srv/hexbuddy/downloads 与 /srv/hexbuddy/site，不能互换。官网脚本同时验证两个路径不相同且互不嵌套；缺少任一对应 Secret 时相应步骤在 Actions Summary 中报告并跳过，发布 GitHub Release 并不代表镜像或官网自动完成同步。EXE 按字节数和 SHA-256 核验后原子发布；同名不同摘要会阻止覆盖，latest.json 最后原子替换。官网只同步 site/index.html、styles.css、app.js 与 screenshots/，使用固定主机指纹、拒绝符号链接并先替换静态资源、最后原子替换 HTML；不会更改 /srv/hexbuddy/downloads、Caddy、统计容器或数据库。首次启用前，在仓库 Settings → Secrets and variables → Actions 配置下载镜像五项 Secret，以及官网五项 SITE_* Secret；官网另复用 MIRROR_DEPLOY_PATH 检查目标边界。镜像与官网两流程共需十项不同的 repository secrets。每个 *_SSH_KEY Secret 保存专用私钥的完整文本，而不是本机文件路径；每个 *_SSH_KNOWN_HOSTS Secret 保存经核验的服务端公钥，禁止使用 StrictHostKeyChecking=no。官网 SSH 账号仅需写入站点目录和 /tmp 暂存区，不应使用 root 私钥。
-- deploy-cn-stats.yml 先在 Windows runner 验证目录、测试与独立构建，再由 Linux runner 使用 `CN_STATS_SSH_KEY` 和 `CN_STATS_SSH_KNOWN_HOSTS` 两项 repository secrets 部署。将这两项配置为 Actions repository secrets（不是未绑定到 job 的 environment secrets）；缺少任一项时部署 job 明确失败，避免把跳过误报为部署成功。当前 RackNerd 主机、`hexbuddy-cn-deploy` 账号、`/opt/hexbuddy-cn-stats`、`/srv/hexbuddy/site` 和 `systemd` 模式固定在工作流及服务器分发器中，不再需要同名目标 Secret。专用公钥必须使用 `restrict,command="/usr/local/sbin/hexbuddy-cn-stats-deploy-dispatch"`；分发器由 root 安装并维护，SSH 只接受带 Actions 运行编号及重试编号的 `prepare` / `upload` / `deploy`。部署账号仅可写服务代码、上传暂存区和官网白名单目录，sudoers 仅允许无密码执行 `/usr/bin/systemctl restart hexbuddy-cn-stats`；服务进程对代码只读。归档拒绝越权文件、符号链接、路径穿越和超限内容；部署不触碰 Caddy 配置、统计数据库、public/、下载目录或令牌文件。不要复用 root 私钥。systemd 用 `LoadCredential` 从服务器现有私有令牌文件加载凭据，再通过 `DIAGNOSTICS_GITHUB_TOKEN_FILE=%d/diagnostics_github_token` 交给服务；维护者 Token 不进入 Actions Secrets 或客户端。
+- deploy-cn-stats.yml 先在 Windows runner 验证目录、测试、独立服务端构建以及运维后台 `admin/` 类型检查与静态构建，再由 Linux runner 编译 `admin/dist/` 并使用 `CN_STATS_SSH_KEY` 和 `CN_STATS_SSH_KNOWN_HOSTS` 两项 repository secrets 部署。将这两项配置为 Actions repository secrets（不是未绑定到 job 的 environment secrets）；缺少任一项时部署 job 明确失败，避免把跳过误报为部署成功。当前 RackNerd 主机、`hexbuddy-cn-deploy` 账号、`/opt/hexbuddy-cn-stats`、`/srv/hexbuddy/site`（含 `/srv/hexbuddy/site/admin`）和 `systemd` 模式固定在工作流及服务器分发器中，不再需要同名目标 Secret。专用公钥必须使用 `restrict,command="/usr/local/sbin/hexbuddy-cn-stats-deploy-dispatch"`；分发器由 root 安装并维护，SSH 只接受带 Actions 运行编号及重试编号的 `prepare` / `upload` / `deploy`。若后续新增归档目录或文件后缀，必须先同步服务器分发器再推送 `main`。部署账号仅可写服务代码、上传暂存区和官网/后台白名单目录，sudoers 仅允许无密码执行 `/usr/bin/systemctl restart hexbuddy-cn-stats`；服务进程对代码只读。归档拒绝越权文件、符号链接、路径穿越和超限内容；部署不触碰 Caddy 配置、统计数据库、public/、下载目录或令牌文件。不要复用 root 私钥。systemd 用 `LoadCredential` 从服务器现有私有令牌文件加载凭据，再通过 `DIAGNOSTICS_GITHUB_TOKEN_FILE=%d/diagnostics_github_token` 交给服务；维护者 Token 不进入 Actions Secrets 或客户端。
+
+更多跨会话工程决策与运维拓扑，见 [`docs/engineering-context.md`](./docs/engineering-context.md) 与 [`docs/admin-ops-guide.md`](./docs/admin-ops-guide.md)。
 
 本节 Windows 提交门禁中的 pnpm check 现在先运行 check:arch 与 check:rules，再执行双端类型检查、Win32 模拟全量测试和生产构建。
 
