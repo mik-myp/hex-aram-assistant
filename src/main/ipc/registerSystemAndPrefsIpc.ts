@@ -8,6 +8,7 @@ import {
   DEFAULT_USER_PREFERENCES,
   parseConfigBackupJson
 } from '@shared/configSchema'
+import { isUsageTelemetryUiEvent } from '@shared/usageTelemetry'
 import type {
   AppSettings,
   HudCaptureMaskRect,
@@ -37,6 +38,7 @@ import {
   syncService,
   updateService
 } from '../state/runtimeStore'
+import { recordUsageHud, recordUsageUiEvent } from '../telemetry/usageTelemetry'
 import {
   setHudDragActive,
   setHudInteractiveRects,
@@ -220,6 +222,7 @@ export function registerSystemAndPrefsIpc(): void {
     )
       return
     runtime.hudShoppingDrawerOpen = open
+    if (open && !runtime.simulatorActive) recordUsageHud('drawerOpenCount')
     if (open) runtime.gameState = { ...internalLiveState(), lastUpdatedAt: Date.now() }
     syncHudBoundsToLeagueWindow()
     broadcastGameState({ forceHud: open })
@@ -302,6 +305,10 @@ export function registerSystemAndPrefsIpc(): void {
       diagnosticReports.stop()
     })
   )
+
+  ipcMain.on('telemetry:ui-event', (_, event: unknown) => {
+    if (isUsageTelemetryUiEvent(event)) recordUsageUiEvent(event)
+  })
 
   ipcMain.handle('system:copy-text', (_, text: string) => {
     if (typeof text === 'string' && text) return clipboard.writeText(text)

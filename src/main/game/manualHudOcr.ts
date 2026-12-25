@@ -14,6 +14,7 @@ import {
   type ExtendedOcrResult
 } from '../ocr/augmentOcr'
 import { broadcastGameState, runtime, syncService } from '../state/runtimeStore'
+import { recordUsageHud } from '../telemetry/usageTelemetry'
 import { toggleSpatialHud, syncHudBoundsToLeagueWindow } from '../window/windowManager'
 
 function showHudForCardsImmediately(): void {
@@ -30,6 +31,7 @@ function assertManualMode(): void {
 
 export async function triggerManualHudOcr(): Promise<ExtendedOcrResult> {
   assertManualMode()
+  if (!runtime.simulatorActive) recordUsageHud('manualOcrTriggerCount')
   const deadline = Date.now() + 3500
   while (runtime.ocrBusy && Date.now() < deadline) {
     await new Promise<void>((resolve) => setTimeout(resolve, 100))

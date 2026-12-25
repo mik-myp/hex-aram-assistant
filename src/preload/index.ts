@@ -1,6 +1,7 @@
 import type { ItemRecipe } from '../shared/seedExtensions'
 import { contextBridge, ipcRenderer, webFrame } from 'electron'
 import type { CnStatsFlushResult, CnStatsStatus } from '@shared/cnStatsTypes'
+import type { UsageTelemetryUiEvent } from '@shared/usageTelemetry'
 import type {
   DiagnosticReportActionResult,
   DiagnosticReportPreview,
@@ -165,6 +166,7 @@ export interface HexBuddyApi {
   }) => void
   openExternal: (url: string) => Promise<void>
   copyText: (text: string) => Promise<void>
+  recordUiTelemetry?: (event: UsageTelemetryUiEvent) => void
   getDiagnostics: () => Promise<DiagnosticSummary>
   exportDiagnostics: () => Promise<{ ok: boolean; message: string }>
   openLogDir: () => Promise<void>
@@ -265,6 +267,7 @@ const api: HexBuddyApi = {
   dragCompactHud: (payload) => ipcRenderer.send('hud:drag-compact-bar', payload),
   openExternal: (url) => ipcRenderer.invoke('window:open-external', url),
   copyText: (text) => ipcRenderer.invoke('system:copy-text', text),
+  recordUiTelemetry: (event) => ipcRenderer.send('telemetry:ui-event', event),
   getDiagnostics: () => ipcRenderer.invoke('system:get-diagnostics'),
   exportDiagnostics: () => ipcRenderer.invoke('system:export-diagnostics'),
   openLogDir: () => ipcRenderer.invoke('system:open-log-dir'),

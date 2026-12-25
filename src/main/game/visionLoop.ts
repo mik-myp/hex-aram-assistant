@@ -2,6 +2,7 @@ import { analyzeTeamComposition } from '../ai/teamCompAnalyzer'
 import { trackBuildPath } from '../ai/buildPathTracker'
 import { updateItemAcquisitionOrder } from './itemAcquisitionTracker'
 import { syncAugmentClickObserver } from './augmentClickObserver'
+import { recordLiveAugmentPickRank } from './liveAugmentActions'
 import {
   createPickTracker,
   inferredPick,
@@ -74,6 +75,7 @@ function observeInternalPickSignals(now: number): void {
   const inferred = inferredPick(syncService.getBundle(), state, runtime.pickTracker, now)
   if (inferred && inferred.confidence >= 0.82) {
     const previous = runtime.gameState
+    recordLiveAugmentPickRank(previous, inferred.augmentId, runtime.pickTracker.candidateIds)
     runtime.gameState = applyTrackedPick(previous, inferred)
     recordPickPerceptionTransition(
       previous,

@@ -17,6 +17,13 @@ import {
 } from './logger/diagLogger'
 import { collectDiagnosticExtra } from './logger/runtimeDiagnosticContext'
 import { perfTelemetry, setPerfReadinessListener } from './logger/perfTelemetry'
+import {
+  initUsageTelemetry,
+  onUsageTelemetryLiveMatchEnded,
+  onUsageTelemetryPhase,
+  stopUsageTelemetry,
+  suspendUsageTelemetry
+} from './telemetry/usageTelemetry'
 import { setOcrReadinessListener } from './ocr/ocrTelemetry'
 import { releaseLcuAgent } from './game/lcuReadOnly'
 import { releaseExperimentalWriteAgent } from './game/lcuExperimentalWrite'
@@ -126,6 +133,7 @@ if (!gotSingleInstanceLock) {
     registerHudBoundsSyncTrigger(() => syncHudBoundsToLeagueWindow())
     await loadSettingsAndPrefs()
     await initCnStats()
+    void initUsageTelemetry()
     await syncService.init()
     await initIconFingerprintStore()
     await diagnosticReports
@@ -199,6 +207,7 @@ if (!gotSingleInstanceLock) {
             .catch(() => {})
         }
         cnStatsCollector.onPhase(phase, credentials)
+        onUsageTelemetryPhase(phase)
         diagnosticReports.suspendIfBlocked()
         if (cnStatsCollector.canSync()) void syncService.refreshCnStats()
         else syncService.suspendCnStats()
@@ -212,7 +221,11 @@ if (!gotSingleInstanceLock) {
       (snap) => {
         if (snap?.inGame) {
           cnStatsCollector.suspend()
+          suspendUsageTelemetry()
           syncService.suspendCnStats()
+        }
+        if (snap?.gameEnded) {
+          onUsageTelemetryLiveMatchEnded()
         }
         runtime.latestLive = snap
         recomputeRealGameState()
@@ -333,6 +346,7 @@ app.on('will-quit', (event) => {
   experimentalController.stop()
   runtime.lcuWatcher?.stop()
   cnStatsCollector.stop()
+  stopUsageTelemetry()
   syncService.suspendCnStats()
   runtime.liveWatcher?.stop()
   releaseLcuAgent()

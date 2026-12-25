@@ -95,12 +95,50 @@ function buildHighBandExtensions(
   }
 }
 
+function parseStatFromDesc(text: string, pattern: RegExp): number | undefined {
+  const match = pattern.exec(text)
+  if (!match) return undefined
+  const value = Number(match[1])
+  return Number.isFinite(value) && value > 0 ? value : undefined
+}
+
+function synthesizeFallbackItemRecord(item: SeedBundle['items'][string]): Record<string, unknown> {
+  const desc = `${item.brief ?? ''} ${item.fullDesc ?? ''}`
+  const ap =
+    parseStatFromDesc(desc, /\+(\d+)\s*(?:法术强度|法强)/) ??
+    (item.types.includes('SpellDamage') ? 60 : 0)
+  const ad = parseStatFromDesc(desc, /\+(\d+)\s*攻击力/) ?? (item.types.includes('Damage') ? 45 : 0)
+  const hp =
+    parseStatFromDesc(desc, /\+(\d+)\s*(?:最大)?生命值/) ??
+    (item.types.includes('Health') ? 350 : 0)
+  const armor = parseStatFromDesc(desc, /\+(\d+)\s*护甲/) ?? (item.types.includes('Armor') ? 45 : 0)
+  const mr =
+    parseStatFromDesc(desc, /\+(\d+)\s*(?:魔法抗性|魔抗)/) ??
+    (item.types.includes('SpellBlock') ? 45 : 0)
+  const hasCrit = item.types.includes('CriticalStrike') || /\+\d+%\s*暴击几率/.test(desc)
+  const hasOnHit = item.types.includes('OnHit') || /攻击特效|普攻命中.{0,8}额外/.test(desc)
+  return {
+    gold: { purchasable: item.totalGold > 0 },
+    tags: item.types,
+    description: item.fullDesc || item.brief || '',
+    effect: { onHit: hasOnHit },
+    stats: {
+      FlatArmorMod: armor || undefined,
+      FlatSpellBlockMod: mr || undefined,
+      FlatHPPoolMod: hp || undefined,
+      FlatMagicDamageMod: ap || undefined,
+      FlatPhysicalDamageMod: ad || undefined,
+      FlatCritChanceMod: hasCrit ? 0.25 : 0
+    }
+  }
+}
+
 function cachedMechanics(
   ref: SeedBundle,
   draft: SeedBundle,
   samePatch: boolean
 ): SeedBundleV2Extensions {
-  const itemConstraints = samePatch
+  const cachedItemConstraints = samePatch
     ? ref.itemConstraints
     : Object.fromEntries(
         Object.entries(ref.itemConstraints ?? {})
@@ -118,13 +156,16 @@ function cachedMechanics(
             draft.items[id] && recipe.from.every((component) => Boolean(draft.items[component]))
         )
       )
-  // Reuse cached descriptive item measurements to classify NEW statistical builds.
-  // No recipe edges are supplied here, so the offline rebuild cannot add old components.
-  const data = Object.fromEntries(
-    Object.entries(itemConstraints ?? {}).map(([id, rule]) => [
-      id,
-      {
+  // Reuse cached descriptive item measurements AND synthesize domestic-catalog fallbacks for
+  // brand-new items added in a new patch when overseas Data Dragon is unreachable.
+  const data: Record<string, unknown> = {}
+  for (const [id, item] of Object.entries(draft.items)) {
+    const rule = cachedItemConstraints?.[id]
+    if (rule) {
+      data[id] = {
         gold: { purchasable: rule.purchasable },
+        tags: item.types,
+        description: item.fullDesc || item.brief || '',
         effect: { onHit: rule.hasOnHit },
         stats: {
           FlatArmorMod: rule.armor,
@@ -135,32 +176,50 @@ function cachedMechanics(
           FlatCritChanceMod: rule.hasCrit ? 1 : 0
         }
       }
-    ])
-  )
+    } else if (!samePatch) {
+      data[id] = synthesizeFallbackItemRecord(item)
+    }
+  }
+  const rebuilt = buildSeedMechanics(draft, { data }, {})
+  const itemConstraints = samePatch
+    ? cachedItemConstraints
+    : {
+        ...rebuilt.itemConstraints,
+        ...cachedItemConstraints
+      }
+  const heroCombatProfiles = samePatch
+    ? ref.heroCombatProfiles
+    : {
+        ...rebuilt.heroCombatProfiles,
+        ...Object.fromEntries(
+          Object.entries(ref.heroCombatProfiles ?? {}).filter(([id]) => Boolean(draft.heroes[id]))
+        )
+      }
   return {
     itemConstraints,
     itemRecipes,
-    heroCombatProfiles: samePatch
-      ? ref.heroCombatProfiles
-      : Object.fromEntries(
-          Object.entries(ref.heroCombatProfiles ?? {}).filter(([id]) => Boolean(draft.heroes[id]))
-        ),
+    heroCombatProfiles,
     augmentEffects: samePatch
       ? ref.augmentEffects
-      : Object.fromEntries(
-          Object.entries(ref.augmentEffects ?? {}).filter(
-            ([id, effect]) =>
-              draft.augments[id] &&
-              [
-                ...(effect.requiredItems ?? []),
-                ...(effect.anyOfItems ?? []),
-                ...(effect.givesItems ?? []),
-                ...(effect.laterFreeItems ?? []),
-                ...(effect.combinesInto ? [effect.combinesInto] : [])
-              ].every((itemId) => Boolean(draft.items[itemId]))
+      : {
+          ...Object.fromEntries(
+            Object.entries(rebuilt.augmentEffects ?? {}).filter(([id]) => !ref.augmentEffects?.[id])
+          ),
+          ...Object.fromEntries(
+            Object.entries(ref.augmentEffects ?? {}).filter(
+              ([id, effect]) =>
+                draft.augments[id] &&
+                [
+                  ...(effect.requiredItems ?? []),
+                  ...(effect.anyOfItems ?? []),
+                  ...(effect.givesItems ?? []),
+                  ...(effect.laterFreeItems ?? []),
+                  ...(effect.combinesInto ? [effect.combinesInto] : [])
+                ].every((itemId) => Boolean(draft.items[itemId]))
+            )
           )
-        ),
-    heroBuildPaths: buildSeedMechanics(draft, { data }, {}).heroBuildPaths
+        },
+    heroBuildPaths: rebuilt.heroBuildPaths
   }
 }
 

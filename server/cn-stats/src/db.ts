@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync, type StatementSync } from 'node:sqlite'
 import type { Match } from './types.ts'
+import { ensureTelemetryTables } from './telemetry.ts'
 import { CATALOG_PATCH, isAcceptedPatch, isValidPatch } from './validator.ts'
 
 export const MIN_RETAINED_MATCHES = 30
@@ -81,6 +82,7 @@ export function openDatabase(path: string): DatabaseSync {
       client_id TEXT NOT NULL, day_key TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY(client_id, day_key)
     );`)
+  ensureTelemetryTables(db)
   return db
 }
 export function ingest(

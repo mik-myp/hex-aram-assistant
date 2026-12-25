@@ -4,6 +4,7 @@ import { availableBuildStyles, routeId } from '../ai/buildProfiles'
 import { buildRouteOptions } from '../ai/buildRouteOptions'
 import { buildHeroDetailGuide } from '../data/synergyEngine'
 import { broadcastGameState, runtime, syncService } from '../state/runtimeStore'
+import { recordUsageHud } from '../telemetry/usageTelemetry'
 import {
   confirmAugmentChoice,
   dismissAugmentOffer,
@@ -37,6 +38,9 @@ export function selectBuildArchetype(id: string | null): GameLiveState {
     ...buildRouteOptions(bundle, hero ?? undefined, guide).map((option) => option.id)
   ])
   if (id !== null && !validIds.has(id)) throw new Error('该路线不适用于当前英雄')
+  if (!runtime.simulatorActive && id !== null && runtime.gameState.selectedArchetypeId !== id) {
+    recordUsageHud('manualRouteSwitchCount')
+  }
   runtime.gameState = { ...runtime.gameState, selectedArchetypeId: id }
   broadcastGameState()
   return runtime.gameState

@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, timingSafeEqual } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { join, resolve } from 'node:path'
@@ -12,8 +12,19 @@ import { RateLimiter, requestIp } from './rateLimiter.ts'
 import { validateMatch } from './validator.ts'
 import { parseIssueReport } from './issueContent.ts'
 import { IssueReportError, IssueReportGateway } from './issueReports.ts'
+import {
+  ingestUsageTelemetry,
+  queryUsageTelemetrySummary,
+  validateUsageTelemetryBatch
+} from './telemetry.ts'
 
 const LIMIT = 16 * 1024
+const TELEMETRY_LIMIT = 4 * 1024
+function constantTimeTokenEquals(actual: string, expected: string): boolean {
+  const left = createHash('sha256').update(actual).digest()
+  const right = createHash('sha256').update(expected).digest()
+  return timingSafeEqual(left, right)
+}
 const uuid = (value: unknown): value is string =>
   typeof value === 'string' &&
   /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(value)
@@ -69,6 +80,7 @@ export function createCnStatsServer(
   const db = openDatabase(config.dbPath),
     limiter = new RateLimiter()
   const diagnosticLimiter = new RateLimiter(10)
+  const telemetryLimiter = new RateLimiter(60)
   const diagnosticGateway = new IssueReportGateway(
     db,
     { token: config.diagnosticGithubToken },
@@ -109,6 +121,27 @@ export function createCnStatsServer(
       json(res, 200, { ok: true, reportId: report.reportId, ...result })
       return
     }
+    if (req.method === 'POST' && url.pathname === '/api/v1/telemetry/events') {
+      if (!telemetryLimiter.allow(requestIp(req, config.trustProxy))) {
+        res.setHeader('Retry-After', '3600')
+        throw new HttpError(429)
+      }
+      if (!uuid(req.headers['x-hexbuddy-client'])) throw new HttpError(400)
+      if (
+        !/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? '') ||
+        req.headers['content-encoding']
+      )
+        throw new HttpError(400)
+      const batch = validateUsageTelemetryBatch(await body(req, TELEMETRY_LIMIT))
+      if (!batch) throw new HttpError(400)
+      const result = ingestUsageTelemetry(db, batch, req.headers['x-hexbuddy-client'])
+      if (result === 'quota') {
+        res.setHeader('Retry-After', '86400')
+        throw new HttpError(429)
+      }
+      json(res, 200, { ok: true })
+      return
+    }
     if (req.method === 'POST' && url.pathname === '/api/v1/matches/ingest') {
       if (!limiter.allow(requestIp(req, config.trustProxy))) {
         res.setHeader('Retry-After', '3600')
@@ -131,6 +164,18 @@ export function createCnStatsServer(
       return
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405)
+    if (url.pathname === '/api/v1/telemetry/summary') {
+      if (!config.telemetryReadToken) throw new HttpError(404)
+      const authHeader = req.headers.authorization ?? ''
+      const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : ''
+      if (!bearer || !constantTimeTokenEquals(bearer, config.telemetryReadToken)) {
+        res.setHeader('WWW-Authenticate', 'Bearer')
+        throw new HttpError(401)
+      }
+      const daysParam = Number(url.searchParams.get('days') ?? 14)
+      json(res, 200, queryUsageTelemetrySummary(db, daysParam))
+      return
+    }
     if (url.pathname === '/api/v1/health') {
       const patches = latestPatches(db, undefined, config.minLatestMatches).map((patch) => ({
         patch,
@@ -266,6 +311,7 @@ export function createCnStatsServer(
     await aggregation?.catch(() => {})
     limiter.clear()
     diagnosticLimiter.clear()
+    telemetryLimiter.clear()
     await diagnosticGateway.close()
     db.close()
   }

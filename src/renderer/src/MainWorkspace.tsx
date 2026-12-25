@@ -64,7 +64,10 @@ export const MainWorkspace: React.FC = () => {
         matchesShortcut(e, ws.settings?.shortcutCommand || '', navigator.userAgent.includes('Mac'))
       ) {
         e.preventDefault()
-        setCommandOpen((prev) => !prev)
+        setCommandOpen((prev) => {
+          if (!prev) window.hexbuddy.recordUiTelemetry?.('commandPaletteOpen')
+          return !prev
+        })
       }
     }
     window.addEventListener('keydown', onKeyDown)
@@ -105,9 +108,10 @@ export const MainWorkspace: React.FC = () => {
     }
   }
 
-  const finishFirstRunTour = (jumpToHeroes: boolean): void => {
+  const finishFirstRunTour = (jumpToHeroes: boolean, completed = true): void => {
     setFirstRunTourActive(false)
     if (!ws.prefs?.onboardingDismissed) {
+      window.hexbuddy.recordUiTelemetry?.(completed ? 'onboardingCompleted' : 'onboardingSkipped')
       void updatePrefs({ onboardingDismissed: true })
     }
     if (jumpToHeroes) {
@@ -128,11 +132,23 @@ export const MainWorkspace: React.FC = () => {
         mainView={mainView}
         onChangeMainView={(nextView) => {
           if (firstRunTourActive && nextView !== 'settings') {
-            finishFirstRunTour(false)
+            finishFirstRunTour(false, false)
+          }
+          if (nextView !== mainView) {
+            window.hexbuddy.recordUiTelemetry?.(
+              nextView === 'heroes'
+                ? 'tabHeroDetail'
+                : nextView === 'augments'
+                  ? 'tabAugmentDex'
+                  : 'tabSettings'
+            )
           }
           setMainView(nextView)
         }}
-        onOpenCommandPalette={() => setCommandOpen(true)}
+        onOpenCommandPalette={() => {
+          window.hexbuddy.recordUiTelemetry?.('commandPaletteOpen')
+          setCommandOpen(true)
+        }}
         onLaunchSimDemo={handleLaunchSimDemo}
         onToggleHud={async () => {
           const visible = await window.hexbuddy.toggleMiniOverlay()

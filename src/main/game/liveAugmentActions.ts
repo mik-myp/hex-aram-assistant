@@ -2,6 +2,9 @@ import type { GameLiveState } from '@shared/types'
 import { modeRestriction } from '@shared/gameMode'
 import { getAugmentSelection } from '@shared/augmentSelection'
 import { broadcastGameState, runtime, syncService } from '../state/runtimeStore'
+import { recordUsageAugmentPickRank, recordUsageHud } from '../telemetry/usageTelemetry'
+import { evaluateSituationalAugments } from '../ai/augmentScoring'
+import { analyzeMatchContext } from '../ai/matchContext'
 import { applyTrackedPick, createPickTracker } from './augmentPickTracker'
 import { dismissAugmentOffer } from './augmentSelection'
 import { recordPickPerceptionStat, recordPickPerceptionTransition } from './pickPerceptionStats'
@@ -22,6 +25,31 @@ function publish(state: GameLiveState): GameLiveState {
   broadcastGameState()
   return state
 }
+export function recordLiveAugmentPickRank(
+  state: GameLiveState,
+  pickedId: string,
+  candidateIds: readonly string[]
+): void {
+  if (!state.myHeroId || candidateIds.length < 2) return
+  try {
+    const bundle = syncService.getBundle()
+    const ctx = analyzeMatchContext(bundle, state, state.myHeroId)
+    const ranked = evaluateSituationalAugments(
+      bundle,
+      state,
+      state.myHeroId,
+      ctx.threatRadar,
+      [...candidateIds],
+      null,
+      ctx
+    )
+    recordUsageAugmentPickRank(
+      pickedId,
+      ranked.map((row) => row.augmentId)
+    )
+  } catch {}
+}
+
 export function confirmLiveAugmentPick(id: string, offerId?: string): GameLiveState {
   const state = assertLive()
   validateId(id)
@@ -33,6 +61,8 @@ export function confirmLiveAugmentPick(id: string, offerId?: string): GameLiveSt
     throw new Error('候选已刷新，请确认当前选项')
   if (state.pickedAugmentIds.includes(id) || state.pickedAugmentIds.length >= 6)
     throw new Error('记录重复或已满')
+  recordUsageHud('augmentConfirmCount')
+  recordLiveAugmentPickRank(state, id, ids)
   runtime.pickTracker = createPickTracker()
   const next = applyTrackedPick(dismissAugmentOffer(state), {
     augmentId: id,
@@ -49,7 +79,10 @@ export function confirmLiveAugmentPick(id: string, offerId?: string): GameLiveSt
 }
 export function removeLiveAugmentPick(id: string): GameLiveState {
   const state = assertLive()
-  if (state.pickedAugmentIds.includes(id)) recordPickPerceptionStat('manualRemoved')
+  if (state.pickedAugmentIds.includes(id)) {
+    recordPickPerceptionStat('manualRemoved')
+    recordUsageHud('augmentRemoveCount')
+  }
   if (runtime.pickTracker.lastAutoInferredPick?.augmentId === id) {
     runtime.pickTracker = { ...runtime.pickTracker, lastAutoInferredPick: undefined }
   }
@@ -63,6 +96,7 @@ export function removeLiveAugmentPick(id: string): GameLiveState {
 export function skipLiveAugmentConfirmation(offerId: string): GameLiveState {
   const state = assertLive()
   if (state.pendingAugmentConfirmation?.offerId !== offerId) throw new Error('候选已刷新')
+  recordUsageHud('augmentSkipCount')
   runtime.pickTracker = {
     ...runtime.pickTracker,
     offerId: '',

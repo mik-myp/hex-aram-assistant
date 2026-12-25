@@ -59,6 +59,7 @@ export function CommandItemDetail({ item, items, itemRecipes, onInspect, onBack 
           size="sm"
           variant="secondary"
           onClick={() => {
+            window.hexbuddy.recordUiTelemetry?.('shopCopy')
             void window.hexbuddy
               .copyText(item.name)
               .then(() => setCopyStatus('已复制名称'))

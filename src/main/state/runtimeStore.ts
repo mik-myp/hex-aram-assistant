@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { uptime } from 'node:os'
 import { dirname, join } from 'node:path'
-import { app, type BrowserWindow, session, type Tray } from 'electron'
+import { app, type BrowserWindow, screen, session, type Tray } from 'electron'
 import { DEFAULT_CN_STATS_ENDPOINT } from '@shared/cnStatsEndpoint'
 import {
   DEFAULT_APP_SETTINGS,
@@ -41,6 +41,8 @@ import { AppUpdateService } from '../updater/updateService'
 import { updateWindowsStartupTask } from '../system/windowsStartupTask'
 import { buildHudStateProjectionKey } from '@shared/hudProjection'
 import { perfTelemetry } from '../logger/perfTelemetry'
+import { getOcrTelemetryStats } from '../ocr/ocrTelemetry'
+import { setActiveUsageTelemetry, UsageTelemetryService } from '../telemetry/usageTelemetry'
 
 import { createPickTracker } from '../game/augmentPickTracker'
 
@@ -156,6 +158,36 @@ export const cnStatsCollector = new CnStatsCollector({
     (process.platform === 'win32' && hasActiveGameWindow()),
   log: (message) => logDiag('CN-STATS', message)
 })
+
+export const usageTelemetry = new UsageTelemetryService({
+  statePath: () => join(app.getPath('userData'), 'usage-telemetry-state.json'),
+  version: () => app.getVersion(),
+  preferences: () => runtime.currentPrefs,
+  displayInfo: () => {
+    try {
+      const display = screen?.getPrimaryDisplay?.()
+      if (!display) return {}
+      const scale = display.scaleFactor || 1
+      return {
+        width: Math.round(display.size.width * scale),
+        height: Math.round(display.size.height * scale),
+        refreshHz: display.displayFrequency
+      }
+    } catch {
+      return {}
+    }
+  },
+  ocrStats: () => getOcrTelemetryStats(),
+  networkBlocked: () =>
+    runtime.isQuitting ||
+    runtime.latestLcu?.inChampSelect === true ||
+    isInActiveMatchOrChampSelect() ||
+    runtime.latestLive?.inGame === true ||
+    runtime.gameState.connectionMode === 'live-in-game' ||
+    (process.platform === 'win32' && hasActiveGameWindow()),
+  development: () => !app.isPackaged
+})
+setActiveUsageTelemetry(usageTelemetry)
 
 let diagnosticsBundleBuilder: () => Promise<Record<string, unknown>> = async () => ({})
 let hudBoundsSyncTrigger: () => void = () => {}

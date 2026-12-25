@@ -1,5 +1,6 @@
 import { getWin32 } from './win32Native'
 import { runtime } from '../state/runtimeStore'
+import { recordUsageAugment } from '../telemetry/usageTelemetry'
 import { getActiveLeagueWindow } from './windowTracker'
 import { buildAugmentClickRegions, containsPoint } from './augmentClickGeometry'
 import { recordCardClick, REROLL_STALE_SLOT_WINDOW_MS } from './augmentPickTracker'
@@ -78,6 +79,7 @@ export function syncAugmentClickObserver(onClickRescan?: () => Promise<void>): v
     const now = Date.now()
     if (reroll) {
       clearClickRescan()
+      if (!runtime.simulatorActive) recordUsageAugment('rerollCount')
       const slotCard = runtime.gameState.cardSlots.find(
         (slot) => slot.slotIndex === reroll.slotIndex
       )
