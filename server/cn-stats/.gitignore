@@ -1,6 +1,7 @@
 data/*.db*
 data/admin-initial-password.txt
 data/admin-read-token.txt
+data/backup-status.json
 public/
 dist/
 node_modules/

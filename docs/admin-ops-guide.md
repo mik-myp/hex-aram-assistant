@@ -50,3 +50,28 @@ pnpm ops:query cn-hero 222
 2. 环境变量 `HEXBUDDY_ADMIN_READ_TOKEN`；
 3. 本机缓存文件 `~/.hexbuddy-admin-read-token`（`0600`）；
 4. 若本机已配置部署 SSH 密钥（`~/.ssh/mik-myp-GitHub`），自动从服务器拉取只读 Token 并缓存到 `~/.hexbuddy-admin-read-token`，后续查询直接走 HTTPS 毫秒返回。
+
+## 3. SQLite 定时热备与一键异地冷备
+
+- **服务端每日热备**：`/etc/cron.d/hexbuddy-cn-stats-backup` 每天 `04:15` 调用 `/opt/hexbuddy-cn-stats/backup.sh`（源码沉淀在 `server/cn-stats/scripts/backup.sh`）：
+  1. 使用 `sqlite3 -cmd ".timeout 15000" ... .backup` 在线热备，安全兼容 WAL；
+  2. 执行 `PRAGMA quick_check;` 校验备份完整性；
+  3. `gzip -6` 压缩并写入 `.sha256` 校验文件，权限 `0600`，滚动保留 **14 天**（存放在 `/var/backups/hexbuddy-cn-stats/`）；
+  4. 写入 `systemd journal`（`journalctl -t hexbuddy-backup`）并更新 `/var/lib/hexbuddy-cn-stats/backup-status.json`，在 Web 后台总览页与 `pnpm ops:query overview` 中可见最近备份时间与保留份数。
+- **本机一键异地冷备**（建议每次发大版本前或按需执行）：
+  ```bash
+  # 拉取最新压缩备份到 ~/.hexbuddy-backups/ 并自动核验 SHA-256
+  pnpm ops:backup
+
+  # 先触发服务器立刻热备一份再拉回本机
+  pnpm ops:backup --fresh
+  ```
+- **极端故障恢复步骤**（在服务器操作）：
+  ```bash
+  systemctl stop hexbuddy-cn-stats
+  gzip -dc /var/backups/hexbuddy-cn-stats/matches-YYYY-MM-DD.db.gz > /var/lib/hexbuddy-cn-stats/matches.db
+  rm -f /var/lib/hexbuddy-cn-stats/matches.db-wal /var/lib/hexbuddy-cn-stats/matches.db-shm
+  chown hexbuddy-stats:hexbuddy-stats /var/lib/hexbuddy-cn-stats/matches.db
+  chmod 600 /var/lib/hexbuddy-cn-stats/matches.db
+  systemctl start hexbuddy-cn-stats
+  ```

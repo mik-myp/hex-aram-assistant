@@ -30,6 +30,7 @@
     "build:admin": "pnpm --dir admin build",
     "typecheck:admin": "pnpm --dir admin typecheck",
     "ops:query": "node scripts/query-admin-ops.mjs",
+    "ops:backup": "node scripts/pull-server-backup.mjs",
     "build:ocr-native": "node scripts/build-winrt-ocr-helper.mjs",
     "preview": "electron-vite preview",
     "check:arch": "node scripts/check-architecture.mjs",

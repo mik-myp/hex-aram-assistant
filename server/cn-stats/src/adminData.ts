@@ -1,5 +1,5 @@
 import { readFileSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { CATALOG_PATCH, selectActivePatch } from './aggregator.ts'
 import { latestPatches } from './db.ts'
@@ -45,9 +45,32 @@ export function buildAdminOverview(
   const diagnosticsAnalytics = queryDiagnosticAnalytics(db, days)
 
   let dbSizeMb: number | null = null
+  let backup: {
+    ok: boolean
+    lastBackupAt: string
+    fileName: string
+    sizeBytes: number
+    retentionDays: number
+    retainedCount: number
+  } | null = null
   if (dbPath !== ':memory:') {
     try {
       dbSizeMb = Number((statSync(dbPath).size / (1024 * 1024)).toFixed(2))
+    } catch {}
+    try {
+      const raw = JSON.parse(
+        readFileSync(join(dirname(dbPath), 'backup-status.json'), 'utf8')
+      ) as Record<string, unknown>
+      if (typeof raw.lastBackupAt === 'string' && typeof raw.fileName === 'string') {
+        backup = {
+          ok: Boolean(raw.ok),
+          lastBackupAt: raw.lastBackupAt,
+          fileName: raw.fileName,
+          sizeBytes: Number(raw.sizeBytes ?? 0),
+          retentionDays: Number(raw.retentionDays ?? 14),
+          retainedCount: Number(raw.retainedCount ?? 0)
+        }
+      }
     } catch {}
   }
 
@@ -63,6 +86,7 @@ export function buildAdminOverview(
       dbSizeMb,
       memoryRssMb: Number((mem.rss / (1024 * 1024)).toFixed(1)),
       uptimeSec: Math.floor(process.uptime()),
+      backup,
       patches
     },
     diagnosticsCounts: diagnostics.counts,

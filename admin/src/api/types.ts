@@ -96,6 +96,14 @@ export interface AdminOverviewResponse {
     dbSizeMb: number | null
     memoryRssMb: number
     uptimeSec: number
+    backup: {
+      ok: boolean
+      lastBackupAt: string
+      fileName: string
+      sizeBytes: number
+      retentionDays: number
+      retainedCount: number
+    } | null
     patches: Array<{ patch: string; matchesCount: number }>
   }
   diagnosticsCounts: {

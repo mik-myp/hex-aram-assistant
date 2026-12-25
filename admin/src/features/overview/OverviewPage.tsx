@@ -207,7 +207,7 @@ export function OverviewPage({ days }: OverviewPageProps) {
         />
 
         <MetricCard
-          title="服务资源健康度"
+          title="服务资源与备份"
           value={
             <span className="inline-flex items-baseline gap-1.5">
               <span>{data.service.memoryRssMb} MB</span>
@@ -215,11 +215,31 @@ export function OverviewPage({ days }: OverviewPageProps) {
             </span>
           }
           icon={CpuIcon}
+          badge={
+            data.service.backup ? (
+              <Badge
+                variant={data.service.backup.ok ? 'outline' : 'destructive'}
+                className="font-mono text-[11px]"
+              >
+                {data.service.backup.ok
+                  ? `备份 ${data.service.backup.retainedCount} 份`
+                  : '备份异常'}
+              </Badge>
+            ) : null
+          }
           subtitle={
-            <span className="inline-flex items-center gap-1.5">
-              <HardDriveIcon className="size-3.5" />
-              SQLite {data.service.dbSizeMb ?? 0} MB · 运行 {formatUptime(data.service.uptimeSec)}
-            </span>
+            <div className="flex flex-col gap-0.5">
+              <span className="inline-flex items-center gap-1.5">
+                <HardDriveIcon className="size-3.5" />
+                SQLite {data.service.dbSizeMb ?? 0} MB · 运行 {formatUptime(data.service.uptimeSec)}
+              </span>
+              {data.service.backup ? (
+                <span className="font-mono text-[11px] text-muted-foreground">
+                  最近备份 {formatDateTime(data.service.backup.lastBackupAt)} (
+                  {(data.service.backup.sizeBytes / (1024 * 1024)).toFixed(2)} MB)
+                </span>
+              ) : null}
+            </div>
           }
         />
       </div>
