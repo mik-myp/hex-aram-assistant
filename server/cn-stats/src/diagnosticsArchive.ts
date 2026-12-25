@@ -537,3 +537,10 @@ export function updateDiagnosticGroupStatus(
     .run(status, groupKey)
   return Number(res.changes ?? 0) > 0
 }
+
+export function getDiagnosticGroupIssueUrl(db: DatabaseSync, groupKey: string): string | null {
+  const row = db
+    .prepare('SELECT issue_url FROM diagnostic_groups WHERE group_key = ?')
+    .get(groupKey) as { issue_url?: unknown } | undefined
+  return typeof row?.issue_url === 'string' && row.issue_url.trim() ? row.issue_url : null
+}

@@ -14,6 +14,7 @@ export interface Config {
   adminUsername?: string
   adminBootstrapFile?: string
   uncleanExitIssueThreshold?: number
+  issueSyncIntervalMs?: number
 }
 function integer(raw: string | undefined, fallback: number, min: number, max: number): number {
   const value = raw === undefined ? fallback : Number(raw)
@@ -52,6 +53,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     adminReadToken: readOptionalSecret(env.ADMIN_READ_TOKEN_FILE, env.ADMIN_READ_TOKEN),
     adminUsername: env.ADMIN_USERNAME?.trim() || 'admin',
     adminBootstrapFile: env.ADMIN_BOOTSTRAP_FILE?.trim() || undefined,
-    uncleanExitIssueThreshold: integer(env.UNCLEAN_EXIT_ISSUE_THRESHOLD, 3, 1, 1000)
+    uncleanExitIssueThreshold: integer(env.UNCLEAN_EXIT_ISSUE_THRESHOLD, 3, 1, 1000),
+    issueSyncIntervalMs: integer(env.ISSUE_SYNC_INTERVAL_MS, 600_000, 10_000, 86_400_000)
   }
 }

@@ -62,4 +62,4 @@
 2. 不同分辨率下 OCR 图标直通率与 Tesseract 兜底占比；
 3. 玩家默认设置开关开启率（校准开箱默认值）；
 4. 静默归档的 `unclean-exit` 与新版本隐性异常；
-5. 按需评估是否补充：服务器健康告警 Webhook、GitHub Issue 与后台状态同步、自动更新下载链路指标。
+5. 按需评估是否补充：服务器健康告警 Webhook、自动更新下载链路指标（GitHub Issue 与后台诊断状态双向自动同步已于 `server/cn-stats/src/issueStatusSync.ts` 与管理后台上线）。

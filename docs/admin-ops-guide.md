@@ -15,6 +15,9 @@
   pnpm dev:admin
   ```
 - **初始凭证**：首次启动会在 `DB_PATH` 同目录以 `0600` 权限生成 `admin-initial-password.txt`（默认账号 `admin`，24 位随机密码）；在 Web 后台修改密码后自动删除该明文文件并吊销旧会话。
+- **GitHub Issue 双向自动同步**：
+  - **GitHub → 后台**：服务端启动后 5 秒及之后每 10 分钟（`ISSUE_SYNC_INTERVAL_MS` 可配）自动轮询已关联 `issue_url` 的 GitHub Issue 状态，将 `closed (completed)` 标为 `resolved`、`closed (not_planned)` 标为 `ignored`、`open` 同步为 `open`；也可在后台诊断中心点击「同步 GitHub 状态」（`POST /api/v1/admin/diagnostics/sync-issues`）立即触发。
+  - **后台 → GitHub**：在 Web 后台更新带有关联 Issue 的诊断分组状态时，服务端会同步 `PATCH` 对应 GitHub Issue（`resolved` → `closed/completed`、`ignored` → `closed/not_planned`、`open` → `open/reopened`）；该操作为尽力同步（best-effort），GitHub 临时不可达不影响本地状态落库。
 
 ## 2. AI / CLI 只读排查通道（跨新对话免密码直接查阅）
 
