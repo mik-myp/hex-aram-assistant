@@ -178,7 +178,11 @@ const emptyVector = (): AugmentMechanicVector =>
   Object.fromEntries(AUGMENT_MECHANICS.map((mechanic) => [mechanic, 0])) as AugmentMechanicVector
 
 /** Indexes the name, description, and maintained seed tags without inferring win-rate effects. */
+const derivedMechanicCache = new WeakMap<AugmentMeta, AugmentMechanicVector>()
+
 export function deriveAugmentMechanics(augment: AugmentMeta): AugmentMechanicVector {
+  const cached = derivedMechanicCache.get(augment)
+  if (cached) return cached
   const result = emptyVector()
   if (NEUTRAL_MECHANIC_AUGMENT_NAMES.has(augment.name)) return result
   const named = normalized(augment.name)
@@ -199,26 +203,35 @@ export function deriveAugmentMechanics(augment: AugmentMeta): AugmentMechanicVec
     for (const mechanic of TAG_SIGNALS[tag] ?? []) {
       result[mechanic] = Math.max(result[mechanic], 0.5)
     }
+  derivedMechanicCache.set(augment, result)
   return result
 }
 
 export type AugmentMechanicsIndex = Readonly<Record<string, AugmentMechanicVector>>
 const neutralIdsByIndex = new WeakMap<AugmentMechanicsIndex, ReadonlySet<string>>()
+const indexCache = new WeakMap<
+  Record<string, AugmentMeta>,
+  { size: number; index: AugmentMechanicsIndex }
+>()
 
 export function buildAugmentMechanicsIndex(
   augments: Record<string, AugmentMeta> | SeedBundle['augments']
 ): AugmentMechanicsIndex {
+  const entries = Object.entries(augments)
+  const cached = indexCache.get(augments)
+  if (cached && cached.size === entries.length) return cached.index
   const index = Object.fromEntries(
-    Object.entries(augments).map(([id, augment]) => [id, deriveAugmentMechanics(augment)])
+    entries.map(([id, augment]) => [id, deriveAugmentMechanics(augment)])
   )
   neutralIdsByIndex.set(
     index,
     new Set(
-      Object.entries(augments)
+      entries
         .filter(([, augment]) => NEUTRAL_MECHANIC_AUGMENT_NAMES.has(augment.name))
         .map(([id]) => id)
     )
   )
+  indexCache.set(augments, { size: entries.length, index })
   return index
 }
 

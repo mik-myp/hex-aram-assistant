@@ -1,6 +1,6 @@
 import type { AugmentMeta, GameLiveState, SeedBundle } from '@shared/types'
 import {
-  buildAugmentMechanicsIndex,
+  deriveAugmentMechanics,
   NEUTRAL_MECHANIC_AUGMENT_REASONS,
   type AugmentMechanic
 } from './augmentMechanicsIndex'
@@ -171,8 +171,7 @@ export function itemToAugmentSynergy(
   // Neutral / random-box augments have no fixed equipment synergy.
   if (NEUTRAL_MECHANIC_AUGMENT_REASONS[meta.name]) return undefined
 
-  const mechanics = buildAugmentMechanicsIndex(bundle.augments)[meta.id]
-  if (!mechanics) return undefined
+  const mechanics = deriveAugmentMechanics(meta)
 
   // General reverse vector synergy across all completed items (Option B: calibrated moderate weight).
   if (completed.length > 0) {

@@ -147,10 +147,53 @@ export function isUltimateDependentItem(bundle: SeedBundle, id: string): boolean
   return ULTIMATE_DEPENDENT_ITEM_RE.test(`${item.brief ?? ''} ${item.fullDesc ?? ''}`)
 }
 
+const STATIC_EXCLUSIVE_GROUPS_BY_ITEM = new Map<string, readonly string[]>()
+for (const [group, ids] of Object.entries(ITEM_EXCLUSIVE_GROUPS)) {
+  for (const itemId of ids) {
+    const prev = STATIC_EXCLUSIVE_GROUPS_BY_ITEM.get(itemId)
+    STATIC_EXCLUSIVE_GROUPS_BY_ITEM.set(itemId, prev ? [...prev, group] : [group])
+  }
+}
+
+interface CachedConstraintRecord {
+  itemRef: SeedBundle['items'][string] | undefined
+  storedRef: ItemConstraint | undefined
+  evolvesIntoRef: readonly string[] | undefined
+  exclusiveGroupsRef: readonly string[] | undefined
+  resolved: ItemConstraint
+}
+
+interface ConstraintCacheEntry {
+  items: SeedBundle['items']
+  constraints: SeedBundle['itemConstraints']
+  map: Map<string, CachedConstraintRecord>
+}
+const constraintCache = new WeakMap<SeedBundle, ConstraintCacheEntry>()
+
 export function itemConstraint(bundle: SeedBundle, id: string): ItemConstraint {
+  let entry = constraintCache.get(bundle)
+  if (!entry || entry.items !== bundle.items || entry.constraints !== bundle.itemConstraints) {
+    entry = { items: bundle.items, constraints: bundle.itemConstraints, map: new Map() }
+    constraintCache.set(bundle, entry)
+  }
   const item = bundle.items[id]
   const stored = bundle.itemConstraints?.[id]
-  return {
+  const cached = entry.map.get(id)
+  if (
+    cached &&
+    cached.itemRef === item &&
+    cached.storedRef === stored &&
+    cached.evolvesIntoRef === stored?.evolvesInto &&
+    cached.exclusiveGroupsRef === stored?.exclusiveGroups
+  ) {
+    return cached.resolved
+  }
+  const staticGroups = STATIC_EXCLUSIVE_GROUPS_BY_ITEM.get(id)
+  const exclusiveGroups =
+    stored?.exclusiveGroups?.length || staticGroups?.length
+      ? [...new Set([...(stored?.exclusiveGroups ?? []), ...(staticGroups ?? [])])]
+      : []
+  const resolved: ItemConstraint = {
     purchasable: Boolean(item && item.totalGold > 0),
     acquisition: 'shop',
     hasCrit: item?.types.includes('CriticalStrike'),
@@ -164,16 +207,17 @@ export function itemConstraint(bundle: SeedBundle, id: string): ItemConstraint {
       stored?.evolvesInto || ITEM_EVOLUTIONS[id]
         ? [...new Set([...(stored?.evolvesInto ?? []), ...(ITEM_EVOLUTIONS[id] ?? [])])]
         : undefined,
-    exclusiveGroups: [
-      ...new Set([
-        ...(stored?.exclusiveGroups ?? []),
-        ...Object.entries(ITEM_EXCLUSIVE_GROUPS)
-          .filter(([, ids]) => ids.includes(id))
-          .map(([key]) => key)
-      ])
-    ],
+    exclusiveGroups,
     ...(id === '3085' ? { rangeReq: 'ranged' as const } : {})
   }
+  entry.map.set(id, {
+    itemRef: item,
+    storedRef: stored,
+    evolvesIntoRef: stored?.evolvesInto,
+    exclusiveGroupsRef: stored?.exclusiveGroups,
+    resolved
+  })
+  return resolved
 }
 /** Recognize upgrades transitively; components in an ordinary recipe do not imply ownership. */
 export function ownsItemOrEvolution(
@@ -193,6 +237,31 @@ export function ownsItemOrEvolution(
   )
 }
 
+interface ReverseEvolutionCacheEntry {
+  constraints: SeedBundle['itemConstraints']
+  parentsByTarget: Map<string, string[]>
+}
+const reverseEvolutionCache = new WeakMap<SeedBundle, ReverseEvolutionCacheEntry>()
+
+function evolutionParents(bundle: SeedBundle): Map<string, string[]> {
+  const cached = reverseEvolutionCache.get(bundle)
+  if (cached && cached.constraints === bundle.itemConstraints) return cached.parentsByTarget
+  const parentsByTarget = new Map<string, string[]>()
+  const add = (baseId: string, targets: readonly string[] | undefined): void => {
+    if (!targets) return
+    for (const target of targets) {
+      const prev = parentsByTarget.get(target)
+      if (!prev) parentsByTarget.set(target, [baseId])
+      else if (!prev.includes(baseId)) prev.push(baseId)
+    }
+  }
+  for (const [baseId, targets] of Object.entries(ITEM_EVOLUTIONS)) add(baseId, targets)
+  for (const [baseId, rule] of Object.entries(bundle.itemConstraints ?? {}))
+    add(baseId, rule.evolvesInto)
+  reverseEvolutionCache.set(bundle, { constraints: bundle.itemConstraints, parentsByTarget })
+  return parentsByTarget
+}
+
 /** Only real recipe/evolution edges can exempt an owned component from a unique group. */
 export function isRecipeComponentOf(
   bundle: SeedBundle,
@@ -201,21 +270,17 @@ export function isRecipeComponentOf(
 ): boolean {
   if (componentId === targetId) return false
   const visited = new Set<string>()
-  const evolutionBases = new Set([
-    ...Object.keys(ITEM_EVOLUTIONS),
-    ...Object.keys(bundle.itemConstraints ?? {})
-  ])
+  const parentsByTarget = evolutionParents(bundle)
   const visit = (id: string): boolean => {
     if (visited.has(id)) return false
     visited.add(id)
     const components = bundle.itemRecipes?.[id]?.from ?? []
     if (components.includes(componentId) || components.some(visit)) return true
-    for (const baseId of evolutionBases) {
-      if (
-        itemConstraint(bundle, baseId).evolvesInto?.includes(id) &&
-        (baseId === componentId || visit(baseId))
-      )
-        return true
+    const parents = parentsByTarget.get(id)
+    if (parents) {
+      for (const baseId of parents) {
+        if (baseId === componentId || visit(baseId)) return true
+      }
     }
     return false
   }
