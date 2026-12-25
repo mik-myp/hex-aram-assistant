@@ -445,20 +445,26 @@ export class DiagnosticReportService {
         }
         this.queue = this.queue.filter((pending) => pending !== entry)
         this.history = {
-          lastIssueUrl: receipt.issueUrl,
+          ...(receipt.issueUrl
+            ? { lastIssueUrl: receipt.issueUrl }
+            : this.history.lastIssueUrl
+              ? { lastIssueUrl: this.history.lastIssueUrl }
+              : {}),
           lastSubmittedAt: this.now(),
           logsTruncated: receipt.logsTruncated || entry.payload.diagnostics.logsTruncated === true
         }
         this.lastError = undefined
         result = {
           ok: true,
-          issueUrl: receipt.issueUrl,
+          ...(receipt.issueUrl ? { issueUrl: receipt.issueUrl } : {}),
           queued: false,
-          message: receipt.duplicate
-            ? '已归并至已有 Issue，未追加本次日志。'
-            : this.history.logsTruncated
-              ? '诊断已提交，日志已截断，已保留摘要与较新日志。'
-              : '诊断已提交至 GitHub Issue。'
+          message: !receipt.issueUrl
+            ? '诊断已归档至服务器后台，待达到告警阈值时自动同步至 GitHub Issue。'
+            : receipt.duplicate
+              ? '已归并至已有 Issue，未追加本次日志。'
+              : this.history.logsTruncated
+                ? '诊断已提交，日志已截断，已保留摘要与较新日志。'
+                : '诊断已提交至 GitHub Issue。'
         }
         this.completed.set(entry.payload.reportId, result)
         while (this.completed.size > DIAGNOSTIC_REPORT_QUEUE_LIMIT)

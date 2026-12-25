@@ -16,6 +16,22 @@ hex.vectio.cc {
       header_up X-Forwarded-For {remote_host}
     }
   }
+  redir /admin /admin/ 308
+  handle_path /admin/* {
+    root * /srv/hexbuddy/site/admin
+    header X-Frame-Options DENY
+    header Referrer-Policy no-referrer
+    @adminAssets path /assets/*
+    header @adminAssets Cache-Control "public, max-age=31536000, immutable" {
+      match status 200 304
+    }
+    @adminHtml not path /assets/*
+    header @adminHtml Cache-Control "no-store" {
+      match status 200 304
+    }
+    try_files {path} /index.html
+    file_server
+  }
   handle_path /aramhex/* {
     root * /srv/hexbuddy/aramhex
     @aramhexLatest path /latest.json

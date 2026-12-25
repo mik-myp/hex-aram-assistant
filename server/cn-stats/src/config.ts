@@ -10,6 +10,10 @@ export interface Config {
   minLatestMatches?: number
   diagnosticGithubToken?: string
   telemetryReadToken?: string
+  adminReadToken?: string
+  adminUsername?: string
+  adminBootstrapFile?: string
+  uncleanExitIssueThreshold?: number
 }
 function integer(raw: string | undefined, fallback: number, min: number, max: number): number {
   const value = raw === undefined ? fallback : Number(raw)
@@ -44,6 +48,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       env.DIAGNOSTICS_GITHUB_TOKEN_FILE,
       env.DIAGNOSTICS_GITHUB_TOKEN
     ),
-    telemetryReadToken: readOptionalSecret(env.TELEMETRY_READ_TOKEN_FILE, env.TELEMETRY_READ_TOKEN)
+    telemetryReadToken: readOptionalSecret(env.TELEMETRY_READ_TOKEN_FILE, env.TELEMETRY_READ_TOKEN),
+    adminReadToken: readOptionalSecret(env.ADMIN_READ_TOKEN_FILE, env.ADMIN_READ_TOKEN),
+    adminUsername: env.ADMIN_USERNAME?.trim() || 'admin',
+    adminBootstrapFile: env.ADMIN_BOOTSTRAP_FILE?.trim() || undefined,
+    uncleanExitIssueThreshold: integer(env.UNCLEAN_EXIT_ISSUE_THRESHOLD, 3, 1, 1000)
   }
 }

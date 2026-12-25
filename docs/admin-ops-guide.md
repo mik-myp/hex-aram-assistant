@@ -1,0 +1,52 @@
+# HexBuddy 运维数据后台与 AI 排查指南
+
+本文档面向维护者与后续 AI 协作会话，说明如何访问 Web 运维数据后台（`https://hex.vectio.cc/admin/`）以及如何在新对话中通过只读 CLI 快速拉取线上异常日志、匿名使用埋点与国服众包数据。
+
+## 1. Web 数据后台（人机交互）
+
+- **线上地址**：`https://hex.vectio.cc/admin/`（由 Caddy 静态托管 `admin/dist/`，`/api/v1/*` 反代至 `127.0.0.1:8787`）
+- **本地联调**：
+  ```bash
+  # 终端 1：启动服务端（隔离目录）
+  cd server/cn-stats
+  DB_PATH=/tmp/hexbuddy-local/matches.db OUT_DIR=/tmp/hexbuddy-local/stats pnpm start
+
+  # 终端 2：启动 React 后台（支持深/浅色主题与 HMR）
+  pnpm dev:admin
+  ```
+- **初始凭证**：首次启动会在 `DB_PATH` 同目录以 `0600` 权限生成 `admin-initial-password.txt`（默认账号 `admin`，24 位随机密码）；在 Web 后台修改密码后自动删除该明文文件并吊销旧会话。
+
+## 2. AI / CLI 只读排查通道（跨新对话免密码直接查阅）
+
+服务端启动时会在 `DB_PATH` 同目录以 `0600` 权限生成 **严格只读** Token 文件 `admin-read-token.txt`（前缀 `hb_ro_`）：
+- 仅允许访问 `GET /api/v1/admin/*` 只读统计与脱敏日志端点；
+- 严禁调用任何写操作（修改密码、变更异常状态均返回 `401`/`403`）；
+- 日志与埋点均已完成客户端+服务端双重脱敏，不含账号、明文路径、IP 或 OCR 原文。
+
+### 常用排查命令
+
+```bash
+# 1. 查看系统运行总览（近 14 天趋势、版本稳定性对比、未解决异常数、内存与 DB 体积）
+pnpm ops:query overview --days 14
+
+# 2. 查看当前待处理的异常分组列表（可按版本、类别、关键字过滤）
+pnpm ops:query diagnostics --status open --limit 30
+pnpm ops:query diagnostics --status open --version 1.1.5
+
+# 3. 拉取指定异常分组的完整归档样本与最多 240 行脱敏日志（含 <app>/out/... 堆栈）
+pnpm ops:query detail "<groupKey>"
+
+# 4. 查看匿名产品埋点（海克斯首推采纳率、OCR 路径占比、HUD 交互与配置画像）
+pnpm ops:query telemetry --days 14
+
+# 5. 查看国服众包数据与指定英雄的实测海克斯 / 分流派装备明细
+pnpm ops:query cn-stats
+pnpm ops:query cn-hero 222
+```
+
+### 凭证查找顺序
+
+1. 命令行 `--token` 或 `--token-file`（例如本地调试 `--base http://127.0.0.1:8787 --token-file /tmp/hexbuddy-local/admin-read-token.txt`）；
+2. 环境变量 `HEXBUDDY_ADMIN_READ_TOKEN`；
+3. 本机缓存文件 `~/.hexbuddy-admin-read-token`（`0600`）；
+4. 若本机已配置部署 SSH 密钥（`~/.ssh/mik-myp-GitHub`），自动从服务器拉取只读 Token 并缓存到 `~/.hexbuddy-admin-read-token`，后续查询直接走 HTTPS 毫秒返回。

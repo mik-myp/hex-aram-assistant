@@ -128,6 +128,10 @@ export function cleanIssueText(value: string): string {
     .replace(/data:[^\s;,]+;base64,[^\s"'<>]*/gi, '<redacted-image>')
     .replace(/(?:https?|wss?|ftp|file):\/\/[^\s"'<>]+/gi, '<redacted-endpoint>')
     .replace(
+      /(?:\\\\\?\\)?(?:[a-z]:[\\/]|\/)[^\r\n"'<>|]*?app\.asar[\\/]([^\r\n"'<>|)\s]+)/gi,
+      (_match, rel: string) => `<app>/${rel.replace(/\\/g, '/')}`
+    )
+    .replace(
       /(?:\\\\\?\\)?[a-z]:[\\/][^\r\n"'<>|]*?(?=\s+(?:[\w-]+=|[a-z]:[\\/])|[\r\n"'<>|]|$)/gi,
       '<redacted-path>'
     )

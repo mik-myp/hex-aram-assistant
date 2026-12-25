@@ -503,4 +503,44 @@ describe('DiagnosticReportService 授权与手动快照', () => {
       '2026-12-24T12:24:45.100Z [HUD] shown -> hidden reason=unfocused-x3'
     )
   })
+
+  it('折叠连续重复 not-foreground 噪音行、在堆栈中保留 <app> 相对路径行号，并兼容服务端归档回执', async () => {
+    const context = makeService()
+    context.fetcher.mockImplementation(async (_input, init) => {
+      const parsed = JSON.parse(String(init?.body ?? '{}')) as { reportId: string }
+      expect(new Headers(init?.headers).get('x-hexbuddy-diag-archive')).toBe('1')
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          reportId: parsed.reportId,
+          archived: true,
+          duplicate: false,
+          logsTruncated: false
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    })
+    context.state.diagnostics = {
+      environment: { platform: 'win32', arch: 'x64', memoryRssMb: 200 },
+      runtime: { connectionMode: 'live-in-game' },
+      recentLogs: [
+        '2026-12-24T12:37:23.963Z [OCR] not-foreground',
+        '2026-12-24T12:37:34.240Z [OCR] not-foreground',
+        '2026-12-24T12:37:44.485Z [OCR] not-foreground',
+        'at runTesseractPassOnBuffer (C:\\Users\\Alice\\AppData\\Local\\Programs\\HexBuddy\\resources\\app.asar\\out\\main\\index.js:4128:19)'
+      ]
+    }
+    await context.service.init()
+    context.service.capture('unhandled-rejection', new Error('test'))
+    await context.service.flush()
+
+    expect(context.service.status().pendingCount).toBe(0)
+    const body = requestBody(context.fetcher)
+    const diagnostics = body.diagnostics as { recentLogs: string[] }
+    expect(diagnostics.recentLogs.some((line) => line.includes('not-foreground (x3'))).toBe(true)
+    expect(
+      diagnostics.recentLogs.some((line) => line.includes('<app>/out/main/index.js:4128:19'))
+    ).toBe(true)
+    expect(diagnostics.recentLogs.some((line) => line.includes('Alice'))).toBe(false)
+  })
 })

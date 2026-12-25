@@ -80,7 +80,8 @@ export interface DiagnosticReportActionResult {
 export interface DiagnosticReportReceipt {
   ok: true
   reportId: string
-  issueUrl: string
+  issueUrl?: string
+  archived?: boolean
   duplicate: boolean
   logsTruncated: boolean
 }
@@ -126,6 +127,11 @@ export function sanitizeDiagnosticReportText(input: string, maxCharacters = 1200
   const sanitized = input
     .replace(/data:[^\s;,]+;base64,[^\s"'<>]*/gi, '<redacted-image>')
     .replace(/(?:https?|wss?|ftp|file):\/\/[^\s"'<>]+/gi, '<redacted-url>')
+    // Preserve app-relative bundle paths and line numbers inside JS stack frames without leaking local directories.
+    .replace(
+      /(?:\\\\\?\\)?(?:[a-z]:[\\/]|\/)[^\r\n"'<>|]*?app\.asar[\\/]([^\r\n"'<>|)\s]+)/gi,
+      (_match, rel: string) => `<app>/${rel.replace(/\\/g, '/')}`
+    )
     .replace(
       /(?:\\\\\?\\)?[a-z]:[\\/][^\r\n"'<>|]*?(?=\s+(?:[\w-]+=|[a-z]:[\\/])|[\r\n"'<>|]|$)/gi,
       '<redacted-path>'
@@ -202,7 +208,7 @@ const PERF_NUMBERS = [
   'eventLoopLagMaxMs'
 ]
 const FINGERPRINT_PATTERN = /^[a-f0-9]{64}$/i
-const MAX_REPORT_LOG_LINES = 120
+const MAX_REPORT_LOG_LINES = 240
 const MAX_RETAINED_PERF_LOG_LINES = 2
 const ALLOWED_DISTRIBUTIONS = new Set(['portable', 'setup-or-development'])
 const ALLOWED_PREF_ENUMS: Record<string, ReadonlySet<string>> = {
@@ -344,6 +350,48 @@ function compactPerfLogLine(line: string): string {
   }
 }
 
+function collapseRepetitiveNoiseLogs(lines: readonly string[]): string[] {
+  const collapsed: string[] = []
+  let pendingTag = ''
+  let pendingFirst = ''
+  let pendingLastTs = ''
+  let pendingCount = 0
+
+  const flush = (): void => {
+    if (!pendingCount) return
+    collapsed.push(
+      pendingCount === 1
+        ? pendingFirst
+        : `${pendingFirst} (x${pendingCount}${pendingLastTs ? `, last=${pendingLastTs}` : ''})`
+    )
+    pendingTag = ''
+    pendingFirst = ''
+    pendingLastTs = ''
+    pendingCount = 0
+  }
+
+  for (const line of lines) {
+    const noise = /^(\S+)\s+(\[OCR\] (?:not-foreground|mode-restricted))$/.exec(line)
+    if (noise) {
+      if (pendingTag === noise[2]) {
+        pendingCount++
+        pendingLastTs = noise[1].slice(11, 23) || noise[1]
+      } else {
+        flush()
+        pendingTag = noise[2]
+        pendingFirst = line
+        pendingLastTs = ''
+        pendingCount = 1
+      }
+      continue
+    }
+    flush()
+    collapsed.push(line)
+  }
+  flush()
+  return collapsed
+}
+
 export function sanitizeDiagnosticReportDiagnostics(value: unknown): DiagnosticReportDiagnostics {
   const source = asRecord(value)
   const rawEnv = asRecord(source.environment)
@@ -386,11 +434,16 @@ export function sanitizeDiagnosticReportDiagnostics(value: unknown): DiagnosticR
   const perfTelemetry = selectedNumbers(source.perfTelemetry, PERF_NUMBERS)
   const preferences = sanitizeSafePreferences(source.preferences)
   const rawLogs = Array.isArray(source.recentLogs) ? source.recentLogs : []
-  let truncated = source.logsTruncated === true || rawLogs.length > MAX_REPORT_LOG_LINES
+  const stringLogs = collapseRepetitiveNoiseLogs(
+    rawLogs.filter((line): line is string => typeof line === 'string')
+  )
+  let truncated =
+    source.logsTruncated === true ||
+    stringLogs.length > MAX_REPORT_LOG_LINES ||
+    (stringLogs.length < rawLogs.length && rawLogs.some((line) => typeof line !== 'string'))
   const recentLogs: string[] = []
-  for (const line of rawLogs.slice(-MAX_REPORT_LOG_LINES)) {
+  for (const line of stringLogs.slice(-MAX_REPORT_LOG_LINES)) {
     if (
-      typeof line !== 'string' ||
       /raw[\s_-]*(?:ocr|text)|ocr[\s_-]*(?:raw|text|result)|screenshot|image[\s_-]*base64|data:image|识别原文|OCR原文/i.test(
         line
       )

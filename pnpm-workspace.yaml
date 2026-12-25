@@ -1,5 +1,6 @@
 packages:
   - "."
+  - "admin"
 
 # Temporary scoped fixes until the packager upgrades its own dependency ranges.
 # Compatibility is covered by packagingPatterns.regression.test.ts and local packaging.

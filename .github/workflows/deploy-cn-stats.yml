@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'server/cn-stats/**'
+      - 'admin/**'
       - 'site/**'
       - 'scripts/hexbuddy-cn-stats-deploy-dispatch.sh'
       - '.github/workflows/deploy-cn-stats.yml'
@@ -36,16 +37,35 @@ jobs:
         with:
           cache: true
 
+      - name: Build admin console static bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile --ignore-scripts --filter @hexbuddy/admin --registry=https://registry.npmjs.org
+          pnpm build:admin
+
+      - name: Setup Node.js 24 LTS
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - name: Setup pnpm from packageManager
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          cache: true
+
       - name: Install locked dependencies
         run: pnpm install --frozen-lockfile --registry=https://registry.npmjs.org
 
-      - name: Verify catalog, server tests and standalone build
+      - name: Verify catalog, server tests, standalone build and admin SPA
         shell: bash
         run: |
           set -euo pipefail
           node scripts/sync-cn-stats-item-catalog.mjs --check
           pnpm --dir server/cn-stats test
           node server/cn-stats/scripts/build.mjs
+          pnpm typecheck:admin
+          pnpm build:admin
 
   deploy:
     name: Deploy verified service
@@ -56,6 +76,23 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js 24 LTS
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - name: Setup pnpm from packageManager
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          cache: true
+
+      - name: Build admin console static bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile --ignore-scripts --filter @hexbuddy/admin --registry=https://registry.npmjs.org
+          pnpm build:admin
 
       - name: Deploy over pinned SSH
         shell: bash
@@ -100,7 +137,7 @@ jobs:
           chmod 600 "$key_path" "$known_hosts_path"
           ssh_args=(-o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$known_hosts_path" -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o IdentitiesOnly=yes -T -i "$key_path")
           destination="$CN_STATS_SSH_USER@$CN_STATS_SSH_HOST"
-          tar -czf "$archive_path" server/cn-stats/scripts/build.mjs server/cn-stats/src server/cn-stats/data/item-catalog.json site/index.html site/styles.css site/app.js site/favicon.png site/screenshots
+          tar -czf "$archive_path" server/cn-stats/scripts/build.mjs server/cn-stats/src server/cn-stats/data/item-catalog.json site/index.html site/styles.css site/app.js site/favicon.png site/screenshots admin/dist
           ssh "${ssh_args[@]}" "$destination" "prepare $run_id"
           ssh "${ssh_args[@]}" "$destination" "upload $run_id" < "$archive_path"
           expected_patch="$(node -p "require('./server/cn-stats/data/item-catalog.json').patch")"

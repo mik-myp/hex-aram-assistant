@@ -45,10 +45,12 @@ async function readReceipt(response: Response, reportId: string): Promise<Diagno
     reader.releaseLock()
   }
   const value = reportRecord(JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown)
+  const hasIssueUrl = isDiagnosticReportIssueUrl(value.issueUrl)
+  const archivedOnly = value.archived === true && value.issueUrl === undefined
   if (
     value.ok !== true ||
     value.reportId !== reportId ||
-    !isDiagnosticReportIssueUrl(value.issueUrl) ||
+    (!hasIssueUrl && !archivedOnly) ||
     typeof value.duplicate !== 'boolean' ||
     typeof value.logsTruncated !== 'boolean'
   ) {
@@ -57,7 +59,8 @@ async function readReceipt(response: Response, reportId: string): Promise<Diagno
   return {
     ok: true,
     reportId,
-    issueUrl: value.issueUrl,
+    ...(hasIssueUrl ? { issueUrl: value.issueUrl as string } : {}),
+    ...(value.archived === true ? { archived: true } : {}),
     duplicate: value.duplicate,
     logsTruncated: value.logsTruncated
   }
@@ -88,7 +91,11 @@ export async function sendDiagnosticReport(
     if (controller.signal.aborted) throw new DiagnosticTransportError('诊断上报已暂停。')
     const response = await fetcher(DIAGNOSTIC_REPORT_ENDPOINT, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'X-HexBuddy-Diag-Archive': '1'
+      },
       body: JSON.stringify(payload),
       redirect: 'error',
       credentials: 'omit',

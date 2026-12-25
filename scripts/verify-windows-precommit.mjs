@@ -32,7 +32,8 @@ runStep('1/7 架构与跨平台隔离门禁 (check:arch)', ['check:arch'])
 runStep('2/7 补丁数据规则巡检 (check:rules)', ['check:rules'])
 runStep('3/7 Oxlint 静态检查 (lint)', ['lint'])
 runStep('4/7 Oxfmt 代码格式检查 (format:check)', ['format:check'])
-runStep('5/7 TypeScript 双端类型检查 (typecheck)', ['typecheck'])
+runStep('5/7 TypeScript 双端与后台类型检查 (typecheck)', ['typecheck'])
+runStep('5.5/7 运维后台 TypeScript 检查 (typecheck:admin)', ['typecheck:admin'])
 runStep('6/7 Windows (win32) 平台全量回归测试 (vitest)', ['exec', 'vitest', 'run'], {
   HEXBUDDY_TARGET_PLATFORM: 'win32'
 })

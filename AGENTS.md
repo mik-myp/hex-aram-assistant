@@ -39,4 +39,19 @@
 2. **第二步（再发 `vX.Y.Z` 标签）**：确认 `main` 上 Windows CI 全绿后，再更新 `package.json` 版本号与 `CHANGELOG.md` 对应章节，提交并推送 `vX.Y.Z` 标签触发 `Build Windows (.exe)` 正式打包与 GitHub Release 发布。
 3. **禁止在同一轮把未经 Windows CI 验证的新功能代码与 `v*` 发布标签一并直接推送**。
 
+## 4. 运维数据后台与线上日志排查（AI / 维护者统一只读入口）
+
+排查线上玩家闪退、异常退出、匿名行为埋点或国服众包数据时，优先使用只读查询 CLI 直接拉取结构化脱敏数据（不读取管理员密码、严禁写操作）：
+
+```bash
+pnpm ops:query overview --days 14
+pnpm ops:query diagnostics --status open
+pnpm ops:query detail "<groupKey>"
+pnpm ops:query telemetry --days 14
+pnpm ops:query cn-stats
+pnpm ops:query cn-hero <heroId>
+```
+
+详细用法、本地联调方式与只读 Token 机制见 [docs/admin-ops-guide.md](./docs/admin-ops-guide.md)。
+
 模块按单一职责与可读性自然拆分，不设机械行数硬上限；严禁为了凑行数挤压多条语句到同一行或过度切碎高内聚代码。更多架构分层、合规只读红线与发布说明格式，见 [CONTRIBUTING.md](./CONTRIBUTING.md)。

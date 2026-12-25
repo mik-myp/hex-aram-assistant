@@ -11,6 +11,7 @@
     "out/**",
     "release/**",
     "dist/**",
+    "admin/dist/**",
     "resources/**",
     "native/**",
     "patches/**",

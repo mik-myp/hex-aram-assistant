@@ -17,6 +17,30 @@ import {
   queryUsageTelemetrySummary,
   validateUsageTelemetryBatch
 } from './telemetry.ts'
+import {
+  archiveDiagnosticReport,
+  attachIssueUrlToGroup,
+  getDiagnosticGroupDetail,
+  listDiagnosticGroups,
+  UNCLEAN_EXIT_ISSUE_THRESHOLD,
+  updateDiagnosticGroupStatus,
+  type DiagnosticGroupStatus
+} from './diagnosticsArchive.ts'
+import {
+  changeAdminPassword,
+  destroyAdminSession,
+  ensureDefaultAdminUser,
+  ensureReadOnlyAdminToken,
+  formatSessionSetCookie,
+  readSessionCookie,
+  validateAdminSession,
+  verifyAdminLogin
+} from './adminAuth.ts'
+import {
+  buildAdminCnHeroDetail,
+  buildAdminCnStatsExplorer,
+  buildAdminOverview
+} from './adminData.ts'
 
 const LIMIT = 16 * 1024
 const TELEMETRY_LIMIT = 4 * 1024
@@ -81,6 +105,14 @@ export function createCnStatsServer(
     limiter = new RateLimiter()
   const diagnosticLimiter = new RateLimiter(10)
   const telemetryLimiter = new RateLimiter(60)
+  const adminLoginLimiter = new RateLimiter(12)
+  const adminBootstrap = ensureDefaultAdminUser(db, {
+    dbPath: config.dbPath,
+    defaultUsername: config.adminUsername,
+    bootstrapFilePath: config.adminBootstrapFile
+  })
+  const adminReadOnly = ensureReadOnlyAdminToken(config.dbPath, config.adminReadToken)
+  const uncleanExitThreshold = config.uncleanExitIssueThreshold ?? UNCLEAN_EXIT_ISSUE_THRESHOLD
   const diagnosticGateway = new IssueReportGateway(
     db,
     { token: config.diagnosticGithubToken },
@@ -105,6 +137,167 @@ export function createCnStatsServer(
   )
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1')
+    if (url.pathname === '/api/v1/admin' || url.pathname === '/api/v1/admin/') {
+      if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405)
+      res.writeHead(302, {
+        Location: '/admin/',
+        'Cache-Control': 'no-store'
+      })
+      res.end()
+      return
+    }
+    if (url.pathname.startsWith('/api/v1/admin/')) {
+      const adminSub = url.pathname.slice('/api/v1/admin/'.length)
+      const isHttps =
+        config.trustProxy &&
+        String(req.headers['x-forwarded-proto'] ?? '')
+          .toLowerCase()
+          .startsWith('https')
+      if (req.method === 'POST' && adminSub === 'login') {
+        if (!adminLoginLimiter.allow(requestIp(req, config.trustProxy))) {
+          res.setHeader('Retry-After', '3600')
+          throw new HttpError(429)
+        }
+        const raw = await body(req, 2048)
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new HttpError(400)
+        const payload = raw as Record<string, unknown>
+        const username = typeof payload.username === 'string' ? payload.username.trim() : ''
+        const password = typeof payload.password === 'string' ? payload.password : ''
+        const verified = verifyAdminLogin(db, username, password)
+        if (!verified) {
+          json(res, 401, { ok: false, error: '账号或密码错误' })
+          return
+        }
+        res.setHeader('Set-Cookie', formatSessionSetCookie(verified.token, isHttps))
+        json(res, 200, { ok: true, session: verified.session })
+        return
+      }
+      if (req.method === 'POST' && adminSub === 'logout') {
+        destroyAdminSession(db, readSessionCookie(req.headers.cookie))
+        res.setHeader('Set-Cookie', formatSessionSetCookie(null, isHttps))
+        json(res, 200, { ok: true })
+        return
+      }
+      const token = readSessionCookie(req.headers.cookie)
+      const session = validateAdminSession(db, token)
+      const authHeader = req.headers.authorization ?? ''
+      const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : ''
+      const hasReadOnlyBearer = Boolean(
+        req.method === 'GET' &&
+        bearer &&
+        adminReadOnly.token &&
+        constantTimeTokenEquals(bearer, adminReadOnly.token)
+      )
+      if (!session && !hasReadOnlyBearer) {
+        json(res, 401, { ok: false, error: '请先登录管理员账号' })
+        return
+      }
+      if (req.method === 'GET' && adminSub === 'me') {
+        if (!session) {
+          json(res, 401, { ok: false, error: '只读 Token 不支持会话端点' })
+          return
+        }
+        json(res, 200, { ok: true, session })
+        return
+      }
+      if (req.method === 'POST' && adminSub === 'change-password') {
+        if (!session) {
+          json(res, 403, { ok: false, error: '只读 Token 禁止修改密码' })
+          return
+        }
+        const raw = await body(req, 2048)
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new HttpError(400)
+        const payload = raw as Record<string, unknown>
+        const result = changeAdminPassword(
+          db,
+          session.username,
+          typeof payload.currentPassword === 'string' ? payload.currentPassword : '',
+          typeof payload.newPassword === 'string' ? payload.newPassword : '',
+          adminBootstrap.bootstrapFilePath,
+          token
+        )
+        if (!result.ok) {
+          json(res, 400, { ok: false, error: result.error })
+          return
+        }
+        json(res, 200, { ok: true })
+        return
+      }
+      if (req.method === 'GET' && adminSub === 'overview') {
+        const days = Number(url.searchParams.get('days') ?? 14)
+        json(res, 200, buildAdminOverview(db, config.dbPath, days, config.minLatestMatches))
+        return
+      }
+      if (req.method === 'GET' && adminSub === 'diagnostics') {
+        json(
+          res,
+          200,
+          listDiagnosticGroups(db, {
+            status: url.searchParams.get('status') || undefined,
+            category: url.searchParams.get('category') || undefined,
+            version: url.searchParams.get('version') || undefined,
+            search: url.searchParams.get('search') || undefined,
+            limit: Number(url.searchParams.get('limit') ?? 80)
+          })
+        )
+        return
+      }
+      if (req.method === 'GET' && adminSub === 'diagnostics/detail') {
+        const groupKey = url.searchParams.get('groupKey') ?? ''
+        const detail = groupKey ? getDiagnosticGroupDetail(db, groupKey) : null
+        if (!detail) throw new HttpError(404)
+        json(res, 200, detail)
+        return
+      }
+      if (req.method === 'POST' && adminSub === 'diagnostics/status') {
+        if (!session) {
+          json(res, 403, { ok: false, error: '只读 Token 禁止修改状态' })
+          return
+        }
+        const raw = await body(req, 2048)
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new HttpError(400)
+        const payload = raw as Record<string, unknown>
+        const groupKey = typeof payload.groupKey === 'string' ? payload.groupKey : ''
+        const status = typeof payload.status === 'string' ? payload.status : ''
+        if (!groupKey || !['open', 'resolved', 'ignored'].includes(status)) throw new HttpError(400)
+        const updated = updateDiagnosticGroupStatus(db, groupKey, status as DiagnosticGroupStatus)
+        if (!updated) throw new HttpError(404)
+        json(res, 200, { ok: true })
+        return
+      }
+      if (req.method === 'GET' && adminSub === 'telemetry') {
+        const days = Number(url.searchParams.get('days') ?? 14)
+        json(res, 200, queryUsageTelemetrySummary(db, days))
+        return
+      }
+      if (req.method === 'GET' && adminSub === 'cn-stats') {
+        json(
+          res,
+          200,
+          buildAdminCnStatsExplorer(
+            db,
+            config.outDir,
+            url.searchParams.get('patch') || undefined,
+            url.searchParams.get('hero') || undefined,
+            config.minLatestMatches
+          )
+        )
+        return
+      }
+      if (req.method === 'GET' && adminSub === 'cn-stats/hero') {
+        const heroId = url.searchParams.get('heroId') ?? ''
+        const detail = buildAdminCnHeroDetail(
+          db,
+          config.outDir,
+          heroId,
+          url.searchParams.get('patch') || undefined
+        )
+        if (!detail) throw new HttpError(404)
+        json(res, 200, detail)
+        return
+      }
+      throw new HttpError(404)
+    }
     if (req.method === 'POST' && url.pathname === '/api/v1/diagnostics/issues') {
       if (!diagnosticLimiter.allow(requestIp(req, config.trustProxy))) {
         res.setHeader('Retry-After', '3600')
@@ -117,8 +310,32 @@ export function createCnStatsServer(
         throw new HttpError(400)
       const report = parseIssueReport(await body(req, 128 * 1024))
       if (!report) throw new HttpError(400)
+      const archived = archiveDiagnosticReport(db, report)
+      const supportsArchiveReceipt = req.headers['x-hexbuddy-diag-archive'] === '1'
+      if (
+        supportsArchiveReceipt &&
+        report.kind === 'automatic' &&
+        report.category === 'unclean-exit' &&
+        !archived.issueUrl &&
+        archived.uniqueClients < uncleanExitThreshold
+      ) {
+        json(res, 200, {
+          ok: true,
+          reportId: report.reportId,
+          archived: true,
+          duplicate: false,
+          logsTruncated: false
+        })
+        return
+      }
       const result = await diagnosticGateway.submit(report)
-      json(res, 200, { ok: true, reportId: report.reportId, ...result })
+      attachIssueUrlToGroup(db, archived.groupKey, report.reportId, result.issueUrl)
+      json(res, 200, {
+        ok: true,
+        reportId: report.reportId,
+        ...(supportsArchiveReceipt ? { archived: true } : {}),
+        ...result
+      })
       return
     }
     if (req.method === 'POST' && url.pathname === '/api/v1/telemetry/events') {
@@ -312,6 +529,7 @@ export function createCnStatsServer(
     limiter.clear()
     diagnosticLimiter.clear()
     telemetryLimiter.clear()
+    adminLoginLimiter.clear()
     await diagnosticGateway.close()
     db.close()
   }

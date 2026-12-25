@@ -82,15 +82,19 @@ allowed_files = {
     'site/screenshots/hud-bench.png',
     'site/screenshots/main-guide.png',
     'site/screenshots/qq-group-qr.png',
+    'admin/dist/index.html',
 }
 allowed_directories = {
     'server/cn-stats/src',
     'server/cn-stats/scripts',
     'server/cn-stats/data',
     'site/screenshots',
+    'admin/dist',
+    'admin/dist/assets',
 }
 allowed_prefixes = ('server/cn-stats/src/',)
 screenshot_prefix = 'site/screenshots/'
+admin_asset_prefix = 'admin/dist/assets/'
 required_files = allowed_files | {'server/cn-stats/src/server.ts'}
 for directory in ('/opt/hexbuddy-cn-stats', '/srv/hexbuddy/site', '/srv/hexbuddy/site/screenshots'):
     if not stat.S_ISDIR(os.lstat(directory).st_mode):
@@ -121,6 +125,7 @@ with tarfile.open(archive_path, 'r:gz') as archive:
                 name in allowed_files
                 or any(name.startswith(prefix) and re.fullmatch(r'[A-Za-z0-9_.-]+\.ts', name[len(prefix):]) for prefix in allowed_prefixes)
                 or (name.startswith(screenshot_prefix) and re.fullmatch(r'[a-z0-9-]+\.png', name[len(screenshot_prefix):]))
+                or (name.startswith(admin_asset_prefix) and re.fullmatch(r'[A-Za-z0-9_.-]+\.(?:js|css|svg|png)', name[len(admin_asset_prefix):]))
             )
             if not allowed:
                 raise SystemExit('Deployment archive contains an unexpected file.')
@@ -209,6 +214,24 @@ for name in os.listdir(screenshots):
     if name.endswith('.png'):
         install_file(os.path.join(screenshots, name), os.path.join('/srv/hexbuddy/site/screenshots', name))
 install_file(os.path.join(website, 'index.html'), '/srv/hexbuddy/site/index.html')
+
+admin_dist = os.path.join(extraction_root, 'admin/dist')
+admin_target = '/srv/hexbuddy/site/admin'
+admin_assets_target = os.path.join(admin_target, 'assets')
+os.makedirs(admin_assets_target, mode=0o755, exist_ok=True)
+new_assets = set()
+admin_assets_source = os.path.join(admin_dist, 'assets')
+if os.path.isdir(admin_assets_source):
+    for name in os.listdir(admin_assets_source):
+        if re.fullmatch(r'[A-Za-z0-9_.-]+\.(?:js|css|svg|png)', name):
+            install_file(os.path.join(admin_assets_source, name), os.path.join(admin_assets_target, name))
+            new_assets.add(name)
+for existing in os.listdir(admin_assets_target):
+    if existing not in new_assets and not existing.startswith('.hexbuddy-deploy-'):
+        stale_path = os.path.join(admin_assets_target, existing)
+        if stat.S_ISREG(os.lstat(stale_path).st_mode):
+            os.unlink(stale_path)
+install_file(os.path.join(admin_dist, 'index.html'), os.path.join(admin_target, 'index.html'))
 PY
     sudo -n /usr/bin/systemctl restart hexbuddy-cn-stats
     echo 'CN stats service and site assets deployed.'
