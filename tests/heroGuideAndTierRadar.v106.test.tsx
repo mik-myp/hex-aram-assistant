@@ -14,8 +14,11 @@ import type { HeroAugmentStat, HeroDetailGuide } from '../src/shared/types'
 const mocks = vi.hoisted(() => ({ hooks: null as unknown as ReactHookHarness }))
 vi.mock('react', async (original) => ({
   ...(await original<typeof import('react')>()),
+  memo: <T,>(component: T) => component,
   useState: (initial: unknown) => mocks.hooks.useState(initial),
   useRef: (initial: unknown) => mocks.hooks.useRef(initial),
+  useCallback: (fn: (...args: never[]) => unknown, deps: DependencyList) =>
+    mocks.hooks.useCallback(fn, deps),
   useMemo: (factory: () => unknown) => factory(),
   useEffect: (effect: EffectCallback, deps?: DependencyList) => mocks.hooks.useEffect(effect, deps)
 }))

@@ -33,6 +33,12 @@ export function normalizeOnlineWebsiteHtml(html) {
   return html.replace(CLOUDFLARE_CHALLENGE_SCRIPT, '')
 }
 
+export function buildSiteCacheBustUrl(url, runId) {
+  if (typeof runId !== 'string' || !/^\d+$/.test(runId))
+    throw new Error('Invalid website workflow run ID')
+  return url + '?v=' + encodeURIComponent(runId)
+}
+
 export function getMissingSiteSecrets(env) {
   return SITE_SECRETS.filter((name) => !env[name])
 }
@@ -312,7 +318,7 @@ async function main() {
         throw new Error('Website asset must be a regular file: ' + file)
       const expectedBuffer = await fs.readFile(localPath)
       const expectedHash = createHash('sha256').update(expectedBuffer).digest('hex')
-      if (file === 'index.html') {
+      const verifyOriginHash = () => {
         const originHash = run(tools.ssh, [
           ...sshArgs,
           destination,
@@ -321,6 +327,7 @@ async function main() {
         if (originHash !== expectedHash)
           throw new Error('Origin website asset does not match release: ' + file)
       }
+      if (file === 'index.html') verifyOriginHash()
       const url = 'https://hex.vectio.cc/' + file.split('/').map(encodeURIComponent).join('/')
       run('curl', [
         '--fail',
@@ -340,8 +347,32 @@ async function main() {
           createHash('sha256')
             .update(normalizeOnlineWebsiteHtml(onlineBuffer.toString('utf8')), 'utf8')
             .digest('hex') === expectedHash
-        if (!normalizedMatch)
-          throw new Error('Online website asset does not match release: ' + file)
+        if (!normalizedMatch) {
+          if (file === 'index.html') {
+            throw new Error('Online website asset does not match release: ' + file)
+          }
+          // Static assets carry s-maxage=86400 on Cloudflare; verify both origin disk hash and
+          // live HTTPS delivery via a cache-busting query parameter before failing the release.
+          verifyOriginHash()
+          run('curl', [
+            '--fail',
+            '--silent',
+            '--show-error',
+            '--max-time',
+            '20',
+            buildSiteCacheBustUrl(url, runId),
+            '--output',
+            htmlPath
+          ])
+          const freshBuffer = await fs.readFile(htmlPath)
+          const freshHash = createHash('sha256').update(freshBuffer).digest('hex')
+          if (freshHash !== expectedHash) {
+            throw new Error('Online website asset does not match release: ' + file)
+          }
+          console.log(
+            `Verified ${file} via origin SSH + cache-busted HTTPS (Cloudflare edge cache still warming)`
+          )
+        }
       }
     }
     console.log('Website static assets deployed and verified')

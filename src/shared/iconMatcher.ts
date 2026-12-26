@@ -540,11 +540,18 @@ export function matchIconSlotFromBuffer(
 
   if (!bestId || bestScore < 0) return null
   const margin = Math.max(0, Number((bestScore - Math.max(0, secondScore)).toFixed(12)))
-  const confident = (bestScore >= 0.78 && margin >= 0.005) || (bestScore >= 0.72 && margin >= 0.12)
+  // Guard near-duplicate prismatic icon twins (0.95+ template similarity) against false-confident
+  // hits on shimmering frames; require stronger margin at moderate scores and hand close ties to
+  // single-slot title OCR disambiguation.
+  const confident =
+    (bestScore >= 0.9 && margin >= 0.008) ||
+    (bestScore >= 0.84 && margin >= 0.025) ||
+    (bestScore >= 0.78 && margin >= 0.04) ||
+    (bestScore >= 0.72 && margin >= 0.12)
   const tiedCandidateIds =
     !confident && bestScore >= 0.8
       ? highScores
-          .filter((entry) => entry.score >= bestScore - 0.02)
+          .filter((entry) => entry.score >= bestScore - 0.035)
           .sort((a, b) => b.score - a.score)
           .slice(0, 4)
           .map((entry) => entry.id)

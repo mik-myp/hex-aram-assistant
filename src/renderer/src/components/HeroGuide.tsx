@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react'
+import React, { useCallback, useMemo, useState } from 'react'
 import { ArrowRight, Layers, Search, Shuffle, Sparkles } from 'lucide-react'
 import { matchesSearchQuery } from '@shared/pinyin'
 import { resolveHeroGuideShoe } from '@shared/heroGuideUtils'
@@ -102,9 +102,194 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
   const resolvedShoe = resolveHeroGuideShoe(guide, items)
   const topShoe = resolvedShoe?.item ?? null
 
-  const handleHoverAugmentById = (augmentId: string | null): void => {
-    setHoveredAug(augmentId ? (augmentStatById[augmentId] ?? null) : null)
-  }
+  const handleHoverAugmentById = useCallback(
+    (augmentId: string | null): void => {
+      setHoveredAug(augmentId ? (augmentStatById[augmentId] ?? null) : null)
+    },
+    [augmentStatById]
+  )
+
+  const augmentMatrixNode = useMemo(
+    () => (
+      <div
+        aria-label="英雄海克斯推荐"
+        className="flex-1 grid grid-cols-3 divide-x divide-primary/14 min-h-0 min-w-0"
+      >
+        {(
+          [
+            {
+              key: 'prismatic',
+              title: '棱彩阶强化',
+              bar: 'bg-gradient-to-r from-purple-400 via-fuchsia-300 to-cyan-300',
+              accent: 'text-purple-200 bg-[#0d1324]',
+              list: columns.prismatic
+            },
+            {
+              key: 'gold',
+              title: '黄金阶强化',
+              bar: 'bg-gradient-to-r from-amber-400 via-[#e8d29d] to-amber-500/60',
+              accent: 'text-[#f0d9a8] bg-[#0d1322]',
+              list: columns.gold
+            },
+            {
+              key: 'silver',
+              title: '白银阶强化',
+              bar: 'bg-gradient-to-r from-slate-300 via-slate-400 to-slate-500/50',
+              accent: 'text-slate-200 bg-[#0c1220]',
+              list: columns.silver
+            }
+          ] as const
+        ).map((col) => (
+          <section
+            key={col.key}
+            aria-label={col.title}
+            className="flex min-h-0 min-w-0 flex-col bg-[#070b14]"
+          >
+            <div className={`h-0.5 w-full shrink-0 ${col.bar}`} />
+            <div
+              className={`px-3 py-1.5 xl:px-3.5 xl:py-2 border-b border-white/[0.07] flex items-center justify-between text-xs font-semibold shrink-0 ${col.accent}`}
+            >
+              <span>{col.title}</span>
+              <span className="text-[11px] text-muted-foreground font-normal tabular-nums">
+                {col.list.length} 项 · 悬停详览
+              </span>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain divide-y divide-white/[0.045]">
+              {col.list.length === 0 && (
+                <p className="px-3 py-8 text-center text-xs text-muted-foreground">
+                  {query ? '没有匹配的海克斯' : '暂无该阶数据'}
+                </p>
+              )}
+              {col.list.map((st) => {
+                const m = augments[st.augmentId]
+                if (!m) return null
+                const isTrap = st.verdict === 'TRAP'
+                const deltaPp = st.deltaWinRate * 100
+                const barWidth = Math.min(100, Math.max(8, Math.abs(deltaPp) * 14))
+                return (
+                  <button
+                    key={st.augmentId}
+                    data-augment-row="1"
+                    onMouseEnter={() => setHoveredAug(st)}
+                    onMouseLeave={() => setHoveredAug(null)}
+                    onClick={() => onOpenInAugmentDex(st.augmentId)}
+                    className={`w-full px-2.5 py-2 xl:px-3.5 xl:py-2.5 text-left cursor-pointer transition focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary ${
+                      isTrap ? 'bg-rose-950/15 hover:bg-rose-950/30' : 'hover:bg-[#111c30]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {m.iconUrl ? (
+                        <img
+                          src={m.iconUrl}
+                          alt=""
+                          loading="lazy"
+                          decoding="async"
+                          className={`w-8 h-8 rounded-md bg-black/50 p-0.5 border shrink-0 ${
+                            isTrap ? 'border-rose-500/35' : 'border-white/15'
+                          }`}
+                        />
+                      ) : (
+                        <div className="w-8 h-8 rounded-md bg-black/40 border border-white/10 shrink-0" />
+                      )}
+
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span
+                            className={`min-w-0 flex-1 text-xs font-semibold truncate ${
+                              isTrap ? 'text-rose-200' : 'text-foreground'
+                            }`}
+                          >
+                            {m.name}
+                          </span>
+                          <span
+                            className={`text-[10px] px-1.5 py-0.2 rounded border shrink-0 font-semibold ${
+                              VERDICT_STYLE[st.verdict]
+                            }`}
+                          >
+                            {SHORT_VERDICT[st.verdict]}
+                          </span>
+                        </div>
+
+                        <div
+                          className="mt-1.5 flex items-center justify-between gap-2 tabular-nums"
+                          title={`单卡平滑胜率／相对英雄基准差（pp为百分点），非组合胜率或选择收益；样本${st.games}局${st.lowSample ? '，低样本' : ''}`}
+                        >
+                          <div className="flex-1 h-1 rounded-full bg-white/[0.06] overflow-hidden max-w-24">
+                            <div
+                              style={{ width: `${barWidth}%` }}
+                              className={`h-full rounded-full ${
+                                isTrap || deltaPp <= -2
+                                  ? 'bg-rose-400/80'
+                                  : deltaPp >= 1.5
+                                    ? 'bg-accent/85'
+                                    : 'bg-primary/65'
+                              }`}
+                            />
+                          </div>
+                          <div className="flex items-center gap-2 text-xs shrink-0">
+                            <span className="text-[#dce5f2] font-semibold">
+                              {(st.smoothedWinRate * 100).toFixed(1)}%
+                            </span>
+                            <span
+                              className={`w-13 text-right text-[11px] font-semibold ${
+                                st.deltaWinRate >= 0.015
+                                  ? 'text-accent'
+                                  : st.deltaWinRate <= -0.02
+                                    ? 'text-rose-400'
+                                    : 'text-muted-foreground'
+                              }`}
+                            >
+                              {st.deltaWinRate >= 0 ? '+' : ''}
+                              {deltaPp.toFixed(1)}pp
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </button>
+                )
+              })}
+            </div>
+          </section>
+        ))}
+      </div>
+    ),
+    [columns, augments, query, onOpenInAugmentDex]
+  )
+
+  const archetypeStageNode = useMemo(
+    () => (
+      <div className="flex-1 min-h-0 flex flex-col bg-[#060A12]">
+        <HeroArchetypeStrip
+          key={hero.id}
+          archetypes={guide.archetypes}
+          augments={augments}
+          items={items}
+          onHoverItem={setHoveredItem}
+          onHoverAugment={handleHoverAugmentById}
+          onOpenInAugmentDex={onOpenInAugmentDex}
+        />
+      </div>
+    ),
+    [hero.id, guide.archetypes, augments, items, handleHoverAugmentById, onOpenInAugmentDex]
+  )
+
+  const pivotStageNode = useMemo(
+    () => (
+      <div className="flex-1 min-h-0 flex flex-col bg-[#060A12]">
+        <HeroPivotBuilds
+          key={hero.id}
+          pivots={guide.augmentPivotBuilds}
+          augments={augments}
+          items={items}
+          onHoverItem={setHoveredItem}
+          onHoverAugment={handleHoverAugmentById}
+        />
+      </div>
+    ),
+    [hero.id, guide.augmentPivotBuilds, augments, items, handleHoverAugmentById]
+  )
 
   return (
     <div className="flex-1 flex flex-col min-h-0 min-w-0 bg-[#060A12] relative">
@@ -237,173 +422,11 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
       <HeroGuideHover hoveredAug={hoveredAug} hoveredItem={hoveredItem} augments={augments} />
 
       {/* 3. Full-Height Stage: 3-Column Augment Matrix OR Dedicated Archetype / Pivot Stage */}
-      {resolvedTab === 'augments' ? (
-        <div
-          aria-label="英雄海克斯推荐"
-          className="flex-1 grid grid-cols-3 divide-x divide-primary/14 min-h-0 min-w-0"
-        >
-          {(
-            [
-              {
-                key: 'prismatic',
-                title: '棱彩阶强化',
-                bar: 'bg-gradient-to-r from-purple-400 via-fuchsia-300 to-cyan-300',
-                accent: 'text-purple-200 bg-[#0d1324]',
-                list: columns.prismatic
-              },
-              {
-                key: 'gold',
-                title: '黄金阶强化',
-                bar: 'bg-gradient-to-r from-amber-400 via-[#e8d29d] to-amber-500/60',
-                accent: 'text-[#f0d9a8] bg-[#0d1322]',
-                list: columns.gold
-              },
-              {
-                key: 'silver',
-                title: '白银阶强化',
-                bar: 'bg-gradient-to-r from-slate-300 via-slate-400 to-slate-500/50',
-                accent: 'text-slate-200 bg-[#0c1220]',
-                list: columns.silver
-              }
-            ] as const
-          ).map((col) => (
-            <section
-              key={col.key}
-              aria-label={col.title}
-              className="flex min-h-0 min-w-0 flex-col bg-[#070b14]"
-            >
-              <div className={`h-0.5 w-full shrink-0 ${col.bar}`} />
-              <div
-                className={`px-3 py-1.5 xl:px-3.5 xl:py-2 border-b border-white/[0.07] flex items-center justify-between text-xs font-semibold shrink-0 ${col.accent}`}
-              >
-                <span>{col.title}</span>
-                <span className="text-[11px] text-muted-foreground font-normal tabular-nums">
-                  {col.list.length} 项 · 悬停详览
-                </span>
-              </div>
-
-              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain divide-y divide-white/[0.045]">
-                {col.list.length === 0 && (
-                  <p className="px-3 py-8 text-center text-xs text-muted-foreground">
-                    {query ? '没有匹配的海克斯' : '暂无该阶数据'}
-                  </p>
-                )}
-                {col.list.map((st) => {
-                  const m = augments[st.augmentId]
-                  if (!m) return null
-                  const isTrap = st.verdict === 'TRAP'
-                  const deltaPp = st.deltaWinRate * 100
-                  const barWidth = Math.min(100, Math.max(8, Math.abs(deltaPp) * 14))
-                  return (
-                    <button
-                      key={st.augmentId}
-                      data-augment-row="1"
-                      onMouseEnter={() => setHoveredAug(st)}
-                      onMouseLeave={() => setHoveredAug(null)}
-                      onClick={() => onOpenInAugmentDex(st.augmentId)}
-                      className={`w-full px-2.5 py-2 xl:px-3.5 xl:py-2.5 text-left cursor-pointer transition focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary ${
-                        isTrap ? 'bg-rose-950/15 hover:bg-rose-950/30' : 'hover:bg-[#111c30]'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        {m.iconUrl ? (
-                          <img
-                            src={m.iconUrl}
-                            alt=""
-                            loading="lazy"
-                            className={`w-8 h-8 rounded-md bg-black/50 p-0.5 border shrink-0 ${
-                              isTrap ? 'border-rose-500/35' : 'border-white/15'
-                            }`}
-                          />
-                        ) : (
-                          <div className="w-8 h-8 rounded-md bg-black/40 border border-white/10 shrink-0" />
-                        )}
-
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <span
-                              className={`min-w-0 flex-1 text-xs font-semibold truncate ${
-                                isTrap ? 'text-rose-200' : 'text-foreground'
-                              }`}
-                            >
-                              {m.name}
-                            </span>
-                            <span
-                              className={`text-[10px] px-1.5 py-0.2 rounded border shrink-0 font-semibold ${
-                                VERDICT_STYLE[st.verdict]
-                              }`}
-                            >
-                              {SHORT_VERDICT[st.verdict]}
-                            </span>
-                          </div>
-
-                          <div
-                            className="mt-1.5 flex items-center justify-between gap-2 tabular-nums"
-                            title={`单卡平滑胜率／相对英雄基准差（pp为百分点），非组合胜率或选择收益；样本${st.games}局${st.lowSample ? '，低样本' : ''}`}
-                          >
-                            <div className="flex-1 h-1 rounded-full bg-white/[0.06] overflow-hidden max-w-24">
-                              <div
-                                style={{ width: `${barWidth}%` }}
-                                className={`h-full rounded-full ${
-                                  isTrap || deltaPp <= -2
-                                    ? 'bg-rose-400/80'
-                                    : deltaPp >= 1.5
-                                      ? 'bg-accent/85'
-                                      : 'bg-primary/65'
-                                }`}
-                              />
-                            </div>
-                            <div className="flex items-center gap-2 text-xs shrink-0">
-                              <span className="text-[#dce5f2] font-semibold">
-                                {(st.smoothedWinRate * 100).toFixed(1)}%
-                              </span>
-                              <span
-                                className={`w-13 text-right text-[11px] font-semibold ${
-                                  st.deltaWinRate >= 0.015
-                                    ? 'text-accent'
-                                    : st.deltaWinRate <= -0.02
-                                      ? 'text-rose-400'
-                                      : 'text-muted-foreground'
-                                }`}
-                              >
-                                {st.deltaWinRate >= 0 ? '+' : ''}
-                                {deltaPp.toFixed(1)}pp
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    </button>
-                  )
-                })}
-              </div>
-            </section>
-          ))}
-        </div>
-      ) : resolvedTab === 'archetypes' ? (
-        <div className="flex-1 min-h-0 flex flex-col bg-[#060A12]">
-          <HeroArchetypeStrip
-            key={hero.id}
-            archetypes={guide.archetypes}
-            augments={augments}
-            items={items}
-            onHoverItem={setHoveredItem}
-            onHoverAugment={handleHoverAugmentById}
-            onOpenInAugmentDex={onOpenInAugmentDex}
-          />
-        </div>
-      ) : (
-        <div className="flex-1 min-h-0 flex flex-col bg-[#060A12]">
-          <HeroPivotBuilds
-            key={hero.id}
-            pivots={guide.augmentPivotBuilds}
-            augments={augments}
-            items={items}
-            onHoverItem={setHoveredItem}
-            onHoverAugment={handleHoverAugmentById}
-          />
-        </div>
-      )}
+      {resolvedTab === 'augments'
+        ? augmentMatrixNode
+        : resolvedTab === 'archetypes'
+          ? archetypeStageNode
+          : pivotStageNode}
     </div>
   )
 }

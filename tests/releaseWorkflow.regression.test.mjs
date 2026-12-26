@@ -15,6 +15,7 @@ import {
 import * as mirrorTools from '../scripts/sync-release-mirror.mjs'
 import {
   assertDistinctDeployPaths,
+  buildSiteCacheBustUrl,
   buildSiteDeployCommand,
   buildSiteStageCommand,
   buildSiteStagePath,
@@ -476,6 +477,13 @@ describe('release workflow safety contracts', () => {
     expect(normalizeOnlineWebsiteHtml(cfInjectedHtml)).toBe(baseHtml)
     const tamperedHtml = baseHtml.replace('</body>', '<script>alert(1)</script></body>')
     expect(normalizeOnlineWebsiteHtml(tamperedHtml)).toBe(tamperedHtml)
+    expect(buildSiteCacheBustUrl('https://hex.vectio.cc/screenshots/hud-3pick.png', '42')).toBe(
+      'https://hex.vectio.cc/screenshots/hud-3pick.png?v=42'
+    )
+    expect(() =>
+      buildSiteCacheBustUrl('https://hex.vectio.cc/screenshots/hud-3pick.png', '42&evil=1')
+    ).toThrow(/run ID/i)
+    expect(siteScript).toContain('buildSiteCacheBustUrl(url, runId)')
     const manualMirror = load(
       readFileSync(new URL('../.github/workflows/sync-mirror.yml', import.meta.url), 'utf8')
     )

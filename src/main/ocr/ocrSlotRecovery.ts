@@ -201,6 +201,77 @@ export function preprocessInvertedDarkOnWhiteBgra(
   return { bgra: output, width: outW, height: outH, pad: safePad, scale }
 }
 
+/**
+ * Isolates bright low-saturation white/cream card titles while suppressing vivid Prismatic
+ * rainbow shimmer (high RGB chroma), then outputs black-on-white 2x padded pixels for OCR.
+ */
+export function preprocessChromaSuppressedDarkOnWhiteBgra(
+  bgra: Buffer,
+  width: number,
+  height: number,
+  scale = 2,
+  pad = 24
+): { bgra: Buffer; width: number; height: number; pad: number; scale: number } {
+  const count = width * height
+  const score = new Uint8Array(count)
+  for (let pixel = 0; pixel < count; pixel++) {
+    const offset = pixel * 4
+    const b = bgra[offset]
+    const g = bgra[offset + 1]
+    const r = bgra[offset + 2]
+    const luma = b * 0.114 + g * 0.587 + r * 0.299
+    const maxC = Math.max(r, g, b)
+    const minC = Math.min(r, g, b)
+    const chroma = maxC - minC
+    score[pixel] = Math.max(0, Math.min(255, Math.round(luma - chroma * 0.55)))
+  }
+  const sorted = [...score].sort((a, b) => a - b)
+  const at = (ratio: number): number =>
+    sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * ratio))]
+  const p2 = at(0.02)
+  const p65 = at(0.65)
+  const p98 = at(0.98)
+  const p99 = at(0.99)
+  const contrastSpan = Math.max(1, p98 - p2)
+  const bgCut =
+    p99 - p65 >= 16
+      ? Math.min(p99 - 16, Math.max(p65 + 14, p2 + contrastSpan * 0.42))
+      : p2 + contrastSpan * 0.35
+  const fgSpan = Math.max(1, p99 - bgCut)
+
+  const inverted = new Uint8Array(count)
+  for (let i = 0; i < count; i++) {
+    const v = score[i]
+    if (v <= bgCut) {
+      inverted[i] = 255
+    } else {
+      const t = Math.min(1, (v - bgCut) / fgSpan)
+      inverted[i] = Math.max(0, Math.min(255, Math.round((1 - t) * 255)))
+    }
+  }
+
+  const scaledW = Math.max(1, Math.round(width * scale))
+  const scaledH = Math.max(1, Math.round(height * scale))
+  const resized = resizeGrayBilinear(inverted, width, height, scaledW, scaledH)
+  const safePad = Math.max(0, Math.round(pad))
+  const outW = scaledW + safePad * 2
+  const outH = scaledH + safePad * 2
+  const output = Buffer.alloc(outW * outH * 4, 255)
+  for (let y = 0; y < scaledH; y++) {
+    const dstRow = (y + safePad) * outW + safePad
+    const srcRow = y * scaledW
+    for (let x = 0; x < scaledW; x++) {
+      const value = resized[srcRow + x]
+      const offset = (dstRow + x) * 4
+      output[offset] = value
+      output[offset + 1] = value
+      output[offset + 2] = value
+      output[offset + 3] = 255
+    }
+  }
+  return { bgra: output, width: outW, height: outH, pad: safePad, scale }
+}
+
 /** Pure-JS 2x bilinear BGRA upscaler for color OCR recovery without nativeImage bitmap overhead. */
 export function upscaleBgra2x(
   bgra: Buffer,

@@ -29,6 +29,7 @@ import {
   createOcrSlotRecoveryPlan,
   DEFAULT_OCR_ALIASES,
   normalizeOcrAlias,
+  preprocessChromaSuppressedDarkOnWhiteBgra,
   preprocessInvertedDarkOnWhiteBgra
 } from '../src/main/ocr/ocrSlotRecovery'
 import { inferConfirmedOfferRarity } from '../src/main/ocr/iconFusionPass'
@@ -537,7 +538,8 @@ describe('BUG-002 spatial OCR', () => {
       ['升 花 畛', '1379'], // 升级：花晓之剑
       ['恶 怏 感', '1322'], // 罪恶快感
       ['黄 铜 芙', '3071'], // 黄铜爆音
-      ['更 万 的', '1071'] // 更万用的瞄准镜
+      ['更 万 的', '1071'], // 更万用的瞄准镜
+      ['一 匕 浇 油', '1036'] // 火上浇油 (2026-12-26 real player diagnostic)
     ]
     for (const [raw, expectedId] of cases) {
       const normalized = normalizeOcrAlias(raw, DEFAULT_OCR_ALIASES)
@@ -547,10 +549,95 @@ describe('BUG-002 spatial OCR', () => {
       expect(res.matchedIds[0], `raw="${raw}" norm="${normalized}"`).toBe(expectedId)
     }
 
+    // Real Gold augment 珠光手镯 (3123) must NOT be rewritten into Prismatic 珠光护手 (1048)
+    const braceletNorm = normalizeOcrAlias('珠 光 手 镯', DEFAULT_OCR_ALIASES)
+    expect(braceletNorm).toBe('珠光手镯')
+    expect(matchAugmentsFromOcrText([braceletNorm], augments, 2).matchedIds[0]).toBe('3123')
+
     // Generic card tag pills such as "[综合]" / "[伤害]" / "[辅助]" must NEVER false-match
     for (const pill of ['| 综合 ]', '综合', '伤害', '治疗', '辅助']) {
       const res = matchAugmentsFromOcrText([pill], augments, 2, { singleSlotRecovery: true })
       expect(res.matchedIds, `pill="${pill}"`).toEqual([])
     }
+  })
+
+  it('strips vivid prismatic rainbow shimmer while preserving white title strokes and enables single-slot Tesseract rescue', async () => {
+    // 40x20 BGRA patch: dark background (20,20,30), bright magenta/cyan shimmer band (240,30,240),
+    // and white title stroke pixels (245,245,245) in the center.
+    const w = 40
+    const h = 20
+    const bgra = Buffer.alloc(w * h * 4)
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4
+        const isWhiteText = y >= 7 && y <= 12 && x >= 14 && x <= 24
+        const isShimmer =
+          !isWhiteText && y >= 2 && y <= 17 && x >= 4 && x <= 35 && (x + y) % 3 === 0
+        if (isWhiteText) {
+          bgra[i] = 245
+          bgra[i + 1] = 245
+          bgra[i + 2] = 245
+        } else if (isShimmer) {
+          bgra[i] = 240 // B
+          bgra[i + 1] = 35 // G
+          bgra[i + 2] = 235 // R (vivid magenta prismatic glow)
+        } else {
+          bgra[i] = 30
+          bgra[i + 1] = 20
+          bgra[i + 2] = 20
+        }
+        bgra[i + 3] = 255
+      }
+    }
+    const out = preprocessChromaSuppressedDarkOnWhiteBgra(bgra, w, h, 2, 10)
+    // White text center (x=19, y=10) -> mapped to (10 + 19*2, 10 + 10*2) = dark ink (< 80)
+    const textOffset = ((10 + 10 * 2) * out.width + (10 + 19 * 2)) * 4
+    expect(out.bgra[textOffset]).toBeLessThan(80)
+    // Shimmer pixel (x=6, y=3 -> 6+3=9 divisible by 3) -> stripped to white background (> 200)
+    const shimmerOffset = ((10 + 3 * 2) * out.width + (10 + 6 * 2)) * 4
+    expect(out.bgra[shimmerOffset]).toBeGreaterThan(200)
+
+    // Verify recoverMissingOcrSlots passes allowAutoTesseractRescue=true on chroma attempt even without iconHint
+    const { augments } = readSeedBundle()
+    const bandRect = {
+      x: 0,
+      y: Math.round(1080 * 0.16),
+      width: 1920,
+      height: Math.round(1080 * 0.4)
+    }
+    const rescueFlags: boolean[] = []
+    const recovered = await recoverMissingOcrSlots({
+      bandBgra: Buffer.alloc(bandRect.width * bandRect.height * 4, 24),
+      bandRect,
+      gameW: 1920,
+      gameH: 1080,
+      totalSlots: 3,
+      current: {
+        matchedIds: ['2115', '1310'],
+        slotMap: new Map([
+          [0, '2115'],
+          [1, '1310']
+        ]),
+        totalSlots: 3,
+        rawLines: ['软弹啪叽抓', '小丑学院'],
+        avgConf: 0.92
+      },
+      augments,
+      runOcr: async () => ({ matchedIds: [], slotMap: new Map(), rawLines: [], avgConf: 0 }),
+      runOcrBgra: async (_buf, _w, _h, _aug, _geom, allowRescue) => {
+        rescueFlags.push(Boolean(allowRescue))
+        if (allowRescue) {
+          return {
+            matchedIds: ['1048'],
+            slotMap: new Map([[2, '1048']]),
+            rawLines: ['珠光护手'],
+            avgConf: 0.91
+          }
+        }
+        return { matchedIds: [], slotMap: new Map(), rawLines: [], avgConf: 0 }
+      }
+    })
+    expect(rescueFlags).toContain(true)
+    expect(recovered.slotMap.get(2)).toBe('1048')
   })
 })

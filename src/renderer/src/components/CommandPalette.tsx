@@ -99,11 +99,13 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const [inspectedItemId, setInspectedItemId] = useState<string | null>(null)
   const indexedItems = useMemo(
     () =>
-      Object.values(items).map((item) => ({
-        item,
-        ...toPinyinIndex(item.name)
-      })),
-    [items]
+      open
+        ? Object.values(items).map((item) => ({
+            item,
+            ...toPinyinIndex(item.name)
+          }))
+        : [],
+    [open, items]
   )
   const [activeIndex, setActiveIndex] = useState(0)
   const inputRef = useRef<HTMLInputElement | null>(null)

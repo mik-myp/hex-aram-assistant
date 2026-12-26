@@ -35,6 +35,7 @@ import { isExplicitStatAnvilText } from './statAnvilTextGuard'
 
 let lastOcrStatsSummary = '尚未触发选卡识屏'
 let lastAutoStripSig: Uint8Array | null = null
+let lastColdTextRanOnCurrentSig = false
 let lastTextFallbackAt = -Infinity
 let lastAutoTesseractRescueAt = -Infinity
 let combatFrameFirstAt: number | null = null
@@ -55,6 +56,7 @@ export function getLastOcrStatsSummary(): string {
 }
 export function resetAutoOcrVisualCache(resetSession = false): void {
   lastAutoStripSig = null
+  lastColdTextRanOnCurrentSig = false
   if (resetSession) {
     lastTextFallbackAt = -Infinity
     lastAutoTesseractRescueAt = -Infinity
@@ -191,6 +193,7 @@ export async function recognizeFromCardBandBgra(params: {
       bandRect.height
     )
     visualChanged = hasVisualFrameChanged(lastAutoStripSig, sig)
+    if (visualChanged) lastColdTextRanOnCurrentSig = false
     combatFrameFirstAt ??= now
     if (offerCurrentlyOpen) {
       const knownVisualChange = lastAutoStripSig !== null && visualChanged
@@ -203,7 +206,10 @@ export async function recognizeFromCardBandBgra(params: {
         hotWindowKey !== lastHotWindowKey || elapsedSinceText >= HOT_WINDOW_TEXT_RETRY_MS
     } else {
       const coldRetryMs = textRetryIntervalMs ?? COLD_TEXT_RETRY_MS
-      textRetryDue = now - combatFrameFirstAt >= coldRetryMs && elapsedSinceText >= coldRetryMs
+      textRetryDue =
+        now - combatFrameFirstAt >= coldRetryMs &&
+        elapsedSinceText >= coldRetryMs &&
+        (textRetryIntervalMs !== undefined || visualChanged || !lastColdTextRanOnCurrentSig)
     }
     if (skipIfUnchanged && !visualChanged && !textRetryDue) {
       perfTelemetry.record('ocrSkippedUnchangedCount')
@@ -410,6 +416,9 @@ export async function recognizeFromCardBandBgra(params: {
   ) {
     lastTextFallbackAt = Date.now()
     lastHotWindowKey = preOfferHotWindow ? hotWindowKey : ''
+    if (coldCombatProbe && textRetryIntervalMs === undefined) {
+      lastColdTextRanOnCurrentSig = true
+    }
   }
 
   // Stat Anvils / Prismatic Item Anvils share the same 3-card geometry and reuse some augment

@@ -10,6 +10,26 @@ export function useHudHitRegions(onHostResize: (size: { w: number; h: number }) 
     const syncHudRects = (): void => {
       const nodes = document.querySelectorAll<HTMLElement>('[data-hud-interactive="1"]')
       const rects: Array<{ x: number; y: number; width: number; height: number }> = []
+      const ancestorClipCache = new Map<
+        HTMLElement,
+        { clipX: boolean; clipY: boolean; rect: DOMRect | null }
+      >()
+      const getAncestorClip = (ancestor: HTMLElement) => {
+        const cached = ancestorClipCache.get(ancestor)
+        if (cached) return cached
+        const style = window.getComputedStyle(ancestor)
+        const clipY =
+          style.overflowY === 'auto' || style.overflowY === 'scroll' || style.overflowY === 'hidden'
+        const clipX =
+          style.overflowX === 'auto' || style.overflowX === 'scroll' || style.overflowX === 'hidden'
+        const entry = {
+          clipX,
+          clipY,
+          rect: clipX || clipY ? ancestor.getBoundingClientRect() : null
+        }
+        ancestorClipCache.set(ancestor, entry)
+        return entry
+      }
       nodes.forEach((el) => {
         const r = el.getBoundingClientRect()
         let left = r.left
@@ -18,24 +38,16 @@ export function useHudHitRegions(onHostResize: (size: { w: number; h: number }) 
         let bottom = r.bottom
         let ancestor = el.parentElement
         while (ancestor && ancestor !== document.body) {
-          const style = window.getComputedStyle(ancestor)
-          if (
-            style.overflowY === 'auto' ||
-            style.overflowY === 'scroll' ||
-            style.overflowY === 'hidden'
-          ) {
-            const ar = ancestor.getBoundingClientRect()
-            top = Math.max(top, ar.top)
-            bottom = Math.min(bottom, ar.bottom)
-          }
-          if (
-            style.overflowX === 'auto' ||
-            style.overflowX === 'scroll' ||
-            style.overflowX === 'hidden'
-          ) {
-            const ar = ancestor.getBoundingClientRect()
-            left = Math.max(left, ar.left)
-            right = Math.min(right, ar.right)
+          const clip = getAncestorClip(ancestor)
+          if (clip.rect) {
+            if (clip.clipY) {
+              top = Math.max(top, clip.rect.top)
+              bottom = Math.min(bottom, clip.rect.bottom)
+            }
+            if (clip.clipX) {
+              left = Math.max(left, clip.rect.left)
+              right = Math.min(right, clip.rect.right)
+            }
           }
           ancestor = ancestor.parentElement
         }

@@ -63,6 +63,8 @@ export function HeroPivotBuilds({ pivots, augments, items, onHoverItem, onHoverA
                   <img
                     src={aug.iconUrl}
                     alt=""
+                    loading="lazy"
+                    decoding="async"
                     className="size-9 rounded-lg bg-black/50 p-0.5 border border-white/15 shrink-0"
                   />
                 )}
@@ -137,6 +139,8 @@ export function HeroPivotBuilds({ pivots, augments, items, onHoverItem, onHoverA
                             <img
                               src={meta.iconUrl}
                               alt=""
+                              loading="lazy"
+                              decoding="async"
                               className="size-7 rounded-md border border-primary/30 shrink-0"
                             />
                           )}

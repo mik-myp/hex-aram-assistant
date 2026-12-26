@@ -6,6 +6,7 @@ import {
   createOcrSlotRecoveryPlan,
   DEFAULT_OCR_ALIASES,
   normalizeOcrAlias,
+  preprocessChromaSuppressedDarkOnWhiteBgra,
   preprocessInvertedDarkOnWhiteBgra,
   preprocessRecoveryBgra,
   upscaleBgra2x
@@ -214,7 +215,8 @@ export async function recoverMissingOcrSlots(params: OcrRecoveryParams): Promise
 
   const runInvertedRect = async (
     rect: WindowBoundsRect,
-    allowAutoTesseractRescue = false
+    allowAutoTesseractRescue = false,
+    chromaSuppressed = false
   ): Promise<ParsedOcrPass | null> => {
     const sub = cropBgraSubRegion(
       params.bandBgra,
@@ -226,7 +228,9 @@ export async function recoverMissingOcrSlots(params: OcrRecoveryParams): Promise
       rect.height
     )
     if (!sub) return null
-    const inv = preprocessInvertedDarkOnWhiteBgra(sub.bgra, sub.width, sub.height, 2, 24)
+    const inv = chromaSuppressed
+      ? preprocessChromaSuppressedDarkOnWhiteBgra(sub.bgra, sub.width, sub.height, 2, 24)
+      : preprocessInvertedDarkOnWhiteBgra(sub.bgra, sub.width, sub.height, 2, 24)
     const invGeometry = {
       stripOriginX: rect.x - inv.pad / inv.scale,
       stripScale: inv.scale,
@@ -316,7 +320,26 @@ export async function recoverMissingOcrSlots(params: OcrRecoveryParams): Promise
       }
     }
 
-    // Attempt 3: Dark-on-white inverted + white-padded 2x over inner full title band
+    // Attempt 3: Chroma-suppressed dark-on-white 2x over inner upper title band to strip vivid
+    // Prismatic rainbow shimmer behind white title strokes; allow cooldown-gated Tesseract rescue
+    // whenever other slots already proved an augment offer is on screen.
+    if (!candidate.slotMap.has(targetSlot) && upperRect) {
+      const allowSlotTesseractRescue = recovered.slotMap.size >= 1
+      const chromaUpper = await runInvertedRect(upperRect, allowSlotTesseractRescue, true)
+      if (chromaUpper) {
+        const enrichedChroma = enrichSingleSlotPass(
+          chromaUpper,
+          targetSlot,
+          params.augments,
+          usedIds,
+          iconHint
+        )
+        recordRaw(enrichedChroma.rawLines)
+        if (enrichedChroma.slotMap.has(targetSlot)) candidate = enrichedChroma
+      }
+    }
+
+    // Attempt 4: Dark-on-white inverted + white-padded 2x over inner full title band
     // (0.366H..0.436H, inner 80% card width) for 16:9 / 16:10 / 2-line wrapped titles.
     if (!candidate.slotMap.has(targetSlot) && innerRect) {
       const invFull = await runInvertedRect(innerRect)
@@ -333,7 +356,7 @@ export async function recoverMissingOcrSlots(params: OcrRecoveryParams): Promise
       }
     }
 
-    // Attempt 4: Raw 2x color fallback on clean inner upper title band.
+    // Attempt 5: Raw 2x color fallback on clean inner upper title band.
     if (!candidate.slotMap.has(targetSlot) && upperRect) {
       const rawUpper = await runRawUpscaledRect(upperRect)
       if (rawUpper) {

@@ -194,6 +194,29 @@ function currentOfferRerolledAt(now: number): number {
   return matchesRerolledSlot ? at : 0
 }
 
+function hasPendingRerollSlot(now: number): boolean {
+  const tracker = runtime.pickTracker
+  if (tracker.lastRerollOfferId !== getAugmentSelection(runtime.gameState).offerId) return false
+  return runtime.gameState.cardSlots.some((slot) => {
+    const stale = tracker.rerolledSlots?.[slot.slotIndex]
+    return Boolean(
+      stale &&
+      now >= stale.at &&
+      now - stale.at <= REROLL_STALE_SLOT_WINDOW_MS &&
+      stale.oldAugmentId === slot.augmentId
+    )
+  })
+}
+
+function partialConsistentWithPendingKey(
+  slots: readonly { slotIndex: number; augmentId: string }[],
+  pendingKey: string
+): boolean {
+  if (!pendingKey || slots.length === 0) return false
+  const expected = new Set(pendingKey.split(','))
+  return slots.every((slot) => expected.has(`${slot.slotIndex}:${slot.augmentId}`))
+}
+
 function publishOffer(
   ids: string[],
   slots: typeof runtime.gameState.cardSlots,
@@ -252,7 +275,7 @@ export function handleCurrentOffer(
       result.matchedAugmentIds.length
     )
     const rerolledReplacements =
-      result.confidence >= 0.8
+      result.confidence >= 0.72
         ? result.cardSlots.filter((slot) => {
             const stale = runtime.pickTracker.rerolledSlots?.[slot.slotIndex]
             return (
@@ -308,7 +331,36 @@ export function handleCurrentOffer(
       return
     }
 
-    pendingUpdateOfferKey = ''
+    if (!partialConsistentWithPendingKey(result.cardSlots, pendingUpdateOfferKey)) {
+      pendingUpdateOfferKey = ''
+    }
+    const staleMissingRerolledSlots = runtime.gameState.cardSlots.filter((slot) => {
+      const stale = runtime.pickTracker.rerolledSlots?.[slot.slotIndex]
+      return Boolean(
+        stale &&
+        stale.oldAugmentId === slot.augmentId &&
+        now >= stale.at &&
+        now - stale.at >= 700 &&
+        now - stale.at <= REROLL_STALE_SLOT_WINDOW_MS &&
+        !result.cardSlots.some((incoming) => incoming.slotIndex === slot.slotIndex)
+      )
+    })
+    if (staleMissingRerolledSlots.length > 0 && result.cardSlots.length >= 2) {
+      const staleIndices = new Set(staleMissingRerolledSlots.map((slot) => slot.slotIndex))
+      const survivingSlots = runtime.gameState.cardSlots.filter(
+        (slot) => !staleIndices.has(slot.slotIndex)
+      )
+      if (survivingSlots.length > 0) {
+        publishOffer(
+          survivingSlots.map((slot) => slot.augmentId),
+          survivingSlots,
+          totalSlots
+        )
+        runtime.midGameRecovery = clearPartialOfferHold(runtime.midGameRecovery)
+        runtime.emptyOfferScans = 0
+        return
+      }
+    }
     const hadCompleteOffer =
       runtime.midGameRecovery.lastCompleteOfferAt > 0 &&
       runtime.gameState.cardSlots.length >= (runtime.gameState.offerTotalSlots ?? 3)
@@ -469,13 +521,15 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
   if (offerCurrentlyOpen) {
     const clickedAt = currentOfferClickedAt(now, OFFER_INTERACTION_MAX_AGE_MS)
     const rerolledAt = currentOfferRerolledAt(now)
+    const pendingReroll = hasPendingRerollSlot(now)
     const shouldFastScanForClick = clickedAt > lastFastClickScanAt
     const shouldFastScanForReroll = rerolledAt > lastFastRerollScanAt
     const prioritizeOpenOfferTextOcr =
+      shouldFastScanForClick || shouldFastScanForReroll || pendingReroll || returnedToForeground
+    const pollInterval =
       shouldFastScanForClick || shouldFastScanForReroll || returnedToForeground
-    const pollInterval = prioritizeOpenOfferTextOcr
-      ? FAST_OFFER_SCAN_MS
-      : HOT_OFFER_POLL_INTERVAL_MS
+        ? FAST_OFFER_SCAN_MS
+        : HOT_OFFER_POLL_INTERVAL_MS
     if (
       !prioritizeOpenOfferTextOcr &&
       isExclusiveFullscreenSuspected() &&
@@ -484,7 +538,10 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
       return
     if (now - runtime.lastOcrScanAt < pollInterval) return
     if (shouldFastScanForClick) lastFastClickScanAt = clickedAt
-    if (shouldFastScanForReroll) lastFastRerollScanAt = rerolledAt
+    if (shouldFastScanForReroll) {
+      lastFastRerollScanAt = rerolledAt
+      resetAutoOcrVisualCache()
+    }
     const skipOcrOnEmptyClickCheck =
       shouldFastScanForClick &&
       runtime.gameState.cardSlots.length > 0 &&
@@ -503,6 +560,7 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
           prioritizeOpenOfferTextOcr,
           skipIfUnchanged:
             !returnedToForeground &&
+            !pendingReroll &&
             pendingUpdateOfferKey === '' &&
             runtime.emptyOfferScans === 0 &&
             runtime.midGameRecovery.consecutiveOfferMisses === 0 &&
@@ -574,9 +632,16 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
     milestoneClosed,
     progressionComplete
   })
-  const pollIntervalMs = occlusionWatchActive
-    ? Math.min(basePollIntervalMs, OCCLUSION_POLL_INTERVAL_MS)
-    : basePollIntervalMs
+  const shoppingDrawerIdle =
+    runtime.hudShoppingDrawerOpen === true &&
+    !isHotWindow &&
+    !pendingCandidate &&
+    !occlusionWatchActive
+  const pollIntervalMs = shoppingDrawerIdle
+    ? Math.max(basePollIntervalMs, 4_000)
+    : occlusionWatchActive
+      ? Math.min(basePollIntervalMs, OCCLUSION_POLL_INTERVAL_MS)
+      : basePollIntervalMs
   const hotWindowKey =
     now < Math.max(recovery.bootstrapUntil, recovery.progressHotUntil)
       ? `progress:${milestone}`
@@ -591,13 +656,15 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
               : pendingCandidate
                 ? `confirm:${milestone}`
                 : ''
-  const textRetryIntervalMs = occlusionWatchActive
-    ? 1_400
-    : !progressionComplete && pendingUnclosed
-      ? runtime.latestLive.isDead || recentRespawn
-        ? 1_300
-        : 3_400
-      : undefined
+  const textRetryIntervalMs = shoppingDrawerIdle
+    ? undefined
+    : occlusionWatchActive
+      ? 1_400
+      : !progressionComplete && pendingUnclosed
+        ? runtime.latestLive.isDead || recentRespawn
+          ? 1_300
+          : 3_400
+        : undefined
   if (!milestoneUnresolved || now - runtime.lastOcrScanAt < pollIntervalMs) return
 
   runtime.ocrBusy = true

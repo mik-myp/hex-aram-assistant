@@ -180,6 +180,8 @@ export function HeroArchetypeStrip({
                         <img
                           src={aug.iconUrl}
                           alt=""
+                          loading="lazy"
+                          decoding="async"
                           className="size-8 rounded-md bg-black/50 p-0.5 border border-white/15 shrink-0"
                         />
                       )}
@@ -223,6 +225,8 @@ export function HeroArchetypeStrip({
                         <img
                           src={item.iconUrl}
                           alt=""
+                          loading="lazy"
+                          decoding="async"
                           className="size-8 rounded-md border border-primary/30 shrink-0"
                         />
                       )}

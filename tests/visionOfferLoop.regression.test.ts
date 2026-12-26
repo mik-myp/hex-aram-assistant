@@ -31,7 +31,10 @@ vi.mock('../src/main/state/runtimeStore', () => ({
 }))
 vi.mock('../src/main/game/augmentClickObserver', () => ({ syncAugmentClickObserver: vi.fn() }))
 vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: vi.fn() }))
-vi.mock('../src/main/ocr/augmentOcr', () => ({ captureScreenAndRecognizeAugments: mocks.capture }))
+vi.mock('../src/main/ocr/augmentOcr', () => ({
+  captureScreenAndRecognizeAugments: mocks.capture,
+  resetAutoOcrVisualCache: vi.fn()
+}))
 vi.mock('../src/main/window/windowManager', () => ({
   ensureHudTopmost: vi.fn(),
   isLeagueCurrentlyForeground: mocks.foreground,
@@ -1071,6 +1074,85 @@ describe('bounded automatic scan scheduling', () => {
     await tickSpatialOfferRecognition()
     expect(mocks.runtime.gameState.candidateAugmentIds).toEqual(originalIds)
     expect(mocks.runtime.gameState.cardSlots.map((slot) => slot.augmentId)).toEqual(originalIds)
+  })
+
+  it('keeps scanning rerolled slots with skipIfUnchanged=false, clears stale rerolled card on 2/3 miss, and throttles cold scans while shopping drawer is open', async () => {
+    vi.useFakeTimers()
+    resetVisionOfferPollingState()
+    vi.setSystemTime(30_000)
+    mocks.runtime.liveProgressionComplete = false
+    mocks.runtime.lastLeagueForegroundAt = 0
+    mocks.runtime.manuallyHiddenHud = false
+    mocks.runtime.ocrBusy = false
+    mocks.runtime.simulatorActive = false
+    mocks.runtime.hudCaptureMaskRects = []
+    mocks.runtime.hudShoppingDrawerOpen = false
+    mocks.runtime.currentPrefs.autoOcrOnMilestone = true
+    mocks.runtime.currentPrefs.ocrEngineMode = 'auto'
+    mocks.runtime.gameState = observeAugmentOffer(
+      makeGameState({ connectionMode: 'live-in-game', currentLevel: 7 }),
+      originalIds,
+      slots(originalIds)
+    )
+    mocks.runtime.pickTracker = trackOffer(createPickTracker(), mocks.runtime.gameState, 30_000)
+    mocks.runtime.pickTracker = {
+      ...mocks.runtime.pickTracker,
+      lastRerollClickAt: 30_000,
+      lastRerollOfferId: mocks.runtime.pickTracker.offerId,
+      rerolledSlots: { 2: { oldAugmentId: originalIds[2], at: 30_000 } }
+    }
+    mocks.runtime.latestLive = {
+      ...mocks.runtime.gameState,
+      inGame: true,
+      currentLevel: 7,
+      gameTimeSec: 200,
+      isDead: true
+    }
+    mocks.runtime.midGameRecovery = createMidGameRecoveryState(30_000, 7)
+    mocks.runtime.midGameRecovery.lastCompleteOfferAt = 29_000
+    mocks.runtime.lastOcrScanAt = 30_000
+    mocks.capture.mockClear()
+
+    // 800ms after reroll on slot 2: OCR sees slots 0 and 1, misses slot 2 -> drops stale slot 2
+    const partialAfterReroll = {
+      ...observation(originalIds.slice(0, 2)),
+      cardSlots: slots(originalIds).slice(0, 2),
+      totalSlots: 3 as const
+    }
+    mocks.capture.mockResolvedValueOnce(partialAfterReroll)
+    vi.setSystemTime(30_800)
+    await tickSpatialOfferRecognition()
+    expect(mocks.capture.mock.calls[0][3]).toMatchObject({
+      offerCurrentlyOpen: true,
+      prioritizeOpenOfferTextOcr: true,
+      skipIfUnchanged: false
+    })
+    expect(mocks.runtime.gameState.cardSlots.map((s) => s.slotIndex)).toEqual([0, 1])
+    expect(mocks.runtime.gameState.unrecognizedCardSlots).toEqual([2])
+
+    // Cold scan throttling when player opens HexBuddy's shopping drawer with no active offer
+    mocks.capture.mockClear()
+    mocks.runtime.gameState = makeGameState({
+      connectionMode: 'live-in-game',
+      currentLevel: 7,
+      pickedAugmentIds: ['1001']
+    })
+    mocks.runtime.hudShoppingDrawerOpen = true
+    mocks.runtime.midGameRecovery = {
+      ...createMidGameRecoveryState(40_000, 7),
+      deathRecoveryMilestone: 7,
+      deathRecoveryUntil: 35_000
+    }
+    mocks.runtime.lastOcrScanAt = 40_000
+    vi.setSystemTime(42_000)
+    await tickSpatialOfferRecognition()
+    expect(mocks.capture).not.toHaveBeenCalled()
+    vi.setSystemTime(44_100)
+    mocks.capture.mockResolvedValueOnce({ ...observation([]), cardSlots: [] })
+    await tickSpatialOfferRecognition()
+    expect(mocks.capture).toHaveBeenCalledOnce()
+    expect(mocks.capture.mock.calls[0][3].textRetryIntervalMs).toBeUndefined()
+    mocks.runtime.hudShoppingDrawerOpen = false
   })
 })
 
