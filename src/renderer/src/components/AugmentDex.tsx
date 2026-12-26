@@ -1,15 +1,22 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, Crown, Search, Sparkles } from 'lucide-react'
+import { AlertTriangle, Crown, Link2, Search, Sparkles } from 'lucide-react'
 import { matchesSearchQuery } from '@shared/pinyin'
 import { Input } from '@/components/ui/input'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { RARITY_BADGE, RARITY_LABEL } from './HeroGuide'
 import { TIER_STYLE } from './TierRadar'
-import type { AugmentMeta, AugmentRarity, AugmentReverseDetail, HeroMeta } from '@shared/types'
+import type {
+  AugmentMeta,
+  AugmentRarity,
+  AugmentReverseDetail,
+  HeroMeta,
+  ItemMeta
+} from '@shared/types'
 
 interface AugmentDexProps {
   augments: Record<string, AugmentMeta>
   heroes: Record<string, HeroMeta>
+  items?: Record<string, ItemMeta>
   initialAugmentId?: string | null
   focusSeq?: number
   onJumpToHero: (heroId: string) => void
@@ -18,6 +25,7 @@ interface AugmentDexProps {
 export const AugmentDex: React.FC<AugmentDexProps> = ({
   augments,
   heroes,
+  items = {},
   initialAugmentId,
   focusSeq,
   onJumpToHero
@@ -227,6 +235,93 @@ export const AugmentDex: React.FC<AugmentDexProps> = ({
                 </div>
               </div>
             </div>
+
+            {/* Synergy Strip: Golden Combo Partners, Linked Items & Stage Timing */}
+            {(detail.partnerAugments?.length ||
+              detail.linkedItemIds?.length ||
+              detail.stageStats ||
+              detail.stageBias === 'early' ||
+              detail.stageBias === 'late') && (
+              <div className="shrink-0 px-5 py-2.5 border-b border-primary/14 bg-[#080f1d] flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px]">
+                {detail.partnerAugments && detail.partnerAugments.length > 0 && (
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-muted-foreground font-medium flex items-center gap-1 shrink-0">
+                      <Link2 className="size-3 text-amber-300" />
+                      强力搭档
+                    </span>
+                    {detail.partnerAugments.slice(0, 6).map((partner) => {
+                      const pm = augments[partner.augmentId]
+                      if (!pm) return null
+                      return (
+                        <button
+                          key={partner.augmentId}
+                          type="button"
+                          onClick={() => setSelectedId(partner.augmentId)}
+                          title={`${partner.comboName}：${partner.desc}${partner.observedWinRate ? `（国服组合 ${(partner.observedWinRate * 100).toFixed(1)}% · ${partner.observedGames} 局）` : ''}`}
+                          className="inline-flex items-center gap-1 rounded-md border border-amber-400/30 bg-amber-500/10 px-1.5 py-0.5 text-amber-100 hover:bg-amber-500/20 cursor-pointer transition"
+                        >
+                          {pm.iconUrl && (
+                            <img src={pm.iconUrl} alt="" className="size-4 rounded bg-black/50" />
+                          )}
+                          <span>{pm.name}</span>
+                          {partner.observedWinRate !== undefined && (
+                            <span className="text-accent font-semibold tabular-nums">
+                              {(partner.observedWinRate * 100).toFixed(0)}%
+                            </span>
+                          )}
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
+
+                {detail.linkedItemIds && detail.linkedItemIds.length > 0 && (
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-muted-foreground font-medium shrink-0">联动装备</span>
+                    {detail.linkedItemIds.slice(0, 4).map((iid) => {
+                      const im = items[iid]
+                      if (!im) return null
+                      return (
+                        <span
+                          key={iid}
+                          title={im.fullDesc || im.brief}
+                          className="inline-flex items-center gap-1 rounded-md border border-primary/25 bg-[#0d1627] px-1.5 py-0.5 text-[#dce5f2]"
+                        >
+                          <img src={im.iconUrl} alt="" className="size-4 rounded" />
+                          <span>{im.name}</span>
+                        </span>
+                      )
+                    })}
+                  </div>
+                )}
+
+                {detail.stageStats ? (
+                  <div className="flex items-center gap-1.5 tabular-nums">
+                    <span className="text-muted-foreground font-medium shrink-0">分轮胜率</span>
+                    {(['1', '2', '3', '4'] as const).map((st) => {
+                      const row = detail.stageStats?.[st]
+                      if (!row) return null
+                      return (
+                        <span
+                          key={st}
+                          className="rounded border border-white/10 bg-white/[0.04] px-1.5 py-0.5 text-[#dce5f2]"
+                        >
+                          {st}轮 <b className="text-accent">{(row.winRate * 100).toFixed(1)}%</b>
+                        </span>
+                      )
+                    })}
+                  </div>
+                ) : detail.stageBias === 'early' ? (
+                  <span className="rounded border border-emerald-400/30 bg-emerald-500/10 px-2 py-0.5 text-emerald-200 font-medium">
+                    成长 / 任务卡：第 1~2 轮收益更高，第 4 轮偏慢
+                  </span>
+                ) : detail.stageBias === 'late' ? (
+                  <span className="rounded border border-amber-400/30 bg-amber-500/10 px-2 py-0.5 text-amber-200 font-medium">
+                    成装 / 爆发卡：第 3~4 轮即战力更高，第 1 轮偏吃装备
+                  </span>
+                ) : null}
+              </div>
+            )}
 
             {/* Best Abusers vs Worst Traps: Independent Fixed-Header Columns on lg+ */}
             <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 lg:divide-x lg:divide-primary/14">

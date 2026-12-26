@@ -28,6 +28,8 @@ import {
   createSystemTray as createSystemTrayImpl,
   updateSystemElevationWarning
 } from './systemTray'
+import { markMainWindowOpenedDuringMatch } from './mainWindowAutoRelease'
+import type { WindowBoundsRect } from '@shared/types'
 
 export {
   ensureHudTopmost,
@@ -101,11 +103,33 @@ export function scheduleIdleHudHibernation(): void {
   }, 120_000)
 }
 
-export function createMainWindow(): void {
+let lastMainWindowBounds: WindowBoundsRect | null = null
+
+function resolveInitialMainWindowBounds(): Partial<WindowBoundsRect> {
+  if (!lastMainWindowBounds) return {}
+  try {
+    const display = screen.getDisplayMatching(lastMainWindowBounds)
+    const work = display?.workArea
+    if (!work) return {}
+    const width = Math.max(980, Math.min(lastMainWindowBounds.width, work.width))
+    const height = Math.max(660, Math.min(lastMainWindowBounds.height, work.height))
+    const x = Math.max(work.x, Math.min(lastMainWindowBounds.x, work.x + work.width - width))
+    const y = Math.max(work.y, Math.min(lastMainWindowBounds.y, work.y + work.height - height))
+    return { x, y, width, height }
+  } catch {
+    return {}
+  }
+}
+
+export function createMainWindow(options?: { focusLiveHeroOnLoad?: boolean }): void {
   const isMac = process.platform === 'darwin'
+  const restored = resolveInitialMainWindowBounds()
   runtime.mainWindow = new BrowserWindow({
-    width: 1240,
-    height: 820,
+    width: restored.width ?? 1240,
+    height: restored.height ?? 820,
+    ...(restored.x !== undefined && restored.y !== undefined
+      ? { x: restored.x, y: restored.y }
+      : {}),
     minWidth: 980,
     minHeight: 660,
     backgroundColor: '#070B12',
@@ -125,6 +149,14 @@ export function createMainWindow(): void {
     runtime.mainWindow.removeMenu()
   }
 
+  const rememberBounds = (): void => {
+    const win = runtime.mainWindow
+    if (!win || win.isDestroyed() || win.isMaximized() || win.isMinimized()) return
+    lastMainWindowBounds = win.getBounds()
+  }
+  runtime.mainWindow.on('moved', rememberBounds)
+  runtime.mainWindow.on('resized', rememberBounds)
+
   runtime.mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     openSafeExternalUrl(url)
     return { action: 'deny' }
@@ -143,11 +175,17 @@ export function createMainWindow(): void {
   runtime.mainWindow.on('restore', () => broadcastGameState())
 
   const r = resolveRendererUrl()
-  runtime.mainWindow.webContents.once('did-finish-load', () => broadcastGameState())
+  runtime.mainWindow.webContents.once('did-finish-load', () => {
+    broadcastGameState()
+    if (options?.focusLiveHeroOnLoad && runtime.mainWindow && !runtime.mainWindow.isDestroyed()) {
+      runtime.mainWindow.webContents.send('main:focus-live-hero')
+    }
+  })
   if (r.isUrl) runtime.mainWindow.loadURL(r.target)
   else runtime.mainWindow.loadFile(r.target)
 
   runtime.mainWindow.on('close', () => {
+    rememberBounds()
     if (!runtime.isQuitting && !runtime.currentPrefs.minimizeToTray) {
       runtime.isQuitting = true
       app.quit()
@@ -160,14 +198,21 @@ export function createMainWindow(): void {
 }
 
 export function showMainWindow(): void {
+  const isInActiveGame =
+    runtime.gameState.connectionMode === 'live-in-game' ||
+    runtime.gameState.connectionMode === 'lcu-champ-select'
+  markMainWindowOpenedDuringMatch()
   if (!runtime.mainWindow || runtime.mainWindow.isDestroyed()) {
-    createMainWindow()
+    createMainWindow({ focusLiveHeroOnLoad: isInActiveGame })
     return
   }
   if (runtime.mainWindow.isMinimized()) runtime.mainWindow.restore()
   runtime.mainWindow.show()
   runtime.mainWindow.focus()
   broadcastGameState()
+  if (isInActiveGame) {
+    runtime.mainWindow.webContents.send('main:focus-live-hero')
+  }
 }
 
 export function updateElevationMismatchWarning(active: boolean): void {

@@ -199,6 +199,47 @@ export function findGoldenAugmentCombo(
   return best
 }
 
+export interface GoldenAugmentPartner {
+  augmentId: string
+  comboName: string
+  desc: string
+  bonusPoints: number
+}
+
+/**
+ * Finds all curated golden mechanic combo partners for a target augment across the catalog.
+ */
+export function findGoldenPartnersForAugment(
+  target: AugmentMeta,
+  allAugments: Record<string, AugmentMeta>
+): GoldenAugmentPartner[] {
+  const tName = target.name
+  const bestByPartner = new Map<string, GoldenAugmentPartner>()
+  for (const rule of GOLDEN_COMBO_RULES) {
+    const inA = rule.groupA.test(tName)
+    const inB = rule.groupB.test(tName)
+    if (!inA && !inB) continue
+    for (const candidate of Object.values(allAugments)) {
+      if (candidate.id === target.id) continue
+      const cName = candidate.name
+      const matches = (inA && rule.groupB.test(cName)) || (inB && rule.groupA.test(cName))
+      if (!matches) continue
+      const prev = bestByPartner.get(candidate.id)
+      if (!prev || rule.bonusPoints > prev.bonusPoints) {
+        bestByPartner.set(candidate.id, {
+          augmentId: candidate.id,
+          comboName: rule.comboName,
+          desc: rule.desc,
+          bonusPoints: rule.bonusPoints
+        })
+      }
+    }
+  }
+  return [...bestByPartner.values()].sort(
+    (a, b) => b.bonusPoints - a.bonusPoints || a.augmentId.localeCompare(b.augmentId)
+  )
+}
+
 const NON_ULT_EXCLUSION_RE = /回归基本功|终极九头蛇|舞会女王/
 const ULT_DEPENDENT_AUGMENT_IDS = new Set([
   '1011',

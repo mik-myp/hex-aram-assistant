@@ -2,11 +2,53 @@ import type { GameLiveState, HeroAugmentStat, HeroDetailGuide, SeedBundle } from
 import { smoothWinRate } from '../data/synergyEngine'
 import { cnRate } from '../data/cnPriorCalibration'
 
-export function currentAugmentStage(state: GameLiveState): '1' | '2' | '3' | '4' {
+type StageKey = '1' | '2' | '3' | '4'
+
+interface GlobalAugmentStageAgg {
+  totalGames: number
+  totalWins: number
+  byStage: Record<StageKey, [number, number]>
+}
+
+const globalStageCache = new WeakMap<SeedBundle, Map<string, GlobalAugmentStageAgg>>()
+
+function getGlobalStageAgg(
+  bundle: SeedBundle,
+  augmentId: string
+): GlobalAugmentStageAgg | undefined {
+  let cache = globalStageCache.get(bundle)
+  if (!cache) {
+    cache = new Map()
+    for (const heroStages of Object.values(bundle.heroAugmentStages ?? {})) {
+      for (const stage of ['1', '2', '3', '4'] as const) {
+        for (const [id, games, wins] of heroStages?.[stage] ?? []) {
+          if (games <= 0) continue
+          let entry = cache.get(id)
+          if (!entry) {
+            entry = {
+              totalGames: 0,
+              totalWins: 0,
+              byStage: { '1': [0, 0], '2': [0, 0], '3': [0, 0], '4': [0, 0] }
+            }
+            cache.set(id, entry)
+          }
+          entry.totalGames += games
+          entry.totalWins += wins
+          entry.byStage[stage][0] += games
+          entry.byStage[stage][1] += wins
+        }
+      }
+    }
+    globalStageCache.set(bundle, cache)
+  }
+  return cache.get(augmentId)
+}
+
+export function currentAugmentStage(state: GameLiveState): StageKey {
   const fallback =
     state.currentLevel >= 15 ? 4 : state.currentLevel >= 11 ? 3 : state.currentLevel >= 7 ? 2 : 1
   const pickedCount = Array.isArray(state.pickedAugmentIds) ? state.pickedAugmentIds.length : 0
-  return String(Math.min(4, pickedCount > 0 ? pickedCount + 1 : fallback)) as '1' | '2' | '3' | '4'
+  return String(Math.min(4, pickedCount > 0 ? pickedCount + 1 : fallback)) as StageKey
 }
 
 /** Stage counts blend with the all-stage prior; no synthetic observations are created. */
@@ -62,16 +104,33 @@ export function scoringBaseline(
     highBandSignal = { highGames: highRow[1], highDelta, allDelta }
   }
 
-  const weight = row ? row[1] / (row[1] + 300) : 0
-  const rate = row
-    ? all * (1 - weight) +
+  let rate = all
+  let globalStageUsed = false
+  if (row) {
+    const weight = row[1] / (row[1] + 300)
+    rate =
+      all * (1 - weight) +
       cnRate(bundle, `stage:${heroId}:${stage}:${id}`, smoothWinRate(row[2], row[1], all)) * weight
-    : all
+  } else {
+    const globalAgg = getGlobalStageAgg(bundle, id)
+    if (globalAgg && globalAgg.totalGames >= 250) {
+      const [sGames, sWins] = globalAgg.byStage[stage]
+      if (sGames >= 80) {
+        const overallWr = globalAgg.totalWins / globalAgg.totalGames
+        const stageWr = smoothWinRate(sWins, sGames, overallWr, 120)
+        const stageWeight = 0.35 * (sGames / (sGames + 200))
+        const lift = Math.max(-0.025, Math.min(0.025, (stageWr - overallWr) * stageWeight))
+        rate = Math.max(0.05, Math.min(0.95, all + lift))
+        globalStageUsed = Math.abs(lift) >= 0.002
+      }
+    }
+  }
+
   const rank = peers.findIndex((peer) => peer.augmentId === id)
   const label = { prismatic: '棱彩', gold: '黄金', silver: '白银' }[bundle.augments[id].rarity]
   return {
     baseline: rate * 100,
-    hasStage: Boolean(row),
+    hasStage: Boolean(row) || globalStageUsed,
     highBandSignal,
     rarityRank: rank >= 0 ? { rank: rank + 1, total: peers.length, label } : undefined
   }

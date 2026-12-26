@@ -41,6 +41,10 @@ import type { LiveMatchSnapshot } from './liveWatcher'
 import { perfTelemetry } from '../logger/perfTelemetry'
 import { resetHudBoundsSyncState } from '../window/hudBoundsSync'
 import {
+  evaluateMainWindowMatchRelease,
+  resetMainWindowMatchReleaseState
+} from '../window/mainWindowAutoRelease'
+import {
   isLiveProgressionComplete,
   RESPAWN_MANUAL_PEEK_PROTECTION_MS
 } from '../window/hudVisibilityMachine'
@@ -244,17 +248,13 @@ export function recomputeRealGameState(): void {
     ) {
       prewarmWindowsNativeOcr()
     }
-    if (
-      support.status === 'supported' &&
-      !elevationMismatch &&
-      (enteredNewMatch || becameSupported) &&
-      runtime.currentPrefs.releaseMainOnMatch !== false &&
-      runtime.mainWindow &&
-      !runtime.mainWindow.isDestroyed()
-    ) {
-      runtime.mainWindow.destroy()
-      runtime.mainWindow = null
-    }
+    evaluateMainWindowMatchRelease({
+      inSupportedLiveMatch: support.status === 'supported',
+      elevationMismatch,
+      enteredMatchJustNow: enteredNewMatch || becameSupported,
+      gameBounds: runtime.gameState.targetBounds,
+      now
+    })
     if (runtime.wasDeadInLive && !runtime.latestLive.isDead) {
       runtime.lastRespawnedAt = Date.now()
       resetAutoOcrVisualCache()
@@ -373,6 +373,7 @@ export function recomputeRealGameState(): void {
     runtime.pickTracker = createPickTracker()
     runtime.manualModeSignature = ''
     runtime.wasLiveInGame = false
+    resetMainWindowMatchReleaseState()
     runtime.liveProgressionComplete = false
     runtime.liveGameId = null
     const enteredChampSelect = !runtime.wasInChampSelect
@@ -394,6 +395,7 @@ export function recomputeRealGameState(): void {
       lastSeenMilestone = 0
       resetVisionOfferPollingState()
       resetAutoOcrVisualCache(true)
+      resetMainWindowMatchReleaseState()
     }
     runtime.wasInChampSelect = true
     clearHudIdleDestroyTimer()
@@ -470,6 +472,7 @@ export function recomputeRealGameState(): void {
     runtime.pickTracker = createPickTracker()
     runtime.manualModeSignature = ''
     runtime.wasLiveInGame = false
+    resetMainWindowMatchReleaseState()
     runtime.liveProgressionComplete = false
     runtime.liveGameId = null
     runtime.wasInChampSelect = false

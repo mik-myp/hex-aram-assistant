@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react'
-import { Search, Star } from 'lucide-react'
+import { Crosshair, Search, Star } from 'lucide-react'
 import { matchesSearchQuery } from '@shared/pinyin'
 import type { HeroMeta, HeroRole, TierGrade } from '@shared/types'
 import { Button } from '@/components/ui/button'
@@ -9,6 +9,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 interface TierRadarProps {
   heroes: Record<string, HeroMeta>
   selectedHeroId: string | null
+  liveHeroId?: string | null
   favoriteHeroIds: string[]
   onSelectHero: (heroId: string) => void
   onToggleFavorite: (heroId: string) => void
@@ -36,6 +37,7 @@ export const TIER_STYLE: Record<TierGrade, string> = {
 export const TierRadar: React.FC<TierRadarProps> = ({
   heroes,
   selectedHeroId,
+  liveHeroId = null,
   favoriteHeroIds,
   onSelectHero,
   onToggleFavorite
@@ -44,6 +46,7 @@ export const TierRadar: React.FC<TierRadarProps> = ({
   const [role, setRole] = useState<'all' | 'fav' | HeroRole>('all')
 
   const favSet = useMemo(() => new Set(favoriteHeroIds), [favoriteHeroIds])
+  const liveHero = liveHeroId ? (heroes[liveHeroId] ?? null) : null
 
   const filteredHeroes = useMemo(() => {
     return Object.values(heroes)
@@ -97,9 +100,32 @@ export const TierRadar: React.FC<TierRadarProps> = ({
         <span>{filteredHeroes.length} 位</span>
       </div>
 
+      {liveHero && selectedHeroId !== liveHero.id && (
+        <button
+          type="button"
+          onClick={() => {
+            setQuery('')
+            setRole('all')
+            onSelectHero(liveHero.id)
+          }}
+          className="px-3 py-2 border-b border-accent/25 bg-accent/10 hover:bg-accent/18 text-left flex items-center gap-2 transition cursor-pointer shrink-0"
+        >
+          <img
+            src={liveHero.avatarUrl}
+            alt={liveHero.name}
+            className="w-5.5 h-5.5 rounded object-cover border border-accent/60 shrink-0"
+          />
+          <span className="text-[11px] font-semibold text-accent truncate flex-1">
+            回到当前对局 · {liveHero.name}
+          </span>
+          <Crosshair className="size-3.5 text-accent shrink-0" />
+        </button>
+      )}
+
       <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain divide-y divide-white/[0.04]">
         {filteredHeroes.map((hero, index) => {
           const isSelected = hero.id === selectedHeroId
+          const isLive = hero.id === liveHeroId
           const isFav = favSet.has(hero.id)
           return (
             <div
@@ -134,6 +160,11 @@ export const TierRadar: React.FC<TierRadarProps> = ({
                 >
                   {hero.name}
                 </span>
+                {isLive && (
+                  <span className="text-[9.5px] px-1 py-0.2 rounded border border-accent/45 bg-accent/15 text-accent font-semibold shrink-0">
+                    对局中
+                  </span>
+                )}
                 <Button
                   type="button"
                   variant="ghost"

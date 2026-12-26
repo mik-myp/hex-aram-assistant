@@ -1,4 +1,5 @@
 import type { EffectiveBuildStyle } from './buildTypes'
+import type { HeroSkillBalanceAdjustment } from './heroBalance'
 
 export interface ItemConstraint {
   purchasable: boolean
@@ -72,6 +73,7 @@ export interface SeedBundleV2Extensions {
     Partial<Record<'1' | '2' | '3' | '4', Array<[string, number, number]>>>
   >
   heroAugmentCombos?: Record<string, Array<{ augmentIds: string[]; games: number; wins: number }>>
+  heroSkillOrders?: Record<string, Array<[string, number, number]>>
   heroBuildPaths?: Record<string, HeroBuildPath[]>
   itemConstraints?: Record<string, ItemConstraint>
   itemRecipes?: Record<string, ItemRecipe>
@@ -86,6 +88,8 @@ export interface SeedBundleV2Extensions {
       abilityHaste?: number
     }
   >
+  /** Official Riot ARAM: Mayhem (`Kiwi`/`ARAM`) skill-level balance overrides per champion. */
+  heroSkillBalance?: Record<string, HeroSkillBalanceAdjustment[]>
   heroCombatProfiles?: Record<string, HeroCombatProfile>
   augmentEffects?: Record<string, AugmentEffect>
   /** Separate counts retained for empirical-Bayes high-band shrinkage. */

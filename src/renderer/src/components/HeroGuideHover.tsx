@@ -72,6 +72,55 @@ export function HeroGuideHover({
                 <p className="text-sm text-[#e6edf6] leading-relaxed">
                   {augments[hoveredAug.augmentId].desc}
                 </p>
+                {(hoveredAug.stageStats ||
+                  hoveredAug.stageBias === 'early' ||
+                  hoveredAug.stageBias === 'late') && (
+                  <div className="rounded-lg border border-white/[0.07] bg-[#070c16] px-2.5 py-2 space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-muted-foreground font-medium">阶段适配表现</span>
+                      {hoveredAug.stageBias === 'early' && (
+                        <span className="text-amber-300 font-medium">
+                          成长/任务卡：1~2 轮优先，4 轮偏慢
+                        </span>
+                      )}
+                      {hoveredAug.stageBias === 'late' && (
+                        <span className="text-emerald-300 font-medium">
+                          成装/爆发卡：3~4 轮发力，1 轮偏吃装
+                        </span>
+                      )}
+                    </div>
+                    {hoveredAug.stageStats && (
+                      <div className="grid grid-cols-4 gap-1.5 text-[11px] tabular-nums">
+                        {(['1', '2', '3', '4'] as const).map((st) => {
+                          const row = hoveredAug.stageStats?.[st]
+                          return (
+                            <div
+                              key={st}
+                              className="rounded border border-white/[0.06] bg-white/[0.02] px-1.5 py-1 text-center"
+                            >
+                              <div className="text-[10px] text-muted-foreground">第 {st} 轮</div>
+                              {row ? (
+                                <div
+                                  className={`font-bold ${
+                                    row.deltaWinRate >= 0.015
+                                      ? 'text-accent'
+                                      : row.deltaWinRate <= -0.02
+                                        ? 'text-rose-400'
+                                        : 'text-foreground'
+                                  }`}
+                                >
+                                  {(row.winRate * 100).toFixed(1)}%
+                                </div>
+                              ) : (
+                                <div className="text-muted-foreground/60">—</div>
+                              )}
+                            </div>
+                          )
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
                 <p className="text-xs text-muted-foreground tabular-nums border-t border-white/[0.06] pt-2">
                   观测胜率 {(hoveredAug.rawWinRate * 100).toFixed(1)}% · 平滑{' '}
                   {(hoveredAug.smoothedWinRate * 100).toFixed(1)}%；结算持有统计，非选择收益

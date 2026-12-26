@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { buildSeedMechanics } from '../src/shared/seedMechanics.ts'
 import { extractObservedTopShoes } from '../src/shared/seedMechanics.ts'
+import { extractChampionModeBalanceOverrides } from '../src/shared/heroBalance.ts'
 import { validSeedExtensions } from '../src/shared/seedExtensionSchema.ts'
 import { fetchJsonWithFallback } from './seedCatalogHelpers.mjs'
 
@@ -42,6 +43,32 @@ async function fetchChampionDetails(patch, heroIds) {
     })
   )
   return details
+}
+
+async function fetchChampionSkillBalances(patch, heroes, championDetails) {
+  const pending = Object.values(heroes)
+  const balances = {}
+  await Promise.all(
+    Array.from({ length: 12 }, async () => {
+      while (pending.length) {
+        const hero = pending.shift()
+        if (!hero?.alias) continue
+        const slug = hero.alias.toLowerCase()
+        try {
+          const bin = await fetchJsonWithFallback([
+            `https://raw.communitydragon.org/${patch}/game/data/characters/${slug}/${slug}.bin.json`
+          ])
+          const overrides = extractChampionModeBalanceOverrides(bin, championDetails[hero.id])
+          if (overrides.length > 0) {
+            balances[hero.id] = overrides
+          }
+        } catch {
+          // Missing per-champion bin does not block seed generation.
+        }
+      }
+    })
+  )
+  return balances
 }
 
 export async function enrichSeedBundle(bundle, fetchPatchFile, rawHeroItems = {}) {
@@ -98,8 +125,14 @@ export async function enrichSeedBundle(bundle, fetchPatchFile, rawHeroItems = {}
     )
   }
   const mechanics = buildSeedMechanics(bundle, ddItems, ddChampions, championDetails, arenaData)
+  const heroSkillBalance = await fetchChampionSkillBalances(
+    bundle.meta.patch,
+    bundle.heroes,
+    championDetails
+  )
   const extension = {
     ...mechanics,
+    ...(Object.keys(heroSkillBalance).length > 0 ? { heroSkillBalance } : {}),
     ...licensed,
     heroBaseRatesAll: Object.fromEntries(
       Object.entries(bundle.heroes).map(([id, hero]) => [id, hero.smoothedWinRate])

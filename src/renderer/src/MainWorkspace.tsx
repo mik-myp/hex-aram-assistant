@@ -61,6 +61,12 @@ export const MainWorkspace: React.FC = () => {
   }, [ws.prefs])
 
   useEffect(() => {
+    if (ws.focusLiveHeroSeq === 0 || !ws.liveHeroId) return
+    setFirstRunTourActive(false)
+    setMainView('heroes')
+  }, [ws.focusLiveHeroSeq, ws.liveHeroId])
+
+  useEffect(() => {
     if (
       staleRecheckTriggeredRef.current ||
       !ws.updateState ||
@@ -285,6 +291,7 @@ export const MainWorkspace: React.FC = () => {
           <AugmentDex
             augments={ws.augments}
             heroes={ws.heroes}
+            items={ws.items}
             initialAugmentId={dexFocus?.id ?? null}
             focusSeq={dexFocus?.seq ?? 0}
             onJumpToHero={(hid) => {
@@ -298,6 +305,7 @@ export const MainWorkspace: React.FC = () => {
           <TierRadar
             heroes={ws.heroes}
             selectedHeroId={ws.selectedHeroId}
+            liveHeroId={ws.liveHeroId}
             favoriteHeroIds={ws.prefs.favoriteHeroIds}
             onSelectHero={ws.setSelectedHeroId}
             onToggleFavorite={ws.handleToggleFavoriteHero}
@@ -309,6 +317,9 @@ export const MainWorkspace: React.FC = () => {
               augments={ws.augments}
               items={ws.items}
               isFavorite={isHeroFav}
+              minSampleThreshold={ws.prefs.minSampleThreshold ?? 0}
+              defaultItemStatScope={ws.prefs.defaultItemStatScope ?? 'all'}
+              onUpdatePrefs={(patch) => void updatePrefs(patch)}
               onToggleFavorite={() =>
                 ws.selectedHeroId && ws.handleToggleFavoriteHero(ws.selectedHeroId)
               }

@@ -257,6 +257,7 @@ function mergeSingleOverlay(
     heroAugmentItems: structuredClone(base.heroAugmentItems),
     heroAugmentStages: structuredClone(base.heroAugmentStages ?? {}),
     heroAugmentCombos: structuredClone(base.heroAugmentCombos ?? {}),
+    heroSkillOrders: structuredClone(base.heroSkillOrders ?? {}),
     componentSources: { ...base.componentSources },
     cnCalibratedWinRates: { ...base.cnCalibratedWinRates },
     styleAugmentItems: structuredClone(base.styleAugmentItems ?? {})
@@ -290,9 +291,14 @@ function mergeSingleOverlay(
         ? [...(overlay.heroSkillOrders?.[heroId] ?? [])].sort((left, right) => right[1] - left[1])
         : []
     const preferredSkillOrder = skillOrders[0]
+    const totalSkillGames = skillOrders.reduce((total, row) => total + row[1], 0)
+    if (skillOrders.length > 0 && totalSkillGames >= 20) {
+      next.heroSkillOrders![heroId] = skillOrders.slice(0, 3)
+      highDimensionsChanged = true
+    }
     if (
       preferredSkillOrder &&
-      skillOrders.reduce((total, row) => total + row[1], 0) >= 30 &&
+      totalSkillGames >= 30 &&
       preferredSkillOrder[1] > (skillOrders[1]?.[1] ?? 0)
     ) {
       next.heroes = next.heroes === base.heroes ? { ...base.heroes } : next.heroes

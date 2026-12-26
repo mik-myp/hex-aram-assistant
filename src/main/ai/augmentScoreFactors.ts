@@ -167,10 +167,21 @@ export function scoreFactors(
     add('route', -1.2, '减生命机制背离已有坦克投入', '与肉装背离', 65)
   }
   if (!hasStage && traits.isScalingQuest) {
-    if (state.currentLevel < 7)
-      add('timing', 1.2, '早期有更多时间完成成长或任务；机制参考', '前期成长空间', 48)
-    if (state.currentLevel >= 14)
-      add('timing', -1.5, '本轮剩余成长时间有限；机制参考', '后期慢热风险', 58)
+    if (stage === '1') {
+      add('timing', 1.4, '第 1 轮满额成长或任务周期；机制参考', '第1轮·满额成长', 52)
+    } else if (stage === '2') {
+      add('timing', 0.6, '第 2 轮仍有充足成长节奏；机制参考', '第2轮·成长节奏佳', 48)
+    } else if (stage === '3') {
+      add('timing', -0.6, '第 3 轮剩余成长时间偏紧；机制参考', '第3轮·成长偏紧', 54)
+    } else if (stage === '4') {
+      add(
+        'timing',
+        -1.8,
+        '第 4 轮剩余成长时间极短，慢热/任务卡慎选；机制参考',
+        '第4轮·后期慢热',
+        60
+      )
+    }
   }
   const radar = ctx.threatRadar
   const burnOnlyTankBuster =
@@ -279,7 +290,7 @@ export function scoreFactors(
   buckets.combo = clamp(buckets.combo, -2, 2.8)
   buckets.route = clamp(buckets.route, -2.5, 1.8)
   buckets.team = clamp(buckets.team, -1.2, 1.2)
-  buckets.timing = clamp(buckets.timing, -1.2, 1)
+  buckets.timing = clamp(buckets.timing, -1.8, 1.4)
   buckets.conflict = clamp(buckets.conflict, -6, 0)
   const funBonus = fun.balancedBonus
   const nonConflict = clamp(

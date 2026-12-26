@@ -33,6 +33,8 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   autoSyncDataOnBoot: true,
   updateChannel: 'stable',
   ignoredUpdateVersion: null,
+  minSampleThreshold: 0,
+  defaultItemStatScope: 'all',
   enableCnStatsContribution: true,
   enableCnStatsOverlay: true,
   enableAutomaticDiagnostics: true,
@@ -227,6 +229,17 @@ export function sanitizeUserPreferences(raw: unknown): UserPreferences {
       /^\d+\.\d+\.\d+$/.test(src.ignoredUpdateVersion.trim())
         ? src.ignoredUpdateVersion.trim()
         : null,
+    minSampleThreshold:
+      src.minSampleThreshold === 200 ||
+      src.minSampleThreshold === 500 ||
+      src.minSampleThreshold === 1000 ||
+      src.minSampleThreshold === 3000 ||
+      src.minSampleThreshold === 10000 ||
+      src.minSampleThreshold === 30000
+        ? src.minSampleThreshold
+        : 0,
+    defaultItemStatScope:
+      src.defaultItemStatScope === 'exclude-augment' ? 'exclude-augment' : 'all',
     enableCnStatsContribution:
       rawSchemaVersion > 0 && rawSchemaVersion < 4
         ? true

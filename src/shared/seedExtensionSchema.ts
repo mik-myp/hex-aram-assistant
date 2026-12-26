@@ -52,6 +52,15 @@ const modeModifier = (v: unknown): boolean =>
       typeof value === 'number' &&
       Number.isFinite(value)
   )
+const skillBalanceRow = (v: unknown): boolean =>
+  isRecord(v) &&
+  enumOf(['P', 'Q', 'W', 'E', 'R'])(v.slot) &&
+  string(v.skillName) &&
+  string(v.metric) &&
+  string(v.value) &&
+  optional(v, 'baseValue', string) &&
+  enumOf(['buff', 'nerf', 'adjust'])(v.direction) &&
+  enumOf(['Kiwi', 'ARAM'])(v.mode)
 
 export function validSeedExtensions(v: Record<string, unknown>): boolean {
   return (
@@ -99,6 +108,7 @@ export function validSeedExtensions(v: Record<string, unknown>): boolean {
         )
       )
     ) &&
+    optional(v, 'heroSkillOrders', (x) => map(x, (rows) => list(rows, countRow))) &&
     optional(v, 'heroBuildPaths', (x) =>
       map(x, (rows) =>
         list(
@@ -138,6 +148,7 @@ export function validSeedExtensions(v: Record<string, unknown>): boolean {
     ) &&
     optional(v, 'itemRecipes', (x) => map(x, itemRecipe)) &&
     optional(v, 'heroModeModifiers', (x) => map(x, modeModifier)) &&
+    optional(v, 'heroSkillBalance', (x) => map(x, (rows) => list(rows, skillBalanceRow))) &&
     optional(v, 'heroCombatProfiles', (x) =>
       map(
         x,

@@ -103,10 +103,11 @@ export const GeneralSection: React.FC<GeneralSectionProps> = ({
           <div className="py-3 flex items-center justify-between gap-4">
             <div>
               <div className="text-xs font-semibold text-foreground">
-                进入游戏对局时自动休眠主窗口（推荐单屏玩家开启）
+                进入游戏对局时智能休眠主窗口（单屏保帧率 · 副屏常驻）
               </div>
               <p className="text-2xs text-muted-foreground mt-0.5">
-                对局内由全屏穿透原位 HUD 全程接管推荐；若你有副屏想常驻查阅英雄图鉴可关闭此项
+                单屏进局自动释放主窗口省内存；若将主窗口拖到副屏观看则保持常驻；局内主动打开查攻略后，切回游戏
+                45 秒自动回收
               </p>
             </div>
             <Switch

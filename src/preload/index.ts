@@ -189,6 +189,7 @@ export interface HexBuddyApi {
   onUpdateStateChanged: (cb: (state: AppUpdateState) => void) => () => void
   onWindowMaximizedChanged: (cb: (maximized: boolean) => void) => () => void
   onDiagnosticsReadinessChanged: (cb: () => void) => () => void
+  onFocusLiveHero?: (cb: () => void) => () => void
 }
 
 const api: HexBuddyApi = {
@@ -279,6 +280,11 @@ const api: HexBuddyApi = {
     const handler = (_: unknown, state: GameLiveState): void => cb(state)
     ipcRenderer.on('game:state-updated', handler)
     return () => ipcRenderer.removeListener('game:state-updated', handler)
+  },
+  onFocusLiveHero: (cb) => {
+    const handler = (): void => cb()
+    ipcRenderer.on('main:focus-live-hero', handler)
+    return () => ipcRenderer.removeListener('main:focus-live-hero', handler)
   },
   onCatalogUpdated: (cb) => {
     const handler = (

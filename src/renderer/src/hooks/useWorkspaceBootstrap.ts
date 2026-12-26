@@ -1,4 +1,5 @@
 import type { ItemRecipe } from '@shared/seedExtensions'
+import { resolveAutoFocusedHeroId } from '@shared/mainWindowLifecycle'
 import { useEffect, useRef, useState } from 'react'
 import type {
   AppSettings,
@@ -26,12 +27,22 @@ export function useWorkspaceBootstrap() {
   const [shortcutStatus, setShortcutStatus] = useState<ShortcutStatusMap | null>(null)
   const [updateState, setUpdateState] = useState<AppUpdateState | null>(null)
 
-  const [selectedHeroId, setSelectedHeroId] = useState<string | null>(null)
+  const [selectedHeroId, setSelectedHeroIdState] = useState<string | null>(null)
+  const [focusLiveHeroSeq, setFocusLiveHeroSeq] = useState(0)
   const [heroGuide, setHeroGuide] = useState<HeroDetailGuide | null>(null)
   const [syncing, setSyncing] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const syncSeqRef = useRef(0)
+  const heroesRef = useRef<Record<string, HeroMeta>>({})
+  const gameStateRef = useRef<GameLiveState | null>(null)
+  const selectedHeroIdRef = useRef<string | null>(null)
+  const lastLiveHeroIdRef = useRef<string | null>(null)
+
+  const setSelectedHeroId = (nextId: string | null): void => {
+    selectedHeroIdRef.current = nextId
+    setSelectedHeroIdState(nextId)
+  }
 
   const showNotice = (msg: string): void => {
     if (toastTimer.current) {
@@ -56,33 +67,61 @@ export function useWorkspaceBootstrap() {
     let mounted = true
     const updated = { catalog: false, game: false, prefs: false, settings: false, updater: false }
     let shortcutRequest = 0
-    const applyCatalog = (catalog: {
-      meta: DatasetMetadata
-      heroes: Record<string, HeroMeta>
-      augments: Record<string, AugmentMeta>
-      items: Record<string, ItemMeta>
-      itemRecipes?: Record<string, ItemRecipe>
-    }): void => {
+    const selectHero = (nextId: string | null): void => {
+      selectedHeroIdRef.current = nextId
+      setSelectedHeroIdState(nextId)
+    }
+    const applyCatalog = (
+      catalog: {
+        meta: DatasetMetadata
+        heroes: Record<string, HeroMeta>
+        augments: Record<string, AugmentMeta>
+        items: Record<string, ItemMeta>
+        itemRecipes?: Record<string, ItemRecipe>
+      },
+      initialGameState?: GameLiveState | null
+    ): void => {
+      heroesRef.current = catalog.heroes
       setMeta(catalog.meta)
       setHeroes(catalog.heroes)
       setAugments(catalog.augments)
       setItems(catalog.items)
       setItemRecipes(catalog.itemRecipes ?? {})
-      setSelectedHeroId(
-        (previous) =>
-          previous ||
+      const availableHeroIds = new Set(Object.keys(catalog.heroes))
+      const liveState = initialGameState ?? gameStateRef.current
+      const autoHeroId = liveState
+        ? resolveAutoFocusedHeroId({
+            connectionMode: liveState.connectionMode,
+            liveHeroId: liveState.myHeroId,
+            previousLiveHeroId: lastLiveHeroIdRef.current,
+            selectedHeroId: selectedHeroIdRef.current,
+            availableHeroIds,
+            forceFocus: Boolean(initialGameState)
+          })
+        : null
+      if (autoHeroId) {
+        lastLiveHeroIdRef.current = autoHeroId
+        selectHero(autoHeroId)
+        return
+      }
+      if (!selectedHeroIdRef.current || !availableHeroIds.has(selectedHeroIdRef.current)) {
+        const topHeroId =
           Object.values(catalog.heroes).sort(
             (left, right) => right.smoothedWinRate - left.smoothedWinRate
-          )[0]?.id ||
-          null
-      )
+          )[0]?.id || null
+        selectHero(topHeroId)
+      }
     }
     window.hexbuddy
       .getBootstrap()
       .then((boot) => {
         if (!mounted) return
-        if (!updated.catalog) applyCatalog(boot)
-        if (!updated.game) setGameState(boot.gameState)
+        const effectiveGameState = updated.game ? gameStateRef.current : boot.gameState
+        if (!updated.game) {
+          gameStateRef.current = boot.gameState
+          setGameState(boot.gameState)
+        }
+        if (!updated.catalog) applyCatalog(boot, effectiveGameState)
         if (!updated.settings) {
           setSettings(boot.settings)
           setShortcutStatus(boot.shortcutStatus)
@@ -97,7 +136,41 @@ export function useWorkspaceBootstrap() {
     const unsubGame = window.hexbuddy.onGameStateUpdated((nextState) => {
       if (!mounted) return
       updated.game = true
+      gameStateRef.current = nextState
       setGameState(nextState)
+      const autoHeroId = resolveAutoFocusedHeroId({
+        connectionMode: nextState.connectionMode,
+        liveHeroId: nextState.myHeroId,
+        previousLiveHeroId: lastLiveHeroIdRef.current,
+        selectedHeroId: selectedHeroIdRef.current,
+        availableHeroIds: new Set(Object.keys(heroesRef.current)),
+        forceFocus: false
+      })
+      const isActiveMode =
+        nextState.connectionMode === 'lcu-champ-select' ||
+        nextState.connectionMode === 'live-in-game'
+      lastLiveHeroIdRef.current = isActiveMode ? nextState.myHeroId : null
+      if (autoHeroId) {
+        selectHero(autoHeroId)
+      }
+    })
+    const unsubFocusLiveHero = window.hexbuddy.onFocusLiveHero?.(() => {
+      if (!mounted) return
+      const liveState = gameStateRef.current
+      if (!liveState) return
+      const autoHeroId = resolveAutoFocusedHeroId({
+        connectionMode: liveState.connectionMode,
+        liveHeroId: liveState.myHeroId,
+        previousLiveHeroId: lastLiveHeroIdRef.current,
+        selectedHeroId: selectedHeroIdRef.current,
+        availableHeroIds: new Set(Object.keys(heroesRef.current)),
+        forceFocus: true
+      })
+      if (autoHeroId) {
+        lastLiveHeroIdRef.current = autoHeroId
+        selectHero(autoHeroId)
+        setFocusLiveHeroSeq((seq) => seq + 1)
+      }
     })
     const unsubPrefs = window.hexbuddy.onPrefsUpdated((nextPrefs) => {
       if (!mounted) return
@@ -131,6 +204,7 @@ export function useWorkspaceBootstrap() {
     return () => {
       mounted = false
       unsubGame()
+      unsubFocusLiveHero?.()
       unsubPrefs()
       unsubSettings()
       unsubUpdater()
@@ -206,6 +280,15 @@ export function useWorkspaceBootstrap() {
     }
   }
 
+  const liveHeroId =
+    gameState &&
+    (gameState.connectionMode === 'lcu-champ-select' ||
+      gameState.connectionMode === 'live-in-game') &&
+    gameState.myHeroId &&
+    heroes[gameState.myHeroId]
+      ? gameState.myHeroId
+      : null
+
   return {
     meta,
     setMeta,
@@ -214,6 +297,8 @@ export function useWorkspaceBootstrap() {
     items,
     itemRecipes,
     gameState,
+    liveHeroId,
+    focusLiveHeroSeq,
     settings,
     setSettings,
     prefs,

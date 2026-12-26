@@ -1,6 +1,8 @@
 import type { AllyPlayerLiveInfo, EnemyPlayerLiveInfo, ResistanceFocus } from './teamTypes'
 export type { AllyPlayerLiveInfo, EnemyPlayerLiveInfo, ResistanceFocus } from './teamTypes'
 import type { SeedBundleV2Extensions } from './seedExtensions'
+import type { HeroSkillBalanceAdjustment } from './heroBalance'
+export type { BalanceSkillSlot, HeroSkillBalanceAdjustment } from './heroBalance'
 import type {
   PickedAugmentRecord,
   PendingAugmentConfirmation,
@@ -105,6 +107,13 @@ export interface ItemMeta {
   fullDesc: string
 }
 
+export interface StageAugmentStat {
+  games: number
+  winRate: number
+  deltaWinRate: number
+  empirical: boolean
+}
+
 export interface HeroAugmentStat {
   augmentId: string
   games: number
@@ -117,6 +126,8 @@ export interface HeroAugmentStat {
   verdict: AugmentVerdict
   verdictLabel: string
   boundItems?: BoundItemRecommendation[]
+  stageStats?: Partial<Record<'1' | '2' | '3' | '4', StageAugmentStat>>
+  stageBias?: 'early' | 'late' | 'neutral'
 }
 
 export interface CoreBuild {
@@ -153,6 +164,16 @@ export interface AugmentPivotBuild {
   items: BoundItemRecommendation[]
 }
 
+export interface HeroAugmentComboCard {
+  augmentIds: [string, string]
+  comboName?: string
+  desc?: string
+  games?: number
+  winRate?: number
+  deltaWinRate?: number
+  source: 'cn-observed' | 'golden-rule'
+}
+
 export interface HeroDetailGuide {
   hero: HeroMeta
   bestSpells: Array<{ spellIds: string[]; label: string; winRate: number; games: number }>
@@ -161,8 +182,19 @@ export interface HeroDetailGuide {
   coreBuilds: CoreBuild[]
   augmentPivotBuilds: AugmentPivotBuild[]
   situationalItems: Array<{ itemId: string; winRate: number; deltaWinRate: number; games: number }>
+  allItems?: Array<{ itemId: string; winRate: number; deltaWinRate: number; games: number }>
   archetypes: ArchetypeCard[]
   readonly referenceBootIds?: string[]
+  readonly skillBalance?: HeroSkillBalanceAdjustment[]
+  readonly skillOrders?: Array<{
+    order: string
+    games: number
+    winRate: number
+    pickShare: number
+  }>
+  readonly augmentCombos?: HeroAugmentComboCard[]
+  /** Map from augmentId -> rule-driven required/quest itemIds for scope filtering. */
+  readonly augmentRuleItems?: Record<string, string[]>
 }
 
 export interface AugmentHeroFit {
@@ -173,12 +205,24 @@ export interface AugmentHeroFit {
   verdict: AugmentVerdict
 }
 
+export interface AugmentPartnerDetail {
+  augmentId: string
+  comboName: string
+  desc: string
+  observedGames?: number
+  observedWinRate?: number
+}
+
 export interface AugmentReverseDetail {
   augment: AugmentMeta
   avgWinRate: number | null
   totalPickGames: number
   bestHeroes: AugmentHeroFit[]
   trapHeroes: AugmentHeroFit[]
+  stageStats?: Partial<Record<'1' | '2' | '3' | '4', { games: number; winRate: number }>>
+  stageBias?: 'early' | 'late' | 'neutral'
+  partnerAugments?: AugmentPartnerDetail[]
+  linkedItemIds?: string[]
 }
 
 export interface DatasetOption {
@@ -222,6 +266,7 @@ export interface SeedBundle extends SeedBundleV2Extensions {
 }
 
 export type UpdateChannel = 'stable' | 'prerelease'
+export type MinSampleThreshold = 0 | 200 | 500 | 1000 | 3000 | 10000 | 30000
 
 export interface HudAnchorPosition {
   /** Normalized horizontal anchor (0..1) relative to tracked client/game viewport width. */
@@ -243,6 +288,8 @@ export interface UserPreferences {
   autoSyncDataOnBoot: boolean
   updateChannel?: UpdateChannel
   ignoredUpdateVersion?: string | null
+  minSampleThreshold?: MinSampleThreshold
+  defaultItemStatScope?: 'all' | 'exclude-augment'
   enableCnStatsContribution?: boolean
   enableCnStatsOverlay?: boolean
   enableAutomaticDiagnostics?: boolean

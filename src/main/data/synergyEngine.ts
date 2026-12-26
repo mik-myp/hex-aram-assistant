@@ -1,13 +1,17 @@
 import type {
   AugmentHeroFit,
+  AugmentPartnerDetail,
   AugmentPivotBuild,
   AugmentReverseDetail,
   AugmentVerdict,
+  HeroAugmentComboCard,
   HeroAugmentStat,
   HeroDetailGuide,
-  SeedBundle
+  SeedBundle,
+  StageAugmentStat
 } from '@shared/types'
 import { deriveHeroArchetypes } from './archetypeBuilder'
+import { findGoldenPartnersForAugment } from '../ai/augmentCombos'
 import { smoothWinRate } from '@shared/statistics'
 import { cnRate } from './cnPriorCalibration'
 
@@ -16,6 +20,67 @@ export { smoothWinRate } from '@shared/statistics'
 
 const BAYES_K = 300
 const MIN_AUGMENT_SAMPLE = 3000
+const SCALING_QUEST_RE =
+  /任务|层数|永久|无限叠加|心之钢|金币|发育|每击杀|每参与|叠层|成长|每阵亡|每回合/
+const LATE_SPIKE_RE =
+  /珠光护手|巨人杀手|玻璃大炮|终极刷新|终极唤醒|双刀流|虚幻武器|杀戮时间|暴击律动|物法皆修|注魔|全凭身法|裁决使|灵魂虹吸|无尽之刃|暴击率|每拥有.*件|每件成装|终极技能|大招|斩杀/
+
+function classifyStageBias(name: string, desc: string): 'early' | 'late' | 'neutral' {
+  const text = `${name} ${desc}`
+  if (SCALING_QUEST_RE.test(text)) return 'early'
+  if (LATE_SPIKE_RE.test(text)) return 'late'
+  return 'neutral'
+}
+
+type GlobalStageLiftMap = Map<
+  string,
+  Partial<Record<'1' | '2' | '3' | '4', { games: number; lift: number }>>
+>
+const globalStageLiftCache = new WeakMap<SeedBundle, GlobalStageLiftMap>()
+
+function getGlobalStageLifts(bundle: SeedBundle): GlobalStageLiftMap {
+  const cached = globalStageLiftCache.get(bundle)
+  if (cached) return cached
+  const acc = new Map<string, Record<'1' | '2' | '3' | '4', [number, number]>>()
+  for (const heroStages of Object.values(bundle.heroAugmentStages ?? {})) {
+    for (const stage of ['1', '2', '3', '4'] as const) {
+      for (const row of heroStages?.[stage] ?? []) {
+        const [augId, games, wins] = row
+        if (!hasValidCounts(games, wins)) continue
+        let entry = acc.get(augId)
+        if (!entry) {
+          entry = { '1': [0, 0], '2': [0, 0], '3': [0, 0], '4': [0, 0] }
+          acc.set(augId, entry)
+        }
+        entry[stage][0] += games
+        entry[stage][1] += wins
+      }
+    }
+  }
+  const result: GlobalStageLiftMap = new Map()
+  for (const [augId, stages] of acc.entries()) {
+    let totalG = 0
+    let totalW = 0
+    for (const stage of ['1', '2', '3', '4'] as const) {
+      totalG += stages[stage][0]
+      totalW += stages[stage][1]
+    }
+    if (totalG < 80) continue
+    const baseWr = totalW / totalG
+    const lifts: Partial<Record<'1' | '2' | '3' | '4', { games: number; lift: number }>> = {}
+    for (const stage of ['1', '2', '3', '4'] as const) {
+      const [g, w] = stages[stage]
+      if (g >= 40) {
+        const stageWr = smoothWinRate(w, g, baseWr, 120)
+        const lift = Math.max(-0.04, Math.min(0.04, stageWr - baseWr))
+        lifts[stage] = { games: g, lift }
+      }
+    }
+    if (Object.keys(lifts).length > 0) result.set(augId, lifts)
+  }
+  globalStageLiftCache.set(bundle, result)
+  return result
+}
 
 function hasValidCounts(games: number, wins: number): boolean {
   return (
@@ -89,6 +154,8 @@ export function buildHeroDetailGuide(bundle: SeedBundle, heroId: string): HeroDe
   const rawRows = bundle.heroAugments[heroId] || []
   const excluded = new Set(bundle.excludedAugmentIds ?? [])
   const boundMap = bundle.heroAugmentItems[heroId] || {}
+  const heroStageMap = bundle.heroAugmentStages?.[heroId]
+  const globalStageLifts = getGlobalStageLifts(bundle)
 
   const tempStats = rawRows
     .map(([augId, games, wins, lowSampleNum]) => {
@@ -118,6 +185,33 @@ export function buildHeroDetailGuide(bundle: SeedBundle, heroId: string): HeroDe
           ).toFixed(4)
         )
       }))
+      const stageStats: Partial<Record<'1' | '2' | '3' | '4', StageAugmentStat>> = {}
+      const augGlobalLifts = globalStageLifts.get(augId)
+      for (const stage of ['1', '2', '3', '4'] as const) {
+        const hit = heroStageMap?.[stage]?.find((row) => row[0] === augId)
+        if (hit && hasValidCounts(hit[1], hit[2]) && hit[1] >= 15) {
+          const stageWr = cnRate(
+            bundle,
+            `stage:${heroId}:${stage}:${augId}`,
+            smoothWinRate(hit[2], hit[1], swr, 120)
+          )
+          stageStats[stage] = {
+            games: hit[1],
+            winRate: Number(stageWr.toFixed(4)),
+            deltaWinRate: Number((stageWr - hero.smoothedWinRate).toFixed(4)),
+            empirical: true
+          }
+        } else if (augGlobalLifts?.[stage]) {
+          const adjustedWr = Math.max(0.15, Math.min(0.85, swr + augGlobalLifts[stage].lift))
+          stageStats[stage] = {
+            games: augGlobalLifts[stage].games,
+            winRate: Number(adjustedWr.toFixed(4)),
+            deltaWinRate: Number((adjustedWr - hero.smoothedWinRate).toFixed(4)),
+            empirical: true
+          }
+        }
+      }
+      const stageBias = classifyStageBias(augMeta.name, augMeta.desc)
       return {
         augmentId: augId,
         games,
@@ -127,7 +221,9 @@ export function buildHeroDetailGuide(bundle: SeedBundle, heroId: string): HeroDe
         deltaWinRate: Number(delta.toFixed(4)),
         pickShare: Number((games / Math.max(1, hero.games)).toFixed(4)),
         lowSample: Boolean(lowSampleNum) || games < MIN_AUGMENT_SAMPLE,
-        boundItems: boundItems.length > 0 ? boundItems : undefined
+        boundItems: boundItems.length > 0 ? boundItems : undefined,
+        stageStats: Object.keys(stageStats).length > 0 ? stageStats : undefined,
+        stageBias
       }
     })
     .filter((x): x is NonNullable<typeof x> => x !== null)
@@ -204,7 +300,8 @@ export function buildHeroDetailGuide(bundle: SeedBundle, heroId: string): HeroDe
       bundle.items[itemId].totalGold >= 900
   )
   const coreItemSet = new Set(coreBuilds[0]?.items || [])
-  const situationalItems = (bundle.heroItems[heroId] || [])
+  const allItems = (bundle.heroItems[heroId] || [])
+    .filter(([itemId]) => Boolean(bundle.items[itemId]))
     .map(([itemId, games, wins]) => {
       const wr = cnRate(
         bundle,
@@ -218,9 +315,92 @@ export function buildHeroDetailGuide(bundle: SeedBundle, heroId: string): HeroDe
         deltaWinRate: Number((wr - hero.smoothedWinRate).toFixed(4))
       }
     })
-    .filter((it) => !coreItemSet.has(it.itemId) && bundle.items[it.itemId])
     .sort((a, b) => b.winRate - a.winRate)
-    .slice(0, 8)
+  const situationalItems = allItems.filter((it) => !coreItemSet.has(it.itemId)).slice(0, 8)
+  const heroAugIdSet = new Set(augments.map((a) => a.augmentId))
+  const augmentRuleItems: Record<string, string[]> = {}
+  for (const [augId, effect] of Object.entries(bundle.augmentEffects ?? {})) {
+    if (!heroAugIdSet.has(augId)) continue
+    const linked = [
+      ...(effect.requiredItems ?? []),
+      ...(effect.anyOfItems ?? []),
+      ...(effect.combinesInto ? [effect.combinesInto] : [])
+    ].filter((id) => Boolean(bundle.items[id]))
+    if (linked.length > 0) {
+      augmentRuleItems[augId] = [...new Set(linked)]
+    }
+  }
+  const skillBalance = bundle.heroSkillBalance?.[heroId]
+
+  const rawSkillOrders = bundle.heroSkillOrders?.[heroId] ?? []
+  const totalSkillSamples = rawSkillOrders.reduce((sum, row) => sum + row[1], 0)
+  const skillOrders =
+    totalSkillSamples > 0
+      ? rawSkillOrders.slice(0, 3).map(([order, games, wins]) => ({
+          order: order.split('').join(' > '),
+          games,
+          winRate: Number((wins / Math.max(1, games)).toFixed(4)),
+          pickShare: Number((games / totalSkillSamples).toFixed(4))
+        }))
+      : undefined
+
+  // Build hero augment combos: CN observed pairs + HexBuddy curated golden mechanic pairs
+  const augmentCombos: HeroAugmentComboCard[] = []
+  const seenComboKeys = new Set<string>()
+  for (const row of [...(bundle.heroAugmentCombos?.[heroId] ?? [])]
+    .filter((r) => r.games >= 20 && r.augmentIds.length === 2)
+    .sort((a, b) => b.wins / Math.max(1, b.games) - a.wins / Math.max(1, a.games))) {
+    const [aId, bId] = row.augmentIds
+    if (!bundle.augments[aId] || !bundle.augments[bId]) continue
+    const key = [aId, bId].sort().join('_')
+    if (seenComboKeys.has(key)) continue
+    seenComboKeys.add(key)
+    const wr = cnRate(
+      bundle,
+      `pair:${heroId}:${key}`,
+      smoothWinRate(row.wins, row.games, hero.smoothedWinRate, 120)
+    )
+    const goldenHit = findGoldenPartnersForAugment(bundle.augments[aId], {
+      [bId]: bundle.augments[bId]
+    })[0]
+    augmentCombos.push({
+      augmentIds: [aId, bId],
+      comboName: goldenHit?.comboName,
+      desc: goldenHit?.desc,
+      games: row.games,
+      winRate: Number(wr.toFixed(4)),
+      deltaWinRate: Number((wr - hero.smoothedWinRate).toFixed(4)),
+      source: 'cn-observed'
+    })
+    if (augmentCombos.length >= 6) break
+  }
+
+  const topCandidateAugs = augments
+    .filter((a) => a.verdict !== 'TRAP' && a.deltaWinRate >= -0.005)
+    .slice(0, 28)
+  const topAugMap = Object.fromEntries(
+    topCandidateAugs
+      .map((a) => bundle.augments[a.augmentId])
+      .filter((m): m is NonNullable<typeof m> => Boolean(m))
+      .map((m) => [m.id, m])
+  )
+  for (const stat of topCandidateAugs) {
+    if (augmentCombos.length >= 10) break
+    const meta = topAugMap[stat.augmentId]
+    if (!meta) continue
+    for (const partner of findGoldenPartnersForAugment(meta, topAugMap)) {
+      const key = [meta.id, partner.augmentId].sort().join('_')
+      if (seenComboKeys.has(key)) continue
+      seenComboKeys.add(key)
+      augmentCombos.push({
+        augmentIds: [meta.id, partner.augmentId],
+        comboName: partner.comboName,
+        desc: partner.desc,
+        source: 'golden-rule'
+      })
+      if (augmentCombos.length >= 10) break
+    }
+  }
 
   const result: HeroDetailGuide = {
     hero,
@@ -230,8 +410,13 @@ export function buildHeroDetailGuide(bundle: SeedBundle, heroId: string): HeroDe
     coreBuilds,
     augmentPivotBuilds,
     situationalItems,
+    allItems,
     archetypes,
-    referenceBootIds: referenceBootIds.length ? referenceBootIds : undefined
+    referenceBootIds: referenceBootIds.length ? referenceBootIds : undefined,
+    skillBalance: skillBalance?.length ? skillBalance : undefined,
+    skillOrders,
+    augmentCombos: augmentCombos.length > 0 ? augmentCombos : undefined,
+    augmentRuleItems: Object.keys(augmentRuleItems).length > 0 ? augmentRuleItems : undefined
   }
   byHero.set(heroId, result)
   return result
@@ -289,11 +474,100 @@ export function buildAugmentReverseDetail(
     .sort((a, b) => a.deltaWinRate - b.deltaWinRate)
     .slice(0, 6)
 
+  // Cross-hero empirical stage stats (1..4) when CN overlay has >= 30 games per stage
+  const stageAcc: Record<'1' | '2' | '3' | '4', [number, number]> = {
+    '1': [0, 0],
+    '2': [0, 0],
+    '3': [0, 0],
+    '4': [0, 0]
+  }
+  for (const heroStages of Object.values(bundle.heroAugmentStages ?? {})) {
+    for (const stage of ['1', '2', '3', '4'] as const) {
+      const hit = heroStages?.[stage]?.find((row) => row[0] === augmentId)
+      if (hit && hasValidCounts(hit[1], hit[2])) {
+        stageAcc[stage][0] += hit[1]
+        stageAcc[stage][1] += hit[2]
+      }
+    }
+  }
+  const stageStats: Partial<Record<'1' | '2' | '3' | '4', { games: number; winRate: number }>> = {}
+  for (const stage of ['1', '2', '3', '4'] as const) {
+    const [g, w] = stageAcc[stage]
+    if (g >= 30) {
+      stageStats[stage] = { games: g, winRate: Number((w / g).toFixed(4)) }
+    }
+  }
+  const stageBias = classifyStageBias(augment.name, augment.desc)
+
+  // Aggregate cross-hero CN observed partner stats for this augment
+  const observedPartners = new Map<string, [number, number]>()
+  for (const rows of Object.values(bundle.heroAugmentCombos ?? {})) {
+    for (const row of rows) {
+      if (row.augmentIds.length !== 2 || !row.augmentIds.includes(augmentId)) continue
+      const partnerId = row.augmentIds[0] === augmentId ? row.augmentIds[1] : row.augmentIds[0]
+      if (!bundle.augments[partnerId]) continue
+      const prev = observedPartners.get(partnerId) ?? [0, 0]
+      prev[0] += row.games
+      prev[1] += row.wins
+      observedPartners.set(partnerId, prev)
+    }
+  }
+  const partnerMap = new Map<string, AugmentPartnerDetail>()
+  for (const golden of findGoldenPartnersForAugment(augment, bundle.augments).slice(0, 8)) {
+    const obs = observedPartners.get(golden.augmentId)
+    partnerMap.set(golden.augmentId, {
+      augmentId: golden.augmentId,
+      comboName: golden.comboName,
+      desc: golden.desc,
+      ...(obs && obs[0] >= 20
+        ? { observedGames: obs[0], observedWinRate: Number((obs[1] / obs[0]).toFixed(4)) }
+        : {})
+    })
+  }
+  for (const [partnerId, [g, w]] of [...observedPartners.entries()]
+    .filter(([, [g]]) => g >= 30)
+    .sort((a, b) => b[1][1] / b[1][0] - a[1][1] / a[1][0])) {
+    if (partnerMap.size >= 8) break
+    if (partnerMap.has(partnerId)) continue
+    partnerMap.set(partnerId, {
+      augmentId: partnerId,
+      comboName: '国服高胜率搭档',
+      desc: `全英雄同局组合实测 ${g} 场`,
+      observedGames: g,
+      observedWinRate: Number((w / g).toFixed(4))
+    })
+  }
+
+  // Linked equipment from HexBuddy augmentEffects + top empirical heroAugmentItems
+  const linkedItemCounts = new Map<string, number>()
+  const eff = bundle.augmentEffects?.[augmentId]
+  for (const iid of [
+    ...(eff?.requiredItems ?? []),
+    ...(eff?.anyOfItems ?? []),
+    ...(eff?.combinesInto ? [eff.combinesInto] : [])
+  ]) {
+    if (bundle.items[iid]) linkedItemCounts.set(iid, 1_000_000)
+  }
+  for (const byAug of Object.values(bundle.heroAugmentItems ?? {})) {
+    for (const row of byAug[augmentId] ?? []) {
+      if (!bundle.items[row[0]]) continue
+      linkedItemCounts.set(row[0], (linkedItemCounts.get(row[0]) ?? 0) + row[2])
+    }
+  }
+  const linkedItemIds = [...linkedItemCounts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 6)
+    .map(([id]) => id)
+
   return {
     augment,
     avgWinRate: totalGames > 0 ? Number((totalWins / totalGames).toFixed(4)) : null,
     totalPickGames: totalGames,
     bestHeroes,
-    trapHeroes
+    trapHeroes,
+    stageStats: Object.keys(stageStats).length > 0 ? stageStats : undefined,
+    stageBias,
+    partnerAugments: partnerMap.size > 0 ? [...partnerMap.values()] : undefined,
+    linkedItemIds: linkedItemIds.length > 0 ? linkedItemIds : undefined
   }
 }
