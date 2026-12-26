@@ -79,7 +79,7 @@ export function HudAppearancePreview({ prefs }: { prefs: UserPreferences }) {
           </Badge>
         </CardAction>
       </CardHeader>
-      <CardContent className="relative h-64 bg-gradient-to-br from-[#0e1d33] via-[#091322] to-[#1a1429] flex items-center justify-center overflow-hidden p-4">
+      <CardContent className="relative min-h-64 bg-gradient-to-br from-[#0e1d33] via-[#091322] to-[#1a1429] flex items-center justify-center overflow-hidden p-5">
         <div
           data-hud-preview="1"
           className="w-[304px] shrink-0 flex flex-col items-center gap-2 transition-transform duration-150"

@@ -326,5 +326,13 @@ describe('Patch 16.23 augment combos and action directives', () => {
     ]) {
       expect(Array.from(call(ev)).length).toBeLessThanOrEqual(22)
     }
+    bundle.items['3089'] = { ...bundle.items['3031'], id: '3089', name: '灭世者的死亡之帽' }
+    bundle.items['3157'] = { ...bundle.items['3031'], id: '3157', name: '中娅沙漏' }
+    bundle.items['223089'] = { ...bundle.items['3031'], id: '223089', name: '沃格勒特的巫师帽' }
+    bundle.augmentEffects['1048'] = {
+      requiredItems: ['3089', '3157'],
+      combinesInto: '223089'
+    }
+    expect(call(makeEval())).toBe('拿后凑齐【灭世者的死亡之帽+中娅沙漏】合成【沃格勒特的巫师帽】')
   })
 })

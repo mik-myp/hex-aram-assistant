@@ -503,6 +503,7 @@ export const MiniOverlay: React.FC = () => {
           densityMode={densityMode}
           clientEffective={clientEffective}
           cardBoxes={cardBoxes}
+          useMeasuredCardCenters={!isSimulator || Boolean(customScreenshot)}
           champBriefPos={prefs?.hudChampBriefPos}
           champBriefDragOffset={champBriefDrag.canvasOffset}
           champBriefDragHandleProps={champBriefDrag.dragHandleProps}

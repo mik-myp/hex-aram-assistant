@@ -13,7 +13,7 @@ import { augmentItemSynergy } from './augmentItemSynergy'
 import { itemToAugmentSynergy } from './itemToAugmentSynergy'
 import { canRecommendItem, ownsItemOrEvolution } from './itemConstraints'
 
-const compact = (text: string): string => Array.from(text.trim()).slice(0, 22).join('')
+const compact = (text: string): string => text.trim().replace(/\s+/g, ' ')
 
 function conflictText(bundle: SeedBundle, id: string, ctx: GlobalMatchContext): string {
   const candidate = bundle.augments[id]?.name ?? ''

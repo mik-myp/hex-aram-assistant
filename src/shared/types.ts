@@ -242,6 +242,7 @@ export interface UserPreferences {
   enableFountainStrip: boolean
   autoSyncDataOnBoot: boolean
   updateChannel?: UpdateChannel
+  ignoredUpdateVersion?: string | null
   enableCnStatsContribution?: boolean
   enableCnStatsOverlay?: boolean
   enableAutomaticDiagnostics?: boolean

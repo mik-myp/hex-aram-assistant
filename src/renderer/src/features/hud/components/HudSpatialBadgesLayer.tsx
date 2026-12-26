@@ -46,6 +46,7 @@ interface HudSpatialBadgesLayerProps {
   densityMode: HudDensityMode
   clientEffective: WindowBoundsRect
   cardBoxes: GameAugmentCardBox[]
+  useMeasuredCardCenters?: boolean
   champBriefPos?: HudAnchorPosition | null
   champBriefDragOffset?: HudDragOffset
   champBriefDragHandleProps?: HudDragHandleProps
@@ -103,6 +104,7 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
   densityMode,
   clientEffective,
   cardBoxes,
+  useMeasuredCardCenters = true,
   champBriefPos,
   champBriefDragOffset,
   champBriefDragHandleProps,
@@ -206,12 +208,14 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
     leaveInteractive
   ])
 
-  const badgeBoxes = cardBoxes.map((box) => {
-    const slot = gameState.cardSlots.find((slot) => slot.slotIndex === box.slotIndex)
-    return slot && Number.isFinite(slot.xRatio) && slot.xRatio > 0 && slot.xRatio < 1
-      ? { ...box, centerX: Math.round(slot.xRatio * viewportW + (offsetX / 100) * viewportW) }
-      : box
-  })
+  const badgeBoxes = useMeasuredCardCenters
+    ? cardBoxes.map((box) => {
+        const slot = gameState.cardSlots.find((slot) => slot.slotIndex === box.slotIndex)
+        return slot && Number.isFinite(slot.xRatio) && slot.xRatio > 0 && slot.xRatio < 1
+          ? { ...box, centerX: Math.round(slot.xRatio * viewportW + (offsetX / 100) * viewportW) }
+          : box
+      })
+    : cardBoxes
 
   return (
     <>

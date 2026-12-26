@@ -32,6 +32,7 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   enableFountainStrip: true,
   autoSyncDataOnBoot: true,
   updateChannel: 'stable',
+  ignoredUpdateVersion: null,
   enableCnStatsContribution: true,
   enableCnStatsOverlay: true,
   enableAutomaticDiagnostics: true,
@@ -221,6 +222,11 @@ export function sanitizeUserPreferences(raw: unknown): UserPreferences {
     ),
     autoSyncDataOnBoot: asBool(src.autoSyncDataOnBoot, DEFAULT_USER_PREFERENCES.autoSyncDataOnBoot),
     updateChannel: src.updateChannel === 'prerelease' ? 'prerelease' : 'stable',
+    ignoredUpdateVersion:
+      typeof src.ignoredUpdateVersion === 'string' &&
+      /^\d+\.\d+\.\d+$/.test(src.ignoredUpdateVersion.trim())
+        ? src.ignoredUpdateVersion.trim()
+        : null,
     enableCnStatsContribution:
       rawSchemaVersion > 0 && rawSchemaVersion < 4
         ? true

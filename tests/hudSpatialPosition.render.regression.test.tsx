@@ -273,6 +273,131 @@ describe('HUD spatial badge positioning', () => {
     }
   })
 
+  it('aligns synthetic simulator badges pixel-exact to viewport card boxes on non-16:9 displays', () => {
+    const viewportW = 3440,
+      viewportH = 1440
+    const cardSlots = ([0, 1, 2] as const).map((slotIndex) => ({
+      slotIndex,
+      totalSlots: 3 as const,
+      augmentId: String(slotIndex + 1),
+      // Stale 16:9 default xRatio from mockSimulator (0.3078 / 0.5 / 0.6922)
+      xRatio: slotIndex === 0 ? 0.3078 : slotIndex === 1 ? 0.5 : 0.6922,
+      yRatio: 0.208
+    }))
+    const gameState: GameLiveState = {
+      connectionMode: 'simulator',
+      simulatorScene: 'level-7-pick',
+      myHeroId: '22',
+      allyHeroIds: [],
+      benchHeroIds: [],
+      enemyHeroIds: [],
+      enemyPlayers: [],
+      currentLevel: 7,
+      currentGold: 1000,
+      isDead: false,
+      isAugmentMilestone: true,
+      currentItemIds: [],
+      pickedAugmentIds: [],
+      candidateAugmentIds: cardSlots.map((s) => s.augmentId),
+      cardSlots,
+      lastUpdatedAt: 0
+    }
+    const augments: Record<string, AugmentMeta> = Object.fromEntries(
+      cardSlots.map(({ augmentId }) => [
+        augmentId,
+        {
+          id: augmentId,
+          name: `海克斯${augmentId}`,
+          rarity: 'gold',
+          desc: '',
+          iconUrl: '',
+          tags: [],
+          pinyinFull: '',
+          pinyinInitials: ''
+        }
+      ])
+    )
+    const advice: TacticalAdvice = {
+      route: {
+        id: 'crit',
+        style: 'AD_CRIT',
+        tempo: 'attacks',
+        title: '暴击路线',
+        source: 'hero-default',
+        evidence: [],
+        warning: null,
+        itemIds: [],
+        bootId: '',
+        playstyleTip: ''
+      },
+      shopping: { status: 'blocked', reason: '选卡中' },
+      headline: '',
+      threatRadar: {
+        enemyApRatio: 0.5,
+        enemyAdRatio: 0.5,
+        enemyTankCount: 0,
+        enemyHealThreat: 0,
+        enemyDiveThreat: 0,
+        fedBossHeroId: null,
+        fedBossKills: 0,
+        allyDamageWarning: null
+      },
+      recommendedShoe: null,
+      immediateNextItem: null,
+      dynamicBuildPlan: [],
+      situationalCandidates: cardSlots.map(({ augmentId }) => ({
+        augmentId,
+        isRecommendedPick: false,
+        verdict: 'A',
+        verdictLabel: '可选',
+        hasConflict: false,
+        statistics: null,
+        ruleAdjustment: 0,
+        rankingScore: 50,
+        primaryTag: '机制参考',
+        situationReasons: []
+      })),
+      counterItemIds: [],
+      nextAugmentFocus: '',
+      playstyleTips: []
+    }
+    const cardBoxes = computeGameAugmentCardBoxesForCount(viewportW, viewportH, 3)
+    const markup = renderToStaticMarkup(
+      <HudSpatialBadgesLayer
+        isChampSelect={false}
+        enableBenchBadges={false}
+        hasThreePick={true}
+        enableThreePickBadges={true}
+        benchList={[]}
+        heroes={{}}
+        augments={augments}
+        gameState={gameState}
+        advice={advice}
+        viewportW={viewportW}
+        viewportH={viewportH}
+        offsetX={0}
+        offsetY={0}
+        userHudScale={1}
+        hudUiScale={1}
+        badgeAtBottom={false}
+        opacityMode="solid"
+        densityMode="detailed"
+        clientEffective={{ x: 0, y: 0, width: viewportW, height: viewportH }}
+        cardBoxes={cardBoxes}
+        useMeasuredCardCenters={false}
+        onRescan={() => {}}
+        enterInteractive={() => {}}
+        leaveInteractive={() => {}}
+      />
+    )
+    const badges = [...markup.matchAll(/<div[^>]*data-hud-card-slot="(\d)"[^>]*style="([^"]+)"/g)]
+    expect(badges).toHaveLength(3)
+    for (const [, index, style] of badges) {
+      const left = Number(style.match(/left:([\d.]+)px/)?.[1])
+      expect(left).toBeCloseTo(cardBoxes[Number(index)].centerX, 1)
+    }
+  })
+
   it('renders the champ-select brief as soon as a hero is known, even with no bench cards', () => {
     const hero: HeroMeta = {
       id: '22',

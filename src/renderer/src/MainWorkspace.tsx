@@ -3,6 +3,8 @@ import { SimulatorBar } from './components/SimulatorBar'
 import { TierRadar } from './components/TierRadar'
 import { HeroGuide } from './components/HeroGuide'
 import { EnvironmentReadinessStrip } from './components/EnvironmentReadinessStrip'
+import { UpdatePromptDialog } from './components/UpdatePromptDialog'
+import { shouldOpenStartupUpdatePrompt } from '@shared/updatePrompt'
 import { SettingsCenter } from './features/settings/SettingsCenter'
 import { Button } from '@/components/ui/button'
 import { useWorkspaceBootstrap } from './hooks/useWorkspaceBootstrap'
@@ -30,7 +32,9 @@ export const MainWorkspace: React.FC = () => {
   const [dexFocus, setDexFocus] = useState<{ id: string; seq: number } | null>(null)
   const [commandOpen, setCommandOpen] = useState(false)
   const [firstRunTourActive, setFirstRunTourActive] = useState(false)
+  const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<string | null>(null)
   const autoGuidedRef = useRef(false)
+  const staleRecheckTriggeredRef = useRef(false)
 
   const jumpToAugment = (aid: string): void => {
     setDexFocus((prev) => ({ id: aid, seq: (prev?.seq ?? 0) + 1 }))
@@ -55,6 +59,23 @@ export const MainWorkspace: React.FC = () => {
       setFirstRunTourActive(true)
     }
   }, [ws.prefs])
+
+  useEffect(() => {
+    if (
+      staleRecheckTriggeredRef.current ||
+      !ws.updateState ||
+      !ws.gameState ||
+      ws.gameState.connectionMode !== 'disconnected'
+    ) {
+      return
+    }
+    const { phase, checkedAt } = ws.updateState
+    const isStaleCheck = checkedAt !== null && Date.now() - checkedAt >= 6 * 60 * 60 * 1000
+    if ((phase === 'up-to-date' || phase === 'error' || phase === 'idle') && isStaleCheck) {
+      staleRecheckTriggeredRef.current = true
+      void window.hexbuddy.checkForUpdates().catch(() => {})
+    }
+  }, [ws.updateState, ws.gameState])
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
@@ -317,6 +338,30 @@ export const MainWorkspace: React.FC = () => {
             }}
           />
         </Suspense>
+      ) : null}
+
+      {ws.updateState &&
+      shouldOpenStartupUpdatePrompt({
+        updateState: ws.updateState,
+        connectionMode: ws.gameState.connectionMode,
+        firstRunTourActive,
+        commandOpen,
+        ignoredUpdateVersion: ws.prefs.ignoredUpdateVersion,
+        sessionDismissedVersion: dismissedUpdateVersion
+      }) ? (
+        <UpdatePromptDialog
+          open
+          updateState={ws.updateState}
+          onDismissForSession={() =>
+            setDismissedUpdateVersion(ws.updateState?.latestVersion ?? null)
+          }
+          onSkipVersion={(version) => {
+            setDismissedUpdateVersion(version)
+            void updatePrefs({ ignoredUpdateVersion: version })
+            ws.showNotice(`已跳过 v${version} 的自动弹窗提醒，仍可在设置中随时更新`)
+          }}
+          onNotify={ws.showNotice}
+        />
       ) : null}
 
       <EnvironmentReadinessStrip

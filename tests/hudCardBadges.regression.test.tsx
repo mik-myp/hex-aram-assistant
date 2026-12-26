@@ -125,22 +125,26 @@ describe('Tier 1 compact spatial card badges', () => {
     expect(treeElements(tree).filter((node) => node.props.title !== undefined)).toHaveLength(0)
   })
 
-  it('adds one truncated detail row containing only the first reason and optional route title', () => {
+  it('wraps full name, primary tag, action directive and detail row without ellipsis truncation', () => {
     const tree = badge(
       {
-        actionDirective: '拿后补暗影焰',
-        situationReasons: ['技能暴击与当前输出路线契合', '第二条理由应省略']
+        primaryTag: '⚠️ 已有装备互斥，选后可能浪费唯一被动效果',
+        actionDirective: '拿后凑齐【灭世者的死亡之帽+中娅沙漏】合成【沃格勒特的巫师帽】',
+        situationReasons: ['技能暴击与当前输出路线契合，中后期团战收益显著提升', '第二条理由应省略']
       },
       'detailed'
     )
     const detail = findTreeElement(tree, (node) => node.props['data-hud-role'] === 'card-detail')
-    expect(detail.props.className).toContain('truncate')
-    expect(treeText(detail)).toContain('技能暴击与当前输出路线契合')
+    expect(detail.props.className).not.toContain('truncate')
+    expect(detail.props.className).toContain('break-words')
+    expect(treeText(detail)).toContain('技能暴击与当前输出路线契合，中后期团战收益显著提升')
     expect(treeText(detail)).toContain(PREVIEW_CANDIDATE.routePreview!.title)
     expect(treeText(tree)).not.toMatch(/第二条理由应省略|规则|基准|局势/)
     expect(
       treeElements(tree).filter((node) => node.props['data-hud-role'] === 'card-detail')
     ).toHaveLength(1)
-    expect(renderToStaticMarkup(tree!)).not.toContain(' title=')
+    const markup = renderToStaticMarkup(tree!)
+    expect(markup).not.toContain('truncate')
+    expect(markup).not.toContain(' title=')
   })
 })

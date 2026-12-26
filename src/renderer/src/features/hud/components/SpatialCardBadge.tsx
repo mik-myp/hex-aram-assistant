@@ -73,9 +73,9 @@ export const SpatialCardBadge: React.FC<SpatialCardBadgeProps> = ({
         : 'text-rose-300'
 
   return (
-    <div className={`w-full rounded-xl px-3.5 py-1.5 shadow-2xl space-y-0.5 ${surfaceClass}`}>
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 min-w-0">
+    <div className={`w-full rounded-xl px-3.5 py-2 shadow-2xl space-y-1 ${surfaceClass}`}>
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0">
           {isBest ? (
             <span className="px-1.5 py-0.5 rounded bg-[#0AC8B9] text-[#070B12] text-[11px] font-extrabold flex items-center gap-0.5 shrink-0 [text-shadow:none]">
               <Crown className="w-3 h-3" />
@@ -96,21 +96,23 @@ export const SpatialCardBadge: React.FC<SpatialCardBadgeProps> = ({
               建议重随
             </span>
           )}
-          <span className="text-[13.5px] font-bold text-[#F8FAFC] truncate">{meta.name}</span>
+          <span className="text-[13.5px] font-bold leading-snug text-[#F8FAFC] break-words">
+            {meta.name}
+          </span>
         </div>
 
         <div
           data-hud-role="win-rate-delta"
           aria-label={statistics && !ev.excluded ? `较英雄基础胜率 ${deltaLabel}` : deltaLabel}
-          className={`text-right tabular-nums shrink-0 font-extrabold text-[15px] ${deltaTone}`}
+          className={`text-right tabular-nums shrink-0 font-extrabold text-[15px] leading-snug ${deltaTone}`}
         >
           {deltaLabel}
         </div>
       </div>
 
-      <div className="flex items-center justify-between gap-1.5 text-xs">
+      <div className="flex items-start justify-between gap-1.5 text-xs">
         <span
-          className={`font-semibold truncate flex items-center gap-1 ${
+          className={`font-semibold flex items-start gap-1 min-w-0 leading-snug break-words ${
             ev.comboName
               ? 'text-amber-300'
               : isBest
@@ -120,11 +122,11 @@ export const SpatialCardBadge: React.FC<SpatialCardBadgeProps> = ({
                   : 'text-[#F3DC9E]'
           }`}
         >
-          {ev.comboName && <Sparkles className="w-3 h-3 shrink-0" />}
-          <span className="truncate">{ev.primaryTag}</span>
+          {ev.comboName && <Sparkles className="w-3 h-3 mt-0.5 shrink-0" />}
+          <span className="break-words">{ev.primaryTag}</span>
         </span>
 
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-1 shrink-0 pt-0.5">
           <span
             className={`text-[10px] px-1.5 py-0.5 rounded font-medium tabular-nums ${sampleBadge.tone}`}
           >
@@ -136,22 +138,25 @@ export const SpatialCardBadge: React.FC<SpatialCardBadgeProps> = ({
       {(ev.funSignal || ev.actionDirective) && (
         <div
           data-hud-role="card-feature"
-          className="flex items-center gap-1.5 min-w-0 text-[11px] font-semibold"
+          className="min-w-0 text-[11px] font-semibold leading-snug break-words"
         >
           {ev.funSignal && (
-            <span className="shrink-0 rounded bg-amber-500/15 px-1 text-amber-300">
+            <span className="inline-block align-baseline mr-1.5 rounded bg-amber-500/15 px-1 text-amber-300">
               {ev.funSignal.label}
             </span>
           )}
           {ev.actionDirective && (
-            <span className={`truncate ${isTrap ? 'text-rose-200' : 'text-[#5CF2E5]'}`}>
+            <span className={isTrap ? 'text-rose-200' : 'text-[#5CF2E5]'}>
               {ev.actionDirective}
             </span>
           )}
         </div>
       )}
       {densityMode === 'detailed' && (ev.situationReasons[0] || ev.routePreview) && (
-        <div data-hud-role="card-detail" className="truncate text-[11px] text-[#E2E8F0]">
+        <div
+          data-hud-role="card-detail"
+          className="text-[11px] leading-snug break-words text-[#E2E8F0]"
+        >
           {ev.situationReasons[0]}
           {ev.routePreview && (
             <span className="text-[#5CF2E5]">
