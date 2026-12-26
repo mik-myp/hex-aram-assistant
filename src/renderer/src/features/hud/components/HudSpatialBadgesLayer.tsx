@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Dices, ShieldCheck } from 'lucide-react'
 import { computeClientBenchSlotLayout, type GameAugmentCardBox } from '@shared/layoutGeometry'
+import { explainAugmentPickDiscrepancy } from '@shared/hudPickExplanation'
 import type {
   AugmentMeta,
   BenchSnipeTargetKind,
@@ -478,50 +479,57 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
             </div>
           )}
 
-          {gameState.cardSlots.map((slot) => {
-            const meta = augments[slot.augmentId]
-            const ev = evalByAugId.get(slot.augmentId)
-            const box = badgeBoxes[slot.slotIndex]
-            if (!meta || !ev || !box) return null
+          {(() => {
+            const visibleEvals = gameState.cardSlots
+              .map((slot) => evalByAugId.get(slot.augmentId))
+              .filter((ev): ev is NonNullable<typeof ev> => Boolean(ev))
+            const discrepancyHints = explainAugmentPickDiscrepancy(visibleEvals)
+            return gameState.cardSlots.map((slot) => {
+              const meta = augments[slot.augmentId]
+              const ev = evalByAugId.get(slot.augmentId)
+              const box = badgeBoxes[slot.slotIndex]
+              if (!meta || !ev || !box) return null
 
-            const isBest = ev.isRecommendedPick
-            const isTrap = ev.verdict === 'TRAP' || ev.hasConflict
-            const anchorY = badgeAtBottom ? box.badgeBottomModeTopY : box.badgeTopModeBottomY
-            const finalBadgeScale = box.uiScale * userHudScale
-            const badgeCssWidth = cardBadgeCssWidth(
-              badgeBoxes,
-              slot.slotIndex,
-              viewportW,
-              userHudScale
-            )
+              const isBest = ev.isRecommendedPick
+              const isTrap = ev.verdict === 'TRAP' || ev.hasConflict
+              const anchorY = badgeAtBottom ? box.badgeBottomModeTopY : box.badgeTopModeBottomY
+              const finalBadgeScale = box.uiScale * userHudScale
+              const badgeCssWidth = cardBadgeCssWidth(
+                badgeBoxes,
+                slot.slotIndex,
+                viewportW,
+                userHudScale
+              )
 
-            return (
-              <div
-                key={`aug-badge-${slot.slotIndex}-${slot.augmentId}`}
-                data-hud-card-slot={slot.slotIndex}
-                data-hud-capture-mask="1"
-                style={{
-                  left: `${box.centerX}px`,
-                  top: `${anchorY}px`,
-                  width: `${badgeCssWidth}px`,
-                  transform: badgeAtBottom
-                    ? `translate(-50%, 0) scale(${finalBadgeScale})`
-                    : `translate(-50%, -100%) scale(${finalBadgeScale})`,
-                  transformOrigin: badgeAtBottom ? 'top center' : 'bottom center'
-                }}
-                className="absolute"
-              >
-                <SpatialCardBadge
-                  meta={meta}
-                  ev={ev}
-                  isBest={isBest}
-                  isTrap={isTrap}
-                  opacityMode={opacityMode}
-                  densityMode={densityMode}
-                />
-              </div>
-            )
-          })}
+              return (
+                <div
+                  key={`aug-badge-${slot.slotIndex}-${slot.augmentId}`}
+                  data-hud-card-slot={slot.slotIndex}
+                  data-hud-capture-mask="1"
+                  style={{
+                    left: `${box.centerX}px`,
+                    top: `${anchorY}px`,
+                    width: `${badgeCssWidth}px`,
+                    transform: badgeAtBottom
+                      ? `translate(-50%, 0) scale(${finalBadgeScale})`
+                      : `translate(-50%, -100%) scale(${finalBadgeScale})`,
+                    transformOrigin: badgeAtBottom ? 'top center' : 'bottom center'
+                  }}
+                  className="absolute"
+                >
+                  <SpatialCardBadge
+                    meta={meta}
+                    ev={ev}
+                    isBest={isBest}
+                    isTrap={isTrap}
+                    pickHint={discrepancyHints.get(slot.augmentId) ?? null}
+                    opacityMode={opacityMode}
+                    densityMode={densityMode}
+                  />
+                </div>
+              )
+            })
+          })()}
 
           {(gameState.unrecognizedCardSlots || []).map((slotIndex) => {
             const box = cardBoxes[slotIndex]

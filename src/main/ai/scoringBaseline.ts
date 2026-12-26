@@ -74,7 +74,12 @@ export function scoringBaseline(
     ? (counts[Math.floor((counts.length - 1) / 2)] + counts[Math.floor(counts.length / 2)]) / 2
     : 0
   const relative = median > 0 ? (stat?.games ?? 0) / median : 1
-  const extraPrior = relative < 0.15 ? median * 0.15 * (1 - relative / 0.15) : 0
+  // Only apply relative-median shrinkage to genuinely low-sample cards (< 3,000 games)
+  // so 5k-game reliable augments on popular heroes are not invisibly pulled down vs static display.
+  const extraPrior =
+    stat && stat.games < 3000 && relative < 0.15
+      ? Math.min(1200, median * 0.15 * (1 - relative / 0.15))
+      : 0
   const calibrated = bundle.cnCalibratedWinRates?.[`augment:${heroId}:${id}`]
   const allRaw =
     extraPrior && stat

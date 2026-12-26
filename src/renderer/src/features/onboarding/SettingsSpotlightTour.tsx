@@ -178,7 +178,7 @@ export const SETTINGS_TOUR_STEPS: readonly SettingsTourStep[] = [
     badgeVariant: 'cyan',
     whatItDoes: [
       '「推荐召唤师技能同步」按你的 D/F 闪现习惯一键配齐，也可开启切英雄自动设置推荐技能。',
-      '「游戏内商店出装方案」自动写入多套流派方案，支持自选「HexBuddy 装备在前」或「WeGame 装备在前」，安全共存。'
+      '「游戏内商店出装方案」自动写入多套流派方案；若需在商店默认置顶，可在 WeGame 辅助设置中关闭其自带的「推荐出装」。'
     ],
     recommendation: '若开启实验性功能，L1 最实用且风险最低，可按需勾选「切英雄自动更新」。'
   },

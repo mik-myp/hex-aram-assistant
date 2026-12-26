@@ -140,13 +140,21 @@ export function evaluateSituationalAugments(
       }
     ]
   })
+  const heroBaseScore = guide.hero.smoothedWinRate * 100
   const reliable = raw
     .filter((ev) => !ev.excluded && !ev.hasConflict && (ev.statistics?.games ?? 0) >= 200)
     .sort((a, b) => b.rankingScore - a.rankingScore)
+  const topCandidate = reliable[0]
+  // Never crown an outright TRAP card whose situational ranking score is still deeply negative
+  // (e.g. all 3 offers are bad traps -> let reroll advice surface instead of crowning a trap).
+  const topIsCrownEligible =
+    Boolean(topCandidate) &&
+    !(topCandidate.verdict === 'TRAP' && topCandidate.rankingScore < heroBaseScore - 1.5)
   return raw.map((ev) => {
     const evaluated = {
       ...ev,
-      isRecommendedPick: raw.length >= 2 && ev.augmentId === reliable[0]?.augmentId
+      isRecommendedPick:
+        raw.length >= 2 && topIsCrownEligible && ev.augmentId === topCandidate?.augmentId
     }
     return {
       ...evaluated,

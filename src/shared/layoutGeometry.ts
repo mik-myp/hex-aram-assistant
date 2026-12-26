@@ -437,6 +437,24 @@ export function computeOcrCardBandCropRect(imgW: number, imgH: number): WindowBo
   return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }
 }
 
+/**
+ * Returns the description body rectangle (0.435H..0.628H, inner 88% width) of a single card box.
+ * Used strictly on-demand to disambiguate shared-icon augments (e.g. 溢流 vs 虚幻武器/活力焕发/魔法飞弹)
+ * when the 2-character title returns empty on OS OCR.
+ */
+export function computeAugmentCardDescriptionRect(
+  box: GameAugmentCardBox,
+  imgW: number,
+  imgH: number
+): WindowBoundsRect {
+  const insetX = Math.round(box.cardFrame.width * 0.06)
+  const x = clamp(box.cardFrame.x + insetX, 0, Math.max(0, imgW - 1))
+  const width = clamp(box.cardFrame.width - insetX * 2, 24, Math.max(1, imgW - x))
+  const y0 = clamp(Math.round(0.435 * imgH), 0, Math.max(0, imgH - 1))
+  const y1 = clamp(Math.round(0.628 * imgH), y0 + 1, imgH)
+  return { x, y: y0, width, height: Math.max(1, y1 - y0) }
+}
+
 export function resolveHoveredAugmentSlot(
   localX: number,
   localY: number,

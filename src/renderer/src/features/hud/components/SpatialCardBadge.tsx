@@ -1,5 +1,6 @@
 import React from 'react'
 import { Crown, Dices, Sparkles } from 'lucide-react'
+import type { PickDiscrepancyHint } from '@shared/hudPickExplanation'
 import type { AugmentMeta, HudDensityMode, OverlayOpacityMode, TacticalAdvice } from '@shared/types'
 
 interface SpatialCardBadgeProps {
@@ -7,6 +8,7 @@ interface SpatialCardBadgeProps {
   ev: NonNullable<TacticalAdvice['situationalCandidates'][number]>
   isBest: boolean
   isTrap: boolean
+  pickHint?: PickDiscrepancyHint | null
   opacityMode: OverlayOpacityMode
   densityMode: HudDensityMode
 }
@@ -31,6 +33,7 @@ export const SpatialCardBadge: React.FC<SpatialCardBadgeProps> = ({
   ev,
   isBest,
   isTrap,
+  pickHint = null,
   opacityMode,
   densityMode
 }) => {
@@ -79,7 +82,7 @@ export const SpatialCardBadge: React.FC<SpatialCardBadgeProps> = ({
           {isBest ? (
             <span className="px-1.5 py-0.5 rounded bg-[#0AC8B9] text-[#070B12] text-[11px] font-extrabold flex items-center gap-0.5 shrink-0 [text-shadow:none]">
               <Crown className="w-3 h-3" />
-              首选
+              {pickHint?.tone === 'positive' ? '本局首选' : '首选'}
             </span>
           ) : isTrap ? (
             <span className="px-1.5 py-0.5 rounded bg-rose-500 text-white text-[11px] font-bold shrink-0">
@@ -101,12 +104,28 @@ export const SpatialCardBadge: React.FC<SpatialCardBadgeProps> = ({
           </span>
         </div>
 
-        <div
-          data-hud-role="win-rate-delta"
-          aria-label={statistics && !ev.excluded ? `较英雄基础胜率 ${deltaLabel}` : deltaLabel}
-          className={`text-right tabular-nums shrink-0 font-extrabold text-[15px] leading-snug ${deltaTone}`}
-        >
-          {deltaLabel}
+        <div className="flex flex-col items-end shrink-0">
+          <div
+            data-hud-role="win-rate-delta"
+            aria-label={statistics && !ev.excluded ? `较英雄基础胜率 ${deltaLabel}` : deltaLabel}
+            className={`text-right tabular-nums font-extrabold text-[15px] leading-snug ${deltaTone}`}
+          >
+            {deltaLabel}
+          </div>
+          {pickHint && (
+            <span
+              data-hud-role="pick-discrepancy-hint"
+              className={`mt-0.5 px-1.5 py-0.2 rounded border text-[9.5px] font-bold leading-tight whitespace-nowrap ${
+                pickHint.tone === 'positive'
+                  ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40'
+                  : pickHint.tone === 'negative'
+                    ? 'bg-rose-500/20 text-rose-300 border-rose-400/40'
+                    : 'bg-amber-500/18 text-amber-200 border-amber-400/35'
+              }`}
+            >
+              {pickHint.label}
+            </span>
+          )}
         </div>
       </div>
 

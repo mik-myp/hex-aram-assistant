@@ -1,4 +1,7 @@
-import { computeGameAugmentCardBoxesForCount } from '@shared/layoutGeometry'
+import {
+  computeAugmentCardDescriptionRect,
+  computeGameAugmentCardBoxesForCount
+} from '@shared/layoutGeometry'
 import type { AugmentOfferSlotIndex, WindowBoundsRect } from '@shared/types'
 import aliases from '../../../resources/seed-data/augment-ocr-aliases.json'
 import { expandRecoveryRect } from './layoutCalibration'
@@ -8,7 +11,9 @@ export interface OcrSlotRecoveryPlan {
   missingSlots: AugmentOfferSlotIndex[]
   titleRects: WindowBoundsRect[]
   upperTitleRects: WindowBoundsRect[]
+  centerTitleRects: WindowBoundsRect[]
   innerTitleRects: WindowBoundsRect[]
+  descriptionRects: WindowBoundsRect[]
   iconRects: WindowBoundsRect[]
 }
 
@@ -31,14 +36,16 @@ export function createOcrSlotRecoveryPlan(
   const missingSlots: AugmentOfferSlotIndex[] = []
   const titleRects: WindowBoundsRect[] = []
   const upperTitleRects: WindowBoundsRect[] = []
+  const centerTitleRects: WindowBoundsRect[] = []
   const innerTitleRects: WindowBoundsRect[] = []
+  const descriptionRects: WindowBoundsRect[] = []
   const iconRects: WindowBoundsRect[] = []
   // Match computeOcrTitleStripCropRect top (0.35H): at 4:3 / 1920x1440 the card header sits higher
   // (icon dy≈-0.18), so starting at 0.380H clips 2-char titles like "溢流" while catching "[伤害]" below.
   const minTitleTop = Math.round(0.35 * gameH)
   // Clean inner-card title bands exclude both left/right ornate gold card borders ("|") and
   // the bottom of the augment icon (~0.362H at 4:3), plus the "[伤害]" tag pill (~0.414H at 4:3).
-  const innerUpperTop = Math.round(0.362 * gameH)
+  const innerUpperTop = Math.round(0.356 * gameH)
   const innerUpperBottom = Math.round(0.414 * gameH)
   const innerFullTop = Math.round(0.366 * gameH)
   const innerFullBottom = Math.round(0.436 * gameH)
@@ -66,6 +73,17 @@ export function createOcrSlotRecoveryPlan(
       width: innerW,
       height: Math.max(1, upperBottom - upperTop)
     })
+    // Tight center crop (inner 54% card width): concentrates pixel density for short 2-char centered
+    // titles like "溢流" / "夜狩" / "快步" so WinRT doesn't drop sparse text lines as empty.
+    const centerInsetX = Math.round(box.titleBand.width * 0.23)
+    const centerX = Math.max(0, Math.min(gameW - 1, box.titleBand.x + centerInsetX))
+    const centerW = Math.max(24, Math.min(gameW - centerX, box.titleBand.width - centerInsetX * 2))
+    centerTitleRects.push({
+      x: centerX,
+      y: upperTop,
+      width: centerW,
+      height: Math.max(1, upperBottom - upperTop)
+    })
     const fullTop = Math.max(titleY, innerFullTop)
     const fullBottom = Math.min(expandedBottom, Math.max(fullTop + 12, innerFullBottom))
     innerTitleRects.push({
@@ -74,9 +92,19 @@ export function createOcrSlotRecoveryPlan(
       width: innerW,
       height: Math.max(1, fullBottom - fullTop)
     })
+    descriptionRects.push(computeAugmentCardDescriptionRect(box, gameW, gameH))
     iconRects.push(expandRecoveryRect(box.iconRect, gameW, gameH, 0.08))
   }
-  return { totalSlots, missingSlots, titleRects, upperTitleRects, innerTitleRects, iconRects }
+  return {
+    totalSlots,
+    missingSlots,
+    titleRects,
+    upperTitleRects,
+    centerTitleRects,
+    innerTitleRects,
+    descriptionRects,
+    iconRects
+  }
 }
 
 export function normalizeOcrAlias(text: string, aliases: Record<string, string>): string {
@@ -160,13 +188,14 @@ export function preprocessInvertedDarkOnWhiteBgra(
   const p2 = at(0.02)
   const p65 = at(0.65)
   const p98 = at(0.98)
-  const p99 = at(0.99)
-  const contrastSpan = Math.max(1, p98 - p2)
+  // 2-char titles like "溢流" occupy <1% of a full title box; use p99.6 so bright strokes are never clipped out.
+  const pPeak = at(0.996)
+  const contrastSpan = Math.max(1, Math.max(p98, pPeak) - p2)
   const bgCut =
-    p99 - p65 >= 18
-      ? Math.min(p99 - 18, Math.max(p65 + 16, p2 + contrastSpan * 0.44))
+    pPeak - p65 >= 18
+      ? Math.min(pPeak - 18, Math.max(p65 + 16, p2 + contrastSpan * 0.44))
       : p2 + contrastSpan * 0.35
-  const fgSpan = Math.max(1, p99 - bgCut)
+  const fgSpan = Math.max(1, pPeak - bgCut)
 
   const inverted = new Uint8Array(count)
   for (let i = 0; i < count; i++) {
@@ -231,13 +260,13 @@ export function preprocessChromaSuppressedDarkOnWhiteBgra(
   const p2 = at(0.02)
   const p65 = at(0.65)
   const p98 = at(0.98)
-  const p99 = at(0.99)
-  const contrastSpan = Math.max(1, p98 - p2)
+  const pPeak = at(0.996)
+  const contrastSpan = Math.max(1, Math.max(p98, pPeak) - p2)
   const bgCut =
-    p99 - p65 >= 16
-      ? Math.min(p99 - 16, Math.max(p65 + 14, p2 + contrastSpan * 0.42))
+    pPeak - p65 >= 16
+      ? Math.min(pPeak - 16, Math.max(p65 + 14, p2 + contrastSpan * 0.42))
       : p2 + contrastSpan * 0.35
-  const fgSpan = Math.max(1, p99 - bgCut)
+  const fgSpan = Math.max(1, pPeak - bgCut)
 
   const inverted = new Uint8Array(count)
   for (let i = 0; i < count; i++) {

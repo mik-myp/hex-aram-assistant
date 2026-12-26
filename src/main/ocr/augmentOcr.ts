@@ -135,7 +135,13 @@ async function recognizeAugmentsFromNativeImage(
       hudCaptureMaskRects: options.hudCaptureMaskRects,
       offerCurrentlyOpen: options.offerCurrentlyOpen,
       hotWindowKey: options.hotWindowKey,
-      textRetryIntervalMs: options.textRetryIntervalMs
+      textRetryIntervalMs: options.textRetryIntervalMs,
+      captureSlotRegion: (rect) => {
+        const sub = natImg.crop(rect)
+        if (sub.isEmpty()) return null
+        const s = sub.getSize()
+        return { bgra: sub.toBitmap(), width: s.width, height: s.height }
+      }
     })
     if (
       bandResult.skippedUnchanged ||
@@ -251,7 +257,14 @@ export async function captureScreenAndRecognizeAugments(
             hudCaptureMaskRects: options.hudCaptureMaskRects,
             offerCurrentlyOpen: options.offerCurrentlyOpen,
             hotWindowKey: options.hotWindowKey,
-            textRetryIntervalMs: options.textRetryIntervalMs
+            textRetryIntervalMs: options.textRetryIntervalMs,
+            captureSlotRegion: (rect) =>
+              captureWin32RegionBgra({
+                x: phys.x + rect.x,
+                y: phys.y + rect.y,
+                width: rect.width,
+                height: rect.height
+              })
           })
           const key = `${phys.x}:${phys.y}:${phys.width}:${phys.height}`
           if (!result.skippedUnchanged) {

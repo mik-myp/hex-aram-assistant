@@ -688,9 +688,9 @@ export const HudChampSelectActionPanel: React.FC<HudChampSelectActionPanelProps>
                     </div>
                     <div className="mt-0.5 truncate text-[11px] text-[#94A3B8]">
                       {syncedThisHero
-                        ? `已写入当前英雄（${experimentalPrefs?.focusItemSetByDefault === false ? 'WeGame 在前' : 'HexBuddy 在前'}）`
+                        ? '已写入当前英雄商店方案'
                         : experimentalPrefs?.autoSyncItemSetsOnHeroChange
-                          ? `切换英雄自动更新（${experimentalPrefs?.focusItemSetByDefault === false ? 'WeGame 在前' : 'HexBuddy 在前'}）`
+                          ? '切换英雄自动更新商店方案'
                           : '点击写入当前英雄多套流派'}
                     </div>
                   </div>

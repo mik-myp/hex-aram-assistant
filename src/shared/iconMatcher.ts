@@ -553,7 +553,7 @@ export function matchIconSlotFromBuffer(
       ? highScores
           .filter((entry) => entry.score >= bestScore - 0.035)
           .sort((a, b) => b.score - a.score)
-          .slice(0, 4)
+          .slice(0, 14)
           .map((entry) => entry.id)
       : undefined
 

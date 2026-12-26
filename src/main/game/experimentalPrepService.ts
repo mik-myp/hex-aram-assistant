@@ -601,7 +601,7 @@ export async function syncHeroItemSetsToClient(params: {
       ok: true,
       syncedCount: sets.length,
       skipped: true,
-      message: `商店出装方案顺序已就绪（${focusByDefault ? 'HexBuddy 装备在前' : 'WeGame 装备在前'}）`
+      message: '商店出装方案已就绪'
     }
   }
   const { envelope, preserved } = mergeHeroItemSets(
@@ -654,7 +654,7 @@ export async function syncHeroItemSetsToClient(params: {
     ? {
         ok: true,
         syncedCount: sets.length,
-        message: `已写入 ${sets.length} 套流派出装方案（${focusByDefault ? 'HexBuddy 装备在前' : 'WeGame 装备在前'}）`
+        message: `已写入 ${sets.length} 套流派出装方案`
       }
     : { ok: false, code: res.errorCode, message: res.errorMessage ?? '写入商店出装方案失败' }
 }

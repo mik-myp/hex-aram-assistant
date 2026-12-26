@@ -18,6 +18,13 @@ export interface SlotIconCandidateHint {
   candidateIds: readonly string[]
 }
 
+export interface CapturedSlotRegion {
+  bgra: Buffer
+  width: number
+  height: number
+  release?: () => void
+}
+
 export interface OcrRecoveryParams {
   bandBgra: Buffer
   bandRect: { x: number; y: number; width: number; height: number }
@@ -27,6 +34,7 @@ export interface OcrRecoveryParams {
   current: ParsedOcrPass
   augments: Record<string, AugmentMeta>
   slotIconCandidates?: ReadonlyMap<AugmentOfferSlotIndex, SlotIconCandidateHint>
+  captureSlotRegion?: (rect: WindowBoundsRect) => CapturedSlotRegion | null
   runOcr: (
     png: Buffer,
     stripWidth: number,
@@ -103,12 +111,101 @@ const GENERIC_TAG_PILL_WORDS = new Set([
   '法术'
 ])
 
+const ICON_CANDIDATE_CONFUSABLE_CHARS: Readonly<Record<string, string>> = {
+  亿: '溢',
+  益: '溢',
+  液: '溢',
+  守: '狩',
+  红: '虹'
+}
+
+const RIOT_DESC_KEYWORD_REPLACEMENTS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/\{\{\s*Item_Keyword_OnHit\s*\}\}/gi, '攻击特效'],
+  [/\{\{[^}]+\}\}/g, ''],
+  [/(?:棱彩|黄金|白银)阶海斗专属强化符文/g, '']
+]
+
+function extractChineseBigrams(text: string): Set<string> {
+  const clean = normalizeChineseText(text)
+  const bigrams = new Set<string>()
+  for (let i = 0; i + 1 < clean.length; i++) {
+    bigrams.add(clean.slice(i, i + 2))
+  }
+  return bigrams
+}
+
+function cleanAugmentDescription(desc: string): string {
+  let out = desc
+  for (const [pattern, replacement] of RIOT_DESC_KEYWORD_REPLACEMENTS) {
+    out = out.replace(pattern, replacement)
+  }
+  return out
+}
+
 /**
- * When shared official icons already narrowed a slot to 2-4 high-confidence candidates
+ * Disambiguates a shared-icon augment slot using OCR text read from its card description body
+ * (e.g. "溢流" vs "虚幻武器" / "活力焕发" / "魔法飞弹" when the 2-char title returns empty).
+ * Restricted strictly to high-confidence shared-icon candidates so false positives cannot occur.
+ */
+export function disambiguateByDescriptionText(
+  rawLines: readonly string[],
+  iconHint: SlotIconCandidateHint | undefined,
+  augments: Record<string, AugmentMeta>,
+  usedIds: ReadonlySet<string>
+): string | undefined {
+  if (!iconHint || iconHint.score < 0.8 || rawLines.length === 0) return undefined
+  const remaining = iconHint.candidateIds.filter((id) => !usedIds.has(id) && Boolean(augments[id]))
+  if (remaining.length === 1) return remaining[0]
+  if (remaining.length < 2 || remaining.length > 14) return undefined
+
+  const observedText = normalizeChineseText(rawLines.join(''))
+  if (observedText.length < 2) return undefined
+  const observedBigrams = extractChineseBigrams(observedText)
+  if (observedBigrams.size === 0) return undefined
+
+  const candidateBigrams = remaining.map((id) => {
+    const aug = augments[id]
+    const desc = cleanAugmentDescription(aug?.desc ?? '')
+    return {
+      id,
+      bigrams: extractChineseBigrams(`${aug?.name ?? ''}${desc}`)
+    }
+  })
+
+  const docFreq = new Map<string, number>()
+  for (const entry of candidateBigrams) {
+    for (const bg of entry.bigrams) {
+      docFreq.set(bg, (docFreq.get(bg) ?? 0) + 1)
+    }
+  }
+
+  const maxSharedOwners = Math.max(1, Math.floor(remaining.length / 2))
+  const scored = candidateBigrams
+    .map((entry) => {
+      let score = 0
+      for (const bg of observedBigrams) {
+        if (!entry.bigrams.has(bg)) continue
+        const owners = docFreq.get(bg) ?? remaining.length
+        if (owners === 1) score += 2
+        else if (owners <= maxSharedOwners) score += 1
+      }
+      return { id: entry.id, score }
+    })
+    .sort((a, b) => b.score - a.score)
+
+  const top = scored[0]
+  const second = scored[1]
+  if (!top || top.score < 2) return undefined
+  if (second && top.score < second.score + 2) return undefined
+  return top.id
+}
+
+/**
+ * When shared official icons already narrowed a slot to 2-14 high-confidence candidates
  * (e.g. "溢流" vs "虚幻武器" at score>=0.80), a single uniquely-owned Chinese title character
  * cleanly disambiguates them without opening false positives across the full 260-augment catalog.
  */
-function disambiguateByIconCandidates(
+export function disambiguateByIconCandidates(
   normalizedLines: readonly string[],
   iconHint: SlotIconCandidateHint | undefined,
   augments: Record<string, AugmentMeta>,
@@ -117,7 +214,7 @@ function disambiguateByIconCandidates(
   if (!iconHint || iconHint.score < 0.8) return undefined
   const remaining = iconHint.candidateIds.filter((id) => !usedIds.has(id) && Boolean(augments[id]))
   if (remaining.length === 1) return remaining[0]
-  if (remaining.length < 2 || remaining.length > 4) return undefined
+  if (remaining.length < 2 || remaining.length > 14) return undefined
 
   const candidateChars = remaining.map((id) => ({
     id,
@@ -137,7 +234,19 @@ function disambiguateByIconCandidates(
     const owners = candidateChars.filter((entry) => entry.chars.has(ch))
     if (owners.length === 1) matchedCandidates.add(owners[0].id)
   }
-  return matchedCandidates.size === 1 ? [...matchedCandidates][0] : undefined
+  if (matchedCandidates.size === 1) return [...matchedCandidates][0]
+  if (matchedCandidates.size > 1) return undefined
+
+  // Targeted confusable fallback strictly inside the high-confidence shared-icon candidate set
+  // (e.g. WinRT reading "溢流" as "亿" when icon matched 1311|1029|1067|1133@0.96).
+  const confusableMatches = new Set<string>()
+  for (const ch of observedChars) {
+    const mapped = ICON_CANDIDATE_CONFUSABLE_CHARS[ch]
+    if (!mapped) continue
+    const owners = candidateChars.filter((entry) => entry.chars.has(mapped))
+    if (owners.length === 1) confusableMatches.add(owners[0].id)
+  }
+  return confusableMatches.size === 1 ? [...confusableMatches][0] : undefined
 }
 
 function enrichSingleSlotPass(
@@ -264,7 +373,9 @@ export async function recoverMissingOcrSlots(params: OcrRecoveryParams): Promise
   for (let i = 0; i < plan.missingSlots.length; i++) {
     const rect = plan.titleRects[i]
     const upperRect = plan.upperTitleRects[i]
+    const centerRect = plan.centerTitleRects[i]
     const innerRect = plan.innerTitleRects[i]
+    const descRect = plan.descriptionRects[i]
     const crop = cropBgraSubRegion(
       params.bandBgra,
       params.bandRect.width,
@@ -320,6 +431,23 @@ export async function recoverMissingOcrSlots(params: OcrRecoveryParams): Promise
       }
     }
 
+    // Attempt 2b: Tight center-cropped dark-on-white 2x (inner 54% width) so sparse 2-char
+    // centered titles ("溢流", "夜狩", "快步") have >=2x higher text pixel density for WinRT.
+    if (!candidate.slotMap.has(targetSlot) && centerRect) {
+      const invCenter = await runInvertedRect(centerRect, false)
+      if (invCenter) {
+        const enrichedCenter = enrichSingleSlotPass(
+          invCenter,
+          targetSlot,
+          params.augments,
+          usedIds,
+          iconHint
+        )
+        recordRaw(enrichedCenter.rawLines)
+        if (enrichedCenter.slotMap.has(targetSlot)) candidate = enrichedCenter
+      }
+    }
+
     // Attempt 3: Chroma-suppressed dark-on-white 2x over inner upper title band to strip vivid
     // Prismatic rainbow shimmer behind white title strokes; allow cooldown-gated Tesseract rescue
     // whenever other slots already proved an augment offer is on screen.
@@ -369,6 +497,84 @@ export async function recoverMissingOcrSlots(params: OcrRecoveryParams): Promise
         )
         recordRaw(enrichedUpper.rawLines)
         if (enrichedUpper.slotMap.has(targetSlot)) candidate = enrichedUpper
+      }
+    }
+
+    // Attempt 6 (On-Demand Shared-Icon Silver Bullet): Only when title OCR still missed AND
+    // icon matching already narrowed this slot to 2..14 high-confidence candidates, capture just
+    // this card's description body (~2ms GDI) and disambiguate by distinctive description bigrams.
+    if (
+      !candidate.slotMap.has(targetSlot) &&
+      iconHint &&
+      iconHint.score >= 0.8 &&
+      iconHint.candidateIds.length >= 2 &&
+      params.captureSlotRegion &&
+      descRect
+    ) {
+      const descCapture = params.captureSlotRegion(descRect)
+      if (descCapture) {
+        try {
+          const invDesc = preprocessInvertedDarkOnWhiteBgra(
+            descCapture.bgra,
+            descCapture.width,
+            descCapture.height,
+            1.5,
+            16
+          )
+          const descGeom = {
+            stripOriginX: descRect.x - invDesc.pad / invDesc.scale,
+            stripScale: invDesc.scale,
+            gameW: params.gameW,
+            gameH: params.gameH
+          }
+          let descPass = await runSingleCropOcr(
+            invDesc.bgra,
+            invDesc.width,
+            invDesc.height,
+            descGeom,
+            false
+          )
+          let descMatchedId = disambiguateByDescriptionText(
+            descPass.rawLines,
+            iconHint,
+            params.augments,
+            usedIds
+          )
+          if (!descMatchedId && descPass.rawLines.length === 0) {
+            const rawDescPass = await runSingleCropOcr(
+              descCapture.bgra,
+              descCapture.width,
+              descCapture.height,
+              {
+                stripOriginX: descRect.x,
+                stripScale: 1,
+                gameW: params.gameW,
+                gameH: params.gameH
+              },
+              false
+            )
+            descPass = rawDescPass
+            descMatchedId = disambiguateByDescriptionText(
+              rawDescPass.rawLines,
+              iconHint,
+              params.augments,
+              usedIds
+            )
+          }
+          if (descMatchedId) {
+            const nextSlotMap = new Map(candidate.slotMap)
+            nextSlotMap.set(targetSlot, descMatchedId)
+            candidate = {
+              ...candidate,
+              matchedIds: [...new Set([...candidate.matchedIds, descMatchedId])],
+              slotMap: nextSlotMap,
+              rawLines: [...candidate.rawLines, ...descPass.rawLines].slice(0, 12),
+              avgConf: Math.max(candidate.avgConf, Math.min(0.95, iconHint.score))
+            }
+          }
+        } finally {
+          descCapture.release?.()
+        }
       }
     }
 

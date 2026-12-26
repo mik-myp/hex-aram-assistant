@@ -23,7 +23,11 @@ import {
   type IconBandMatchPass
 } from './iconFusionPass'
 import { runBestAvailableOcrOnBuffer, runBestAvailableOcrOnBgra } from './ocrEngineRouter'
-import { recoverMissingOcrSlots, type SlotIconCandidateHint } from './ocrRecoveryPipeline'
+import {
+  recoverMissingOcrSlots,
+  type CapturedSlotRegion,
+  type SlotIconCandidateHint
+} from './ocrRecoveryPipeline'
 import { maskHudPixelsFromCapture } from './ocrCaptureMask'
 import { computeBgraVisualSignature, hasVisualFrameChanged } from './tesseractOcrAdapter'
 import { cropBgraSubRegion } from './win32ScreenCapture'
@@ -150,6 +154,7 @@ export async function recognizeFromCardBandBgra(params: {
   prioritizeOpenOfferTextOcr?: boolean
   hotWindowKey?: string
   textRetryIntervalMs?: number
+  captureSlotRegion?: (rect: WindowBoundsRect) => CapturedSlotRegion | null
 }): Promise<ExtendedOcrResult> {
   const {
     bandBgra: capturedBandBgra,
@@ -531,6 +536,7 @@ export async function recognizeFromCardBandBgra(params: {
         current: fused,
         augments,
         slotIconCandidates: recoveryIconCandidates,
+        captureSlotRegion: params.captureSlotRegion,
         runOcr: (png, width, catalog, geom) =>
           runBestAvailableOcrOnBuffer(png, width, catalog, engineMode, isAutoPoll, geom),
         runOcrBgra: (bgra, width, height, catalog, geom, allowRescue) =>

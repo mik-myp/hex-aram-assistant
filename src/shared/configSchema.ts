@@ -129,7 +129,7 @@ function sanitizeExperimentalClientWrite(raw: unknown): ExperimentalClientWriteP
     flashSlot: src.flashSlot === 'D' ? 'D' : 'F',
     enableItemSets: asBool(src.enableItemSets, false),
     autoSyncItemSetsOnHeroChange: asBool(src.autoSyncItemSetsOnHeroChange, false),
-    focusItemSetByDefault: asBool(src.focusItemSetByDefault, true),
+    focusItemSetByDefault: true,
     enableAutoAccept: asBool(src.enableAutoAccept, false),
     autoAcceptDelayMs: Math.round(clampFinite(src.autoAcceptDelayMs, 2000, 5000, 3000)),
     enableAutoSkipHonor: asBool(src.enableAutoSkipHonor, false),

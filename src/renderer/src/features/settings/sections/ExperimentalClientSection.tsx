@@ -518,8 +518,8 @@ export const ExperimentalClientSection: React.FC<ExperimentalClientSectionProps>
                   <div className="min-w-0">
                     <div className="text-xs font-medium text-foreground">切英雄时自动更新</div>
                     <p className="text-2xs text-muted-foreground mt-0.5">
-                      换用英雄后短暂防抖自动刷新该英雄的多套流派方案（等待 WeGame
-                      写入后再按顺序合并）
+                      换用英雄后自动刷新该英雄的多套流派方案；若同时开启 WeGame 自带出装，建议在
+                      WeGame 辅助设置中关闭「推荐出装」以让 HexBuddy 默认置顶
                     </p>
                   </div>
                   <Switch
@@ -530,34 +530,6 @@ export const ExperimentalClientSection: React.FC<ExperimentalClientSectionProps>
                       patchExp({ autoSyncItemSetsOnHeroChange: checked })
                     }
                   />
-                </div>
-
-                <div className="rounded-lg border border-white/[0.07] bg-[#08101e]/90 p-3 flex items-center justify-between gap-4 flex-wrap">
-                  <div className="min-w-0">
-                    <div className="text-xs font-medium text-foreground">
-                      商店出装方案排序（与 WeGame 并存）
-                    </div>
-                    <p className="text-2xs text-muted-foreground mt-0.5">
-                      决定游戏内商店出装下拉列表的显示顺序与默认优先聚焦，两者完整保留互不覆盖
-                    </p>
-                  </div>
-                  <ToggleGroup
-                    aria-label="商店出装方案排序"
-                    value={[exp.focusItemSetByDefault ? 'hexbuddy' : 'wegame']}
-                    onValueChange={(vals) => {
-                      const next = vals[0]
-                      if ((next === 'hexbuddy' || next === 'wegame') && masterActive) {
-                        patchExp({ focusItemSetByDefault: next === 'hexbuddy' })
-                      }
-                    }}
-                  >
-                    <ToggleGroupItem value="hexbuddy" disabled={!masterActive} className="h-7 px-3">
-                      HexBuddy 装备在前（默认）
-                    </ToggleGroupItem>
-                    <ToggleGroupItem value="wegame" disabled={!masterActive} className="h-7 px-3">
-                      WeGame 装备在前
-                    </ToggleGroupItem>
-                  </ToggleGroup>
                 </div>
 
                 <div className="rounded-lg border border-white/[0.07] bg-[#08101e]/75 px-3 py-2.5 flex items-center justify-between gap-3 flex-wrap">
