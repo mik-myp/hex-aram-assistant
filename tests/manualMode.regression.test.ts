@@ -120,6 +120,14 @@ describe('temporary human mode confirmation', () => {
     expect(confirmCurrentMayhemMode().modeSupport?.manualConfirmed).toBe(true)
     live.playerCount = 9
     expect(() => confirmCurrentMayhemMode()).toThrow('模式未知')
+
+    // Custom KIWI rooms on Howling Abyss (<10 players, e.g. 1v1/2v2) allow manual confirmation when LCU is absent
+    live.playerCount = 2
+    live.allyHeroIds = ['22']
+    live.enemyHeroIds = ['54']
+    live.liveGameMode = 'KIWI'
+    live.liveMapNumber = 12
+    expect(confirmCurrentMayhemMode().modeSupport?.manualConfirmed).toBe(true)
   })
 })
 

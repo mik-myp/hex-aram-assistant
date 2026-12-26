@@ -71,11 +71,16 @@ export function confirmCurrentMayhemMode(): GameLiveState {
     broadcastGameState()
     return runtime.gameState
   }
+  const isCustomKiwiLive =
+    live?.liveGameMode === 'KIWI' &&
+    live?.liveMapNumber === 12 &&
+    (live?.playerCount ?? 0) >= 1 &&
+    (live?.playerCount ?? 0) <= 10
   if (
     !live?.inGame ||
-    live.playerCount !== 10 ||
     !live.myHeroId ||
-    live.allyHeroIds.length + live.enemyHeroIds.length < 6 ||
+    (!isCustomKiwiLive &&
+      (live.playerCount !== 10 || live.allyHeroIds.length + live.enemyHeroIds.length < 6)) ||
     live.modeSupport?.status !== 'unknown' ||
     runtime.simulatorActive
   ) {

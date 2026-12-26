@@ -391,6 +391,119 @@ describe('current-match mode admission', () => {
     expect(assessChampSelectMode(current, 124, now).status).toBe('unknown')
     expect(assessChampSelectMode({ ...current, gameId: null }, 123, now).status).toBe('supported')
   })
+
+  it('recognizes Hextech ARAM (KIWI) custom rooms in ChampSelect, Lobby, and Live (1v1 to 5v5) while still blocking non-KIWI custom rooms', () => {
+    const customKiwiFlow = parseGameflowMode(
+      {
+        phase: 'ChampSelect',
+        map: { id: 12, gameMode: 'KIWI' },
+        gameData: {
+          gameId: 555,
+          queue: { id: -1, gameMode: 'KIWI' },
+          isCustomGame: true,
+          playerChampionSelections: [{ championId: 22 }, { championId: 54 }]
+        }
+      },
+      now
+    )
+    expect(customKiwiFlow).toMatchObject({
+      queueId: 0,
+      customGame: true,
+      gameMode: 'KIWI',
+      mapId: 12
+    })
+    expect(assessChampSelectMode(customKiwiFlow, 555, now)).toMatchObject({
+      status: 'supported',
+      queueId: 0,
+      gameId: '555'
+    })
+    expect(assessChampSelectModeWithFallback(customKiwiFlow, null, 555, now).status).toBe(
+      'supported'
+    )
+
+    // Lobby fallback verifies a custom KIWI room when gameflow omits gameMode
+    const customKiwiLobby = parseLobbyMode(
+      { gameConfig: { queueId: -1, isCustom: true, gameMode: 'KIWI', mapId: 12 } },
+      now
+    )
+    expect(customKiwiLobby).toMatchObject({
+      queueId: 0,
+      customGame: true,
+      gameMode: 'KIWI',
+      mapId: 12
+    })
+    const flowWithoutMode = parseGameflowMode(
+      {
+        phase: 'ChampSelect',
+        gameData: { gameId: 555, queue: { id: 0 }, isCustomGame: true }
+      },
+      now
+    )
+    expect(
+      assessChampSelectModeWithFallback(flowWithoutMode, customKiwiLobby, 555, now).status
+    ).toBe('supported')
+    expect(assessChampSelectModeWithFallback(null, customKiwiLobby, 555, now).status).toBe(
+      'supported'
+    )
+
+    // Non-KIWI custom rooms (Classic ARAM / Summoner's Rift) MUST remain unsupported
+    const customAramFlow = parseGameflowMode(
+      {
+        phase: 'ChampSelect',
+        map: { id: 12, gameMode: 'ARAM' },
+        gameData: { gameId: 556, queue: { id: -1, gameMode: 'ARAM' }, isCustomGame: true }
+      },
+      now
+    )
+    expect(assessChampSelectModeWithFallback(customAramFlow, null, 556, now).status).toBe(
+      'unsupported'
+    )
+    const customClassicFlow = parseGameflowMode(
+      {
+        phase: 'ChampSelect',
+        map: { id: 11, gameMode: 'CLASSIC' },
+        gameData: { gameId: 557, queue: { id: -1, gameMode: 'CLASSIC' }, isCustomGame: true }
+      },
+      now
+    )
+    expect(assessChampSelectModeWithFallback(customClassicFlow, null, 557, now).status).toBe(
+      'unsupported'
+    )
+
+    // Live 1v1 / 2v2 custom KIWI room (<10 players) with LCU custom KIWI evidence is supported!
+    const customKiwiLiveFlow = parseGameflowMode(
+      {
+        phase: 'InProgress',
+        gameClient: { running: true },
+        map: { id: 12, gameMode: 'KIWI' },
+        gameData: {
+          gameId: 555,
+          queue: { id: -1, gameMode: 'KIWI' },
+          isCustomGame: true,
+          playerChampionSelections: [{ championId: 22 }, { championId: 54 }]
+        }
+      },
+      now
+    )
+    expect(
+      assessLiveMode(
+        customKiwiLiveFlow,
+        customKiwiLiveFlow,
+        {
+          heroIds: ['22', '54'],
+          playerCount: 2,
+          activePlayerMatched: true,
+          gameMode: 'KIWI',
+          mapNumber: 12
+        },
+        now
+      )
+    ).toMatchObject({
+      status: 'supported',
+      queueId: 0,
+      gameId: '555'
+    })
+  })
   it.each([
     null,
     [],

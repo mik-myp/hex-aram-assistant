@@ -2,6 +2,7 @@ import WebSocket from 'ws'
 import type { GameModeSupport } from '@shared/types'
 import {
   assessChampSelectModeWithFallback,
+  isVerifiedMayhemCustomEvidence,
   parseGameflowMode,
   parseLobbyMode
 } from './gameflowMode'
@@ -138,6 +139,7 @@ export class ReadOnlyLcuWatcher {
       evidence !== null &&
       Date.now() >= evidence.observedAt &&
       Date.now() - evidence.observedAt <= LOBBY_MODE_MAX_AGE_MS &&
+      !isVerifiedMayhemCustomEvidence(evidence) &&
       (evidence.queueId !== 2400 || evidence.customGame === true)
     )
   }
@@ -490,7 +492,15 @@ export class ReadOnlyLcuWatcher {
         flowEvidence?.phase === 'ChampSelect' &&
         flowEvidence.queueId === 2400 &&
         flowEvidence.customGame === null
-      if (assessed.status === 'unknown' || lobbyMustConfirmMissingCustomFlag) {
+      const lobbyMayVerifyCustomMayhem =
+        flowEvidence?.phase === 'ChampSelect' &&
+        flowEvidence.customGame === true &&
+        !flowEvidence.gameMode
+      if (
+        assessed.status === 'unknown' ||
+        lobbyMustConfirmMissingCustomFlag ||
+        lobbyMayVerifyCustomMayhem
+      ) {
         lobbyRaw = await lcuReadOnlyGet<unknown>(creds, '/lol-lobby/v2/lobby')
         if (
           !this.running ||

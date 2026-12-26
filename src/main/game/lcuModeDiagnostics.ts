@@ -24,10 +24,10 @@ export function logUnknownChampSelectMode(
         : 'mismatch'
       : 'missing-id'
   const flowWhy = flow
-    ? `flowPhase=${flow.phase},flowQueue=${flow.queueId},flowCustom=${flow.customGame},flowSession=${flowSession}`
+    ? `flowPhase=${flow.phase},flowQueue=${flow.queueId},flowCustom=${flow.customGame},flowMode=${flow.gameMode ?? 'none'},flowSession=${flowSession}`
     : 'flow=null'
   const lobbyWhy = lobby
-    ? `lobbyQueue=${lobby.queueId},lobbyCustom=${lobby.customGame}`
+    ? `lobbyQueue=${lobby.queueId},lobbyCustom=${lobby.customGame},lobbyMode=${lobby.gameMode ?? 'none'}`
     : 'lobby=null'
   logDiag('LCU', `ChampSelect mode=unknown (${flowWhy},${lobbyWhy})`)
   return now

@@ -25,6 +25,8 @@ import { perfTelemetry } from '../logger/perfTelemetry'
 export interface LiveMatchSnapshot {
   inGame: boolean
   playerCount?: number
+  liveGameMode?: string
+  liveMapNumber?: number
   modeSupport?: GameModeSupport
   myHeroId: string | null
   allyHeroIds: string[]
@@ -294,6 +296,8 @@ export class ReadOnlyLiveWatcher {
       const snapshot: LiveMatchSnapshot = {
         inGame: true,
         playerCount: data.allPlayers.length,
+        liveGameMode: data.gameData?.gameMode,
+        liveMapNumber: data.gameData?.mapNumber,
         modeSupport,
         myHeroId,
         allyHeroIds,

@@ -142,7 +142,8 @@ export function recomputeRealGameState(): void {
     previous.connectionMode === 'lcu-champ-select' &&
     runtime.latestLive?.inGame === true &&
     runtime.latestLive.modeSupport?.status === 'supported' &&
-    runtime.latestLive.allyHeroIds.length + runtime.latestLive.enemyHeroIds.length >= 6
+    (runtime.latestLive.allyHeroIds.length + runtime.latestLive.enemyHeroIds.length >= 6 ||
+      runtime.latestLive.liveGameMode === 'KIWI')
   if (confirmedLiveAfterChampSelect) runtime.latestLcu = null
   const newChampSelectMatch =
     runtime.gameState.connectionMode === 'live-in-game' &&
