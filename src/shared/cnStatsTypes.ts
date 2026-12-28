@@ -7,6 +7,8 @@ export interface SanitizedParticipant {
   items: string[]
   augments: string[]
   skillOrder?: SkillOrder
+  /** Retained shop-core purchase order and verified augment pick positions. */
+  decisionPath?: { items: string[]; picks: [string, number][] }
 }
 
 export interface SanitizedMayhemMatch {
@@ -68,6 +70,7 @@ export interface CnStatsOverlay {
   styleAugmentItems?: Partial<
     Record<import('./buildTypes').EffectiveBuildStyle, Record<string, CnCountRow[]>>
   >
+  heroDecisions?: Record<string, [string, string, number, number][]>
   heroStyleBuilds?: Record<
     string,
     Partial<Record<import('./buildTypes').EffectiveBuildStyle, CnHeroStyleBucket>>

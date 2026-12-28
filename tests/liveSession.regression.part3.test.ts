@@ -443,4 +443,51 @@ describe('OCR confirmation and live session regressions', () => {
       watcher.stop()
     }
   })
+
+  it('ignores zero attackRange on spawn and tolerates non-array Assisters on GameEnd', async () => {
+    const base = liveDataFixture()
+    const data: Record<string, unknown> = {
+      ...base,
+      activePlayer: {
+        ...base.activePlayer,
+        championStats: { attackRange: 0 }
+      }
+    }
+    mockLiveEndpoint(() => data)
+    const updates: Array<LiveMatchSnapshot | null> = []
+    const watcher = new ReadOnlyLiveWatcher(
+      () => readSeedBundle().heroes,
+      (snap) => updates.push(snap),
+      readModeFixture
+    )
+    try {
+      watcher.start()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(updates.at(-1)?.isMelee).toBeUndefined()
+
+      data.activePlayer = {
+        ...base.activePlayer,
+        championStats: { attackRange: 550 }
+      }
+      await vi.advanceTimersByTimeAsync(1500)
+      expect(updates.at(-1)?.isMelee).toBe(false)
+
+      data.events = {
+        Events: [
+          {
+            EventName: 'ChampionKill',
+            EventTime: 900,
+            KillerName: 'Enemy#KR1',
+            Assisters: 42
+          },
+          { EventName: 'GameEnd', Result: 'Win', EventTime: 905 }
+        ]
+      }
+      await vi.advanceTimersByTimeAsync(1500)
+      expect(updates.some((snap) => snap?.gameEnded)).toBe(true)
+      expect(updates.at(-1)).toBeNull()
+    } finally {
+      watcher.stop()
+    }
+  })
 })

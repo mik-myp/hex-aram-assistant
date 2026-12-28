@@ -1,5 +1,17 @@
 import type { SituationalAugmentEval } from './types'
 
+/** A hard conflict always wins. A weak historical result remains visible,
+ * but must not contradict a situational keep or the current crown. */
+export function isOfferTrap(ev: SituationalAugmentEval): boolean {
+  return (
+    ev.hasConflict ||
+    (ev.verdict === 'TRAP' &&
+      !ev.excluded &&
+      ev.rerollAction !== 'keep' &&
+      (!ev.isRecommendedPick || Boolean(ev.referenceOnly)))
+  )
+}
+
 export interface PickDiscrepancyHint {
   label: string
   tone: 'positive' | 'negative' | 'muted'

@@ -4,6 +4,7 @@ import type {
   GameLiveState,
   SeedBundle
 } from '@shared/types'
+import { critPurchaseDiscount, equippedCritPoints, normalizeCritChance } from '@shared/liveStats'
 import type { GlobalMatchContext } from './matchContext'
 import {
   AUGMENT_MECHANICS,
@@ -430,6 +431,32 @@ function explanation(
   }
 }
 
+/**
+ * Computes effective crit chance while protecting against Live API panel lag right after a
+ * verified fixed-crit augment (e.g. Critical Strikes +50%) is confirmed: uses the higher of
+ * the live panel or (equipped crit + verified fixed-crit augment points), never double-adding.
+ */
+function effectiveCritDiscount(
+  bundle: SeedBundle,
+  state: GameLiveState,
+  usedItems: readonly string[]
+): number {
+  const panelRaw = state.liveStats?.stats.critChance
+  const panelPoints =
+    panelRaw !== undefined && Number.isFinite(panelRaw) ? normalizeCritChance(panelRaw) * 100 : 0
+  const itemPoints = equippedCritPoints(bundle, usedItems)
+  let verifiedAugmentCrit = 0
+  for (const id of state.pickedAugmentIds) {
+    const record = state.pickedAugments?.find((p) => p.augmentId === id)
+    if (record && record.source === 'auto-inferred') continue
+    const desc = bundle.augments[id]?.desc ?? ''
+    const match = /(?:获得|提供|增加)\s*(\d+)%\s*暴击几率/.exec(desc)
+    if (match) verifiedAugmentCrit += Number(match[1])
+  }
+  const effectivePoints = Math.min(100, Math.max(panelPoints, itemPoints + verifiedAugmentCrit))
+  return critPurchaseDiscount(effectivePoints / 100) ?? 0
+}
+
 export function scoreDynamicItemPool(input: DynamicScorerInput): ScoredItem[] {
   const { bundle, state, context, style } = input
   const heroId = context.myHero?.id ?? state.myHeroId ?? ''
@@ -538,6 +565,15 @@ export function scoreDynamicItemPool(input: DynamicScorerInput): ScoredItem[] {
         const extremeDefensiveItem =
           (context.threatRadar.enemyApRatio >= 0.72 && vector.mr > 0) ||
           (context.threatRadar.enemyApRatio <= 0.28 && vector.armor > 0)
+        const critCapDiscount = effectiveCritDiscount(bundle, state, used)
+        const critOverflowPenalty =
+          critCapDiscount > 0 &&
+          vector.crit >= 0.8 &&
+          id !== '3031' &&
+          !explicitOverride &&
+          vector.armorPenPct < 0.8
+            ? 8 * critCapDiscount
+            : 0
         const offStylePenalty = fitsActiveStyle
           ? 0
           : input.manualLock
@@ -559,7 +595,8 @@ export function scoreDynamicItemPool(input: DynamicScorerInput): ScoredItem[] {
               fitsActiveStyle
             ) +
             manualRouteBonus -
-            offStylePenalty +
+            offStylePenalty -
+            critOverflowPenalty +
             casterRoleWeight(input, id, vector),
           augment: augment.score,
           matchup:

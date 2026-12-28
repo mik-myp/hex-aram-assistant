@@ -156,6 +156,7 @@ export interface CnStatsExplorerResponse {
   }>
   summary: Record<string, unknown> | null
   styleBuildHeroes: number
+  decisionHeroes?: number
   heroes: CnStatsHeroRow[]
 }
 

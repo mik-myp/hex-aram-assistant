@@ -1,5 +1,7 @@
 import { augmentItemSynergy } from './augmentItemSynergy'
 import { counterSuggestions } from './counterItemPlanner'
+import { counterTiming } from './counterTiming'
+import type { PurchaseConfirmationForecast } from './purchaseForecast'
 import type {
   GameLiveState,
   SeedBundle,
@@ -7,6 +9,8 @@ import type {
   DynamicBuildStep,
   HeroDetailGuide
 } from '@shared/types'
+import { reachedLateShoppingStage } from '@shared/liveStats'
+import { resolveBaseItemId } from '@shared/seedMechanics'
 import type { GlobalMatchContext } from './matchContext'
 import { shoppingAvailability } from '@shared/augmentSelection'
 import { itemFitsStyle, selectBoundFirstItem } from '../data/boundItemSelection'
@@ -34,7 +38,9 @@ export function planDynamicItems(
   state: GameLiveState,
   guide: HeroDetailGuide | null,
   ctx: GlobalMatchContext,
-  includeFountainShopping = true
+  includeFountainShopping = true,
+  previewNextOnly = false,
+  forecast?: PurchaseConfirmationForecast
 ) {
   const { myHero, threatRadar, route } = ctx
   const shopping = shoppingAvailability(state)
@@ -45,18 +51,12 @@ export function planDynamicItems(
   const isEffectiveAp = ctx.effectiveStyle === 'AP' || ctx.effectiveStyle === 'SUPPORT'
   const customRoute = route.source !== 'hero-default' || route.style === 'AD_CASTER'
 
-  // 1. Dynamic Boots recommendation
-  // Frontline / melee champions (or champions whose observed topShoes already favor defensive boots >= 18%)
-  // switch to Mercury/Steelcaps under normal AP/CC/AD pressure; fragile long-range carries keep offensive boots
-  // unless facing extreme single-damage/dive pressure.
   const heroIdForBoots = myHero?.id ?? state.myHeroId
   const ownedBootId = state.currentItemIds.find((id) => BOOT_IDS.has(id))
   const ownedCompletedCountEarly = completedItemIds(bundle, state.currentItemIds).length
   const bootlessHero = isBootlessHero(heroIdForBoots)
   const soldBootsForSixth =
-    !ownedBootId &&
-    ownedCompletedCountEarly >= 5 &&
-    (state.currentLevel >= 16 || (state.liveStats?.gameTime ?? 0) >= 900)
+    !ownedBootId && ownedCompletedCountEarly >= 5 && reachedLateShoppingStage(state)
   const targetCompletedSlots =
     bootlessHero || isBootQuestAugmentPicked(bundle, state.pickedAugmentIds) || soldBootsForSixth
       ? 6
@@ -203,7 +203,8 @@ export function planDynamicItems(
     .map((aid) => guide?.augments.find((a) => a.augmentId === aid))
     .filter((x): x is NonNullable<typeof x> => Boolean(x))
   const pickedTags = new Set(ctx.pickedMetas.flatMap((m) => m.tags))
-  const counters = counterSuggestions(bundle, state, ctx)
+  const timing = counterTiming(bundle, state, ctx)
+  const counters = counterSuggestions(bundle, state, ctx, timing)
   const counterItemIds: Array<{ itemId: string; reason: string }> = counters.map(
     ({ itemId, reason }) => ({ itemId, reason })
   )
@@ -394,7 +395,7 @@ export function planDynamicItems(
     routePreferredIds,
     manualLock,
     manualVariant: Boolean(selectedPath),
-    take: Math.max(0, targetCompletedSlots - ownedCompleted.length)
+    take: previewNextOnly ? 1 : Math.max(0, targetCompletedSlots - ownedCompleted.length)
   })
   for (const row of scored) {
     const existing = previousPlan.get(row.itemId)
@@ -426,6 +427,16 @@ export function planDynamicItems(
     pushStep(row.itemId, row.sourceTag, row.reason)
   }
   const dynamicBuildPlan = [...ownedSteps, ...[...planMap.values()].filter((step) => !step.owned)]
+  if (previewNextOnly) {
+    return {
+      recommendedShoe: null,
+      dynamicBuildPlan,
+      immediateNextItem: dynamicBuildPlan.find((step) => !step.owned) ?? null,
+      fountainShopping: undefined,
+      fountainRationale: null,
+      counterItemIds: []
+    }
+  }
   const immediateNextItem =
     shopping.status === 'ready' ? (dynamicBuildPlan.find((step) => !step.owned) ?? null) : null
   const shoppingTarget =
@@ -433,11 +444,10 @@ export function planDynamicItems(
       ? null
       : (immediateNextItem ?? dynamicBuildPlan.find((step) => !step.owned) ?? null)
   const hasAntiHeal = ['3033', '3165', '3075', '6609', '3123', '3916', '3076'].some((id) =>
-    state.currentItemIds.includes(id)
+    state.currentItemIds.some((owned) => resolveBaseItemId(owned) === id)
   )
   const antiHealTransition =
-    ctx.threatRadar.enemyHealThreat >= 3 &&
-    !ctx.team.allyAntiHealNames.length &&
+    timing.heal === 'component' &&
     includeFountainShopping &&
     !hasAntiHeal &&
     gold >= 800 &&
@@ -460,8 +470,18 @@ export function planDynamicItems(
           shoppingTarget.itemId,
           state.currentItemIds,
           gold,
-          antiHealTransition
+          antiHealTransition,
+          forecast?.alternatives ?? []
         )
+      : undefined
+  const firstUnowned = dynamicBuildPlan.find((step) => !step.owned)
+  const defenseTarget = firstUnowned
+    ? counters.find((row) => row.itemId === firstUnowned.itemId)?.defense
+    : undefined
+  const activeAntiHealTransition =
+    antiHealTransition &&
+    fountainShopping?.recommendedComponents.some((comp) => comp.itemId === antiHealTransition)
+      ? bundle.items[antiHealTransition]?.name
       : undefined
   const fountainRationale = computeFountainRationale(
     bundle,
@@ -470,7 +490,8 @@ export function planDynamicItems(
     dynamicBuildPlan,
     scored,
     requirements.required,
-    antiHealTransition
+    activeAntiHealTransition,
+    defenseTarget
   )
 
   if (counterItemIds.length === 0 && immediateNextItem) {

@@ -50,6 +50,8 @@ export function recordLiveAugmentPickRank(
   } catch {}
 }
 
+let removalSequence = 0
+
 export function confirmLiveAugmentPick(id: string, offerId?: string): GameLiveState {
   const state = assertLive()
   validateId(id)
@@ -67,6 +69,9 @@ export function confirmLiveAugmentPick(id: string, offerId?: string): GameLiveSt
   const next = applyTrackedPick(dismissAugmentOffer(state), {
     augmentId: id,
     milestone: pending?.milestone ?? selection.milestone,
+    roundId: pending?.roundId ?? currentOffer,
+    offerId: currentOffer,
+    candidateIds: [...ids],
     source: 'user-confirmed',
     confidence: 1,
     evidence: '玩家点选确认',
@@ -74,23 +79,73 @@ export function confirmLiveAugmentPick(id: string, offerId?: string): GameLiveSt
   })
   return publish({
     ...next,
+    removedAugment:
+      next.removedAugment && next.removedAugment.id !== id && next.pickedAugmentIds.length < 6
+        ? next.removedAugment
+        : undefined,
     augmentSelection: { ...selection, phase: 'confirmed', candidateIds: [] }
   })
 }
 export function removeLiveAugmentPick(id: string): GameLiveState {
   const state = assertLive()
-  if (state.pickedAugmentIds.includes(id)) {
+  const index = state.pickedAugmentIds.indexOf(id)
+  const recordIndex = state.pickedAugments?.findIndex((row) => row.augmentId === id) ?? -1
+  const record = recordIndex >= 0 ? state.pickedAugments?.[recordIndex] : undefined
+  if (index >= 0) {
     recordPickPerceptionStat('manualRemoved')
     recordUsageHud('augmentRemoveCount')
   }
   if (runtime.pickTracker.lastAutoInferredPick?.augmentId === id) {
     runtime.pickTracker = { ...runtime.pickTracker, lastAutoInferredPick: undefined }
   }
+  const suppressed = new Set(state.suppressedInferredAugmentIds ?? [])
+  suppressed.add(id)
   return publish({
     ...state,
+    removedAugment:
+      index >= 0
+        ? {
+            id,
+            index,
+            record,
+            recordIndex,
+            boardSlot: record?.boardSlot,
+            token: String(++removalSequence)
+          }
+        : state.removedAugment,
     pickedAugmentIds: state.pickedAugmentIds.filter((aid) => aid !== id),
-    suppressedInferredAugmentIds: [...(state.suppressedInferredAugmentIds ?? []), id],
+    suppressedInferredAugmentIds: [...suppressed],
     pickedAugments: state.pickedAugments?.filter((row) => row.augmentId !== id)
+  })
+}
+export function undoRemovedLiveAugment(token: string): GameLiveState {
+  const state = assertLive()
+  const removed = state.removedAugment
+  if (
+    !removed ||
+    removed.token !== token ||
+    state.pickedAugmentIds.includes(removed.id) ||
+    state.pickedAugmentIds.length >= 6
+  ) {
+    throw new Error('已选记录已更新，无法撤销')
+  }
+  validateId(removed.id)
+  const pickedAugmentIds = [...state.pickedAugmentIds]
+  const pickedAugments = [...(state.pickedAugments ?? [])]
+  const idInsertAt = Math.max(0, Math.min(removed.index, pickedAugmentIds.length))
+  pickedAugmentIds.splice(idInsertAt, 0, removed.id)
+  if (removed.record) {
+    const recInsertAt = Math.max(0, Math.min(removed.recordIndex, pickedAugments.length))
+    pickedAugments.splice(recInsertAt, 0, removed.record)
+  }
+  return publish({
+    ...state,
+    pickedAugmentIds,
+    pickedAugments,
+    removedAugment: undefined,
+    suppressedInferredAugmentIds: state.suppressedInferredAugmentIds?.filter(
+      (id) => id !== removed.id
+    )
   })
 }
 export function skipLiveAugmentConfirmation(offerId: string): GameLiveState {

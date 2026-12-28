@@ -1,23 +1,26 @@
 import React from 'react'
 import type { ItemMeta, TacticalAdvice } from '@shared/types'
+import { inventoryHasItem, nextBuildStep } from '@shared/hudAdviceProjection'
 import { shopItemSearchLabel } from '@shared/shopSearch'
 
 interface HudFountainItemStripProps {
   advice: TacticalAdvice
   items: Record<string, ItemMeta>
+  currentItemIds?: readonly string[]
 }
 
-export const HudFountainItemStrip: React.FC<HudFountainItemStripProps> = ({ advice, items }) => {
-  const plannedNext = advice.dynamicBuildPlan.find((step) => !step.owned)
-  const requestedNext = advice.immediateNextItem ?? plannedNext
-  const nextStep =
-    requestedNext && items[requestedNext.itemId]
-      ? requestedNext
-      : advice.dynamicBuildPlan.find((step) => !step.owned && Boolean(items[step.itemId]))
+export const HudFountainItemStrip: React.FC<HudFountainItemStripProps> = ({
+  advice,
+  items,
+  currentItemIds = []
+}) => {
+  const nextStep = nextBuildStep(advice, currentItemIds, items)
   const nextItem = nextStep ? items[nextStep.itemId] : undefined
-  const remainingPlanSteps = advice.dynamicBuildPlan.filter(
-    (step) => step.itemId !== nextStep?.itemId
-  )
+  const remainingPlanSteps = advice.dynamicBuildPlan
+    .filter((step) => step.itemId !== nextStep?.itemId && Boolean(items[step.itemId]))
+    .map((step) =>
+      !step.owned && inventoryHasItem(currentItemIds, step.itemId) ? { ...step, owned: true } : step
+    )
   // Always prioritize unowned future items + shoe so late-game owned items never crowd out
   // route differences when switching styles.
   const unownedPlanSteps = remainingPlanSteps.filter((step) => !step.owned)

@@ -6,15 +6,24 @@ import { latestPatches } from './db.ts'
 import { listDiagnosticGroups, queryDiagnosticAnalytics } from './diagnosticsArchive.ts'
 import { queryUsageTelemetrySummary } from './telemetry.ts'
 
-function readOverlayForPatch(outDir: string, targetPatch: string): Record<string, unknown> | null {
-  for (const candidate of [
-    `${targetPatch}/cn-overlay.json.v3`,
-    `${targetPatch}/cn-overlay.json`,
-    'latest.json.v3',
-    'latest.json'
-  ]) {
+// Keep admin reads on .v3 (never synchronously parsing multi-MB .v4 heroDecisions into the 64MB heap).
+export function adminStatsPaths(outDir: string, patch: string, joinPath = join) {
+  if (!/^\d{2}\.\d{1,2}$/.test(patch)) return { summary: [], overlay: [], adminMeta: [] }
+  return {
+    summary: [joinPath(outDir, patch, 'summary.json'), joinPath(outDir, 'summary.json')],
+    adminMeta: [joinPath(outDir, patch, 'admin-meta.json')],
+    overlay: [
+      ...['cn-overlay.json.v3', 'cn-overlay.json'].map((name) => joinPath(outDir, patch, name)),
+      ...['latest.json.v3', 'latest.json'].map((name) => joinPath(outDir, name))
+    ]
+  }
+}
+
+function readPatchData(paths: string[], targetPatch: string): Record<string, unknown> | null {
+  for (const path of paths) {
     try {
-      return JSON.parse(readFileSync(join(outDir, candidate), 'utf8')) as Record<string, unknown>
+      const data = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>
+      if (data?.patch === targetPatch) return data
     } catch {}
   }
   return null
@@ -131,23 +140,17 @@ export function buildAdminCnStatsExplorer(
 
   let summary: Record<string, unknown> | null = null
   let heroes: OverlayHeroSummaryRow[] = []
+  let decisionHeroes = 0
   let styleBuildHeroes = 0
 
   if (targetPatch) {
-    try {
-      summary = JSON.parse(
-        readFileSync(join(outDir, `${targetPatch}/summary.json`), 'utf8')
-      ) as Record<string, unknown>
-    } catch {
-      try {
-        summary = JSON.parse(readFileSync(join(outDir, 'summary.json'), 'utf8')) as Record<
-          string,
-          unknown
-        >
-      } catch {}
+    const paths = adminStatsPaths(outDir, targetPatch)
+    summary = readPatchData(paths.summary, targetPatch)
+    const adminMeta = readPatchData(paths.adminMeta, targetPatch)
+    if (typeof adminMeta?.decisionHeroes === 'number') {
+      decisionHeroes = adminMeta.decisionHeroes
     }
-
-    const overlay = readOverlayForPatch(outDir, targetPatch)
+    const overlay = readPatchData(paths.overlay, targetPatch)
     if (overlay) {
       const heroMap = (overlay.heroes ?? {}) as Record<string, [number, number]>
       const augMap = (overlay.heroAugments ?? {}) as Record<string, unknown[]>
@@ -182,6 +185,7 @@ export function buildAdminCnStatsExplorer(
     patches,
     summary,
     styleBuildHeroes,
+    decisionHeroes,
     heroes
   }
 }
@@ -201,7 +205,7 @@ export function buildAdminCnHeroDetail(
       ? requestedPatch
       : (patchRows[0]?.patch ?? null)
   if (!targetPatch) return null
-  const overlay = readOverlayForPatch(outDir, targetPatch)
+  const overlay = readPatchData(adminStatsPaths(outDir, targetPatch).overlay, targetPatch)
   if (!overlay) return null
 
   const heroMap = (overlay.heroes ?? {}) as Record<string, [number, number]>

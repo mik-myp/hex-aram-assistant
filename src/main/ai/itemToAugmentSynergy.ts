@@ -158,6 +158,15 @@ export function itemToAugmentSynergy(
       .slice(0, 2)
       .map((id) => bundle.items[id]?.name ?? id)
       .join('+')
+    if (meta.name === '钢化你心') {
+      const stacks = Number(/(\d+)\s*层/.exec(meta.desc ?? '')?.[1]) || 300
+      return {
+        score: 0.95,
+        itemIds: exactItemIds,
+        label: '⚡ 已有心之钢·层数未知',
+        reason: `已有【${names}】，任务需 ${stacks} 层（层数未知）`
+      }
+    }
     const label = upgradeCandidates ? '⚡ 已有底装·即刻升级' : rule!.label
     const effect = upgradeCandidates ? '即刻升级' : rule!.effect
     return {

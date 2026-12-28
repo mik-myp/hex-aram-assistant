@@ -6,7 +6,7 @@ import type {
   AllyPlayerLiveInfo,
   EnemyPlayerLiveInfo
 } from '@shared/types'
-import { findLocalPlayer } from './liveIdentity'
+import { findEventPlayer, findLocalPlayer, hasEventIdentity } from './liveIdentity'
 import { normalizeCritChance } from '@shared/liveStats'
 import {
   isOrnnMasterworkId,
@@ -43,6 +43,7 @@ export interface RawLiveAllGameData {
   events?: {
     Events?: Array<{
       EventName?: string
+      EventID?: number
       Result?: string
       EventTime?: number
       KillerName?: string
@@ -132,6 +133,7 @@ export function readLiveSignals(
   ]
   for (const key of keys) {
     const value = raw?.[key]
+    if (key === 'attackRange' && value === 0) continue
     if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
       stats[key] = key === 'critChance' ? normalizeCritChance(value) : value
     }
@@ -140,7 +142,8 @@ export function readLiveSignals(
   let lastCombatEventAt: number | null = null
   for (const event of data.events?.Events ?? []) {
     if (event.EventName !== 'ChampionKill' || !Number.isFinite(event.EventTime)) continue
-    const names = [event.KillerName, ...(event.Assisters ?? [])].filter(
+    const assisters = Array.isArray(event.Assisters) ? event.Assisters : []
+    const names = [event.KillerName, ...assisters].filter(
       (name): name is string => typeof name === 'string'
     )
     if (me && names.some((name) => findLocalPlayer({ summonerName: name }, [me]) === me)) {
@@ -159,6 +162,21 @@ export function readLiveSignals(
     gameTime: data.gameData?.gameTime ?? 0,
     summonerSpells: [...new Set(summonerSpells)]
   }
+}
+
+export interface LiveDeathEvent {
+  at: number
+  id?: number
+  bareVictim?: boolean
+  bareKiller?: boolean
+  shortenedKiller?: boolean
+  ambiguousKiller?: boolean
+}
+
+function newerDeath(event: LiveDeathEvent, prior?: LiveDeathEvent) {
+  return (
+    !prior || event.at > prior.at || (event.at === prior.at && (event.id ?? -1) >= (prior.id ?? -1))
+  )
 }
 
 /** All ten players are represented using official Live Client JSON; no process access. */
@@ -189,28 +207,67 @@ export function readLiveRoster(
   }
   enemies.sort((a, b) => b.kills - a.kills)
   let lastKillerHeroId: string | null = null
-  let latestDeathAt = -1
+  let lastDeathEvent: LiveDeathEvent | undefined
+  let ambiguousDeathEvent: LiveDeathEvent | undefined
+  const players = data.allPlayers ?? []
+  const unnamed = players.filter((player) => !hasEventIdentity(player))
+  const missingAlly = unnamed.some((p) => !p.team || p.team === me?.team)
+  const missingEnemy = unnamed.some((p) => !p.team || p.team !== me?.team)
   for (const event of data.events?.Events ?? []) {
     if (
       event.EventName !== 'ChampionKill' ||
+      typeof event.VictimName !== 'string' ||
       !event.VictimName ||
-      !event.KillerName ||
       !me ||
       typeof event.EventTime !== 'number' ||
       !Number.isFinite(event.EventTime) ||
       event.EventTime < 0 ||
-      (typeof data.gameData?.gameTime === 'number' &&
-        data.gameData.gameTime - event.EventTime > 90) ||
-      findLocalPlayer({ summonerName: event.VictimName }, [me]) !== me
+      (typeof data.gameData?.gameTime === 'number' && data.gameData.gameTime - event.EventTime > 90)
     )
       continue
-    const at = event.EventTime ?? -1
-    if (at < latestDeathAt) continue
-    const killer = findLocalPlayer({ summonerName: event.KillerName }, data.allPlayers ?? [])
+    const at = event.EventTime
+    const id =
+      Number.isSafeInteger(event.EventID) && event.EventID! >= 0 ? event.EventID : undefined
+    const death = { at, id, bareVictim: !event.VictimName.includes('#') }
+    const victim = findEventPlayer(event.VictimName, players)
+    if (victim !== me) {
+      if (
+        !victim &&
+        death.bareVictim &&
+        findEventPlayer(event.VictimName, [me]) === me &&
+        newerDeath(death, ambiguousDeathEvent)
+      )
+        ambiguousDeathEvent = death
+      continue
+    }
+    if ((death.bareVictim && missingAlly) || !newerDeath(death, lastDeathEvent)) continue
+    const killer =
+      missingEnemy && !(typeof event.KillerName === 'string' && event.KillerName.includes('#'))
+        ? undefined
+        : findEventPlayer(event.KillerName, players)
     // A tower, minion or an unresolved player must not retain a previous champion's identity.
     lastKillerHeroId =
       killer && killer.team !== me.team ? resolveHeroIdFromPlayer(killer, heroes) : null
-    latestDeathAt = at
+    const bareKiller =
+      typeof event.KillerName === 'string' &&
+      !!event.KillerName.trim() &&
+      !event.KillerName.includes('#')
+    const ambiguousKiller =
+      bareKiller &&
+      !killer &&
+      players.filter((p) => findEventPlayer(event.KillerName, [p])).length > 1
+    lastDeathEvent = {
+      ...death,
+      bareKiller,
+      ambiguousKiller,
+      ...(bareKiller && (killer?.riotId || killer?.riotIdGameName) ? { shortenedKiller: true } : {})
+    }
   }
-  return { allyPlayers: allies, enemyPlayers: enemies, lastKillerHeroId }
+  return {
+    allyPlayers: allies,
+    enemyPlayers: enemies,
+    lastKillerHeroId,
+    lastDeathEvent,
+    ambiguousDeathEvent
+  }
 }

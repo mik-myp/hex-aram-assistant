@@ -3,6 +3,7 @@ import {
   readLiveSignals,
   readLiveRoster,
   liveItemIds,
+  type LiveDeathEvent,
   type RawLiveAllGameData
 } from './liveApiData'
 import https from 'node:https'
@@ -17,9 +18,10 @@ import type {
 } from '@shared/types'
 import { assessLiveMode, type GameflowModeEvidence } from './gameflowMode'
 import { unknownGameMode } from '@shared/gameMode'
-import { normalizeCritChance } from '@shared/liveStats'
+import { critPurchaseDiscount, reachedLateShoppingStage } from '@shared/liveStats'
 import { findLocalPlayer } from './liveIdentity'
-import { livePlayerProjection } from '@shared/hudProjection'
+import { hudShoppingGold, livePlayerProjection } from '@shared/hudProjection'
+import { CounterObservation } from './counterObservation'
 import { perfTelemetry } from '../logger/perfTelemetry'
 
 export interface LiveMatchSnapshot {
@@ -33,7 +35,10 @@ export interface LiveMatchSnapshot {
   enemyHeroIds: string[]
   enemyPlayers: EnemyPlayerLiveInfo[]
   allyPlayers?: AllyPlayerLiveInfo[]
+  repeatedKiller?: boolean
   lastKillerHeroId?: string | null
+  lastDeathEvent?: LiveDeathEvent
+  ambiguousDeathEvent?: LiveDeathEvent
   currentLevel: number
   currentGold: number
   isDead: boolean
@@ -104,6 +109,7 @@ export class ReadOnlyLiveWatcher {
   private modeLatch: { key: string; support: GameModeSupport } | null = null
   private melee: boolean | undefined
   private rangeChangeTicks = 0
+  private counterObservation = new CounterObservation()
   private lastSnapshot: LiveMatchSnapshot | null = null
 
   constructor(
@@ -139,6 +145,7 @@ export class ReadOnlyLiveWatcher {
     this.consecutiveLiveFailures = 0
     this.windowMissingSince = null
     this.lastSnapKey = ''
+    this.counterObservation.reset()
     this.lastSnapshot = null
     perfTelemetry.setActive(false)
     if (this.timer) {
@@ -148,22 +155,27 @@ export class ReadOnlyLiveWatcher {
   }
 
   private emitIfChanged(snap: LiveMatchSnapshot | null, force = false): void {
+    if (!snap) this.counterObservation.reset()
     this.lastSnapshot = snap
+    const drawerOpen = snap !== null && this.detailsVisible()
     const key = snap
       ? [
           snap.myHeroId || '',
           JSON.stringify(snap.modeSupport),
           snap.liveStats?.summonerSpells.join(','),
           snap.isMelee,
-          normalizeCritChance(snap.liveStats?.stats.critChance ?? 0) >= 0.9,
+          critPurchaseDiscount(snap.liveStats?.stats.critChance),
           snap.currentLevel,
+          reachedLateShoppingStage(snap),
+          drawerOpen ? hudShoppingGold(snap.currentGold) : null,
           snap.isDead ? 1 : 0,
           snap.isAugmentMilestone ? 1 : 0,
           [...snap.currentItemIds].sort().join(','),
           snap.allyHeroIds.join(','),
           livePlayerProjection(snap.allyPlayers ?? []),
           snap.isDead ? snap.lastKillerHeroId : null,
-          livePlayerProjection(snap.enemyPlayers, snap.isDead || this.detailsVisible())
+          snap.isDead && snap.repeatedKiller,
+          livePlayerProjection(snap.enemyPlayers, snap.isDead || drawerOpen)
         ].join('|')
       : 'null'
     if (!force && key === this.lastSnapKey) return
@@ -238,12 +250,8 @@ export class ReadOnlyLiveWatcher {
       const mePlayer = findLocalPlayer(active, data.allPlayers)
 
       const myHeroId = mePlayer ? resolveHeroIdFromPlayer(mePlayer, heroes) : null
-      const { allyPlayers, enemyPlayers, lastKillerHeroId } = readLiveRoster(
-        data,
-        mePlayer,
-        heroes,
-        items
-      )
+      const { allyPlayers, enemyPlayers, lastKillerHeroId, lastDeathEvent, ambiguousDeathEvent } =
+        readLiveRoster(data, mePlayer, heroes, items)
       const allyHeroIds = allyPlayers.map((player) => player.heroId)
       const enemyHeroIds = enemyPlayers.map((player) => player.heroId)
 
@@ -282,11 +290,9 @@ export class ReadOnlyLiveWatcher {
           modeSupport.status === 'unknown' ? null : { key: latchKey, support: modeSupport }
       }
 
-      this.endedGameReported = gameEnded
-      this.hadActiveGame = true
       const liveStats = readLiveSignals(data, mePlayer)
       const range = liveStats?.stats.attackRange ?? 0
-      if (this.melee === undefined) this.melee = range < 300
+      if (this.melee === undefined && range > 0) this.melee = range < 300
       const changedRangeClass = this.melee ? range >= 320 : range > 0 && range <= 280
       this.rangeChangeTicks = changedRangeClass ? this.rangeChangeTicks + 1 : 0
       if (this.rangeChangeTicks >= 3) {
@@ -305,6 +311,8 @@ export class ReadOnlyLiveWatcher {
         enemyPlayers,
         allyPlayers,
         lastKillerHeroId,
+        lastDeathEvent,
+        ambiguousDeathEvent,
         currentLevel: level,
         currentGold,
         isDead,
@@ -315,10 +323,13 @@ export class ReadOnlyLiveWatcher {
         liveStats,
         isMelee: this.melee
       }
+      this.endedGameReported = gameEnded
+      this.hadActiveGame = true
       perfTelemetry.record('livePollCount', performance.now() - started)
       attempted = false
-      this.emitIfChanged(snapshot, gameEnded)
-      this.onLiveTick(snapshot)
+      const confirmed = this.counterObservation.sample(snapshot)
+      this.emitIfChanged(confirmed, gameEnded)
+      this.onLiveTick(confirmed)
       if (gameEnded) {
         this.hadActiveGame = false
         this.modeLatch = null

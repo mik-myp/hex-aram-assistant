@@ -104,7 +104,7 @@ export function CnStatsPage() {
             <span className="inline-flex items-baseline gap-2">
               <span>{data.heroes.length}</span>
               <span className="text-xs font-normal text-muted-foreground">
-                / {data.styleBuildHeroes} 位含 .v3 流派
+                / {data.styleBuildHeroes} 位有流派统计 · {data.decisionHeroes ?? 0} 位有顺序统计
               </span>
             </span>
           }

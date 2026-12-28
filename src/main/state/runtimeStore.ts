@@ -147,6 +147,7 @@ export const experimentalController = new ExperimentalAutomationController({
 })
 
 export const cnStatsCollector = new CnStatsCollector({
+  getBundle: () => syncService.getBundle(),
   statePath: () => join(app.getPath('userData'), 'cn-stats-state.json'),
   preferences: () => runtime.currentPrefs,
   read: (creds, path) => lcuReadOnlyGet(creds, path, 12_000),

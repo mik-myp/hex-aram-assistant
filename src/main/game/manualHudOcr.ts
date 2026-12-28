@@ -6,8 +6,13 @@ import {
   resolveOfferSlotCount,
   findMissingOfferSlots
 } from './midGameRecovery'
-import { trackOffer } from './augmentPickTracker'
-import { logOcrDiagnostic, resetVisionOfferPollingState } from './visionOfferLoop'
+import { invalidatePendingClick, trackOffer } from './augmentPickTracker'
+import { syncAugmentClickObserver } from './augmentClickObserver'
+import {
+  logOcrDiagnostic,
+  resetVisionOfferPollingState,
+  tickSpatialOfferRecognition
+} from './visionOfferLoop'
 import {
   captureScreenAndRecognizeAugments,
   resetAutoOcrVisualCache,
@@ -15,7 +20,11 @@ import {
 } from '../ocr/augmentOcr'
 import { broadcastGameState, runtime, syncService } from '../state/runtimeStore'
 import { recordUsageHud } from '../telemetry/usageTelemetry'
-import { toggleSpatialHud, syncHudBoundsToLeagueWindow } from '../window/windowManager'
+import {
+  isLeagueCurrentlyForeground,
+  toggleSpatialHud,
+  syncHudBoundsToLeagueWindow
+} from '../window/windowManager'
 
 function showHudForCardsImmediately(): void {
   if (runtime.manuallyHiddenHud) return
@@ -44,6 +53,7 @@ export async function triggerManualHudOcr(): Promise<ExtendedOcrResult> {
     syncHudBoundsToLeagueWindow(true)
     const bundle = syncService.getBundle()
     const token = selectionToken(runtime.gameState)
+    const wasForeground = runtime.simulatorActive || isLeagueCurrentlyForeground()
     const result = await captureScreenAndRecognizeAugments(
       bundle.augments,
       runtime.lastTrackedDipBounds,
@@ -61,8 +71,21 @@ export async function triggerManualHudOcr(): Promise<ExtendedOcrResult> {
             : []
       }
     )
+    const stillForeground = runtime.simulatorActive || isLeagueCurrentlyForeground()
     if (result.diagnosticReason || result.matchedAugmentIds.length === 0) {
       logOcrDiagnostic(result.diagnosticReason ?? 'manual-no-match', result)
+    }
+    // P1-01: If the game lost focus before or during manual OCR, invalidate stale click/offer state
+    // so pre-blur frames can never accept hotzone clicks after refocus.
+    if (
+      process.platform === 'win32' &&
+      !runtime.simulatorActive &&
+      (!wasForeground || !stillForeground)
+    ) {
+      runtime.pickTracker = invalidatePendingClick(runtime.pickTracker)
+      resetAutoOcrVisualCache()
+      syncAugmentClickObserver(tickSpatialOfferRecognition)
+      return result
     }
     if (result.matchedAugmentIds.length > 0 && token === selectionToken(runtime.gameState)) {
       runtime.emptyOfferScans = 0
@@ -87,6 +110,7 @@ export async function triggerManualHudOcr(): Promise<ExtendedOcrResult> {
         unrecognizedCardSlots: findMissingOfferSlots(totalSlots, result.cardSlots)
       }
       runtime.pickTracker = trackOffer(runtime.pickTracker, runtime.gameState)
+      syncAugmentClickObserver(tickSpatialOfferRecognition)
       showHudForCardsImmediately()
       broadcastGameState()
     }

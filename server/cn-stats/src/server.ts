@@ -441,8 +441,13 @@ export function createCnStatsServer(
         catalogPatch: CATALOG_PATCH,
         totalMatchesCount: patches.reduce((total, row) => total + row.matchesCount, 0),
         patches,
-        ingestFeatures: ['skillOrder'],
-        overlayFeatures: ['styleAugmentItems', 'heroSkillOrders', 'heroStyleBuilds']
+        ingestFeatures: ['skillOrder', 'decisionPath'],
+        overlayFeatures: [
+          'styleAugmentItems',
+          'heroSkillOrders',
+          'heroStyleBuilds',
+          'heroDecisions'
+        ]
       })
       return
     }
@@ -465,26 +470,42 @@ export function createCnStatsServer(
     const overlay = name === 'latest.json' || name.endsWith('cn-overlay.json')
     const extended = req.headers['x-hexbuddy-stats-features'] === 'styleAugmentItems'
     const skillOrders = req.headers['x-hexbuddy-stats-features-v2'] === 'heroSkillOrders'
-    const styleBuilds = req.headers['x-hexbuddy-stats-features-v3'] === 'heroStyleBuilds'
+    const decisions = req.headers['x-hexbuddy-stats-features-v4'] === 'heroDecisions'
+    const styleBuilds =
+      decisions || req.headers['x-hexbuddy-stats-features-v3'] === 'heroStyleBuilds'
     const representation = overlay
-      ? styleBuilds
-        ? '.v3'
-        : skillOrders
-          ? '.v2'
-          : extended
-            ? '.v1'
-            : '.legacy'
+      ? decisions
+        ? '.v4'
+        : styleBuilds
+          ? '.v3'
+          : skillOrders
+            ? '.v2'
+            : extended
+              ? '.v1'
+              : '.legacy'
       : ''
     const suffix = useGzip ? '.gz' : ''
     try {
       bytes = await readFile(join(config.outDir, `${name}${representation}${suffix}`))
     } catch (error) {
       if (!overlay || !hasErrorCode(error, 'ENOENT')) throw new HttpError(404)
+      // During a rolling upgrade before the first .v4 aggregation finishes, fall back to the
+      // highest available representation (.v3 -> .v2 -> .v1 -> base) before stripping fields.
+      const fallbackOrder = ['.v4', '.v3', '.v2', '.v1', '']
+      const startIndex = Math.max(0, fallbackOrder.indexOf(representation) + 1)
+      let fallbackBytes: Buffer | null = null
+      for (const candidate of fallbackOrder.slice(startIndex)) {
+        try {
+          fallbackBytes = await readFile(join(config.outDir, `${name}${candidate}${suffix}`))
+          break
+        } catch {}
+      }
+      if (!fallbackBytes) throw new HttpError(404)
       try {
-        bytes = await readFile(join(config.outDir, `${name}${suffix}`))
         const payload = JSON.parse(
-          (useGzip ? gunzipSync(bytes) : bytes).toString('utf8')
+          (useGzip ? gunzipSync(fallbackBytes) : fallbackBytes).toString('utf8')
         ) as Record<string, unknown>
+        if (!decisions) delete payload.heroDecisions
         if (!styleBuilds) delete payload.heroStyleBuilds
         if (!skillOrders && !styleBuilds) delete payload.heroSkillOrders
         if (!extended && !skillOrders && !styleBuilds) delete payload.styleAugmentItems
@@ -502,7 +523,7 @@ export function createCnStatsServer(
     )
     res.setHeader(
       'Vary',
-      `Accept-Encoding${overlay ? ', X-HexBuddy-Stats-Features, X-HexBuddy-Stats-Features-V2, X-HexBuddy-Stats-Features-V3' : ''}`
+      `Accept-Encoding${overlay ? ', X-HexBuddy-Stats-Features, X-HexBuddy-Stats-Features-V2, X-HexBuddy-Stats-Features-V3, X-HexBuddy-Stats-Features-V4' : ''}`
     )
     res.setHeader('Content-Type', 'application/json; charset=utf-8')
     res.setHeader('X-Content-Type-Options', 'nosniff')

@@ -31,6 +31,39 @@ const keys = (v: Record<string, unknown>, fields: string[]) =>
   Object.keys(v).length === fields.length && fields.every((k) => Object.hasOwn(v, k))
 const ids = (v: unknown, max: number): v is string[] =>
   Array.isArray(v) && v.length <= max && v.every(id)
+function validDecisionPath(value: unknown, items: string[], augments: string[]): boolean {
+  if (
+    !record(value) ||
+    !keys(value, ['items', 'picks']) ||
+    !ids(value.items, 6) ||
+    !value.items.length ||
+    new Set(value.items).size !== value.items.length ||
+    !value.items.every((itemId) => items.includes(itemId)) ||
+    !Array.isArray(value.picks) ||
+    value.picks.length > 6
+  )
+    return false
+  const seen = new Set<string>()
+  const size = value.items.length
+  let position = 0
+  for (const row of value.picks) {
+    if (
+      !Array.isArray(row) ||
+      row.length !== 2 ||
+      !id(row[0]) ||
+      !augments.includes(row[0]) ||
+      seen.has(row[0]) ||
+      typeof row[1] !== 'number' ||
+      !Number.isSafeInteger(row[1]) ||
+      row[1] < position ||
+      row[1] > size
+    )
+      return false
+    seen.add(row[0])
+    position = row[1]
+  }
+  return true
+}
 function participant(v: unknown): v is Participant {
   return (
     record(v) &&
@@ -41,7 +74,8 @@ function participant(v: unknown): v is Participant {
       'spells',
       'items',
       'augments',
-      ...(Object.hasOwn(v, 'skillOrder') ? ['skillOrder'] : [])
+      ...(Object.hasOwn(v, 'skillOrder') ? ['skillOrder'] : []),
+      ...(Object.hasOwn(v, 'decisionPath') ? ['decisionPath'] : [])
     ]) &&
     (!Object.hasOwn(v, 'skillOrder') ||
       (typeof v.skillOrder === 'string' &&
@@ -53,7 +87,8 @@ function participant(v: unknown): v is Participant {
     v.spells.length === 2 &&
     ids(v.items, 6) &&
     ids(v.augments, 6) &&
-    new Set(v.augments).size === v.augments.length
+    new Set(v.augments).size === v.augments.length &&
+    (!Object.hasOwn(v, 'decisionPath') || validDecisionPath(v.decisionPath, v.items, v.augments))
   )
 }
 export function matchHash(match: Omit<Match, 'matchHash'>): string {

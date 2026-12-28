@@ -119,7 +119,7 @@ export interface TeamSwapCallout {
 }
 
 export interface FountainRationale {
-  kind: 'counter' | 'augment'
+  kind: 'counter' | 'augment' | 'condition'
   text: string
   detail?: string
 }
@@ -237,6 +237,18 @@ export interface DynamicBuildStep {
 
 export interface TacticalAdvice {
   fountainRationale?: FountainRationale | null
+  pendingPurchase?: {
+    augmentId: string
+    ifConfirmedItemId: string
+    pendingIds?: string[]
+    alternatives?: string[]
+  }
+  purchaseNote?: {
+    augmentId: string
+    text: string
+    itemId: string
+    holdSynthesis?: boolean
+  }
   dataScopeNotice?: string
   route: BuildRouteDecision
   shopping: ShoppingAvailability

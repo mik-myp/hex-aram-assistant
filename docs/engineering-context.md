@@ -38,7 +38,7 @@
 - **独立服务端零依赖与语法约束（`server/cn-stats/`）**：
   - 生产环境通过 Node 24 `stripTypeScriptTypes` 编译，**严禁**使用不可擦除 TypeScript 语法（如 `enum`、`constructor(private x: number)` 参数属性）；
   - 保持零运行时依赖与 `--max-old-space-size=64` 内存预算；
-  - 既有协议测试严格校验 `health.ingestFeatures = ['skillOrder']`、`diagnostic_receipts` 绝不存日志或原始 `installationId`、以及老客户端响应结构精确一致（`deepStrictEqual`）。
+  - 既有协议测试严格校验 `health.ingestFeatures = ['skillOrder', 'decisionPath']`、`diagnostic_receipts` 绝不存日志或原始 `installationId`、以及老客户端响应结构精确一致（`deepStrictEqual`）。
 - **独立管理后台隔离（`admin/`）**：
   - `admin/` 为独立 pnpm workspace 包（见 `pnpm-workspace.yaml`），不放进 `src/`，**绝不打进桌面客户端 `.exe`**；
   - 构建产物 `admin/dist/` 由 CI 编译并随部署包交由 Caddy 在 `/admin/` 静态托管，不占 Node 服务端内存；

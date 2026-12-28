@@ -6,14 +6,17 @@ import type {
   OverlayOpacityMode,
   TacticalAdvice
 } from '@shared/types'
+import { inventoryHasItem, visibleHudRoutes } from '@shared/hudAdviceProjection'
 import { resolveFountainSurface } from '../hudConstants'
 import { HudFountainItemStrip } from './HudFountainItemStrip'
 
 interface HudFountainRoadmapProps {
   advice: TacticalAdvice
   items: Record<string, ItemMeta>
+  currentItemIds?: readonly string[]
   augments?: Record<string, AugmentMeta>
   pickedAugmentIds?: readonly string[]
+  removedAugment?: GameLiveState['removedAugment']
   pendingConfirmation?: GameLiveState['pendingAugmentConfirmation']
   opacityMode: OverlayOpacityMode
   maxHeight: number
@@ -24,8 +27,10 @@ interface HudFountainRoadmapProps {
 export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
   advice,
   items,
+  currentItemIds,
   augments,
   pickedAugmentIds,
+  removedAugment,
   pendingConfirmation,
   opacityMode,
   maxHeight,
@@ -35,7 +40,7 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
   const [routeError, setRouteError] = useState('')
   const [changingRoute, setChangingRoute] = useState(false)
   const routeLock = useRef(false)
-  const routes = advice.availableArchetypes?.filter((route) => route.isRealPath) ?? []
+  const routes = visibleHudRoutes(advice)
   const tags: { label: string; reason: string }[] = advice.dynamicBuildPlan
     .filter((step) => !step.owned && ['重伤克制', '打坦穿透', '防秒抗性'].includes(step.sourceTag))
     .map((step) => ({ label: step.sourceTag, reason: step.reason }))
@@ -72,6 +77,13 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
       setRouteError('移除已选海克斯失败，请重试')
     }
   }
+  const handleUndoRemoveAugment = async (token: string): Promise<void> => {
+    try {
+      await window.hexbuddy.undoRemovedLiveAugment?.(token)
+    } catch {
+      setRouteError('撤销删除失败，请重试')
+    }
+  }
   const handleConfirmPendingAugment = async (id: string, offerId: string): Promise<void> => {
     try {
       await window.hexbuddy.confirmLiveAugmentPick(id, offerId)
@@ -80,19 +92,35 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
     }
   }
 
+  const ownedInventory = currentItemIds ?? []
   const isFullBuild =
     advice.dynamicBuildPlan.length >= 5 &&
-    advice.dynamicBuildPlan.every((step) => step.owned) &&
-    (!advice.recommendedShoe || advice.recommendedShoe.owned)
+    advice.dynamicBuildPlan.every(
+      (step) => step.owned || inventoryHasItem(ownedInventory, step.itemId)
+    ) &&
+    (!advice.recommendedShoe ||
+      advice.recommendedShoe.owned ||
+      inventoryHasItem(ownedInventory, advice.recommendedShoe.itemId))
   const shoppingPlan = advice.fountainShopping
   const shoppingComponents = (shoppingPlan?.recommendedComponents ?? [])
     .filter((comp) => Boolean(items[comp.itemId]))
     .slice(0, 2)
+  const holdSynthesis = Boolean(advice.purchaseNote?.holdSynthesis)
+  const needsFreeSlot =
+    Boolean(shoppingPlan) &&
+    !holdSynthesis &&
+    !shoppingPlan!.canCompleteNow &&
+    shoppingPlan!.targetGoldRemaining === 0 &&
+    shoppingPlan!.freeSlots === 0 &&
+    shoppingComponents.length === 0
   const showShoppingBar =
     (isFullBuild && Boolean(advice.anvilFocus)) ||
+    needsFreeSlot ||
+    (holdSynthesis && shoppingComponents.length === 0) ||
     (Boolean(shoppingPlan) &&
       (shoppingPlan!.canCompleteNow ||
-        (shoppingPlan!.targetGoldRemaining > 0 && shoppingComponents.length > 0)))
+        (shoppingPlan!.targetGoldRemaining > 0 && shoppingComponents.length > 0) ||
+        (holdSynthesis && shoppingComponents.length > 0)))
 
   const visiblePickedAugments = (pickedAugmentIds ?? [])
     .filter((id) => Boolean(augments?.[id]))
@@ -100,8 +128,13 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
   const visiblePendingCandidates = pendingConfirmation
     ? pendingConfirmation.candidateIds.filter((id) => Boolean(augments?.[id])).slice(0, 3)
     : []
+  const visibleRemovedAugment =
+    removedAugment && augments?.[removedAugment.id] ? removedAugment : undefined
   const showAugmentStrip =
-    Boolean(augments) && (visiblePickedAugments.length > 0 || visiblePendingCandidates.length > 0)
+    Boolean(augments) &&
+    (visiblePickedAugments.length > 0 ||
+      visiblePendingCandidates.length > 0 ||
+      Boolean(visibleRemovedAugment))
 
   return (
     <div
@@ -111,9 +144,9 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
       onMouseEnter={enterInteractive}
       onMouseLeave={leaveInteractive}
       style={{ maxHeight: Math.min(180, maxHeight) }}
-      className={`pointer-events-auto mt-1.5 w-[440px] max-w-[90vw] overflow-hidden rounded-lg border p-2.5 shadow-xl space-y-1.5 ${resolveFountainSurface(opacityMode)}`}
+      className={`pointer-events-auto mt-1.5 w-[440px] max-w-[90vw] overflow-y-auto overflow-x-hidden rounded-lg border p-2.5 shadow-xl space-y-1.5 ${resolveFountainSurface(opacityMode)}`}
     >
-      <HudFountainItemStrip advice={advice} items={items} />
+      <HudFountainItemStrip advice={advice} items={items} currentItemIds={currentItemIds} />
       {showShoppingBar && (
         <div
           data-hud-role="fountain-shopping-bar"
@@ -123,21 +156,35 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
             <span className="truncate font-semibold text-[#5CF2E5]">
               神装已齐 · 购 750金属性铁砧（优选：{advice.anvilFocus.primary}）
             </span>
+          ) : needsFreeSlot ? (
+            <span className="truncate font-semibold text-amber-200">
+              装备栏已满，购买前需腾出一格
+            </span>
+          ) : holdSynthesis && shoppingComponents.length === 0 && advice.purchaseNote ? (
+            <span
+              className="truncate font-semibold text-amber-200"
+              title={advice.purchaseNote.text}
+            >
+              {advice.purchaseNote.text}
+            </span>
           ) : shoppingPlan?.canCompleteNow ? (
             <span className="truncate font-semibold text-[#5CF2E5]">
               金币充足，可直接合成 {items[shoppingPlan.targetItemId]?.name ?? '下件核心'}
             </span>
           ) : shoppingPlan ? (
             <>
-              <span className="shrink-0 tabular-nums text-amber-200/90">
-                差 {shoppingPlan.targetGoldRemaining}金 · 先买
+              <span
+                className="shrink-0 tabular-nums text-amber-200/90"
+                title={advice.purchaseNote?.text}
+              >
+                {holdSynthesis ? '核验前先买' : `差 ${shoppingPlan.targetGoldRemaining}金 · 先买`}
               </span>
               <div className="flex min-w-0 items-center gap-1.5 overflow-hidden">
-                {shoppingComponents.map((comp) => {
+                {shoppingComponents.map((comp, index) => {
                   const compMeta = items[comp.itemId]
                   return (
                     <span
-                      key={comp.itemId}
+                      key={`${comp.itemId}-${index}`}
                       title={`${comp.name} (${comp.cost}金) · ${comp.reason}`}
                       className="inline-flex min-w-0 items-center gap-1 rounded border border-white/15 bg-black/30 px-1 py-0.5 text-[#F0E6D2]"
                     >
@@ -213,6 +260,17 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
                 )
               })}
             </div>
+          )}
+          {visibleRemovedAugment && (
+            <button
+              type="button"
+              data-hud-role="undo-remove-augment"
+              title={`撤销删除【${augments[visibleRemovedAugment.id].name}】`}
+              onClick={() => void handleUndoRemoveAugment(visibleRemovedAugment.token)}
+              className="shrink-0 rounded border border-sky-300/35 bg-sky-500/10 px-1.5 py-0.5 text-sky-100 hover:bg-sky-500/20 cursor-pointer"
+            >
+              撤销删除 {augments[visibleRemovedAugment.id].name}
+            </button>
           )}
           {pendingConfirmation && visiblePendingCandidates.length > 0 && (
             <div className="flex min-w-0 items-center gap-1 overflow-hidden">

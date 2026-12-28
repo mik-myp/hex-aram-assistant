@@ -39,3 +39,26 @@ export function findLocalPlayer<T extends PlayerIdentity>(
       })
   return candidates.length === 1 ? candidates[0] : undefined
 }
+
+export function hasEventIdentity(player: PlayerIdentity): boolean {
+  return Boolean(
+    identity(player.summonerName) || identity(player.riotIdGameName) || identity(player.riotId)
+  )
+}
+
+/** An event supplies just one name, which may be either a legacy name or a
+ * display name. Test its uniqueness across the whole roster before attribution. */
+export function findEventPlayer<T extends PlayerIdentity>(
+  value: unknown,
+  players: T[]
+): T | undefined {
+  const name = identity(value)
+  if (!name) return
+  if (name.includes('#')) return findLocalPlayer({ summonerName: name }, players)
+  const candidates = players.filter((p) =>
+    [p.summonerName, p.riotIdGameName, p.riotId].some(
+      (key) => identity(key)?.split('#', 1)[0] === name
+    )
+  )
+  return candidates.length === 1 ? candidates[0] : undefined
+}

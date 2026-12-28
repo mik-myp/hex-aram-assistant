@@ -100,8 +100,8 @@ it('keeps 136 old / 4 new matches stable across all public contracts, then switc
     assert.deepEqual(await (await get('health')).json(), {
       ok: true,
       schemaVersion: 1,
-      ingestFeatures: ['skillOrder'],
-      overlayFeatures: ['styleAugmentItems', 'heroSkillOrders', 'heroStyleBuilds'],
+      ingestFeatures: ['skillOrder', 'decisionPath'],
+      overlayFeatures: ['styleAugmentItems', 'heroSkillOrders', 'heroStyleBuilds', 'heroDecisions'],
       patch: '16.23',
       matchesCount: 136,
       activePatch: '16.23',

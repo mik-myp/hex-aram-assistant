@@ -412,7 +412,7 @@ describe('history delays, bounded retries and manual scan', () => {
     )
     s.read.mockImplementation(async (_credentials, path) => {
       if (path.includes('current-summoner')) {
-        return { games: { games: [{ gameId: 987654321, queueId: 2400 }] } }
+        return { games: { games: [{ gameId: rawCnMatch().gameId, queueId: 2400 }] } }
       }
       if (path.includes('game-timelines')) {
         return {

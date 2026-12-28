@@ -19,12 +19,13 @@ const sections: Array<keyof OverlayData> = [
   'styleAugmentItems',
   'heroSkillOrders',
   'heroStyleBuilds',
+  'heroDecisions',
   'heroBoots',
   'heroItems',
   'heroSpells',
   'coreBuilds'
 ]
-const representations = ['.legacy', '.v1', '.v2', '.v3'] as const
+const representations = ['.legacy', '.v1', '.v2', '.v3', '.v4'] as const
 
 /** Keep per-hero fragments and one bounded style table; assemble the wire contract on disk. */
 export async function writeOverlay(
@@ -34,6 +35,7 @@ export async function writeOverlay(
   cancelled: () => boolean
 ): Promise<OverlaySummary> {
   const summaryPath = join(dirname(path), 'summary.json')
+  const adminMetaPath = join(dirname(path), 'admin-meta.json')
   const summary: OverlaySummary = {
     ...meta,
     coveredHeroes: 0,
@@ -41,6 +43,7 @@ export async function writeOverlay(
     qualifiedAugmentCombos: 0,
     qualifiedAugmentItems: 0
   }
+  let decisionHeroes = 0
   const temporary = await mkdtemp(`${path}.work-`)
   const handles = new Map<keyof OverlayData, FileHandle>()
   const written = new Set<keyof OverlayData>()
@@ -63,6 +66,9 @@ export async function writeOverlay(
         for (const rows of Object.values(augments)) {
           for (const [, games] of rows) if (games >= 5) summary.qualifiedAugmentItems++
         }
+      for (const rows of Object.values(chunk.heroDecisions ?? {})) {
+        if (rows.length > 0) decisionHeroes++
+      }
       for (const section of sections)
         for (const [hero, rows] of Object.entries(chunk[section] ?? {})) {
           await handles
@@ -80,8 +86,10 @@ export async function writeOverlay(
       await output.writeFile(JSON.stringify(meta).slice(0, -1))
       for (const section of sections) {
         if (
-          (section === 'heroStyleBuilds' && representation !== '.v3') ||
-          (section === 'heroSkillOrders' && representation !== '.v2' && representation !== '.v3') ||
+          (section === 'heroDecisions' && representation !== '.v4') ||
+          (section === 'heroStyleBuilds' && representation !== '.v3' && representation !== '.v4') ||
+          (section === 'heroSkillOrders' &&
+            (representation === '.v1' || representation === '.legacy')) ||
           (section === 'styleAugmentItems' && representation === '.legacy')
         )
           continue
@@ -104,6 +112,9 @@ export async function writeOverlay(
     const summaryBytes = Buffer.from(JSON.stringify(summary))
     await writeFile(`${summaryPath}.tmp`, summaryBytes, { mode: 0o600 })
     await writeFile(`${summaryPath}.gz.tmp`, gzipSync(summaryBytes), { mode: 0o600 })
+    await writeFile(`${adminMetaPath}.tmp`, JSON.stringify({ patch: meta.patch, decisionHeroes }), {
+      mode: 0o600
+    })
     if (cancelled()) throw new Error('Aggregation cancelled')
     for (const representation of representations) {
       await rename(`${path}${representation}.gz.tmp`, `${path}${representation}.gz`)
@@ -113,13 +124,14 @@ export async function writeOverlay(
     await rename(`${path}.tmp`, path)
     await rename(`${summaryPath}.gz.tmp`, `${summaryPath}.gz`)
     await rename(`${summaryPath}.tmp`, summaryPath)
+    await rename(`${adminMetaPath}.tmp`, adminMetaPath)
     return summary
   } finally {
     await output?.close()
     await Promise.all([...handles.values()].map((handle) => handle.close()))
     await rm(temporary, { recursive: true, force: true })
     await Promise.all(
-      [path, ...representations.map((suffix) => path + suffix), summaryPath]
+      [path, ...representations.map((suffix) => path + suffix), summaryPath, adminMetaPath]
         .flatMap((file) => [file + '.tmp', file + '.gz.tmp'])
         .map((file) => rm(file, { force: true }))
     )

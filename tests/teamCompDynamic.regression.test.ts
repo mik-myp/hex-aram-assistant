@@ -124,9 +124,8 @@ describe('live ten-player context and dynamic counter planner', () => {
     })
     const advice = computeLocalTacticalAdvice(bundle, state, '22')
     expect(advice.threatRadar.allyAntiHealNames).toContain(bundle.heroes['1'].name)
-    expect(
-      advice.counterItemIds.find((c) => ['3075', '3165', '3033', '6609'].includes(c.itemId))?.reason
-    ).toContain('已出重伤')
+    expect(advice.counterItemIds.find((c) => c.itemId === '3036')?.reason).toContain('已出重伤')
+    expect(advice.counterItemIds.some((c) => c.itemId === '3033')).toBe(false)
     expect(
       advice.dynamicBuildPlan.find((c) => ['3075', '3165', '3033', '6609'].includes(c.itemId))
     ).toBeUndefined()

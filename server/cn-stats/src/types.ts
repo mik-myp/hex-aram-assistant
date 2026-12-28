@@ -8,6 +8,8 @@ export interface Participant {
   items: string[]
   augments: string[]
   skillOrder?: SkillOrder
+  /** Retained purchases, with each verified pick indexed by the number already acquired. */
+  decisionPath?: { items: string[]; picks: [string, number][] }
 }
 export interface Match {
   schemaVersion: 1
@@ -57,6 +59,7 @@ export interface Overlay {
   heroSkillOrders?: Record<string, Row[]>
   heroAugmentItems?: Record<string, Record<string, Row[]>>
   styleAugmentItems?: Partial<Record<BuildStyle, Record<string, Row[]>>>
+  heroDecisions?: Record<string, [string, string, number, number][]>
   heroStyleBuilds?: Record<string, Partial<Record<BuildStyle, HeroStyleBucket>>>
   heroItems: Record<string, Row[]>
   heroSpells: Record<string, Row[]>

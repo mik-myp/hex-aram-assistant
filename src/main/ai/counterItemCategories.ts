@@ -1,4 +1,28 @@
-import type { EffectiveBuildStyle } from '@shared/types'
+import type { EffectiveBuildStyle, SeedBundle } from '@shared/types'
+import { resolveBaseItemId } from '@shared/seedMechanics'
+
+/** The counter category describes the incoming damage, not the item's effect. */
+export function defenseBenefit(bundle: SeedBundle, rawId: string, incoming: 'armor' | 'mr') {
+  const id = resolveBaseItemId(rawId)
+  if (id === '6673' || id === '3053') return '低血护盾'
+  if (id === '3157') return '主动凝滞'
+  if (id === '3102') return '魔抗和法术护盾'
+  if (id === '3814') return '法术护盾'
+  if (id === '6333') return '护甲和延迟承伤'
+  if (id === '3190') return '双抗和团队护盾'
+  if (id === '3107') return '延迟群体治疗'
+  if (id === '3302') return '普攻叠加双抗'
+  if (id === '3156' && incoming === 'mr') return '魔抗和低血魔法护盾'
+  const rule = bundle.itemConstraints?.[id]
+  const types = bundle.items[id]?.types ?? []
+  if (incoming === 'armor' && (rule?.armor || types.includes('Armor'))) return '护甲'
+  if (
+    incoming === 'mr' &&
+    (rule?.mr || types.includes('SpellBlock') || types.includes('MagicResist'))
+  )
+    return '魔抗'
+  return undefined
+}
 
 type CounterCategory =
   | 'antiHeal'

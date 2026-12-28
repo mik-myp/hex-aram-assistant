@@ -137,6 +137,39 @@ export function parseCnStatsIndex(v: unknown): CnStatsIndex | null {
   }
 }
 
+function validDecisionPath(value: unknown, items: string[], augments: string[]): boolean {
+  if (
+    !cnRecord(value) ||
+    !exact(value, ['items', 'picks']) ||
+    !ids(value.items, 6) ||
+    !value.items.length ||
+    new Set(value.items).size !== value.items.length ||
+    !value.items.every((id) => items.includes(id)) ||
+    !Array.isArray(value.picks) ||
+    value.picks.length > 6
+  )
+    return false
+  const seen = new Set<string>()
+  const size = value.items.length
+  let position = 0
+  for (const row of value.picks) {
+    if (
+      !Array.isArray(row) ||
+      row.length !== 2 ||
+      !cnId(row[0]) ||
+      !augments.includes(row[0]) ||
+      seen.has(row[0]) ||
+      !uint(row[1]) ||
+      row[1] < position ||
+      row[1] > size
+    )
+      return false
+    seen.add(row[0])
+    position = row[1]
+  }
+  return true
+}
+
 export function validCnParticipant(v: unknown): v is SanitizedParticipant {
   return (
     cnRecord(v) &&
@@ -147,7 +180,8 @@ export function validCnParticipant(v: unknown): v is SanitizedParticipant {
       'spells',
       'items',
       'augments',
-      ...(Object.hasOwn(v, 'skillOrder') ? ['skillOrder'] : [])
+      ...(Object.hasOwn(v, 'skillOrder') ? ['skillOrder'] : []),
+      ...(Object.hasOwn(v, 'decisionPath') ? ['decisionPath'] : [])
     ]) &&
     (!Object.hasOwn(v, 'skillOrder') || isSkillOrder(v.skillOrder)) &&
     (v.teamId === 100 || v.teamId === 200) &&
@@ -157,7 +191,8 @@ export function validCnParticipant(v: unknown): v is SanitizedParticipant {
     v.spells.length === 2 &&
     ids(v.items, 6) &&
     ids(v.augments, 6) &&
-    new Set(v.augments).size === v.augments.length
+    new Set(v.augments).size === v.augments.length &&
+    (!Object.hasOwn(v, 'decisionPath') || validDecisionPath(v.decisionPath, v.items, v.augments))
   )
 }
 
@@ -247,9 +282,13 @@ export function parseCnStatsOverlay(v: unknown): CnStatsOverlay | null {
       'heroItems',
       'heroSpells',
       'coreBuilds',
-      ...['heroAugmentItems', 'styleAugmentItems', 'heroSkillOrders', 'heroStyleBuilds'].filter(
-        (key) => Object.hasOwn(v, key)
-      )
+      ...[
+        'heroAugmentItems',
+        'styleAugmentItems',
+        'heroSkillOrders',
+        'heroStyleBuilds',
+        'heroDecisions'
+      ].filter((key) => Object.hasOwn(v, key))
     ]) ||
     v.schemaVersion !== 1 ||
     !patch(v.patch) ||
@@ -310,6 +349,29 @@ export function parseCnStatsOverlay(v: unknown): CnStatsOverlay | null {
             ['AP', 'AD_CRIT', 'AD_ONHIT', 'AD_CASTER', 'TANK', 'SUPPORT'].includes(style) &&
             map(rows, (r) => triples(r, false, Number(v.playerSamples)))
         ))) ||
+    (v.heroDecisions !== undefined &&
+      !map(v.heroDecisions, (rows) => {
+        if (!Array.isArray(rows) || rows.length > 512) return false
+        const seen = new Set<string>()
+        return rows.every((row) => {
+          if (
+            !Array.isArray(row) ||
+            row.length !== 4 ||
+            typeof row[0] !== 'string' ||
+            !/^(?:n[0-5]|i[1-9]\d{0,6}|r[1-9]\d{0,6}|a[0-5]:[1-9]\d{0,6}|p[0-5]:[1-9]\d{0,6}:[1-9]\d{0,6}|s[0-5]:(?:AP|AD_CRIT|AD_ONHIT|AD_CASTER|TANK|SUPPORT)(?::[1-9]\d{0,6})?)$/.test(
+              row[0]
+            ) ||
+            !cnId(row[1]) ||
+            !counts(row[2], row[3], max) ||
+            Number(row[2]) < 5
+          )
+            return false
+          const key = row[0] + '|' + row[1]
+          if (seen.has(key)) return false
+          seen.add(key)
+          return true
+        })
+      })) ||
     (v.heroStyleBuilds !== undefined &&
       !map(
         v.heroStyleBuilds,

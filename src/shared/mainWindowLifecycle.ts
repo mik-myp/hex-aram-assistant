@@ -8,7 +8,7 @@ export interface MainWindowReleaseCheckInput {
   mainVisible: boolean
   mainFocused: boolean
   mainMinimized: boolean
-  /** True when mainWindow is on the same display as League (or display layout is unknown). */
+  /** True only when the visible guide and the game are confirmed to share a display. */
   sameDisplayAsGame: boolean
   /** True on the first tick entering a supported live match. */
   enteredMatchJustNow: boolean

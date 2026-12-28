@@ -407,7 +407,7 @@ export class ReadOnlyLcuWatcher {
       }
       if (phase === 'ReadyCheck') {
         const rcRaw = await lcuReadOnlyGet<unknown>(creds, '/lol-matchmaking/v1/ready-check')
-        if (!this.running) return null
+        if (!this.running || this.currentPhase !== phase) return null
         this.onReadyCheck?.(parseReadyCheckSnapshot(rcRaw), creds)
       }
       if (phase === 'Matchmaking' || phase === 'ReadyCheck') {
@@ -529,6 +529,13 @@ export class ReadOnlyLcuWatcher {
           : (this.latestSession ?? session)
       const currentSnap = parseSession(currentSession)
       if (!currentSnap.inChampSelect) return null
+      // From here on the roster is fixed. A WS update queues a fresh poll, while Delete
+      // invalidates this snapshot even when the gameflow phase is still ChampSelect.
+      const rosterRevision = this.sessionRevision
+      const rosterIsCurrent = () =>
+        this.running &&
+        rosterRevision === this.sessionRevision &&
+        this.isChampSelectCandidatePhase(this.currentPhase)
       const nowMs = Date.now()
       const currentGameId = currentSnap.gameId ?? null
       const isSubsetStage =
@@ -549,7 +556,7 @@ export class ReadOnlyLcuWatcher {
             creds,
             '/lol-lobby-team-builder/champ-select/v1/subset-champion-list'
           )
-          if (!this.running || !this.isChampSelectCandidatePhase(this.currentPhase)) return null
+          if (!rosterIsCurrent()) return null
           const parsedSubset = orderSubsetHeroIdsForClientDisplay(
             parseSubsetChampionList(subsetRaw)
           )
@@ -578,7 +585,7 @@ export class ReadOnlyLcuWatcher {
         currentSnap.clientZoomScale = this.cachedZoomScale?.value ?? null
       } else {
         const zoomRaw = await lcuReadOnlyGet<unknown>(creds, '/riotclient/zoom-scale')
-        if (!this.running || !this.isChampSelectCandidatePhase(this.currentPhase)) return null
+        if (!rosterIsCurrent()) return null
         const parsedZoom = parseClientZoomScale(zoomRaw)
         this.cachedZoomScale = { port: creds.port, value: parsedZoom, fetchedAt: Date.now() }
         currentSnap.clientZoomScale = parsedZoom
@@ -685,7 +692,11 @@ export class ReadOnlyLcuWatcher {
         }
         if (Array.isArray(parsed) && parsed[2]?.uri === '/lol-matchmaking/v1/ready-check') {
           const evType = parsed[2].eventType
-          const rc = evType === 'Delete' ? null : parseReadyCheckSnapshot(parsed[2].data)
+          // A definite end must remain distinguishable from a transient null GET.
+          const rc =
+            evType === 'Delete'
+              ? { state: 'Deleted', playerResponse: 'None' }
+              : parseReadyCheckSnapshot(parsed[2].data)
           this.onReadyCheck?.(rc, creds)
           if (rc && rc.state === 'InProgress' && rc.playerResponse === 'None') {
             this.phaseChanged('ReadyCheck', creds)

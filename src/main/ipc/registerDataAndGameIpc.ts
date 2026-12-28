@@ -1,7 +1,8 @@
 import {
   confirmLiveAugmentPick,
   removeLiveAugmentPick,
-  skipLiveAugmentConfirmation
+  skipLiveAugmentConfirmation,
+  undoRemovedLiveAugment
 } from '../game/liveAugmentActions'
 import { ipcMain, screen } from 'electron'
 import type { AugmentOfferSlotIndex } from '@shared/types'
@@ -48,6 +49,7 @@ export function registerDataAndGameplayIpc(): void {
     confirmLiveAugmentPick(id, offerId)
   )
   ipcMain.handle('game:remove-live-augment', (_, id: string) => removeLiveAugmentPick(id))
+  ipcMain.handle('game:undo-removed-augment', (_, token: string) => undoRemovedLiveAugment(token))
   ipcMain.handle('game:skip-live-confirmation', (_, offerId: string) =>
     skipLiveAugmentConfirmation(offerId)
   )

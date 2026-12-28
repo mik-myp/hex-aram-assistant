@@ -125,38 +125,44 @@ export function getActiveLeagueWindow(
 
   try {
     const gameHwnd = api.FindWindowW('RiotWindowClass', null)
-    const clientHwnd = findMainLeagueClientWindow(api)
     const gameAddr = hwndAddr(gameHwnd)
-    const clientAddr = hwndAddr(clientHwnd)
-    const clientRect = { left: 0, top: 0, right: 0, bottom: 0 }
-    const clientHasUsableCanvas =
-      clientAddr !== 0n &&
-      api.IsWindowVisible(clientHwnd) !== 0 &&
-      api.IsIconic(clientHwnd) === 0 &&
-      api.GetClientRect(clientHwnd, clientRect) !== 0 &&
-      clientRect.right - clientRect.left >= 640 &&
-      clientRect.bottom - clientRect.top >= 360
+    const gameUsable =
+      gameAddr !== 0n && api.IsWindowVisible(gameHwnd) !== 0 && api.IsIconic(gameHwnd) === 0
 
     let target: unknown = null
     let targetAddr = 0n
+    let clientAddr = 0n
     let kind: 'game' | 'client' = 'game'
 
-    if (preferredKind === 'client' && clientHasUsableCanvas) {
-      target = clientHwnd
-      targetAddr = clientAddr
-      kind = 'client'
-    } else if (
-      gameAddr !== 0n &&
-      api.IsWindowVisible(gameHwnd) !== 0 &&
-      api.IsIconic(gameHwnd) === 0
-    ) {
+    if (preferredKind === 'game' && gameUsable) {
       target = gameHwnd
       targetAddr = gameAddr
       kind = 'game'
-    } else if (clientHasUsableCanvas) {
-      target = clientHwnd
-      targetAddr = clientAddr
-      kind = 'client'
+    } else {
+      const clientHwnd = findMainLeagueClientWindow(api)
+      clientAddr = hwndAddr(clientHwnd)
+      const clientRect = { left: 0, top: 0, right: 0, bottom: 0 }
+      const clientHasUsableCanvas =
+        clientAddr !== 0n &&
+        api.IsWindowVisible(clientHwnd) !== 0 &&
+        api.IsIconic(clientHwnd) === 0 &&
+        api.GetClientRect(clientHwnd, clientRect) !== 0 &&
+        clientRect.right - clientRect.left >= 640 &&
+        clientRect.bottom - clientRect.top >= 360
+
+      if (preferredKind === 'client' && clientHasUsableCanvas) {
+        target = clientHwnd
+        targetAddr = clientAddr
+        kind = 'client'
+      } else if (gameUsable) {
+        target = gameHwnd
+        targetAddr = gameAddr
+        kind = 'game'
+      } else if (clientHasUsableCanvas) {
+        target = clientHwnd
+        targetAddr = clientAddr
+        kind = 'client'
+      }
     }
 
     if (!target || targetAddr === 0n) return null

@@ -77,8 +77,8 @@ describe('Batch 1C evolved items and anti-heal shopping budgets', () => {
   it.each([
     { gold: 800, inventory: [] },
     { gold: 1000, inventory: [] },
-    { gold: 1000, inventory: ['1001', '1004', '1006', '1029', '1033'] },
-    { gold: 1500, inventory: ['1001', '1004', '1006', '1029', '1033'] },
+    { gold: 1000, inventory: ['1001', '1004', '1006', '1029', '3057'] },
+    { gold: 1500, inventory: ['1001', '1004', '1006', '1029', '3057'] },
     { gold: 1150, inventory: [] }
   ])(
     'reserves anti-heal before target components at $gold gold / $inventory',
@@ -96,6 +96,21 @@ describe('Batch 1C evolved items and anti-heal shopping budgets', () => {
       if (gold === 1150) expect(plan.recommendedComponents).toHaveLength(2)
     }
   )
+
+  it('prevents canCompleteNow when all 6 slots are full with no recipe parts and supports full-inventory anti-heal upgrades', () => {
+    const fullUnrelated = ['1001', '1004', '1006', '1029', '1033', '1018']
+    const blocked = planFountainSubItems(seed, '3089', fullUnrelated, 5000)
+    expect(blocked.canCompleteNow).toBe(false)
+    expect(blocked.freeSlots).toBe(0)
+    expect(blocked.targetGoldRemaining).toBe(0)
+    expect(blocked.recommendedComponents).toEqual([])
+
+    const fullWithSword = ['1036', '1001', '1004', '1006', '1033', '1018']
+    const upgrade = planFountainSubItems(seed, '3033', fullWithSword, 450, '3123')
+    expect(upgrade.recommendedComponents).toMatchObject([
+      { itemId: '3123', cost: 450, combinesOwned: true }
+    ])
+  })
 
   it.each([
     { gold: 799, inventory: [] },

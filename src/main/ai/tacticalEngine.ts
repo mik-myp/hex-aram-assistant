@@ -1,7 +1,10 @@
 import { planDynamicItems } from './dynamicItemPlanner'
+import { buildPurchaseNote, forecastConfirmation } from './purchaseForecast'
+import { trustedBuildState } from './pickTrust'
 import { buildHeroDetailGuide } from '../data/synergyEngine'
 import { shoppingAvailability } from '@shared/augmentSelection'
 import { modeRestriction } from '@shared/gameMode'
+import { hudShoppingGold } from '@shared/hudProjection'
 import { buildRouteOptions } from './buildRouteOptions'
 import type { GameLiveState, SeedBundle, TacticalAdvice } from '@shared/types'
 import { computeStatAnvilFocus } from './augmentCombos'
@@ -18,6 +21,8 @@ export function computeLocalTacticalAdvice(
   selectedHeroId: string | null,
   options: { forHud?: boolean; drawerOpen?: boolean } = {}
 ): TacticalAdvice {
+  const original = state
+  state = trustedBuildState(bundle, state)
   const hudDetailed = !options.forHud || Boolean(state.isDead || options.drawerOpen)
   if (options.forHud) {
     const detailed = Boolean(state.isDead || options.drawerOpen)
@@ -32,7 +37,7 @@ export function computeLocalTacticalAdvice(
           : 0,
       deaths: detailed ? player.deaths : 0
     })
-    const quantizedGold = detailed ? Math.floor(Math.max(0, state.currentGold) / 50) * 50 : 0
+    const quantizedGold = detailed ? hudShoppingGold(state.currentGold) : 0
     state = {
       ...state,
       currentGold: quantizedGold,
@@ -84,6 +89,15 @@ export function computeLocalTacticalAdvice(
   const availableArchetypes = buildRouteOptions(bundle, myHero, guide)
   const activeArchetype = guide?.archetypes.find((a) => a.id === state.selectedArchetypeId) || null
 
+  const forecast =
+    guide && shopping.status !== 'blocked' && heroId === state.myHeroId
+      ? forecastConfirmation(
+          bundle,
+          { ...state, pickedAugmentIds: original.pickedAugmentIds },
+          guide,
+          heroId
+        )
+      : undefined
   const {
     recommendedShoe,
     dynamicBuildPlan,
@@ -91,7 +105,9 @@ export function computeLocalTacticalAdvice(
     fountainShopping,
     fountainRationale,
     counterItemIds
-  } = planDynamicItems(bundle, state, guide, ctx, hudDetailed)
+  } = planDynamicItems(bundle, state, guide, ctx, hudDetailed, false, forecast)
+  const currentTarget = dynamicBuildPlan.find((step) => !step.owned)?.itemId
+  const note = buildPurchaseNote(bundle, currentTarget, forecast, fountainShopping)
 
   const rawSituationalCandidates = evaluateSituationalAugments(
     bundle,
@@ -153,6 +169,19 @@ export function computeLocalTacticalAdvice(
   const anvilFocus = computeStatAnvilFocus(ctx, { bundle, state, pendingItems: dynamicBuildPlan })
 
   return {
+    purchaseNote: note,
+    pendingPurchase:
+      forecast && currentTarget && forecast.alternatives.some((id) => id !== currentTarget)
+        ? {
+            augmentId: forecast.augmentId,
+            ifConfirmedItemId:
+              forecast.ifConfirmedItemId !== currentTarget
+                ? forecast.ifConfirmedItemId
+                : forecast.alternatives.find((id) => id !== currentTarget)!,
+            pendingIds: forecast.pendingIds,
+            alternatives: forecast.alternatives.filter((id) => id !== currentTarget)
+          }
+        : undefined,
     route,
     shopping,
     headline,

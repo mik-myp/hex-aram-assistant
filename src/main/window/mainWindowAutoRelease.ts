@@ -1,6 +1,6 @@
 import { screen } from 'electron'
 import { shouldAutoReleaseMainWindow } from '@shared/mainWindowLifecycle'
-import type { WindowBoundsRect } from '@shared/types'
+import { getActiveLeagueWindow } from '../game/windowTracker'
 import { logDiag } from '../logger/diagLogger'
 import { runtime } from '../state/runtimeStore'
 
@@ -19,21 +19,19 @@ export function resetMainWindowMatchReleaseState(): void {
   mainUnfocusedInGameSince = null
 }
 
-function isMainOnSameDisplayAsGame(
-  mainBounds: WindowBoundsRect | null,
-  gameBounds?: WindowBoundsRect | null
-): boolean {
-  if (!mainBounds || !gameBounds || gameBounds.width <= 0 || gameBounds.height <= 0) {
-    return true
-  }
+function isMainOnSameDisplayAsGame(main: Electron.BrowserWindow): boolean {
   try {
-    if (typeof screen?.getDisplayMatching !== 'function') return true
-    const mainDisplay = screen.getDisplayMatching(mainBounds)
-    const gameDisplay = screen.getDisplayMatching(gameBounds)
-    if (!mainDisplay || !gameDisplay) return true
-    return mainDisplay.id === gameDisplay.id
+    // At match entry the last HUD bounds may still describe the selection client.
+    const tracked = getActiveLeagueWindow('game')
+    if (tracked?.kind !== 'game') return false
+    const gameBounds = screen.screenToDipRect(null, tracked.physicalBounds)
+    if (gameBounds.width <= 0 || gameBounds.height <= 0) return false
+    return (
+      screen.getDisplayMatching(main.getBounds()).id === screen.getDisplayMatching(gameBounds).id
+    )
   } catch {
-    return true
+    // Wait for a usable game window before releasing a visible guide.
+    return false
   }
 }
 
@@ -41,7 +39,6 @@ export function evaluateMainWindowMatchRelease(params: {
   inSupportedLiveMatch: boolean
   elevationMismatch: boolean
   enteredMatchJustNow: boolean
-  gameBounds?: WindowBoundsRect | null
   now?: number
 }): boolean {
   const now = params.now ?? Date.now()
@@ -54,7 +51,8 @@ export function evaluateMainWindowMatchRelease(params: {
     mainUnfocusedInGameSince = null
     return false
   }
-  if (!params.inSupportedLiveMatch || params.elevationMismatch) {
+  const enabled = runtime.currentPrefs.releaseMainOnMatch !== false
+  if (!enabled || !params.inSupportedLiveMatch || params.elevationMismatch) {
     mainUnfocusedInGameSince = null
     return false
   }
@@ -62,9 +60,8 @@ export function evaluateMainWindowMatchRelease(params: {
   const mainVisible = typeof main.isVisible === 'function' ? main.isVisible() : true
   const mainFocused = typeof main.isFocused === 'function' ? main.isFocused() : false
   const mainMinimized = typeof main.isMinimized === 'function' ? main.isMinimized() : false
-  const mainBounds =
-    typeof main.getBounds === 'function' ? (main.getBounds() as WindowBoundsRect) : null
-  const sameDisplayAsGame = isMainOnSameDisplayAsGame(mainBounds, params.gameBounds)
+  const sameDisplayAsGame =
+    mainVisible && !mainMinimized && !mainFocused && isMainOnSameDisplayAsGame(main)
 
   if (mainFocused || (mainVisible && !mainMinimized && !sameDisplayAsGame)) {
     mainUnfocusedInGameSince = null
@@ -76,7 +73,7 @@ export function evaluateMainWindowMatchRelease(params: {
     mainUnfocusedInGameSince === null ? 0 : Math.max(0, now - mainUnfocusedInGameSince)
 
   const shouldRelease = shouldAutoReleaseMainWindow({
-    releaseMainOnMatch: runtime.currentPrefs.releaseMainOnMatch !== false,
+    releaseMainOnMatch: enabled,
     inSupportedLiveMatch: params.inSupportedLiveMatch,
     elevationMismatch: params.elevationMismatch,
     mainExists: true,

@@ -1,12 +1,18 @@
 import { getWin32 } from './win32Native'
+import { isBoardTabHeld } from './boardObserver'
 import { runtime } from '../state/runtimeStore'
 import { recordUsageAugment } from '../telemetry/usageTelemetry'
 import { getActiveLeagueWindow } from './windowTracker'
 import { buildAugmentClickRegions, containsPoint } from './augmentClickGeometry'
-import { recordCardClick, REROLL_STALE_SLOT_WINDOW_MS } from './augmentPickTracker'
+import {
+  invalidatePendingClick,
+  recordCardClick,
+  REROLL_STALE_SLOT_WINDOW_MS
+} from './augmentPickTracker'
 import { CLICK_OFFER_GRACE_MS } from './midGameRecovery'
 
 let timer: NodeJS.Timeout | null = null
+let observedBoundsKey = ''
 let wasDown = false
 let primed = false
 let clickRescanTimer: NodeJS.Timeout | null = null
@@ -25,6 +31,10 @@ function scheduleClickRescan(shouldRescan: () => boolean): void {
 function isLeagueForeground(): boolean {
   return process.platform !== 'win32' || Boolean(getActiveLeagueWindow()?.isForeground)
 }
+function boundsKey(): string {
+  const b = runtime.lastTrackedPhysicalBounds
+  return b ? `${b.x}|${b.y}|${b.width}|${b.height}` : ''
+}
 /** Polling only: no hooks, input injection, or game process memory access. */
 export function syncAugmentClickObserver(onClickRescan?: () => Promise<void>): void {
   if (onClickRescan) rescanOffer = onClickRescan
@@ -36,23 +46,52 @@ export function syncAugmentClickObserver(onClickRescan?: () => Promise<void>): v
     clearClickRescan()
     if (timer) clearInterval(timer)
     timer = null
+    observedBoundsKey = ''
+    wasDown = false
+    primed = false
+    return
+  }
+  const currentBoundsKey = boundsKey()
+  if (timer && observedBoundsKey && currentBoundsKey && observedBoundsKey !== currentBoundsKey) {
+    // Window moved or resized under an active offer: discard stale click geometry.
+    runtime.pickTracker = invalidatePendingClick(runtime.pickTracker)
+    clearClickRescan()
+    observedBoundsKey = currentBoundsKey
     wasDown = false
     primed = false
     return
   }
   if (timer) return
+  observedBoundsKey = currentBoundsKey
   timer = setInterval(() => {
     const api = getWin32(),
       bounds = runtime.lastTrackedPhysicalBounds
     if (!runtime.gameState.cardSlots.length || !isLeagueForeground()) {
+      runtime.pickTracker = invalidatePendingClick(runtime.pickTracker)
       clearClickRescan()
       if (timer) clearInterval(timer)
       timer = null
+      observedBoundsKey = ''
       wasDown = false
       primed = false
       return
     }
     if (!api || !bounds) return
+    const nextBoundsKey = boundsKey()
+    if (observedBoundsKey && nextBoundsKey !== observedBoundsKey) {
+      runtime.pickTracker = invalidatePendingClick(runtime.pickTracker)
+      clearClickRescan()
+      observedBoundsKey = nextBoundsKey
+      wasDown = false
+      primed = false
+      return
+    }
+    // Never record a card click while Tab scoreboard is held over the augment cards.
+    if (isBoardTabHeld()) {
+      wasDown = false
+      primed = false
+      return
+    }
     const state = api.GetAsyncKeyState(1)
     const down = (state & 0x8000) !== 0
     if (!primed) {
@@ -78,6 +117,11 @@ export function syncAugmentClickObserver(onClickRescan?: () => Promise<void>): v
     const reroll = regions.find((region) => containsPoint(region.reroll, x, y))
     const now = Date.now()
     if (reroll) {
+      // 0-reroll hazard guard: once a slot's personal reroll has already been consumed and replaced
+      // in this offer, clicking the empty/disabled dice area must not poison the slot.
+      if (runtime.pickTracker.consumedRerollSlots?.includes(reroll.slotIndex)) {
+        return
+      }
       clearClickRescan()
       if (!runtime.simulatorActive) recordUsageAugment('rerollCount')
       const slotCard = runtime.gameState.cardSlots.find(
@@ -87,6 +131,7 @@ export function syncAugmentClickObserver(onClickRescan?: () => Promise<void>): v
       runtime.pickTracker = {
         ...runtime.pickTracker,
         click: undefined,
+        clickDisrupted: false,
         lastRerollClickAt: now,
         lastRerollOfferId: offerId,
         rerolledSlots: {

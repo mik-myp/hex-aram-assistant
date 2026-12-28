@@ -1,11 +1,12 @@
 import type { GameLiveState, PickedAugmentRecord, SeedBundle } from '@shared/types'
 import { augmentMilestone, getAugmentSelection } from '@shared/augmentSelection'
 import { augmentEffect } from '../ai/augmentItemRules'
-import { matchUniqueAugmentStatDelta } from './augmentStatDelta'
+import { isGlobalHasteAugment, matchUniqueAugmentStatDelta } from './augmentStatDelta'
 import { normalizeCritChance } from '@shared/liveStats'
 
 const SHAPESHIFT_OR_DISGUISE_HERO_IDS = new Set(['60', '76', '126', '150', '518'])
 export const REROLL_STALE_SLOT_WINDOW_MS = 2500
+export const RESIDUAL_MAX_CAPTURE_GAP_MS = 1800
 
 export interface PickTrackerState {
   offerId: string
@@ -14,8 +15,18 @@ export interface PickTrackerState {
   baseline: GameLiveState | null
   preDismissBaseline: GameLiveState | null
   firstMissingAt: number
+  firstMissingCapturedAt?: number
+  lastEmptyCapturedAt?: number
   dismissedAt: number
   click?: { augmentId: string; at: number; slotIndex?: number }
+  /** True once a post-click empty/blank frame was observed; persists across partial flashes until offer closes or click is invalidated. */
+  clickDisrupted?: boolean
+  /** Known slotIndex -> augmentId map for the current offer to detect cross-slot shifts (P0-02). */
+  slotMap?: Partial<Record<number, string>>
+  /** Timestamp when a previously complete offer entered continuous partial/alternating degradation (P0-08). */
+  partialStuckSince?: number
+  /** Slot indices whose personal reroll has already been consumed in the current offer. */
+  consumedRerollSlots?: number[]
   lastRerollClickAt: number
   lastRerollOfferId?: string
   rerolledSlots?: Partial<Record<number, { oldAugmentId: string; at: number }>>
@@ -31,6 +42,7 @@ export interface PickTrackerState {
   }
   residualId?: string
   residualFrames: number
+  residualLastAt?: number
 }
 export function createPickTracker(): PickTrackerState {
   return {
@@ -40,13 +52,60 @@ export function createPickTracker(): PickTrackerState {
     baseline: null,
     preDismissBaseline: null,
     firstMissingAt: 0,
+    firstMissingCapturedAt: 0,
+    lastEmptyCapturedAt: 0,
     dismissedAt: 0,
+    clickDisrupted: false,
+    slotMap: {},
+    partialStuckSince: 0,
+    consumedRerollSlots: [],
     residualFrames: 0,
+    residualLastAt: undefined,
     lastRerollClickAt: 0,
     lastRerollOfferId: '',
     rerolledSlots: {},
     meleeRangeSamples: 0
   }
+}
+
+export function buildSlotMap(
+  slots: readonly { slotIndex: number; augmentId: string }[]
+): Partial<Record<number, string>> {
+  const map: Partial<Record<number, string>> = {}
+  for (const slot of slots) map[slot.slotIndex] = slot.augmentId
+  return map
+}
+
+/** Detect a previously observed augment shifting into a different slot (e.g. left -> previously empty right, P0-02). */
+export function detectCardSlotShift(
+  previousMap: Partial<Record<number, string>> | undefined,
+  incomingSlots: readonly { slotIndex: number; augmentId: string }[]
+): boolean {
+  if (!previousMap || incomingSlots.length === 0) return false
+  const prevEntries = Object.entries(previousMap).filter(([, id]) => Boolean(id)) as Array<
+    [string, string]
+  >
+  if (prevEntries.length === 0) return false
+  for (const incoming of incomingSlots) {
+    for (const [prevIndex, prevId] of prevEntries) {
+      if (prevId === incoming.augmentId && Number(prevIndex) !== incoming.slotIndex) return true
+    }
+  }
+  return false
+}
+
+export function mergeSlotMap(
+  previousMap: Partial<Record<number, string>> | undefined,
+  incomingSlots: readonly { slotIndex: number; augmentId: string }[]
+): Partial<Record<number, string>> {
+  const next: Partial<Record<number, string>> = { ...previousMap }
+  for (const slot of incomingSlots) next[slot.slotIndex] = slot.augmentId
+  return next
+}
+
+export function invalidatePendingClick(tracker: PickTrackerState): PickTrackerState {
+  if (!tracker.click && !tracker.clickDisrupted) return tracker
+  return { ...tracker, click: undefined, clickDisrupted: false }
 }
 
 function clickTargetsRerolledSlot(
@@ -151,15 +210,21 @@ export function trackOffer(
       rerolledSlots[Number(index)] = stale
     }
   }
+  const shifted = detectCardSlotShift(tracker.slotMap, state.cardSlots)
   if (selection.offerId === tracker.offerId)
     return {
       ...tracker,
+      slotMap: shifted
+        ? buildSlotMap(state.cardSlots)
+        : mergeSlotMap(tracker.slotMap, state.cardSlots),
       rerolledSlots,
       click:
+        shifted ||
         clickTargetsRerolledSlot(tracker.click, rerolledSlots) ||
         clickedCardWasReplaced(tracker.click, state)
           ? undefined
-          : tracker.click
+          : tracker.click,
+      clickDisrupted: shifted ? false : tracker.clickDisrupted
     }
   const baseline = snapshot(state)
   const sameActiveOffer =
@@ -172,7 +237,7 @@ export function trackOffer(
     const clickIsStaleReroll = clickTargetsRerolledSlot(click, rerolledSlots)
     const clickIsRecent = click && now >= click.at && now - click.at <= 5000
     const candidateIds = [...selection.candidateIds]
-    const clickedSlotReplaced = clickedCardWasReplaced(click, state)
+    const clickedSlotReplaced = clickedCardWasReplaced(click, state) || shifted
     if (
       clickIsRecent &&
       !clickIsStaleReroll &&
@@ -185,10 +250,17 @@ export function trackOffer(
       ...tracker,
       offerId: selection.offerId,
       candidateIds,
+      slotMap: shifted
+        ? buildSlotMap(state.cardSlots)
+        : mergeSlotMap(tracker.slotMap, state.cardSlots),
       baseline: tracker.baseline ?? baseline,
       preDismissBaseline: tracker.preDismissBaseline ?? tracker.baseline ?? baseline,
       click:
         clickIsRecent && !clickIsStaleReroll && !clickedSlotReplaced ? tracker.click : undefined,
+      clickDisrupted:
+        clickIsRecent && !clickIsStaleReroll && !clickedSlotReplaced
+          ? tracker.clickDisrupted
+          : false,
       rerolledSlots
     }
   }
@@ -196,6 +268,7 @@ export function trackOffer(
     ...createPickTracker(),
     offerId: selection.offerId,
     candidateIds: [...selection.candidateIds],
+    slotMap: buildSlotMap(state.cardSlots),
     milestone: selection.milestone,
     baseline,
     preDismissBaseline: baseline,
@@ -224,24 +297,113 @@ export function recordCardClick(
   return {
     ...tracker,
     click: { augmentId, at, ...(slotIndex === undefined ? {} : { slotIndex }) },
+    clickDisrupted: false,
     firstMissingAt:
-      tracker.firstMissingAt > 0 && tracker.firstMissingAt < at ? 0 : tracker.firstMissingAt
+      tracker.firstMissingAt > 0 && tracker.firstMissingAt < at ? 0 : tracker.firstMissingAt,
+    firstMissingCapturedAt:
+      (tracker.firstMissingCapturedAt ?? 0) > 0 && (tracker.firstMissingCapturedAt ?? 0) < at
+        ? 0
+        : tracker.firstMissingCapturedAt
   }
 }
-export function markFirstMissingFrame(tracker: PickTrackerState, now: number): PickTrackerState {
-  return tracker.firstMissingAt > 0 ? tracker : { ...tracker, firstMissingAt: now }
+export function markFirstMissingFrame(
+  tracker: PickTrackerState,
+  now: number,
+  capturedAt = now
+): PickTrackerState {
+  // Frames captured BEFORE the click cannot mark post-click disappearance or confirm that click (P0-01).
+  if (tracker.click && capturedAt < tracker.click.at) {
+    return { ...tracker, lastEmptyCapturedAt: capturedAt }
+  }
+  const postClick = Boolean(tracker.click && capturedAt >= tracker.click.at)
+  return {
+    ...tracker,
+    firstMissingAt: tracker.firstMissingAt > 0 ? tracker.firstMissingAt : now,
+    firstMissingCapturedAt:
+      (tracker.firstMissingCapturedAt ?? 0) > 0 ? tracker.firstMissingCapturedAt : capturedAt,
+    lastEmptyCapturedAt: capturedAt,
+    clickDisrupted: tracker.clickDisrupted || postClick
+  }
 }
 export function clearFirstMissingFrame(tracker: PickTrackerState): PickTrackerState {
-  return tracker.firstMissingAt === 0 ? tracker : { ...tracker, firstMissingAt: 0 }
+  if (tracker.firstMissingAt === 0 && (tracker.firstMissingCapturedAt ?? 0) === 0) return tracker
+  // Preserve clickDisrupted across partial flashes so a restored complete offer invalidates the stale click.
+  return { ...tracker, firstMissingAt: 0, firstMissingCapturedAt: 0 }
 }
-export function trackResidual(tracker: PickTrackerState, ids: string[]): PickTrackerState {
+export function trackResidual(
+  tracker: PickTrackerState,
+  ids: string[],
+  capturedAt?: number
+): PickTrackerState {
   if (!ids.length) return tracker
   const id = ids.length === 1 && tracker.candidateIds.includes(ids[0]) ? ids[0] : undefined
+  if (!id) {
+    return { ...tracker, residualId: undefined, residualFrames: 0, residualLastAt: capturedAt }
+  }
+  const withinCaptureWindow =
+    capturedAt === undefined ||
+    tracker.residualLastAt === undefined ||
+    (capturedAt >= tracker.residualLastAt &&
+      capturedAt - tracker.residualLastAt <= RESIDUAL_MAX_CAPTURE_GAP_MS)
+  const consecutive = id === tracker.residualId && withinCaptureWindow
   return {
     ...tracker,
     residualId: id,
-    residualFrames: id ? (id === tracker.residualId ? tracker.residualFrames + 1 : 1) : 0
+    residualFrames: consecutive ? tracker.residualFrames + 1 : 1,
+    residualLastAt: capturedAt ?? tracker.residualLastAt
   }
+}
+
+function multisetDiff(
+  before: readonly string[],
+  after: readonly string[]
+): { gained: string[]; lost: string[] } {
+  const counts = new Map<string, number>()
+  for (const id of before) counts.set(id, (counts.get(id) ?? 0) - 1)
+  for (const id of after) counts.set(id, (counts.get(id) ?? 0) + 1)
+  const gained: string[] = []
+  const lost: string[] = []
+  for (const [id, delta] of counts.entries()) {
+    for (let i = 0; i < delta; i++) gained.push(id)
+    for (let i = 0; i < -delta; i++) lost.push(id)
+  }
+  return { gained, lost }
+}
+
+function recipeContainsItem(
+  bundle: SeedBundle,
+  parentId: string,
+  targetChildId: string,
+  visited = new Set<string>()
+): boolean {
+  if (visited.has(parentId)) return false
+  visited.add(parentId)
+  const from = bundle.itemRecipes?.[parentId]?.from ?? []
+  for (const child of from) {
+    if (child === targetChildId || recipeContainsItem(bundle, child, targetChildId, visited))
+      return true
+  }
+  return false
+}
+
+/** Reject gift-item verification when gained item is plausibly explained by undoing a combine or selling + buying (P0-04). */
+export function isPlausibleShopTransactionForGainedItem(
+  bundle: SeedBundle,
+  itemId: string,
+  previousItems: readonly string[],
+  currentItems: readonly string[],
+  deltaGold: number
+): boolean {
+  const { gained, lost } = multisetDiff(previousItems, currentItems)
+  if (!gained.includes(itemId)) return true
+  if (lost.length === 0) return false
+  // Undoing a completed item (e.g. Shadowflame -> Rod + Alternator + gold refund) always exposes a lost parent recipe.
+  if (lost.some((lostId) => recipeContainsItem(bundle, lostId, itemId))) return true
+  const lostGold = lost.reduce((sum, id) => sum + (bundle.items[id]?.totalGold ?? 0), 0)
+  const gainedGold = gained.reduce((sum, id) => sum + (bundle.items[id]?.totalGold ?? 0), 0)
+  // Selling an item (~70% refund) or undoing (100% refund) and buying the component yields deltaGold <= 1.05*lostGold - gainedGold + tolerance.
+  if (lostGold > 0 && deltaGold <= lostGold * 1.05 - gainedGold + 250) return true
+  return false
 }
 export function inferredPick(
   bundle: SeedBundle,
@@ -255,7 +417,9 @@ export function inferredPick(
   const justClosed =
     tracker.dismissedAt > 0 && now >= tracker.dismissedAt && now - tracker.dismissedAt <= 6000
   const candidates = justClosed ? tracker.candidateIds : Object.keys(bundle.augments)
-  const newItems = state.currentItemIds.filter((id) => !previous?.currentItemIds.includes(id))
+  const { gained: newItems } = previous
+    ? multisetDiff(previous.currentItemIds, state.currentItemIds)
+    : { gained: [] as string[] }
   const stats = state.liveStats?.stats
   const baseStats = previous?.liveStats?.stats
   const baseRange = state.myHeroId
@@ -275,7 +439,10 @@ export function inferredPick(
       source,
       confidence,
       evidence,
-      pickedAt: now
+      pickedAt: now,
+      ...(tracker.offerId ? { offerId: tracker.offerId } : {}),
+      ...(tracker.candidateIds.length ? { candidateIds: [...tracker.candidateIds] } : {}),
+      ...(previous ? { itemsAtPick: [...previous.currentItemIds] } : {})
     })
   }
   const levelDelta = previous ? state.currentLevel - previous.currentLevel : -1
@@ -348,7 +515,17 @@ export function inferredPick(
       justClosed &&
       previous &&
       deltaGold >= -50 &&
-      effect.givesItems?.some((item) => newItems.includes(item))
+      effect.givesItems?.some(
+        (item) =>
+          newItems.includes(item) &&
+          !isPlausibleShopTransactionForGainedItem(
+            bundle,
+            item,
+            previous.currentItemIds,
+            state.currentItemIds,
+            deltaGold
+          )
+      )
     ) {
       add(id, 0.95, '选卡后免费赠装入包', 'api-verified')
     }
@@ -383,11 +560,24 @@ export function inferredPick(
     )
       add(id, 0.86, '无击杀/助攻的赠金增量吻合', 'auto-inferred')
     const clickBlockedByReroll = clickTargetsRerolledSlot(tracker.click, tracker.rerolledSlots)
+    const closureCapturedBeforeClick = Boolean(
+      tracker.click &&
+      ((tracker.firstMissingCapturedAt !== undefined &&
+        tracker.firstMissingCapturedAt > 0 &&
+        tracker.firstMissingCapturedAt < tracker.click.at) ||
+        (tracker.lastEmptyCapturedAt !== undefined &&
+          tracker.lastEmptyCapturedAt > 0 &&
+          tracker.lastEmptyCapturedAt < tracker.click.at))
+    )
     const clickClosedQuickly =
-      !clickBlockedByReroll && tracker.click && tracker.firstMissingAt >= tracker.click.at
+      !clickBlockedByReroll &&
+      !closureCapturedBeforeClick &&
+      tracker.click &&
+      tracker.firstMissingAt >= tracker.click.at
         ? tracker.firstMissingAt - tracker.click.at <= 5000
         : tracker.click && tracker.firstMissingAt === 0
           ? !clickBlockedByReroll &&
+            !closureCapturedBeforeClick &&
             tracker.dismissedAt >= tracker.click.at &&
             tracker.dismissedAt - tracker.click.at <= 5000
           : false
@@ -395,13 +585,16 @@ export function inferredPick(
       add(id, 0.86, '只读点击落点与选卡闭合吻合（已排除刷新区）', 'auto-inferred')
     }
     if (justClosed && tracker.residualId === id && tracker.residualFrames >= 2) {
+      const hasteJumpEligible =
+        (stats?.abilityHaste ?? 0) - (baseStats?.abilityHaste ?? 0) >= 50 &&
+        isGlobalHasteAugment(bundle, id)
       const jumped =
         stats &&
         baseStats &&
         (normalizeCritChance(stats.critChance ?? 0) -
           normalizeCritChance(baseStats.critChance ?? 0) >=
           0.25 ||
-          (stats.abilityHaste ?? 0) - (baseStats.abilityHaste ?? 0) >= 50 ||
+          hasteJumpEligible ||
           (stats.maxHealth ?? 0) - (baseStats.maxHealth ?? 0) >= 300)
       add(
         id,

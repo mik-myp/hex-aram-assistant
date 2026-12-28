@@ -80,6 +80,7 @@ const FLASH_SPELL_ID = 4
 const SNOWBALL_SPELL_ID = 32
 
 function validPositiveInt(value: unknown): number | null {
+  if (typeof value !== 'number' && (typeof value !== 'string' || !/^\d+$/.test(value))) return null
   const num = typeof value === 'number' ? value : Number(value)
   return Number.isSafeInteger(num) && num > 0 ? num : null
 }
@@ -534,36 +535,69 @@ export async function applyRecommendedSpellsToClient(params: {
     : { ok: false, code: res.errorCode, message: res.errorMessage ?? '同步召唤师技能失败' }
 }
 
-async function readCurrentSummonerIdentity(
-  readJson: <T>(path: string) => Promise<T | null>
-): Promise<{ summonerId: number; accountId: number } | null> {
-  const summoner = await readJson<Record<string, unknown>>('/lol-summoner/v1/current-summoner')
-  const summonerId = validPositiveInt(summoner?.summonerId)
-  if (!summonerId) return null
-  const accountId = validPositiveInt(summoner?.accountId) ?? 0
-  return { summonerId, accountId }
-}
+type ItemSetPrefs = ExperimentalClientWritePreferences | undefined | null
 
-export async function syncHeroItemSetsToClient(params: {
+interface ItemSetAccess {
   creds: LcuCredentials | null
-  prefs: ExperimentalClientWritePreferences | undefined | null
-  bundle: SeedBundle
-  heroId: string | null
-  skipIfSatisfied?: boolean
-  trigger?: string
+  prefs: ItemSetPrefs | (() => ItemSetPrefs)
   readJson?: <T>(path: string) => Promise<T | null>
   transport?: ExperimentalWriteTransport
-}): Promise<ExperimentalWriteActionResult & { syncedCount?: number; skipped?: boolean }> {
-  const {
-    creds,
-    prefs,
-    bundle,
-    heroId,
-    skipIfSatisfied = false,
-    trigger = 'manual',
-    transport
-  } = params
-  const gate = assertExperimentalWriteAllowed(prefs, 'item-sets')
+}
+
+function itemSetPrefs(access: ItemSetAccess): ItemSetPrefs {
+  return typeof access.prefs === 'function' ? access.prefs() : access.prefs
+}
+
+/** Both operations PUT the whole list. A missing or partial snapshot is never an empty list. */
+async function readItemSetSnapshot(
+  creds: LcuCredentials,
+  readJson: NonNullable<ItemSetAccess['readJson']> = (path) => lcuReadOnlyGet(creds, path, 3000)
+) {
+  const summoner = await readJson<Record<string, unknown>>(
+    '/lol-summoner/v1/current-summoner'
+  ).catch(() => null)
+  const summonerId = validPositiveInt(summoner?.summonerId)
+  if (!summonerId) {
+    logDiag('EXP-ITEMS', 'read failed reason=summoner-unavailable')
+    return {
+      ok: false,
+      code: 'SUMMONER_UNAVAILABLE',
+      message: '暂时无法读取当前客户端账号信息'
+    } as const
+  }
+  const path = `/lol-item-sets/v1/item-sets/${summonerId}/sets`
+  const existing = await readJson<Record<string, unknown>>(path).catch(() => null)
+  const accountId = validPositiveInt(summoner?.accountId) ?? 0
+  const owner = validPositiveInt(existing?.accountId)
+  // Legacy / third-party (e.g. WeGame) sets may omit `uid`; only require every entry to be an object.
+  if (
+    !Array.isArray(existing?.itemSets) ||
+    !existing.itemSets.every(
+      (entry) => entry !== null && typeof entry === 'object' && !Array.isArray(entry)
+    ) ||
+    (existing.accountId !== undefined && existing.accountId !== 0 && owner === null) ||
+    (accountId > 0 && owner !== null && owner !== accountId)
+  ) {
+    logDiag('EXP-ITEMS', 'read failed reason=item-sets-unavailable')
+    return {
+      ok: false,
+      code: 'ITEM_SETS_UNAVAILABLE',
+      message: '无法完整读取现有商店方案，已停止操作，请稍后重试'
+    } as const
+  }
+  return { ok: true, existing, accountId, path } as const
+}
+
+export async function syncHeroItemSetsToClient(
+  params: ItemSetAccess & {
+    bundle: SeedBundle
+    heroId: string | null
+    skipIfSatisfied?: boolean
+    trigger?: string
+  }
+): Promise<ExperimentalWriteActionResult & { syncedCount?: number; skipped?: boolean }> {
+  const { creds, bundle, heroId, skipIfSatisfied = false, trigger = 'manual', transport } = params
+  const gate = assertExperimentalWriteAllowed(itemSetPrefs(params), 'item-sets')
   if (!gate.allowed) {
     return { ok: false, code: gate.code, message: gate.reason }
   }
@@ -578,19 +612,10 @@ export async function syncHeroItemSetsToClient(params: {
     return { ok: false, code: 'NO_BUILD', message: '该英雄暂无可写入的推荐出装方案' }
   }
 
-  const readJson = params.readJson ?? (<T>(path: string) => lcuReadOnlyGet<T>(creds, path, 3000))
-  const identity = await readCurrentSummonerIdentity(readJson)
-  if (!identity) {
-    logDiag(
-      'EXP-ITEMS',
-      `sync hero=${heroId} trigger=${trigger} ok=false reason=summoner-unavailable`
-    )
-    return { ok: false, code: 'SUMMONER_UNAVAILABLE', message: '暂时无法读取当前客户端账号信息' }
-  }
-
-  const existing = await readJson<unknown>(
-    `/lol-item-sets/v1/item-sets/${identity.summonerId}/sets`
-  )
+  const snapshot = await readItemSetSnapshot(creds, params.readJson)
+  if (!snapshot.ok) return snapshot
+  const { existing, path, accountId } = snapshot
+  const prefs = itemSetPrefs(params)
   const focusByDefault = prefs?.focusItemSetByDefault !== false
   if (skipIfSatisfied && isItemSetOrderSatisfied(existing, heroId, sets.length, focusByDefault)) {
     logDiag(
@@ -604,12 +629,7 @@ export async function syncHeroItemSetsToClient(params: {
       message: '商店出装方案已就绪'
     }
   }
-  const { envelope, preserved } = mergeHeroItemSets(
-    existing,
-    sets,
-    focusByDefault,
-    identity.accountId
-  )
+  const { envelope, preserved } = mergeHeroItemSets(existing, sets, focusByDefault, accountId)
   const heroNum = validPositiveInt(heroId)
   const sameHeroPreservedEntries = preserved.filter((entry) => {
     const champs = Array.isArray(entry.associatedChampions) ? entry.associatedChampions : []
@@ -639,9 +659,9 @@ export async function syncHeroItemSetsToClient(params: {
       : 'none'
   const res = await lcuExperimentalWrite({
     creds,
-    prefs,
+    prefs: itemSetPrefs(params),
     feature: 'item-sets',
-    path: `/lol-item-sets/v1/item-sets/${identity.summonerId}/sets`,
+    path,
     method: 'PUT',
     body: envelope,
     transport
@@ -659,39 +679,30 @@ export async function syncHeroItemSetsToClient(params: {
     : { ok: false, code: res.errorCode, message: res.errorMessage ?? '写入商店出装方案失败' }
 }
 
-export async function clearHexBuddyItemSetsFromClient(params: {
-  creds: LcuCredentials | null
-  prefs: ExperimentalClientWritePreferences | undefined | null
-  readJson?: <T>(path: string) => Promise<T | null>
-  transport?: ExperimentalWriteTransport
-}): Promise<ExperimentalWriteActionResult> {
-  const { creds, prefs, transport } = params
-  const gate = assertExperimentalWriteAllowed(prefs, 'item-sets')
+export async function clearHexBuddyItemSetsFromClient(
+  params: ItemSetAccess
+): Promise<ExperimentalWriteActionResult> {
+  const { creds, transport } = params
+  const gate = assertExperimentalWriteAllowed(itemSetPrefs(params), 'item-sets')
   if (!gate.allowed) {
     return { ok: false, code: gate.code, message: gate.reason }
   }
   if (!creds) {
     return { ok: false, code: 'CLIENT_OFFLINE', message: '未检测到正在运行的英雄联盟客户端' }
   }
-  const readJson = params.readJson ?? (<T>(path: string) => lcuReadOnlyGet<T>(creds, path, 3000))
-  const identity = await readCurrentSummonerIdentity(readJson)
-  if (!identity) {
-    logDiag('EXP-ITEMS', 'clear ok=false reason=summoner-unavailable')
-    return { ok: false, code: 'SUMMONER_UNAVAILABLE', message: '暂时无法读取当前客户端账号信息' }
-  }
-  const existing = await readJson<unknown>(
-    `/lol-item-sets/v1/item-sets/${identity.summonerId}/sets`
-  )
-  const { envelope, removedCount } = mergeHeroItemSets(existing, [], false, identity.accountId)
+  const snapshot = await readItemSetSnapshot(creds, params.readJson)
+  if (!snapshot.ok) return snapshot
+  const { existing, path, accountId } = snapshot
+  const { envelope, removedCount } = mergeHeroItemSets(existing, [], false, accountId)
   if (removedCount === 0) {
     logDiag('EXP-ITEMS', 'clear removed=0 ok=true')
     return { ok: true, message: '客户端中当前没有 HexBuddy 写入的商店方案' }
   }
   const res = await lcuExperimentalWrite({
     creds,
-    prefs,
+    prefs: itemSetPrefs(params),
     feature: 'item-sets',
-    path: `/lol-item-sets/v1/item-sets/${identity.summonerId}/sets`,
+    path,
     method: 'PUT',
     body: envelope,
     transport

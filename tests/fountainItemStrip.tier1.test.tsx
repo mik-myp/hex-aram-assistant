@@ -203,4 +203,34 @@ describe('Tier 1 fountain next completed-item presentation', () => {
     expect(markup).toContain(seed.augments[augIds[0]].name)
     expect(markup).toContain(seed.augments[augIds[1]].name)
   })
+
+  it('recognizes Ornn Masterwork items in currentItemIds and warns when all 6 slots are full', () => {
+    const view = advice()
+    view.immediateNextItem = step('3089')
+    view.dynamicBuildPlan = [step('3089'), step('4645'), step('3157')]
+    view.fountainShopping = {
+      targetItemId: '4645',
+      targetFullGold: 3200,
+      targetEffectiveCost: 3200,
+      targetGoldRemaining: 0,
+      canCompleteNow: false,
+      freeSlots: 0,
+      recommendedComponents: []
+    }
+    // 7029 is Ornn Masterwork Rabadon's Deathcap (base 3089)
+    const markup = renderToStaticMarkup(
+      <HudFountainRoadmap
+        advice={view}
+        items={seed.items}
+        currentItemIds={['7029', '1001', '1004', '1006', '1029', '1033']}
+        opacityMode="glass"
+        maxHeight={180}
+        enterInteractive={() => {}}
+        leaveInteractive={() => {}}
+      />
+    )
+    expect(markup).toContain(seed.items['4645'].name)
+    expect(markup).toContain('装备栏已满，购买前需腾出一格')
+    expect(markup).not.toContain('可直接合成')
+  })
 })

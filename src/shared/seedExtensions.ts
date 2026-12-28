@@ -62,6 +62,7 @@ export interface HeroBuildPath {
 export interface SeedBundleV2Extensions {
   /** Calibrated probabilities are separate from the retained integer observation counters. */
   cnCalibratedWinRates?: Record<string, number>
+  cnDecisionEvidence?: Record<string, { games: number; wins: number; weight: number }>
   styleAugmentItems?: Partial<
     Record<EffectiveBuildStyle, Record<string, Array<[string, number, number]>>>
   >

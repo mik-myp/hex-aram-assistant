@@ -279,9 +279,41 @@ function mergeSingleOverlay(
   const hasAugment = (id: string) =>
     Boolean(base.augments[id]) && !base.excludedAugmentIds?.includes(id)
   const hasItem = (id: string) => Boolean(base.items[id])
+  const hasShopItem = (id: string) => {
+    const constraint = base.itemConstraints?.[id]
+    return (
+      Boolean(base.items[id]) &&
+      constraint?.purchasable !== false &&
+      constraint?.acquisition === 'shop'
+    )
+  }
   const styleItemsChanged = mergeCnStyleItems(base, next, overlay, provenance)
   const styleBuildsChanged = mergeCnHeroStyleBuilds(base, next, overlay, policy.weight, provenance)
   let highDimensionsChanged = styleItemsChanged || styleBuildsChanged
+  if (overlay.heroDecisions) {
+    const current = base.meta.patch === overlay.patch
+    const table = { ...base.cnDecisionEvidence }
+    for (const [hero, rows] of Object.entries(overlay.heroDecisions)) {
+      if (!base.heroes[hero]) continue
+      for (const [condition, id, games, wins] of rows) {
+        if (!current && (!condition.startsWith('n') || games < 40)) continue
+        const [kind, ...args] = condition.split(':')
+        if (
+          kind.startsWith('r') ? !hasAugment(id) || !hasShopItem(kind.slice(1)) : !hasShopItem(id)
+        )
+          continue
+        if (kind.startsWith('i') && !hasShopItem(kind.slice(1))) continue
+        if ((kind.startsWith('a') || kind.startsWith('p')) && args.some((a) => !hasAugment(a)))
+          continue
+        if (kind.startsWith('s') && args[1] && !hasAugment(args[1])) continue
+        const key = [hero, condition, id].join('|')
+        if (!current && table[key]) continue
+        table[key] = { games, wins, weight: current ? 1 : policy.weight }
+        highDimensionsChanged = true
+      }
+    }
+    if (Object.keys(table).length) next.cnDecisionEvidence = table
+  }
   for (const [heroId, prior] of Object.entries(base.heroes)) {
     highDimensionsChanged =
       mergeHighDimensions(base, next, overlay, heroId, policy, provenance, primary) ||

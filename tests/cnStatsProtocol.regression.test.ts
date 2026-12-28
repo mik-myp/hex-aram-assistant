@@ -29,7 +29,8 @@ describe('independent client/server wire contract', () => {
       expect(fetchSpy.mock.calls[0][1]?.headers).toEqual({
         'X-HexBuddy-Stats-Features': 'styleAugmentItems',
         'X-HexBuddy-Stats-Features-V2': 'heroSkillOrders',
-        'X-HexBuddy-Stats-Features-V3': 'heroStyleBuilds'
+        'X-HexBuddy-Stats-Features-V3': 'heroStyleBuilds',
+        'X-HexBuddy-Stats-Features-V4': 'heroDecisions'
       })
     } finally {
       vi.unstubAllGlobals()
@@ -178,7 +179,7 @@ describe('independent client/server wire contract', () => {
     }
     const read = async (_credentials: unknown, path: string): Promise<unknown> => {
       if (path.includes('current-summoner'))
-        return { games: { games: [{ gameId: 123, queueId: 2400 }] } }
+        return { games: { games: [{ gameId: detail.gameId, queueId: 2400 }] } }
       if (path.includes('game-timelines')) return timeline
       return detail
     }

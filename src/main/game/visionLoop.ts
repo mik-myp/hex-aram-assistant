@@ -2,6 +2,7 @@ import { analyzeTeamComposition } from '../ai/teamCompAnalyzer'
 import { trackBuildPath } from '../ai/buildPathTracker'
 import { updateItemAcquisitionOrder } from './itemAcquisitionTracker'
 import { syncAugmentClickObserver } from './augmentClickObserver'
+import { observeBoard, resetBoardObservation } from './boardObserver'
 import { recordLiveAugmentPickRank } from './liveAugmentActions'
 import {
   createPickTracker,
@@ -133,6 +134,7 @@ export function shouldTrackPreciseLiveStats(now = Date.now()): boolean {
 
 export async function tickSpatialVisionAndCursor(): Promise<void> {
   syncHudBoundsToLeagueWindow()
+  if (observeBoard()) return
   await tickSpatialOfferRecognition()
 }
 
@@ -217,6 +219,7 @@ export function recomputeRealGameState(): void {
       runtime.wasDeadInLive = false
       runtime.wasInChampSelect = false
       resetVisionOfferPollingState()
+      resetBoardObservation()
       runtime.closedOfferMilestones.clear()
       runtime.closedOfferAt.clear()
       runtime.milestoneAttempts.clear()
@@ -252,7 +255,6 @@ export function recomputeRealGameState(): void {
       inSupportedLiveMatch: support.status === 'supported',
       elevationMismatch,
       enteredMatchJustNow: enteredNewMatch || becameSupported,
-      gameBounds: runtime.gameState.targetBounds,
       now
     })
     if (runtime.wasDeadInLive && !runtime.latestLive.isDead) {
@@ -303,6 +305,8 @@ export function recomputeRealGameState(): void {
             resistanceFocus: undefined,
             pickedAugmentIds: [],
             pickedAugments: [],
+            pickRounds: [],
+            removedAugment: undefined,
             suppressedInferredAugmentIds: [],
             pendingAugmentConfirmation: undefined,
             candidateAugmentIds: [],
@@ -325,6 +329,7 @@ export function recomputeRealGameState(): void {
       enemyPlayers: runtime.latestLive.enemyPlayers,
       allyPlayers: runtime.latestLive.allyPlayers ?? [],
       lastKillerHeroId: runtime.latestLive.lastKillerHeroId ?? null,
+      repeatedKiller: runtime.latestLive.repeatedKiller,
       currentLevel: runtime.latestLive.currentLevel,
       currentGold: runtime.latestLive.currentGold,
       isDead: runtime.latestLive.isDead,
@@ -394,6 +399,7 @@ export function recomputeRealGameState(): void {
       runtime.milestoneAttempts.clear()
       lastSeenMilestone = 0
       resetVisionOfferPollingState()
+      resetBoardObservation()
       resetAutoOcrVisualCache(true)
       resetMainWindowMatchReleaseState()
     }
@@ -460,6 +466,8 @@ export function recomputeRealGameState(): void {
       itemAcquisitionOrder: undefined,
       pickedAugmentIds: [],
       pickedAugments: [],
+      pickRounds: [],
+      removedAugment: undefined,
       suppressedInferredAugmentIds: [],
       pendingAugmentConfirmation: undefined,
       candidateAugmentIds: [],
@@ -490,6 +498,7 @@ export function recomputeRealGameState(): void {
     runtime.wasDeadInLive = false
     lastSeenMilestone = 0
     resetVisionOfferPollingState()
+    resetBoardObservation()
     runtime.closedOfferAt.clear()
     runtime.midGameRecovery = createMidGameRecoveryState()
     resetAutoOcrVisualCache(true)
@@ -521,6 +530,8 @@ export function recomputeRealGameState(): void {
       candidateAugmentIds: [],
       pickedAugmentIds: [],
       pickedAugments: [],
+      pickRounds: [],
+      removedAugment: undefined,
       suppressedInferredAugmentIds: [],
       pendingAugmentConfirmation: undefined,
       selectedArchetypeId: null,

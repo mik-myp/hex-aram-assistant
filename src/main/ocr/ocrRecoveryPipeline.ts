@@ -234,7 +234,14 @@ export function disambiguateByIconCandidates(
     const owners = candidateChars.filter((entry) => entry.chars.has(ch))
     if (owners.length === 1) matchedCandidates.add(owners[0].id)
   }
-  if (matchedCandidates.size === 1) return [...matchedCandidates][0]
+  if (matchedCandidates.size === 1) {
+    const id = [...matchedCandidates][0]
+    const title = candidateChars.find((row) => row.id === id)!
+    // One generic glyph (e.g. 法 from a description under 大法师) is not a title.
+    if (title.chars.size >= 3 && [...observedChars].filter((c) => title.chars.has(c)).length < 2)
+      return undefined
+    return id
+  }
   if (matchedCandidates.size > 1) return undefined
 
   // Targeted confusable fallback strictly inside the high-confidence shared-icon candidate set

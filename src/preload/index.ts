@@ -101,6 +101,7 @@ export interface HexBuddyApi {
   ) => Promise<GameLiveState>
   confirmLiveAugmentPick: (id: string, offerId: string) => Promise<GameLiveState>
   removeLiveAugmentPick: (id: string) => Promise<GameLiveState>
+  undoRemovedLiveAugment: (token: string) => Promise<GameLiveState>
   skipLiveAugmentConfirmation: (offerId: string) => Promise<GameLiveState>
   confirmCurrentMayhemMode: () => Promise<GameLiveState>
   refreshChampSelectHud: () => Promise<GameLiveState>
@@ -230,6 +231,7 @@ const api: HexBuddyApi = {
   confirmLiveAugmentPick: (id, offerId) =>
     ipcRenderer.invoke('game:confirm-live-augment', id, offerId),
   removeLiveAugmentPick: (id) => ipcRenderer.invoke('game:remove-live-augment', id),
+  undoRemovedLiveAugment: (token) => ipcRenderer.invoke('game:undo-removed-augment', token),
   skipLiveAugmentConfirmation: (offerId) =>
     ipcRenderer.invoke('game:skip-live-confirmation', offerId),
   confirmCurrentMayhemMode: () => ipcRenderer.invoke('game:confirm-mayhem-mode'),

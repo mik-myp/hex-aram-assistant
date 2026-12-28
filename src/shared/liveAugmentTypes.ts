@@ -1,4 +1,9 @@
-export type PickedAugmentSource = 'api-verified' | 'auto-inferred' | 'user-confirmed' | 'simulator'
+export type PickedAugmentSource =
+  | 'api-verified'
+  | 'scoreboard'
+  | 'auto-inferred'
+  | 'user-confirmed'
+  | 'simulator'
 export interface PickedAugmentRecord {
   augmentId: string
   milestone: number
@@ -6,9 +11,31 @@ export interface PickedAugmentRecord {
   confidence: number
   evidence: string
   pickedAt: number
+  offerId?: string
+  roundId?: string
+  boardSlot?: number
+  itemsAtPick?: string[]
+  candidateIds?: string[]
+}
+export interface PickRoundRecord {
+  roundId: string
+  offerId: string
+  milestone: number
+  candidateIds: string[]
+  complete: boolean
+  settledByBoard?: boolean
+}
+export interface RemovedAugmentRecord {
+  id: string
+  index: number
+  record?: PickedAugmentRecord
+  recordIndex: number
+  boardSlot?: number
+  token: string
 }
 export interface PendingAugmentConfirmation {
   offerId: string
+  roundId?: string
   milestone: number
   candidateIds: string[]
   inferredAugmentId?: string

@@ -1,7 +1,8 @@
 import { cnRecord } from '@shared/cnStatsSchema'
 import { parseCnStatsEndpoint } from '@shared/cnStatsEndpoint'
 import type { CnStatsFlushResult } from '@shared/cnStatsTypes'
-import type { UserPreferences } from '@shared/types'
+import { attachDecisionPaths } from './decisionTimeline'
+import type { SeedBundle, UserPreferences } from '@shared/types'
 import type { LcuCredentials } from '../game/lcuCredentials'
 import { CnStatsState } from './cnStatsState'
 import {
@@ -12,6 +13,7 @@ import {
 import { classifyNetworkError } from './networkError'
 
 interface CollectorDependencies {
+  getBundle?: () => SeedBundle
   statePath: string | (() => string)
   preferences: () => UserPreferences
   read: (credentials: LcuCredentials, path: string) => Promise<unknown>
@@ -23,6 +25,13 @@ interface CollectorDependencies {
 const SAFE_PHASES = new Set(['None', 'Lobby', 'EndOfGame', 'PreEndOfGame', 'WaitingForStats'])
 const END_PHASES = new Set(['EndOfGame', 'Lobby', 'None'])
 const MATCH_PHASES = new Set(['InProgress', 'Reconnect', 'PreEndOfGame', 'WaitingForStats'])
+
+function gameIdOf(value: unknown): string | undefined {
+  if (typeof value !== 'string' && !Number.isSafeInteger(value)) return
+  const id = String(value)
+  return /^[1-9]\d{0,19}$/.test(id) ? id : undefined
+}
+
 class ScanFailure extends Error {
   constructor(readonly reason: string) {
     super(reason)
@@ -45,8 +54,10 @@ export class CnStatsCollector {
   private lastReason = ''
   private lastSkillTimelineSummary = '尚未尝试读取加点时间线'
   private ingestCapabilities = new Map<string, { expiresAt: number; features: string[] }>()
+  /** Retains known unreliable timeline vetoes across retries for the same endpoint + matchHash. */
+  private deliveryVetoes = new Map<string, Set<string>>()
   constructor(private deps: CollectorDependencies) {
-    this.state = new CnStatsState(deps.statePath)
+    this.state = new CnStatsState(deps.statePath, deps.log)
   }
   getSkillTimelineDiagnostic(): string {
     return this.lastSkillTimelineSummary
@@ -88,6 +99,9 @@ export class CnStatsCollector {
   }
   preferencesChanged(previous: UserPreferences): void {
     const prefs = this.deps.preferences()
+    if (!prefs.enableCnStatsContribution || prefs.cnStatsEndpoint !== previous.cnStatsEndpoint) {
+      this.deliveryVetoes.clear()
+    }
     if (
       prefs.enableCnStatsContribution !== true ||
       prefs.cnStatsEndpoint !== previous.cnStatsEndpoint
@@ -118,6 +132,7 @@ export class CnStatsCollector {
     this.timer = null
   }
   stop(): void {
+    this.deliveryVetoes.clear()
     this.stopped = true
     this.cancel()
   }
@@ -125,6 +140,7 @@ export class CnStatsCollector {
     this.cancel()
   }
   async clear(): Promise<void> {
+    this.deliveryVetoes.clear()
     this.cancel()
     this.pending = 0
     await this.running
@@ -171,6 +187,7 @@ export class CnStatsCollector {
       })
       .catch((error: unknown) => {
         if (generation !== this.generation || !this.canFlush()) return
+        this.ingestCapabilities.clear()
         this.lastReason = error instanceof ScanFailure ? error.reason : classifyNetworkError(error)
         this.deps.log(this.lastReason)
         if (this.retryCount++ < 2) this.schedule(20_000)
@@ -185,17 +202,21 @@ export class CnStatsCollector {
   private async scan(limit: number): Promise<number> {
     const generation = this.generation,
       credentials = this.credentials!
-    const prefs = this.deps.preferences()
+    const configuredEndpoint = this.deps.preferences().cnStatsEndpoint
     const development =
       typeof this.deps.development === 'function' ? this.deps.development() : this.deps.development
-    const endpoint = parseCnStatsEndpoint(prefs.cnStatsEndpoint, development)
+    const endpoint = parseCnStatsEndpoint(configuredEndpoint, development)
     if (!endpoint || new URL(endpoint).hostname.endsWith('.invalid'))
       throw new ScanFailure('endpoint-invalid')
     const allowed = () =>
       this.generation === generation &&
       this.canSync() &&
       this.deps.preferences().enableCnStatsContribution === true &&
-      this.deps.preferences().cnStatsEndpoint === prefs.cnStatsEndpoint
+      this.deps.preferences().cnStatsEndpoint === configuredEndpoint
+    if (this.state.isReadBlocked) {
+      await this.state.load()
+      if (this.state.isReadBlocked) throw new ScanFailure('state-read-blocked')
+    }
     this.state.ensureInstallId()
     await this.state.save()
     if (!allowed()) return 0
@@ -211,20 +232,26 @@ export class CnStatsCollector {
       loggedSkillTimelineThisScan = false
     for (const game of history.games.games.slice(0, limit)) {
       if (!allowed()) return uploaded
-      if (!cnRecord(game) || game.queueId !== 2400 || !/^[1-9]\d{0,19}$/.test(String(game.gameId)))
-        continue
-      const raw = await this.deps.read(credentials, `/lol-match-history/v1/games/${game.gameId}`)
+      if (!cnRecord(game) || game.queueId !== 2400) continue
+      const gameId = gameIdOf(game.gameId)
+      if (!gameId) continue
+      const raw = await this.deps.read(credentials, `/lol-match-history/v1/games/${gameId}`)
       if (!allowed()) return uploaded
       if (raw === null) throw new ScanFailure('detail-null')
+      // Guard against LCU returning a mismatched match detail for the requested gameId:
+      // never cross-join timeline data (skillOrder or decisionPath) onto a different game.
+      const detailGameId = cnRecord(raw) ? gameIdOf(raw.gameId) : undefined
+      const sameGame = detailGameId === gameId
       const match = sanitizeLcuMatchDetail(raw)
       if (!match) continue
+      const vetoKey = `${endpoint}:${match.matchHash}`
       if (!this.state.value.uploadedHashes.includes(match.matchHash)) {
         features ??= await this.getIngestFeatures(endpoint)
         if (!allowed()) return uploaded
-        if (features.includes('skillOrder')) {
+        if (sameGame && (features.includes('skillOrder') || features.includes('decisionPath'))) {
           let timelineReadFailed = false
           const timeline = await this.deps
-            .read(credentials, `/lol-match-history/v1/game-timelines/${game.gameId}`)
+            .read(credentials, `/lol-match-history/v1/game-timelines/${gameId}`)
             .catch(() => {
               timelineReadFailed = true
               return null
@@ -246,15 +273,38 @@ export class CnStatsCollector {
             }
             for (const player of match.participants) {
               const order = orders[`${player.teamId}:${player.championId}`]
-              if (order) player.skillOrder = order
+              if (order && features.includes('skillOrder')) player.skillOrder = order
             }
+          }
+          if (features.includes('decisionPath') && sameGame && this.deps.getBundle) {
+            let vetoes = this.deliveryVetoes.get(vetoKey)
+            if (!vetoes) {
+              if (this.deliveryVetoes.size >= 32) {
+                const oldest = this.deliveryVetoes.keys().next().value
+                if (oldest) this.deliveryVetoes.delete(oldest)
+              }
+              vetoes = new Set()
+              this.deliveryVetoes.set(vetoKey, vetoes)
+            }
+            const paths = attachDecisionPaths(
+              timeline,
+              raw,
+              match,
+              this.deps.getBundle(),
+              undefined,
+              vetoes
+            )
+            this.lastSkillTimelineSummary += ' ' + paths.summary
           }
         }
       }
-      this.state.value.lastPreviewMatch = match
+      this.state.setPreview(match)
       await this.state.save()
       if (!allowed()) return uploaded
-      if (this.state.value.uploadedHashes.includes(match.matchHash)) continue
+      if (this.state.value.uploadedHashes.includes(match.matchHash)) {
+        this.deliveryVetoes.delete(vetoKey)
+        continue
+      }
       const controller = (this.controller = new AbortController())
       const post = () =>
         (this.deps.fetch ?? fetch)(`${endpoint}/api/v1/matches/ingest`, {
@@ -269,12 +319,18 @@ export class CnStatsCollector {
         })
       let response = await post()
       if (!allowed()) return uploaded
-      if (response.status === 400 && match.participants.some((player) => player.skillOrder)) {
+      if (
+        response.status === 400 &&
+        match.participants.some((player) => player.skillOrder || player.decisionPath)
+      ) {
         await response.body?.cancel()
         this.ingestCapabilities.delete(endpoint)
         features = []
-        for (const player of match.participants) delete player.skillOrder
-        this.state.value.lastPreviewMatch = match
+        for (const player of match.participants) {
+          delete player.skillOrder
+          delete player.decisionPath
+        }
+        this.state.setPreview(match)
         await this.state.save()
         if (!allowed()) return uploaded
         response = await post()
@@ -285,6 +341,7 @@ export class CnStatsCollector {
       if (!allowed()) return uploaded
       if (!cnRecord(result) || result.ok !== true || typeof result.deduplicated !== 'boolean')
         throw new ScanFailure('invalid-ack')
+      this.deliveryVetoes.delete(vetoKey)
       this.state.value.uploadedHashes = [...this.state.value.uploadedHashes, match.matchHash].slice(
         -200
       )
@@ -310,12 +367,11 @@ export class CnStatsCollector {
       })
       if (!response.ok) await response.body?.cancel().catch(() => {})
       const data: unknown = response.ok ? await response.json() : null
-      if (
-        cnRecord(data) &&
-        Array.isArray(data.ingestFeatures) &&
-        data.ingestFeatures.includes('skillOrder')
-      )
-        features = ['skillOrder']
+      if (cnRecord(data) && Array.isArray(data.ingestFeatures)) {
+        features = data.ingestFeatures.filter(
+          (key): key is string => key === 'skillOrder' || key === 'decisionPath'
+        )
+      }
     } catch {}
     if (!controller.signal.aborted)
       this.ingestCapabilities.set(endpoint, { expiresAt: Date.now() + 30 * 60_000, features })

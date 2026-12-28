@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react'
+import { isIncompleteOffer } from '@shared/hudProjection'
 import { Dices, ShieldCheck } from 'lucide-react'
 import { computeClientBenchSlotLayout, type GameAugmentCardBox } from '@shared/layoutGeometry'
-import { explainAugmentPickDiscrepancy } from '@shared/hudPickExplanation'
+import { explainAugmentPickDiscrepancy, isOfferTrap } from '@shared/hudPickExplanation'
 import type {
   AugmentMeta,
   BenchSnipeTargetKind,
@@ -133,6 +134,12 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
   leaveInteractive
 }) => {
   const evalByAugId = new Map((advice?.situationalCandidates || []).map((ev) => [ev.augmentId, ev]))
+  const visibleEvals = gameState.cardSlots.flatMap((slot) => {
+    const row = evalByAugId.get(slot.augmentId)
+    return row && augments[slot.augmentId] && cardBoxes[slot.slotIndex] ? [row] : []
+  })
+  const partialOffer =
+    isIncompleteOffer(gameState) || visibleEvals.length !== gameState.candidateAugmentIds.length
   const champSelectSessionKey =
     `${isChampSelect ? 'champ-select' : 'other'}:${gameState.connectionMode}:` +
     (gameState.modeSupport?.gameId ?? gameState.simulatorScene ?? '')
@@ -447,7 +454,7 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
 
       {hasThreePick && enableThreePickBadges && (
         <div className="absolute inset-0 pointer-events-none z-30">
-          {advice?.rerollAdvice && cardBoxes.length > 0 && (
+          {!partialOffer && advice?.rerollAdvice && cardBoxes.length > 0 && (
             <div
               title={advice.rerollAdvice.limitation}
               style={{
@@ -480,18 +487,15 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
           )}
 
           {(() => {
-            const visibleEvals = gameState.cardSlots
-              .map((slot) => evalByAugId.get(slot.augmentId))
-              .filter((ev): ev is NonNullable<typeof ev> => Boolean(ev))
-            const discrepancyHints = explainAugmentPickDiscrepancy(visibleEvals)
+            const discrepancyHints = explainAugmentPickDiscrepancy(partialOffer ? [] : visibleEvals)
             return gameState.cardSlots.map((slot) => {
               const meta = augments[slot.augmentId]
               const ev = evalByAugId.get(slot.augmentId)
               const box = badgeBoxes[slot.slotIndex]
               if (!meta || !ev || !box) return null
 
-              const isBest = ev.isRecommendedPick
-              const isTrap = ev.verdict === 'TRAP' || ev.hasConflict
+              const isBest = !partialOffer && ev.isRecommendedPick
+              const isTrap = isOfferTrap(ev)
               const anchorY = badgeAtBottom ? box.badgeBottomModeTopY : box.badgeTopModeBottomY
               const finalBadgeScale = box.uiScale * userHudScale
               const badgeCssWidth = cardBadgeCssWidth(
@@ -552,7 +556,8 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
                 }}
                 className="pointer-events-auto absolute z-40 rounded-md border border-amber-300/70 bg-[#17130D]/95 px-2 py-1 text-[10px] font-semibold text-amber-100 shadow-lg cursor-pointer hover:border-amber-200"
               >
-                未识别 · 点击重扫
+                已识别 {gameState.cardSlots.length}/{gameState.offerTotalSlots ?? cardBoxes.length}{' '}
+                · 未识别 · 点击重扫
               </button>
             )
           })}

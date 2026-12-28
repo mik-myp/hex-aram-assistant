@@ -13,7 +13,7 @@ import {
 } from '@shared/usageTelemetry'
 
 const SAFE_PHASES = new Set(['None', 'Lobby', 'EndOfGame', 'PreEndOfGame', 'WaitingForStats'])
-const MATCH_PHASES = new Set(['InProgress', 'Reconnect', 'PreEndOfGame', 'WaitingForStats'])
+const MATCH_PHASES = new Set(['InProgress', 'Reconnect'])
 const END_PHASES = new Set(['EndOfGame', 'Lobby', 'None'])
 const MAX_COUNTER = 5000
 const BOOT_FLUSH_DELAY_MS = 20_000
@@ -50,8 +50,9 @@ function cleanVersion(raw: string): string {
 export class UsageTelemetryService {
   private installId = ''
   private lastProfileDay: string | null = null
+  private profileNeedsSave = false
   private phase: string | null = 'None'
-  private sawMatch = false
+  private matchState: 'idle' | 'playing' | 'completed' = 'idle'
   private stopped = false
   private initialized = false
   private timer: ReturnType<typeof setTimeout> | null = null
@@ -127,8 +128,10 @@ export class UsageTelemetryService {
   onPhase(phase: string | null): void {
     if (this.stopped) return
     this.phase = phase ?? 'None'
+    if (phase === 'ChampSelect' || phase === 'GameStart') this.matchState = 'idle'
     if (phase && MATCH_PHASES.has(phase)) {
-      this.sawMatch = true
+      // LCU may still report the old game as active after Live has sent GameEnd.
+      if (this.matchState !== 'completed') this.matchState = 'playing'
       this.suspend()
       return
     }
@@ -136,20 +139,23 @@ export class UsageTelemetryService {
       this.suspend()
       return
     }
-    if (this.sawMatch && END_PHASES.has(this.phase)) {
-      this.sawMatch = false
-      this.recordApp('matchCompletedCount', 1)
+    if (this.matchState !== 'idle' && END_PHASES.has(this.phase)) {
+      this.completeMatch()
+      this.matchState = 'idle'
       this.scheduleFlush(POST_MATCH_FLUSH_DELAY_MS)
     }
   }
 
   onLiveMatchEnded(): void {
     if (this.stopped) return
-    if (this.sawMatch) {
-      this.sawMatch = false
-      this.recordApp('matchCompletedCount', 1)
-    }
+    this.completeMatch()
     this.scheduleFlush(POST_MATCH_FLUSH_DELAY_MS)
+  }
+
+  private completeMatch(): void {
+    if (this.matchState !== 'playing') return
+    this.matchState = 'completed'
+    this.recordApp('matchCompletedCount', 1)
   }
 
   suspend(): void {
@@ -216,17 +222,20 @@ export class UsageTelemetryService {
   async flush(): Promise<boolean> {
     if (this.inFlight) return this.inFlight
     if (!this.canFlush()) return false
-    const run = this.doFlush().finally(() => {
+    const controller = new AbortController()
+    this.controller = controller
+    const run = this.doFlush(controller.signal).finally(() => {
+      if (this.controller === controller) this.controller = null
       this.inFlight = null
     })
     this.inFlight = run
     return run
   }
 
-  private async doFlush(): Promise<boolean> {
-    if (!this.canFlush()) return false
-    if (!this.installId) await this.loadState()
-    if (!this.canFlush()) return false
+  private async doFlush(signal: AbortSignal): Promise<boolean> {
+    if (!this.installId) await this.loadState(signal)
+    if (this.profileNeedsSave) await this.saveState(signal)
+    if (signal.aborted || !this.canFlush()) return false
 
     this.absorbOcrDelta()
 
@@ -258,9 +267,8 @@ export class UsageTelemetryService {
         : {})
     }
 
-    const controller = new AbortController()
-    this.controller = controller
     try {
+      if (signal.aborted || !this.canFlush()) return false
       const response = await (this.deps.fetch ?? fetch)(`${endpoint}/api/v1/telemetry/events`, {
         method: 'POST',
         headers: {
@@ -269,21 +277,21 @@ export class UsageTelemetryService {
         },
         body: JSON.stringify(payload),
         redirect: 'error',
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)])
+        signal: AbortSignal.any([signal, AbortSignal.timeout(8000)])
       })
+      void response.body?.cancel().catch(() => {})
       if (!response.ok) return false
       this.subtractSent(this.hud, hudSnapshot)
       this.subtractSent(this.augments, augmentsSnapshot)
       this.subtractSent(this.app, appSnapshot)
       if (includeProfile) {
         this.lastProfileDay = today
-        await this.saveState()
+        this.profileNeedsSave = true
+        await this.saveState(signal)
       }
       return true
     } catch {
       return false
-    } finally {
-      if (this.controller === controller) this.controller = null
     }
   }
 
@@ -303,7 +311,7 @@ export class UsageTelemetryService {
     return typeof this.deps.statePath === 'function' ? this.deps.statePath() : this.deps.statePath
   }
 
-  private async loadState(): Promise<void> {
+  private async loadState(signal?: AbortSignal): Promise<void> {
     const filePath = this.resolveStatePath()
     try {
       const raw = JSON.parse(await readFile(filePath, 'utf8')) as Partial<PersistedTelemetryState>
@@ -319,21 +327,27 @@ export class UsageTelemetryService {
     } catch {}
     if (!this.installId) {
       this.installId = randomUUID()
-      await this.saveState()
+      this.profileNeedsSave = true
+      await this.saveState(signal)
     }
   }
 
-  private async saveState(): Promise<void> {
+  private async saveState(signal?: AbortSignal): Promise<void> {
+    const paused = () => Boolean(signal && (signal.aborted || !this.canFlush()))
+    if (paused()) return
     const filePath = this.resolveStatePath()
     try {
       await mkdir(dirname(filePath), { recursive: true })
+      if (paused()) return
       const tempPath = `${filePath}.tmp`
       await writeFile(
         tempPath,
         JSON.stringify({ installId: this.installId, lastProfileDay: this.lastProfileDay }),
         'utf8'
       )
+      if (paused()) return
       await rename(tempPath, filePath)
+      this.profileNeedsSave = false
     } catch {}
   }
 }

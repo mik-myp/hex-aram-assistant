@@ -6,12 +6,16 @@ export type { BalanceSkillSlot, HeroSkillBalanceAdjustment } from './heroBalance
 import type {
   PickedAugmentRecord,
   PendingAugmentConfirmation,
+  PickRoundRecord,
+  RemovedAugmentRecord,
   LivePickSignals
 } from './liveAugmentTypes'
 export type {
   PickedAugmentRecord,
   PendingAugmentConfirmation,
   PickedAugmentSource,
+  PickRoundRecord,
+  RemovedAugmentRecord,
   LivePickSignals,
   LiveChampionStats
 } from './liveAugmentTypes'
@@ -384,6 +388,7 @@ export interface GameLiveState {
   enemyPlayers: EnemyPlayerLiveInfo[]
   allyPlayers?: AllyPlayerLiveInfo[]
   lastKillerHeroId?: string | null
+  repeatedKiller?: boolean
   resistanceFocus?: ResistanceFocus
   currentLevel: number
   currentGold: number
@@ -394,6 +399,8 @@ export interface GameLiveState {
   itemAcquisitionOrder?: string[]
   suppressedInferredAugmentIds?: string[]
   pickedAugments?: PickedAugmentRecord[]
+  pickRounds?: PickRoundRecord[]
+  removedAugment?: RemovedAugmentRecord
   pendingAugmentConfirmation?: PendingAugmentConfirmation
   liveStats?: LivePickSignals
   pickedAugmentIds: string[]
@@ -433,6 +440,7 @@ export interface OcrRecognizeResult {
   rawTexts: string[]
   confidence: number
   elapsedMs: number
+  capturedAt?: number
   error?: string
 }
 

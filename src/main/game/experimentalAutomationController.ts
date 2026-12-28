@@ -76,6 +76,7 @@ export class ExperimentalAutomationController {
   private autoSpellSyncKey = ''
   private autoItemSetTimer: NodeJS.Timeout | null = null
   private autoItemSetKey = ''
+  private pendingItemSetWrite: { automatic: boolean } | null = null
   private gameStartItemSetTimer: NodeJS.Timeout | null = null
   private externalItemSetTimer: NodeJS.Timeout | null = null
   private lastSupportedChampHeroId: string | null = null
@@ -119,6 +120,7 @@ export class ExperimentalAutomationController {
   }
 
   stop(): void {
+    this.pendingItemSetWrite = null
     this.clearAutoAccept()
     this.clearPostGameTimers()
     this.clearAutoSpellSyncTimer()
@@ -146,6 +148,13 @@ export class ExperimentalAutomationController {
 
   onPreferencesChanged(): void {
     const prefs = this.deps.getPrefs()
+    if (
+      !assertExperimentalWriteAllowed(prefs, 'item-sets').allowed ||
+      (this.pendingItemSetWrite?.automatic && !prefs?.autoSyncItemSetsOnHeroChange)
+    ) {
+      this.pendingItemSetWrite = null
+      this.autoItemSetKey = ''
+    }
     if (!isExperimentalWriteMasterActive(prefs) || !prefs) {
       this.clearAutoAccept()
       this.clearPostGameTimers()
@@ -196,7 +205,14 @@ export class ExperimentalAutomationController {
     const prevPhase = this.currentPhase
     this.currentPhase = phase
 
+    if (prevPhase === 'ChampSelect' && phase !== prevPhase) {
+      this.clearAutoItemSetTimer()
+      this.clearAutoSpellSyncTimer()
+      this.clearExternalItemSetTimer()
+      if (this.pendingItemSetWrite?.automatic) this.pendingItemSetWrite = null
+    }
     if (!credentials) {
+      this.pendingItemSetWrite = null
       this.clearAutoAccept()
       this.clearPostGameTimers()
       this.clearAutoSpellSyncTimer()
@@ -264,14 +280,19 @@ export class ExperimentalAutomationController {
     credentials: LcuCredentials | null
   ): void {
     if (credentials) this.latestCreds = credentials
+    // A failed detail GET is not evidence of a new queue pop. Preserve both the
+    // player's skip and the last timer so a real reset can still be recognized.
+    if (credentials && !readyCheck) {
+      this.clearAutoAccept()
+      return
+    }
     if (!credentials || !readyCheck || readyCheck.state !== 'InProgress') {
       this.clearAutoAccept()
       this.userSkippedReadyCheck = false
       this.lastReadyCheckTimer = null
       this.lastObservedReadyCheckResponse = null
-      if (this.autoAcceptHandledEpoch === this.readyCheckEpoch) {
-        this.readyCheckEpoch++
-      }
+      // Also cancel an in-flight final GET whose result predates this terminal event.
+      this.readyCheckEpoch++
       return
     }
 
@@ -363,8 +384,15 @@ export class ExperimentalAutomationController {
       activeCreds,
       '/lol-matchmaking/v1/ready-check'
     )
-    if (this.currentPhase !== 'ReadyCheck' || this.readyCheckEpoch !== epoch) return
-    if (ready && (ready.state !== 'InProgress' || ready.playerResponse !== 'None')) {
+    if (
+      this.currentPhase !== 'ReadyCheck' ||
+      this.readyCheckEpoch !== epoch ||
+      this.userSkippedReadyCheck ||
+      this.autoAcceptHandledEpoch === epoch ||
+      !ready
+    )
+      return
+    if (ready.state !== 'InProgress' || ready.playerResponse !== 'None') {
       this.autoAcceptHandledEpoch = epoch
       if (typeof ready.playerResponse === 'string') {
         this.lastObservedReadyCheckResponse = ready.playerResponse
@@ -497,7 +525,6 @@ export class ExperimentalAutomationController {
   }
 
   private async executeAutoSkipHonor(creds: LcuCredentials): Promise<void> {
-    const prefs = this.deps.getPrefs()
     // 1. Dismiss any blocking PreEndOfGame sequence event (e.g. missions-celebration) if active.
     const seqEvent = await this.readJson<Record<string, unknown>>(
       creds,
@@ -507,7 +534,7 @@ export class ExperimentalAutomationController {
     if (seqName && /^[A-Za-z0-9._-]+$/.test(seqName)) {
       await lcuExperimentalWrite({
         creds,
-        prefs,
+        prefs: this.deps.getPrefs(),
         feature: 'auto-skip-honor',
         path: `/lol-pre-end-of-game/v1/complete/${encodeURIComponent(seqName)}`,
         method: 'POST',
@@ -518,7 +545,7 @@ export class ExperimentalAutomationController {
     // 2. Modern League client honor v1 ballot submission (empty POST skips remaining votes).
     const v1Res = await lcuExperimentalWrite({
       creds,
-      prefs,
+      prefs: this.deps.getPrefs(),
       feature: 'auto-skip-honor',
       path: '/lol-honor/v1/ballot',
       method: 'POST',
@@ -541,7 +568,7 @@ export class ExperimentalAutomationController {
       const gameIdNum = typeof ballot?.gameId === 'number' ? ballot.gameId : 0
       const v2Res = await lcuExperimentalWrite({
         creds,
-        prefs,
+        prefs: this.deps.getPrefs(),
         feature: 'auto-skip-honor',
         path: '/lol-honor-v2/v1/honor-player',
         method: 'POST',
@@ -559,10 +586,9 @@ export class ExperimentalAutomationController {
   }
 
   private async executeAutoPlayAgain(creds: LcuCredentials): Promise<void> {
-    const prefs = this.deps.getPrefs()
     const res = await lcuExperimentalWrite({
       creds,
-      prefs,
+      prefs: this.deps.getPrefs(),
       feature: 'auto-play-again',
       path: '/lol-lobby/v2/play-again',
       method: 'POST',
@@ -577,7 +603,7 @@ export class ExperimentalAutomationController {
     if (res.statusCode === 400 || res.statusCode === 404 || res.statusCode === 405) {
       await lcuExperimentalWrite({
         creds,
-        prefs,
+        prefs: this.deps.getPrefs(),
         feature: 'auto-play-again',
         path: '/lol-end-of-game/v1/state/dismiss-stats',
         method: 'POST',
@@ -585,7 +611,7 @@ export class ExperimentalAutomationController {
       })
       const retry = await lcuExperimentalWrite({
         creds,
-        prefs,
+        prefs: this.deps.getPrefs(),
         feature: 'auto-play-again',
         path: '/lol-lobby/v2/play-again',
         method: 'POST',
@@ -626,6 +652,46 @@ export class ExperimentalAutomationController {
     return res
   }
 
+  // The read-modify-write flow can span multiple GETs. A newer command or a revoked
+  // permission must invalidate the old command even if the switch is turned on again.
+  private beginItemSetWrite(creds: LcuCredentials | null, automaticHeroId: string | null) {
+    const command = { automatic: Boolean(automaticHeroId) }
+    this.pendingItemSetWrite = command
+    const phase = this.currentPhase
+    const gameId =
+      phase === 'GameStart'
+        ? this.lastSupportedChampGameId
+        : this.deps.getChampSelectSnapshot()?.gameId
+    return () => {
+      const current = this.activeCreds()
+      if (
+        this.pendingItemSetWrite !== command ||
+        current?.port !== creds?.port ||
+        current?.token !== creds?.token
+      )
+        return undefined
+      const prefs = this.deps.getPrefs()
+      if (!automaticHeroId) return prefs
+      if (!prefs?.autoSyncItemSetsOnHeroChange || phase !== this.currentPhase) return undefined
+      // GameStart has a dedicated reassertion after the selection session is gone.
+      if (phase === 'GameStart') {
+        return this.lastSupportedChampHeroId === automaticHeroId &&
+          this.lastSupportedChampGameId === gameId
+          ? prefs
+          : undefined
+      }
+      const snap = this.deps.getChampSelectSnapshot()
+      if (
+        !snap?.inChampSelect ||
+        snap.modeSupport?.status !== 'supported' ||
+        snap.myHeroId !== automaticHeroId ||
+        snap.gameId !== gameId
+      )
+        return undefined
+      return prefs
+    }
+  }
+
   async syncCurrentHeroItemSets(options?: {
     heroIdOverride?: string | null
     skipIfSatisfied?: boolean
@@ -636,7 +702,10 @@ export class ExperimentalAutomationController {
     const creds = this.activeCreds()
     const res = await syncHeroItemSetsToClient({
       creds,
-      prefs: this.deps.getPrefs(),
+      prefs: this.beginItemSetWrite(
+        creds,
+        options?.trigger && options.trigger !== 'manual' ? heroId : null
+      ),
       bundle: this.deps.getBundle(),
       heroId,
       skipIfSatisfied: options?.skipIfSatisfied,
@@ -656,7 +725,7 @@ export class ExperimentalAutomationController {
     const creds = this.activeCreds()
     const res = await clearHexBuddyItemSetsFromClient({
       creds,
-      prefs: this.deps.getPrefs(),
+      prefs: this.beginItemSetWrite(creds, null),
       readJson: creds ? (path) => this.readJson(creds, path) : undefined,
       transport: this.deps.transport
     })

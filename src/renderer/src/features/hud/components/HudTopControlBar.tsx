@@ -17,6 +17,7 @@ import type {
   OverlayOpacityMode,
   TacticalAdvice
 } from '@shared/types'
+import { nextBuildStep } from '@shared/hudAdviceProjection'
 import { shopItemSearchLabel } from '@shared/shopSearch'
 import { resolveTopPillSurface } from '../hudConstants'
 import { HudFountainRoadmap } from './HudFountainRoadmap'
@@ -79,7 +80,7 @@ export const HudTopControlBar: React.FC<HudTopControlBarProps> = ({
   leaveInteractive
 }) => {
   const blocked = hasActiveAugmentOffer(gameState)
-  const nextStep = advice?.immediateNextItem || advice?.dynamicBuildPlan.find((step) => !step.owned)
+  const nextStep = nextBuildStep(advice, gameState.currentItemIds, items)
   const nextItem = nextStep ? items[nextStep.itemId] : null
   const showShoppingControls =
     canShowShoppingDrawer && !isChampSelect && Boolean(advice) && !blocked
@@ -227,8 +228,10 @@ export const HudTopControlBar: React.FC<HudTopControlBarProps> = ({
         <HudFountainRoadmap
           advice={advice}
           items={items}
+          currentItemIds={gameState.currentItemIds}
           augments={augments}
           pickedAugmentIds={gameState.pickedAugmentIds}
+          removedAugment={gameState.removedAugment}
           pendingConfirmation={gameState.pendingAugmentConfirmation}
           opacityMode={opacityMode}
           maxHeight={maxPanelHeight}

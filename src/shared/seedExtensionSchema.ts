@@ -65,6 +65,9 @@ const skillBalanceRow = (v: unknown): boolean =>
 export function validSeedExtensions(v: Record<string, unknown>): boolean {
   return (
     optional(v, 'cnCalibratedWinRates', (x) => map(x, (r) => nonnegative(r) && r <= 1)) &&
+    optional(v, 'cnDecisionEvidence', (x) =>
+      map(x, (r) => isRecord(r) && counts(r) && nonnegative(r.weight) && r.weight <= 1)
+    ) &&
     optional(
       v,
       'styleAugmentItems',

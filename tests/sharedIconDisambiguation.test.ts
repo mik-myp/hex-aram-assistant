@@ -165,4 +165,17 @@ describe('shared-icon & 2-char augment OCR disambiguation', () => {
     expect(recovered.slotMap.get(0)).toBe('1311')
     expect(recovered.matchedIds).toEqual(['1311', '1084', '1151'])
   })
+
+  it('rejects a single generic glyph when disambiguating a 3+ character title', () => {
+    const group = {
+      score: 0.92,
+      candidateIds: ['1311', '1084']
+    }
+    const longTitle = bundle.augments['1084']?.name ?? ''
+    expect(longTitle.length).toBeGreaterThanOrEqual(3)
+    const firstChar = [...longTitle][0]
+    expect(
+      disambiguateByIconCandidates([firstChar], group, bundle.augments, new Set())
+    ).toBeUndefined()
+  })
 })

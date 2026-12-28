@@ -1,6 +1,9 @@
 import { syncAugmentClickObserver } from './augmentClickObserver'
 import {
   REROLL_STALE_SLOT_WINDOW_MS,
+  detectCardSlotShift,
+  invalidatePendingClick,
+  mergeSlotMap,
   trackOffer,
   trackResidual,
   closeTrackedOffer,
@@ -64,6 +67,8 @@ const EXCLUSIVE_FULLSCREEN_RETRY_MS = 8000
 const PENDING_OPEN_OFFER_TTL_MS = 12_000
 const OCCLUSION_RETURN_WATCH_MS = 15_000
 const OCCLUSION_POLL_INTERVAL_MS = 1_500
+const STALE_PARTIAL_CLICK_INVALIDATE_MS = 3_000
+const STALE_PARTIAL_OFFER_TIMEOUT_MS = 12_000
 
 export function logOcrDiagnostic(
   reason: string,
@@ -265,10 +270,20 @@ export function handleCurrentOffer(
       result.diagnosticReason === 'capture-error')
   )
     return
-  runtime.pickTracker = trackResidual(runtime.pickTracker, result.matchedAugmentIds)
+  const capturedAt = result.capturedAt ?? now
+  runtime.pickTracker = trackResidual(runtime.pickTracker, result.matchedAugmentIds, capturedAt)
   if (result.matchedAugmentIds.length > 0) {
     runtime.emptyOfferScans = 0
     runtime.pickTracker = clearFirstMissingFrame(runtime.pickTracker)
+    // P0-02: Detect either same-slot replacement or an existing augment shifting into another slot
+    // (including a previously empty slot) at any confidence and immediately invalidate pending clicks.
+    if (result.cardSlots.length > 0) {
+      const shifted = detectCardSlotShift(runtime.pickTracker.slotMap, result.cardSlots)
+      runtime.pickTracker = {
+        ...(shifted ? invalidatePendingClick(runtime.pickTracker) : runtime.pickTracker),
+        slotMap: mergeSlotMap(runtime.pickTracker.slotMap, result.cardSlots)
+      }
+    }
     const totalSlots = resolveOfferSlotCount(
       result.totalSlots,
       result.cardSlots,
@@ -293,8 +308,13 @@ export function handleCurrentOffer(
         (left, right) => left.slotIndex - right.slotIndex
       )
       const replacedSlots = new Set<number>(rerolledReplacements.map((slot) => slot.slotIndex))
+      const consumedRerollSlots = [
+        ...new Set([...(runtime.pickTracker.consumedRerollSlots ?? []), ...replacedSlots])
+      ]
       runtime.pickTracker = {
         ...runtime.pickTracker,
+        consumedRerollSlots,
+        partialStuckSince: 0,
         rerolledSlots: Object.fromEntries(
           Object.entries(runtime.pickTracker.rerolledSlots ?? {}).filter(
             ([index]) => !replacedSlots.has(Number(index))
@@ -316,6 +336,35 @@ export function handleCurrentOffer(
     const complete = result.matchedAugmentIds.length >= totalSlots
     if (complete) {
       recordCompleteOffer(now, result.matchedAugmentIds.length, totalSlots)
+      // P0-01: If a post-click blank/interruption was observed (even with intermediate partial frames)
+      // and the complete offer reappears with the clicked/original cards, the old click did not close
+      // the offer and must be permanently invalidated.
+      if (
+        runtime.pickTracker.click &&
+        runtime.pickTracker.clickDisrupted &&
+        capturedAt > runtime.pickTracker.click.at &&
+        result.matchedAugmentIds.includes(runtime.pickTracker.click.augmentId)
+      ) {
+        runtime.pickTracker = invalidatePendingClick(runtime.pickTracker)
+      }
+      // If an earlier blank frame prematurely inferred an auto-pick but the full original offer
+      // reappeared on screen, retract the overlapping auto-pick immediately.
+      const completeMilestone = getAugmentSelection(runtime.gameState).milestone
+      const completeRetraction = retractOverlappingAutoPick(
+        runtime.gameState,
+        runtime.pickTracker,
+        result.matchedAugmentIds,
+        completeMilestone,
+        now
+      )
+      if (completeRetraction.retracted) {
+        runtime.gameState = completeRetraction.state
+        runtime.pickTracker = { ...runtime.pickTracker, lastAutoInferredPick: undefined }
+        broadcastGameState()
+      }
+      if (runtime.pickTracker.partialStuckSince) {
+        runtime.pickTracker = { ...runtime.pickTracker, partialStuckSince: 0 }
+      }
       const nextKey = offerKey(result.cardSlots)
       const currentKey = offerKey(runtime.gameState.cardSlots)
       if (currentKey === nextKey) {
@@ -366,6 +415,42 @@ export function handleCurrentOffer(
       runtime.gameState.cardSlots.length >= (runtime.gameState.offerTotalSlots ?? 3)
     if (hadCompleteOffer) {
       runtime.midGameRecovery = recordOfferMiss(runtime.midGameRecovery)
+      const partialSince = runtime.pickTracker.partialStuckSince || now
+      if (!runtime.pickTracker.partialStuckSince) {
+        runtime.pickTracker = { ...runtime.pickTracker, partialStuckSince: partialSince }
+      }
+      // P0-08: Separate hotzone click eligibility, shopping HUD visibility, and auto-pick recording.
+      // Alternating high-confidence partial frames must never lock out fountain shopping indefinitely.
+      if (now - partialSince >= STALE_PARTIAL_CLICK_INVALIDATE_MS && runtime.pickTracker.click) {
+        runtime.pickTracker = invalidatePendingClick(runtime.pickTracker)
+      }
+      if (now - partialSince >= STALE_PARTIAL_OFFER_TIMEOUT_MS) {
+        runtime.emptyOfferScans = 0
+        setPendingOpenOfferKey('', now)
+        pendingUpdateOfferKey = ''
+        const stuckMilestone = getAugmentSelection(runtime.gameState).milestone
+        const clearedTracker = {
+          ...invalidatePendingClick(runtime.pickTracker),
+          partialStuckSince: 0,
+          dismissedAt: now
+        }
+        runtime.pickTracker = clearedTracker
+        runtime.midGameRecovery = clearPartialOfferHold({
+          ...runtime.midGameRecovery,
+          consecutiveOfferMisses: 0
+        })
+        runtime.gameState = {
+          ...dismissAugmentOffer(runtime.gameState),
+          unrecognizedCardSlots: [],
+          offerTotalSlots: undefined
+        }
+        unclickedDismissMilestone = stuckMilestone
+        unclickedDismissAt = now
+        syncAugmentClickObserver(tickSpatialOfferRecognition)
+        syncHudBoundsToLeagueWindow()
+        broadcastGameState()
+        return
+      }
       if (
         shouldRetainOfferAfterMiss(runtime.midGameRecovery, now, currentOfferClickedAt(now, 2500))
       )
@@ -408,10 +493,12 @@ export function handleCurrentOffer(
 
   pendingUpdateOfferKey = ''
   runtime.midGameRecovery = clearPartialOfferHold(runtime.midGameRecovery)
-  runtime.pickTracker = markFirstMissingFrame(runtime.pickTracker, now)
+  runtime.pickTracker = markFirstMissingFrame(runtime.pickTracker, now, capturedAt)
   runtime.midGameRecovery = recordOfferMiss(runtime.midGameRecovery)
   runtime.emptyOfferScans++
-  const clickedAt = currentOfferClickedAt(now, 2500)
+  const rawClickedAt = currentOfferClickedAt(now, 2500)
+  // P0-01: An empty frame captured BEFORE the click cannot satisfy click-accelerated closure.
+  const clickedAt = rawClickedAt > 0 && capturedAt >= rawClickedAt ? rawClickedAt : 0
   if (shouldRetainOfferAfterMiss(runtime.midGameRecovery, now, clickedAt)) return
   const requiredEmptyScans = clickedAt > 0 ? 1 : 2
   if (runtime.emptyOfferScans < requiredEmptyScans) return
@@ -420,9 +507,12 @@ export function handleCurrentOffer(
   setPendingOpenOfferKey('', now)
   pendingUpdateOfferKey = ''
   const milestone = getAugmentSelection(runtime.gameState).milestone
+  const closedComplete =
+    (runtime.gameState.unrecognizedCardSlots?.length ?? 0) === 0 &&
+    runtime.gameState.cardSlots.length >= (runtime.gameState.offerTotalSlots ?? 3)
   runtime.closedOfferMilestones.add(milestone)
   runtime.closedOfferAt.set(milestone, now)
-  runtime.pickTracker = { ...runtime.pickTracker, dismissedAt: now }
+  runtime.pickTracker = { ...runtime.pickTracker, dismissedAt: now, partialStuckSince: 0 }
   const hadHudOfferBeforeDismiss = hasHudOffer(runtime.gameState)
   const tracker = runtime.pickTracker
   const dismissed = closeTrackedOffer(syncService.getBundle(), internalLiveState(), tracker, now)
@@ -444,8 +534,25 @@ export function handleCurrentOffer(
     unclickedDismissMilestone = milestone
     unclickedDismissAt = now
   }
+  const existingRounds = dismissed.pickRounds ?? []
+  const nextRounds =
+    tracker.offerId &&
+    tracker.candidateIds.length > 0 &&
+    !existingRounds.some((r) => r.offerId === tracker.offerId)
+      ? [
+          ...existingRounds,
+          {
+            roundId: tracker.offerId,
+            offerId: tracker.offerId,
+            milestone,
+            candidateIds: [...tracker.candidateIds],
+            complete: closedComplete
+          }
+        ].slice(-12)
+      : existingRounds
   runtime.gameState = {
     ...dismissAugmentOffer(dismissed),
+    pickRounds: nextRounds,
     unrecognizedCardSlots: [],
     offerTotalSlots: undefined
   }

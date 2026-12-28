@@ -1,8 +1,15 @@
 import { MANALESS_HERO_IDS } from './heroResources'
 import type { GameLiveState, SeedBundle } from '@shared/types'
 import type { ItemConstraint } from '@shared/seedExtensions'
-import { ITEM_EVOLUTIONS, ITEM_EXCLUSIVE_GROUPS } from '@shared/seedMechanics'
+import {
+  ITEM_EVOLUTIONS,
+  ITEM_EXCLUSIVE_GROUPS,
+  ORNN_MASTERWORK_BASE_MAP,
+  resolveBaseItemId
+} from '@shared/seedMechanics'
 import { augmentEffect } from './augmentItemRules'
+
+export { ORNN_MASTERWORK_BASE_MAP, resolveBaseItemId } from '@shared/seedMechanics'
 
 export type ItemRecommendationState = Pick<
   GameLiveState,
@@ -12,70 +19,8 @@ export type ItemRecommendationState = Pick<
 export const BOOTLESS_HERO_IDS = new Set(['69'])
 export const ANTI_HEAL_COMPONENT_IDS = new Set(['3123', '3916', '3076'])
 
-/**
- * Ornn Masterwork (70xx) upgrade IDs mapped back to their base completed item IDs so
- * ownership, unique-group exclusivity, and build-plan slots stay accurate when Ornn upgrades gear.
- */
-export const ORNN_MASTERWORK_BASE_MAP: Readonly<Record<string, string>> = {
-  '7000': '6693',
-  '7001': '2065',
-  '7002': '6691',
-  '7003': '3068',
-  '7004': '3001',
-  '7005': '6662',
-  '7006': '6671',
-  '7007': '6672',
-  '7008': '6673',
-  '7009': '6653',
-  '7010': '6655',
-  '7011': '6656',
-  '7012': '3152',
-  '7013': '4633',
-  '7014': '4636',
-  '7015': '6630',
-  '7016': '6631',
-  '7017': '6632',
-  '7018': '3078',
-  '7019': '3190',
-  '7020': '2065',
-  '7021': '6617',
-  '7022': '4644',
-  '7023': '3001',
-  '7024': '6692',
-  '7025': '3084',
-  '7026': '6665',
-  '7027': '6657',
-  '7028': '3031',
-  '7029': '3089',
-  '7030': '3124',
-  '7031': '3142',
-  '7032': '6675',
-  '7033': '6620',
-  '7034': '3118',
-  '7035': '3074',
-  '7036': '3748',
-  '7037': '3153',
-  '7038': '6610',
-  '7039': '3157',
-  '7040': '2502',
-  '7041': '2503',
-  '7042': '3083',
-  '7043': '3065',
-  '7044': '6676',
-  '7045': '3107',
-  '7046': '3032',
-  '7047': '4645',
-  '7048': '6333',
-  '7049': '3071',
-  '7050': '3085'
-}
-
 export function isBootlessHero(heroId: string | null | undefined): boolean {
   return Boolean(heroId && BOOTLESS_HERO_IDS.has(heroId))
-}
-
-export function resolveBaseItemId(id: string): string {
-  return ORNN_MASTERWORK_BASE_MAP[id] ?? id
 }
 
 export function isOrnnMasterworkId(id: string): boolean {

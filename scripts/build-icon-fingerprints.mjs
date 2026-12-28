@@ -5,7 +5,50 @@ import { inflateSync } from 'node:zlib'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const SEED_PATH = resolve(__dirname, '../resources/seed-data/seed-bundle.json')
-const OUT_PATH = resolve(__dirname, '../resources/seed-data/augment-icon-fingerprints.json')
+const portraits = process.argv.includes('--portraits')
+export function outputPath(root, usePortraits, resolvePath = resolve) {
+  return resolvePath(
+    root,
+    '..',
+    'resources',
+    'seed-data',
+    usePortraits ? 'hero-icon-fingerprints.json' : 'augment-icon-fingerprints.json'
+  )
+}
+export function isMainModule(argv1, moduleUrl, platform = process.platform, resolvePath = resolve) {
+  if (!argv1) return false
+  const rawModulePath = fileURLToPath(moduleUrl)
+  const modulePath =
+    platform === 'win32' ? rawModulePath.replace(/^\/([A-Za-z]:)/, '$1') : rawModulePath
+  const left = resolvePath(argv1)
+  const right = resolvePath(modulePath)
+  return platform === 'win32' ? left.toLowerCase() === right.toLowerCase() : left === right
+}
+export async function resolveDdragonVersion(patch, fetcher = fetch) {
+  const prefix = `${patch}.`
+  try {
+    const res = await fetcher('https://ddragon.leagueoflegends.com/api/versions.json', {
+      signal: AbortSignal.timeout(8000)
+    })
+    if (res.ok) {
+      const versions = await res.json()
+      if (Array.isArray(versions)) {
+        const matched = versions.find(
+          (entry) => typeof entry === 'string' && entry.startsWith(prefix)
+        )
+        if (matched) return matched
+        const latest = versions.find(
+          (entry) => typeof entry === 'string' && /^\d+\.\d+\.\d+$/.test(entry)
+        )
+        if (latest) return latest
+      }
+    }
+  } catch {
+    // Fall back to `<patch>.1` when offline.
+  }
+  return `${patch}.1`
+}
+const OUT_PATH = outputPath(__dirname, portraits)
 const FP_SIZE = 16
 const DOWNLOAD_CONCURRENCY = 4
 const DOWNLOAD_ATTEMPTS = 3
@@ -153,7 +196,7 @@ function extract16x16Silhouette(rgba, width, height) {
   }
 
   const side = Math.max(maxX - minX + 1, maxY - minY + 1)
-  const cropSide = side * 1.12
+  const cropSide = portraits ? width : side * 1.12
   const cx = (minX + maxX + 1) / 2
   const cy = (minY + maxY + 1) / 2
   const x0 = cx - cropSide / 2
@@ -185,7 +228,13 @@ function extract16x16Silhouette(rgba, width, height) {
 
 async function main() {
   const bundle = JSON.parse(await readFile(SEED_PATH, 'utf-8'))
-  const augments = Object.values(bundle.augments || {})
+  const ddragonVersion = portraits ? await resolveDdragonVersion(bundle.meta.patch) : ''
+  const augments = portraits
+    ? Object.values(bundle.heroes || {}).map((hero) => ({
+        ...hero,
+        iconUrl: `https://ddragon.leagueoflegends.com/cdn/${ddragonVersion}/img/champion/${hero.id === '9' ? 'Fiddlesticks' : hero.alias}.png`
+      }))
+    : Object.values(bundle.augments || {})
   let previous = { entries: {}, iconUrls: {} }
   try {
     previous = JSON.parse(await readFile(OUT_PATH, 'utf-8'))
@@ -268,7 +317,9 @@ async function main() {
   )
 }
 
-main().catch((err) => {
-  console.error(err)
-  process.exit(1)
-})
+if (isMainModule(process.argv[1], import.meta.url)) {
+  main().catch((err) => {
+    console.error(err)
+    process.exit(1)
+  })
+}

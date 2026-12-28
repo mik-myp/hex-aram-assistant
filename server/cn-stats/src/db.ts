@@ -107,6 +107,18 @@ export function ingest(
         const incoming = match.participants.find(
           (row) => row.teamId === player.teamId && row.championId === player.championId
         )
+        const incomingPath = incoming?.decisionPath
+        const prior = player.decisionPath
+        if (
+          incomingPath &&
+          (!prior ||
+            (!prior.picks.length &&
+              incomingPath.picks.length > 0 &&
+              prior.items.join(',') === incomingPath.items.join(',')))
+        ) {
+          player.decisionPath = incomingPath
+          changed = true
+        }
         if (!player.skillOrder && incoming?.skillOrder) {
           player.skillOrder = incoming.skillOrder
           changed = true

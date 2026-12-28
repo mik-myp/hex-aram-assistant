@@ -13,7 +13,8 @@ export async function fetchCnJson(
         ? {
             'X-HexBuddy-Stats-Features': 'styleAugmentItems',
             'X-HexBuddy-Stats-Features-V2': 'heroSkillOrders',
-            'X-HexBuddy-Stats-Features-V3': 'heroStyleBuilds'
+            'X-HexBuddy-Stats-Features-V3': 'heroStyleBuilds',
+            'X-HexBuddy-Stats-Features-V4': 'heroDecisions'
           }
         : {}),
       ...(etag ? { 'If-None-Match': etag } : {})

@@ -39,6 +39,30 @@ const CONDITIONAL =
   /每|当|如果|若|击杀|助攻|命中|攻击时|攻击后|施放|释放|受到|造成伤害|持续\s*\d|暂时|叠加|层数/
 const ENEMY_OR_LOSS = /敌人|敌方|敌军|目标|对手|降低|减少|削减|损失|偷取|[-−－]\s*\d/
 const POSITIVE = /获得|提供|增加|提升|提高|额外|[+＋]/
+/** Local ability-scoped or malformed-subject sentences (e.g. "你的[Q]获得100技能急速" -> "你的一定获得100技能急速") never grant global champion-panel stats. */
+const LOCAL_ABILITY_SCOPE =
+  /你的\s*(?:一定|若干)|(?<![A-Za-z])[QWER](?![A-Za-z])(?:技能)?|终极技能|大招|基础技能|召唤师技能|装备(?:主动)?|被动(?:技能)?|普攻|普通攻击/
+/** Riot Mayhem Bread series (Bread and Butter/Jam/Cheese) grant Q/W/E-only ability haste, never global abilityHaste. */
+const LOCAL_HASTE_ONLY_AUGMENT_IDS = new Set(['1103', '1150', '1151'])
+
+export function isLocalAbilityScopedSentence(sentence: string): boolean {
+  return LOCAL_ABILITY_SCOPE.test(sentence)
+}
+
+export function isGlobalHasteAugment(bundle: SeedBundle, augmentId: string): boolean {
+  if (LOCAL_HASTE_ONLY_AUGMENT_IDS.has(augmentId)) return false
+  const desc = bundle.augments[augmentId]?.desc
+  if (!desc) return false
+  const sentences = desc.replace(/<[^>]*>/g, '').split(/[。；;！!\n]/)
+  return sentences.some(
+    (sentence) =>
+      /技能急速/.test(sentence) &&
+      POSITIVE.test(sentence) &&
+      !CONDITIONAL.test(sentence) &&
+      !ENEMY_OR_LOSS.test(sentence) &&
+      !isLocalAbilityScopedSentence(sentence)
+  )
+}
 
 /** Only inspect numbers touching the stat label; durations/counters elsewhere are not magnitudes. */
 function adjacentMagnitude(sentence: string, rule: StatRule): Magnitude | undefined {
@@ -62,11 +86,14 @@ function deltaMatches(
   before: LiveChampionStats,
   after: LiveChampionStats,
   text: string,
-  leveledUp: boolean
+  leveledUp: boolean,
+  augmentId?: string
 ): boolean {
   // Keep comma-linked conditions together ("击杀时，获得…" is never an immediate grant).
   const sentences = text.replace(/<[^>]*>/g, '').split(/[。；;！!\n]/)
   return RULES.some((rule) => {
+    if (rule.key === 'abilityHaste' && augmentId && LOCAL_HASTE_ONLY_AUGMENT_IDS.has(augmentId))
+      return false
     if (
       leveledUp &&
       !['critChance', 'abilityHaste', 'abilityPower', 'moveSpeed'].includes(rule.key)
@@ -90,7 +117,8 @@ function deltaMatches(
         !rule.label.test(sentence) ||
         !POSITIVE.test(sentence) ||
         CONDITIONAL.test(sentence) ||
-        ENEMY_OR_LOSS.test(sentence)
+        ENEMY_OR_LOSS.test(sentence) ||
+        isLocalAbilityScopedSentence(sentence)
       )
         return false
       const magnitude = adjacentMagnitude(sentence, rule)
@@ -140,7 +168,7 @@ export function matchUniqueAugmentStatDelta(
     return null
   const matches = candidateIds.filter((id) => {
     const augment = bundle.augments[id]
-    return Boolean(augment && deltaMatches(before, after, augment.desc, leveledUp))
+    return Boolean(augment && deltaMatches(before, after, augment.desc, leveledUp, id))
   })
   return matches.length === 1 ? matches[0] : null
 }

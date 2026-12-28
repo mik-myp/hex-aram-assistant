@@ -219,15 +219,24 @@ async function routeOcrWithFallback(
           : 'winrtEmpty'
         : 'winrtErrors'
     )
-    if (retry.status === 'ok' && retry.pass && (retry.pass.matchedIds.length > 0 || !isAutoPoll)) {
+    if (
+      retry.status === 'ok' &&
+      retry.pass &&
+      (retry.pass.matchedIds.length > 0 ||
+        !isAutoPoll ||
+        isExplicitStatAnvilText(retry.pass.rawLines))
+    ) {
       return retry.pass
     }
   }
   const fallback = await safeTesseract(png(), width, augments, adjustedGeometry)
+  // A readable anvil title is a successful negative result. A stale WinRT error would
+  // bypass the title guard and promote the anvil's shared icons to an augment offer.
   if (
     fallback.matchedIds.length === 0 &&
     !fallback.diagnosticReason &&
-    winOutcome.status === 'error'
+    winOutcome.status === 'error' &&
+    !isExplicitStatAnvilText(fallback.rawLines)
   ) {
     return {
       ...fallback,

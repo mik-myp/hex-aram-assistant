@@ -312,22 +312,25 @@ export async function captureScreenAndRecognizeAugments(
                   { stripOriginX: wideRect.x, stripScale: 1, gameW: phys.width, gameH: phys.height }
                 )
                 if (pass.matchedIds.length > result.matchedAugmentIds.length) {
-                  return buildResultFromPass(
-                    pass,
-                    phys.width,
-                    phys.height,
-                    start,
-                    'GDI·宽带OCR',
-                    true,
-                    isAutoPoll
-                  )
+                  return {
+                    ...buildResultFromPass(
+                      pass,
+                      phys.width,
+                      phys.height,
+                      start,
+                      'GDI·宽带OCR',
+                      true,
+                      isAutoPoll
+                    ),
+                    capturedAt: start
+                  }
                 }
               } finally {
                 wide.release?.()
               }
             }
           }
-          return result
+          return { ...result, capturedAt: start }
         } finally {
           captured.release?.()
         }
@@ -335,6 +338,7 @@ export async function captureScreenAndRecognizeAugments(
     }
 
     // Fallback Path: desktopCapturer (macOS, exclusive fullscreen fallback, or untracked window)
+    const fallbackCapturedAt = Date.now()
     const gameImage = await captureDesktopFallbackImage(trackedGameDipBounds, isAutoPoll)
     if (!gameImage) {
       return {
@@ -344,13 +348,17 @@ export async function captureScreenAndRecognizeAugments(
         rawTexts: [],
         confidence: 0,
         elapsedMs: Date.now() - start,
+        capturedAt: fallbackCapturedAt,
         diagnosticReason: 'capture-error',
         error:
           '未获取到屏幕画面（请在游戏视频设置中使用无边框模式，或在 HUD 位置校准台导入截图验证）'
       }
     }
 
-    return await recognizeAugmentsFromNativeImage(gameImage, augments, engineMode, options)
+    return {
+      ...(await recognizeAugmentsFromNativeImage(gameImage, augments, engineMode, options)),
+      capturedAt: fallbackCapturedAt
+    }
   } catch (err) {
     return {
       success: false,

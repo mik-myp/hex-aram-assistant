@@ -37,6 +37,47 @@ export function selectActivePatch<T extends { patch: string; matchesCount: numbe
   )
 }
 
+const MAX_DECISIONS_PER_HERO = 2048
+
+function addBoundedDecision(table: Counts, key: string, win: boolean): void {
+  const existing = table.get(key)
+  if (existing) {
+    existing[0]++
+    existing[1] += Number(win)
+    return
+  }
+  // Cap per-hero cardinality inside the 64MB server heap budget before flushHero trims to top 512.
+  if (table.size >= MAX_DECISIONS_PER_HERO) {
+    const kept = [...table.entries()]
+      .sort((a, b) => b[1][0] - a[1][0] || a[0].localeCompare(b[0]))
+      .slice(0, Math.floor(MAX_DECISIONS_PER_HERO / 2))
+    table.clear()
+    for (const [k, v] of kept) table.set(k, v)
+  }
+  table.set(key, [1, Number(win)])
+}
+
+const specialRoutes = new Set(['1156', '1361', '2141', '3081'])
+const upgrades: Record<string, string[]> = {
+  '1318': ['3157'],
+  '1319': ['3068', '6664'],
+  '1320': ['6676'],
+  '1336': ['3031'],
+  '1379': ['124011'],
+  '1996': ['3100', '3078', '6662', '3508', '2510'],
+  '2140': ['3074'],
+  '2143': ['6610'],
+  '2157': ['6333'],
+  '3150': ['4646']
+}
+export function isOrdinaryInventory(player: Pick<Participant, 'augments' | 'items'>): boolean {
+  return (
+    !player.augments.some(
+      (a) => specialRoutes.has(a) || upgrades[a]?.some((i) => player.items.includes(i))
+    ) && !player.items.some((i) => ['228002', '223069', '226668'].includes(i))
+  )
+}
+
 interface ItemCatalog {
   patch: string
   boots: string[]
@@ -83,6 +124,7 @@ async function* aggregateHeroes(
     items: Counts = new Map(),
     spells: Counts = new Map(),
     cores: Counts = new Map()
+  const decisions: Counts = new Map()
   const skills: Counts = new Map()
   interface StyleBucketAcc {
     games: number
@@ -113,6 +155,16 @@ async function* aggregateHeroes(
       heroSpells: {},
       coreBuilds: {}
     }
+    const decisionRows: NonNullable<OverlayData['heroDecisions']>[string] = [...decisions]
+      .filter(([, [g]]) => g >= 5)
+      .sort(([a, [n]], [b, [m]]) => m - n || a.localeCompare(b))
+      .slice(0, 512)
+      .map(([key, [g, w]]) => {
+        const [condition, id] = key.split('|')
+        return [condition, id, g, w]
+      })
+    if (decisionRows.length) overlay.heroDecisions = { [hero]: decisionRows }
+    decisions.clear()
     overlay.heroes[hero] = [games, wins]
     overlay.heroAugments[hero] = triples(augments)
     overlay.heroBoots[hero] = triples(boots)
@@ -216,14 +268,45 @@ async function* aggregateHeroes(
     for (const id of playerBoots) add(boots, id, win)
     const complete = uniqueItems.filter((id) => itemIds.has(id) && !bootIds.has(id)).sort()
     styleItems.add(p, complete, catalog.itemStyles ?? {})
-    for (const id of complete) add(items, id, win)
+    // Upgrade, granted or combined equipment biases ordinary item/core tables; keep for conditional dimensions.
+    const ordinary = isOrdinaryInventory(p)
+    if (ordinary && p.decisionPath) {
+      const { items: order, picks } = p.decisionPath
+      if (order.length === complete.length && complete.every((id) => order.includes(id))) {
+        const observe = (condition: string, id: string) =>
+          addBoundedDecision(decisions, condition + '|' + id, win)
+        for (const [augment, n] of picks)
+          if (n > 0 && patch === catalog.patch) observe('r' + order[n - 1], augment)
+        for (const [n, item] of order.entries()) {
+          const prefix = order.slice(0, n)
+          const style = inferInventoryStyle(prefix, catalog.itemStyles ?? {})
+          observe('n' + n, item)
+          if (patch !== catalog.patch) continue
+          if (n === 1) observe('i' + order[0], item)
+          if (style) observe('s' + n + ':' + style, item)
+          const latest = picks.filter(([, position]) => position === n).map(([id]) => id)
+          for (const id of latest) {
+            observe('a' + n + ':' + id, item)
+            if (style) observe('s' + n + ':' + style + ':' + id, item)
+          }
+          const active = picks
+            .filter(([, position]) => position <= n)
+            .map(([id]) => id)
+            .sort()
+          for (const pair of combinations(active, 2))
+            if (pair.some((id) => latest.includes(id)))
+              observe('p' + n + ':' + pair.join(':'), item)
+        }
+      }
+    }
+    if (ordinary) for (const id of complete) add(items, id, win)
     for (const augmentId of new Set(p.augments))
       for (const itemId of complete) add(augmentItems, `${augmentId}:${itemId}`, win)
     // Final inventories provide unordered co-occurrence evidence, never a purchase sequence.
-    const coreTriples = combinations(complete, 3)
+    const coreTriples = ordinary ? combinations(complete, 3) : []
     for (const ids of coreTriples) add(cores, ids.join('_'), win)
     const invStyle = inferInventoryStyle(complete, catalog.itemStyles ?? {})
-    if (invStyle && complete.length >= 2) {
+    if (ordinary && invStyle && complete.length >= 2) {
       let bucket = styleBuckets.get(invStyle)
       if (!bucket) {
         bucket = { games: 0, wins: 0, boots: new Map(), items: new Map(), cores: new Map() }

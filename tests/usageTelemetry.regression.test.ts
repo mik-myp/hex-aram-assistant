@@ -144,6 +144,55 @@ describe('UsageTelemetryService (zero in-match I/O, always-on anonymous metrics)
     expect(sent[1].augments).toEqual({ ocrIconFastHitCount: 1 })
     svc.stop()
   })
+
+  it('deduplicates matchCompletedCount when LCU InProgress lags behind Live GameEnd', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'hexbuddy-usage-dedupe-'))
+    tempDirs.push(dir)
+
+    const sent: UsageTelemetryBatch[] = []
+    const mockFetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      sent.push(JSON.parse(String(init?.body)) as UsageTelemetryBatch)
+      return new Response(JSON.stringify({ ok: true }), { status: 200 })
+    })
+
+    const svc = new UsageTelemetryService({
+      statePath: join(dir, 'usage-telemetry-state.json'),
+      version: () => '1.1.9',
+      preferences: () => ({
+        ...DEFAULT_USER_PREFERENCES,
+        cnStatsEndpoint: 'https://hex.vectio.cc'
+      }),
+      displayInfo: () => ({ width: 1920, height: 1080, refreshHz: 144 }),
+      ocrStats: () => ({
+        iconFastHit: 0,
+        iconFusionHit: 0,
+        winrtAttempts: 0,
+        winrtHits: 0,
+        winrtEmpty: 0,
+        winrtErrors: 0,
+        tesseractTriggers: 0,
+        tesseractHits: 0,
+        tesseractEmpty: 0,
+        tesseractFailures: 0,
+        tesseractTimeouts: 0,
+        tesseractLangSource: 'unused' as const
+      }),
+      networkBlocked: () => false,
+      fetch: mockFetch as unknown as typeof fetch,
+      now: () => Date.UTC(2026, 11, 28, 3, 0, 0)
+    })
+
+    svc.onPhase('InProgress')
+    svc.onLiveMatchEnded()
+    // LCU lags and still reports InProgress before transitioning to EndOfGame
+    svc.onPhase('InProgress')
+    svc.onPhase('EndOfGame')
+
+    expect(await svc.flush()).toBe(true)
+    expect(sent).toHaveLength(1)
+    expect(sent[0].app).toEqual({ matchCompletedCount: 1 })
+    svc.stop()
+  })
 })
 
 describe('Cross-patch domestic fallback in remoteExtensions', () => {

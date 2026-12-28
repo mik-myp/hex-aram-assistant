@@ -1,8 +1,20 @@
 import type { GameLiveState } from './types'
-import { normalizeCritChance } from './liveStats'
+import { critPurchaseDiscount, projectedMelee, reachedLateShoppingStage } from './liveStats'
 
 export function hasHudOffer(state: GameLiveState): boolean {
   return state.cardSlots.length > 0 || state.candidateAugmentIds.length > 0
+}
+
+/** Keep Live polling, HUD refreshes and purchase calculations on the same price step. */
+export function hudShoppingGold(currentGold: number): number {
+  return Math.floor(Math.max(0, currentGold) / 50) * 50
+}
+
+export function isIncompleteOffer(state: GameLiveState): boolean {
+  const expected = state.offerTotalSlots ?? state.cardSlots[0]?.totalSlots
+  return Boolean(
+    state.unrecognizedCardSlots?.length || (expected && state.candidateAugmentIds.length < expected)
+  )
 }
 
 export function hudUiScaleForClientHeight(height: number, userScale = 1): number {
@@ -46,17 +58,19 @@ export function buildHudStateProjectionKey(state: GameLiveState, hudDrawerOpen: 
     bench: state.benchHeroIds,
     enemies: state.enemyHeroIds,
     enemyPlayers: livePlayerProjection(state.enemyPlayers, detailed),
-    allyPlayers:
-      detailed || hasHudOffer(state) ? livePlayerProjection(state.allyPlayers ?? []) : '',
+    allyPlayers: livePlayerProjection(state.allyPlayers ?? []),
+    repeated: state.isDead && state.repeatedKiller,
     killer: state.isDead ? state.lastKillerHeroId : null,
     level: state.currentLevel,
+    sixthItemStage: reachedLateShoppingStage(state),
+    shoppingGold: hudDrawerOpen ? hudShoppingGold(state.currentGold) : undefined,
     dead: state.isDead,
     milestone: state.isAugmentMilestone,
     items: [...state.currentItemIds].sort(),
     acquisition: state.itemAcquisitionOrder,
-    melee: state.isMelee ?? (state.liveStats?.stats.attackRange ?? 0) < 300,
+    melee: projectedMelee(state),
     spells: state.liveStats?.summonerSpells,
-    critCapped: detailed && normalizeCritChance(state.liveStats?.stats.critChance ?? 0) >= 0.9,
+    critCapped: critPurchaseDiscount(state.liveStats?.stats.critChance),
     archetype: state.selectedArchetypeId,
     path: state.buildPathId,
     resistance: state.resistanceFocus,

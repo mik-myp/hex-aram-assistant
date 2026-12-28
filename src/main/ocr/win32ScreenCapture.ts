@@ -163,7 +163,11 @@ export function forceOpaqueBgraAlpha(bgra: Buffer): void {
   }
 }
 
-export function captureWin32RegionBgra(rect: WindowBoundsRect): CapturedBgraRegion | null {
+export function captureWin32RegionBgra(
+  rect: WindowBoundsRect,
+  options?: { trackFullscreen?: boolean }
+): CapturedBgraRegion | null {
+  const trackFullscreen = options?.trackFullscreen !== false
   if (![rect.x, rect.y, rect.width, rect.height].every(Number.isFinite)) return null
   const api = getGdiCaptureApi()
   if (!api) return null
@@ -231,11 +235,13 @@ export function captureWin32RegionBgra(rect: WindowBoundsRect): CapturedBgraRegi
       return null
     }
     if (isLikelyBlackFrame(bgra)) {
-      consecutiveBlackFrames++
-      perfTelemetry.record('gdiBlackFrameCount')
+      if (trackFullscreen) {
+        consecutiveBlackFrames++
+        perfTelemetry.record('gdiBlackFrameCount')
+      }
       return null
     }
-    consecutiveBlackFrames = 0
+    if (trackFullscreen) consecutiveBlackFrames = 0
 
     // Force opaque alpha channel (GDI 32bpp DIBs sometimes leave alpha=0)
     forceOpaqueBgraAlpha(bgra)
