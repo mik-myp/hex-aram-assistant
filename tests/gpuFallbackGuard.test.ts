@@ -4,13 +4,18 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   CrashRateWindow,
+  formatProcessExitCode,
   GPU_CRASH_LOOP_THRESHOLD,
   GPU_CRASH_LOOP_WINDOW_MS,
   GPU_FALLBACK_MAX_AGE_MS,
   persistGpuSoftwareFallback,
+  RENDERER_SOFTWARE_FALLBACK_THRESHOLD,
+  RENDERER_SOFTWARE_FALLBACK_WINDOW_MS,
   resolveGpuFallbackMarkerPath,
-  shouldEnableGpuSoftwareFallback
+  shouldEnableGpuSoftwareFallback,
+  shouldReportRendererGone
 } from '../src/main/window/gpuFallbackGuard'
+import { sanitizeDiagnosticReportText } from '../src/shared/diagnosticReports'
 
 const tempDirs: string[] = []
 function makeTempDir(): string {
@@ -61,5 +66,33 @@ describe('GPU software-rendering fallback & crash-rate guard (Issues #11 / #13)'
     expect(recoveryBudget.canConsume(30_000)).toBe(false)
     // After the 60s window slides past the first timestamp, recovery is permitted again
     expect(recoveryBudget.canConsume(75_000)).toBe(true)
+
+    const rendererFallbackWindow = new CrashRateWindow(
+      RENDERER_SOFTWARE_FALLBACK_THRESHOLD,
+      RENDERER_SOFTWARE_FALLBACK_WINDOW_MS
+    )
+    expect(rendererFallbackWindow.record(1000).reachedThreshold).toBe(false)
+    expect(rendererFallbackWindow.record(2400).reachedThreshold).toBe(true)
+  })
+
+  it('formats 32-bit Windows NTSTATUS crash codes as hex surviving redaction and filters external kills', () => {
+    expect(formatProcessExitCode(-1073741819)).toBe('0xC0000005')
+    expect(formatProcessExitCode(-536870904)).toBe('0xE0000008')
+    expect(formatProcessExitCode(-2147483645)).toBe('0x80000003')
+    expect(formatProcessExitCode(-1)).toBe('-1')
+    expect(formatProcessExitCode(5)).toBe('5')
+    expect(formatProcessExitCode(Number.NaN)).toBe('unknown')
+
+    const sanitized = sanitizeDiagnosticReportText(
+      `renderer-crash: main:crashed (exit=${formatProcessExitCode(-1073741819)})`
+    )
+    expect(sanitized).toContain('0xC0000005')
+    expect(sanitized).not.toContain('<redacted-id>')
+
+    expect(shouldReportRendererGone('clean-exit')).toBe(false)
+    expect(shouldReportRendererGone('killed')).toBe(false)
+    expect(shouldReportRendererGone('crashed')).toBe(true)
+    expect(shouldReportRendererGone('oom')).toBe(true)
+    expect(shouldReportRendererGone('abnormal-exit')).toBe(true)
   })
 })

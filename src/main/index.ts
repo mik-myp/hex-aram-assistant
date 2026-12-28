@@ -59,10 +59,14 @@ import {
 } from './window/windowManager'
 import {
   CrashRateWindow,
+  formatProcessExitCode,
   GPU_CRASH_LOOP_THRESHOLD,
   GPU_CRASH_LOOP_WINDOW_MS,
   persistGpuSoftwareFallback,
-  shouldEnableGpuSoftwareFallback
+  RENDERER_SOFTWARE_FALLBACK_THRESHOLD,
+  RENDERER_SOFTWARE_FALLBACK_WINDOW_MS,
+  shouldEnableGpuSoftwareFallback,
+  shouldReportRendererGone
 } from './window/gpuFallbackGuard'
 
 // Trim Chromium Spare Renderer (~60 MB) while keeping enough V8 headroom for seed bundle + OCR fallback.
@@ -94,6 +98,10 @@ if (process.platform === 'win32') {
   }
 }
 const gpuCrashWindow = new CrashRateWindow(GPU_CRASH_LOOP_THRESHOLD, GPU_CRASH_LOOP_WINDOW_MS)
+const rendererCrashWindow = new CrashRateWindow(
+  RENDERER_SOFTWARE_FALLBACK_THRESHOLD,
+  RENDERER_SOFTWARE_FALLBACK_WINDOW_MS
+)
 let gpuFallbackPersistedThisRun = false
 
 // Prevent fatal crash dialogs on edge-case OS/driver/LCU transient errors
@@ -338,10 +346,8 @@ app.on('browser-window-created', (_, win) => {
 
 app.on('child-process-gone', (_, details) => {
   if (runtime.isQuitting || details.reason === 'clean-exit') return
-  logDiag(
-    'CHILD-PROCESS',
-    `type=${details.type} reason=${details.reason} exitCode=${details.exitCode}`
-  )
+  const exitLabel = formatProcessExitCode(details.exitCode)
+  logDiag('CHILD-PROCESS', `type=${details.type} reason=${details.reason} exitCode=${exitLabel}`)
   if (
     process.platform === 'win32' &&
     details.type === 'GPU' &&
@@ -355,7 +361,7 @@ app.on('child-process-gone', (_, details) => {
         persistGpuSoftwareFallback(
           app.getPath('userData'),
           app.getVersion(),
-          `${details.reason}:${details.exitCode}`
+          `${details.reason}:${exitLabel}`
         )
       ) {
         logDiag('GPU-FALLBACK', 'Persisted software-rendering fallback after repeated GPU crashes')
@@ -375,14 +381,39 @@ app.on('web-contents-created', (_, contents) => {
     )
       return
     const target = contents === runtime.hudWindow?.webContents ? 'hud' : 'main'
+    const exitLabel = formatProcessExitCode(details.exitCode)
     logDiag(
       'RENDERER',
-      `render-process-gone target=${target} reason=${details.reason} exitCode=${details.exitCode}`
+      `render-process-gone target=${target} reason=${details.reason} exitCode=${exitLabel}`
     )
-    diagnosticReports.capture(
-      'renderer-crash',
-      `${target}:${details.reason} (exit=${details.exitCode})`
-    )
+    if (!shouldReportRendererGone(details.reason)) {
+      return
+    }
+    if (
+      process.platform === 'win32' &&
+      !gpuSoftwareFallbackActive &&
+      !gpuFallbackPersistedThisRun &&
+      rendererCrashWindow.record().reachedThreshold
+    ) {
+      gpuFallbackPersistedThisRun = true
+      try {
+        if (
+          persistGpuSoftwareFallback(
+            app.getPath('userData'),
+            app.getVersion(),
+            `renderer-${target}:${details.reason}:${exitLabel}`
+          )
+        ) {
+          logDiag(
+            'GPU-FALLBACK',
+            `Persisted software-rendering fallback after repeated ${target} renderer crashes`
+          )
+        }
+      } catch {
+        // ignore best-effort persistence error
+      }
+    }
+    diagnosticReports.capture('renderer-crash', `${target}:${details.reason} (exit=${exitLabel})`)
     recoverCrashedWindow(target)
   })
 })

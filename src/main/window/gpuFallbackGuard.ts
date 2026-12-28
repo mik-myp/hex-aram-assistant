@@ -5,8 +5,32 @@ export const GPU_FALLBACK_FILENAME = 'gpu-fallback.json'
 export const GPU_FALLBACK_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000
 export const GPU_CRASH_LOOP_THRESHOLD = 3
 export const GPU_CRASH_LOOP_WINDOW_MS = 15_000
+export const RENDERER_SOFTWARE_FALLBACK_THRESHOLD = 2
+export const RENDERER_SOFTWARE_FALLBACK_WINDOW_MS = 60_000
 export const RENDERER_RECOVERY_MAX_PER_WINDOW = 2
 export const RENDERER_RECOVERY_WINDOW_MS = 60_000
+
+/**
+ * Formats Chromium/Windows child-process exit codes so 32-bit NTSTATUS/HRESULT codes
+ * (e.g. -1073741819 -> 0xC0000005, -536870904 -> 0xE0000008) remain readable after
+ * diagnostic numeric-ID redaction.
+ */
+export function formatProcessExitCode(exitCode: number): string {
+  if (!Number.isFinite(exitCode)) return 'unknown'
+  const int = Math.trunc(exitCode)
+  if (int < -0xffff || int > 0xffff) {
+    return `0x${(int >>> 0).toString(16).toUpperCase().padStart(8, '0')}`
+  }
+  return String(int)
+}
+
+/**
+ * External termination (`killed`: AV/Task Manager/OS shutdown) and normal `clean-exit`
+ * are not application crashes and should not open automatic renderer-crash issues.
+ */
+export function shouldReportRendererGone(reason: string): boolean {
+  return reason !== 'clean-exit' && reason !== 'killed'
+}
 
 interface GpuFallbackMarker {
   version: string
