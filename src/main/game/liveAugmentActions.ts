@@ -43,10 +43,14 @@ export function recordLiveAugmentPickRank(
       null,
       ctx
     )
-    recordUsageAugmentPickRank(
-      pickedId,
-      ranked.map((row) => row.augmentId)
-    )
+    const orderedIds = [...ranked]
+      .sort(
+        (a, b) =>
+          Number(b.isRecommendedPick) - Number(a.isRecommendedPick) ||
+          b.rankingScore - a.rankingScore
+      )
+      .map((row) => row.augmentId)
+    recordUsageAugmentPickRank(pickedId, orderedIds)
   } catch {}
 }
 

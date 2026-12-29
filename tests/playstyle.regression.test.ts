@@ -166,7 +166,8 @@ describe('augment-first playstyle recommendations', () => {
     expect(ap.rankingScore).toBe(tank.rankingScore)
     expect(ap.isRecommendedPick).toBe(tank.isRecommendedPick)
     expect(ap.routePreview?.title).toContain('AP')
-    expect(tank.routePreview).toEqual(ap.routePreview)
+    expect(tank.routePreview?.style).toBe('TANK')
+    expect(tank.routePreview?.itemIds).not.toEqual(ap.routePreview?.itemIds)
   })
 
   it('preserves conditional item styles and sample metadata through import and guide construction', () => {

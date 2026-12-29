@@ -162,12 +162,13 @@ function mergeHighDimensions(
           CN_PRIOR_CAP,
           policy.weight
         ).smoothedWinRate
+      const rawItemTotal = (old?.[2] ?? 0) + games
       const merged: (typeof target)[number] = [
         itemId,
         old?.[1] ?? base.items[itemId].name,
         total,
         won,
-        { ...old?.[4], lowSample: old?.[4]?.lowSample === true || total < 80 }
+        { ...old?.[4], lowSample: old?.[4]?.lowSample === true || rawItemTotal < 80 }
       ]
       if (index >= 0) target[index] = merged
       else target.push(merged)
@@ -288,8 +289,7 @@ function mergeSingleOverlay(
     )
   }
   const styleItemsChanged = mergeCnStyleItems(base, next, overlay, provenance)
-  const styleBuildsChanged = mergeCnHeroStyleBuilds(base, next, overlay, policy.weight, provenance)
-  let highDimensionsChanged = styleItemsChanged || styleBuildsChanged
+  let highDimensionsChanged = styleItemsChanged
   if (overlay.heroDecisions) {
     const current = base.meta.patch === overlay.patch
     const table = { ...base.cnDecisionEvidence }
@@ -406,12 +406,18 @@ function mergeSingleOverlay(
         )
       }
     }
-    next.heroAugments[heroId] = augments.map(([id, games, wins]) => [
-      id,
-      games,
-      wins,
-      games < 1000 ? 1 : 0
-    ])
+    const baseAugmentMap = new Map(
+      (base.heroAugments[heroId] ?? []).map((row) => [row[0], row] as const)
+    )
+    const cnAugmentRawGames = new Map(
+      (overlay.heroAugments[heroId] ?? []).map(([id, games]) => [id, games] as const)
+    )
+    next.heroAugments[heroId] = augments.map(([id, games, wins]) => {
+      const baseRow = baseAugmentMap.get(id)
+      const rawGames = (baseRow?.[1] ?? 0) + (cnAugmentRawGames.get(id) ?? 0)
+      const keepBaseLowSample = baseRow?.[3] === 1 && rawGames < 3000
+      return [id, games, wins, keepBaseLowSample || rawGames < 1000 ? 1 : 0]
+    })
     next.heroItems[heroId] = mergeRows(
       base.heroItems[heroId] ?? [],
       overlay.heroItems[heroId] ?? [],
@@ -504,6 +510,10 @@ function mergeSingleOverlay(
       return shareB - shareA || b.games - a.games
     })
   }
+  // Apply per-style CN boots and later-item pools AFTER generic heroBoots so style-specific
+  // boots (e.g. AP Ashe Sorcerer's Shoes) are never overwritten by generic hero-wide boots.
+  highDimensionsChanged =
+    mergeCnHeroStyleBuilds(base, next, overlay, policy.weight, provenance) || highDimensionsChanged
   if (!policy.full && !highDimensionsChanged) return base
   next.extensionSources = [
     ...(base.extensionSources ?? []),

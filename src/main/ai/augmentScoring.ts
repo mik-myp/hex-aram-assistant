@@ -69,8 +69,10 @@ export function evaluateSituationalAugments(
       : result.factors.map((f) => f.reason)
     if (!stat && !excluded) reasons.unshift('暂无有效单卡统计，仅供机制参考')
     if (lowSampleRelative) reasons.unshift('样本偏少，谨防虚高（低于200场或相对同屏样本偏少）')
+    // Keep base augment scoring independent of manual archetype, but preserve the player's
+    // manually selected archetype in post-pick route preview so preview matches post-pick items.
     const previewState = {
-      ...cleanState,
+      ...state,
       pickedAugmentIds: [...new Set([...state.pickedAugmentIds, id])]
     }
     const preview =
@@ -150,6 +152,9 @@ export function evaluateSituationalAugments(
   const topIsCrownEligible =
     Boolean(topCandidate) &&
     !(topCandidate.verdict === 'TRAP' && topCandidate.rankingScore < heroBaseScore - 1.5)
+  const directiveCtx = state.selectedArchetypeId
+    ? (precomputedCtx ?? analyzeMatchContext(bundle, state, heroId))
+    : scoringCtx
   return raw.map((ev) => {
     const evaluated = {
       ...ev,
@@ -158,7 +163,7 @@ export function evaluateSituationalAugments(
     }
     return {
       ...evaluated,
-      actionDirective: buildAugmentActionDirective(bundle, evaluated, scoringCtx, guide, cleanState)
+      actionDirective: buildAugmentActionDirective(bundle, evaluated, directiveCtx, guide, state)
     }
   })
 }

@@ -36,6 +36,7 @@ import {
   shouldRetainOfferAfterMiss
 } from './midGameRecovery'
 import { logDiag } from '../logger/diagLogger'
+import { recordLiveAugmentPickRank } from './liveAugmentActions'
 import { recordPickPerceptionTransition } from './pickPerceptionStats'
 import { isTwoCharacterAugmentName } from '@shared/pinyin'
 import { captureScreenAndRecognizeAugments, resetAutoOcrVisualCache } from '../ocr/augmentOcr'
@@ -520,6 +521,7 @@ export function handleCurrentOffer(
   const inferred = dismissed.pickedAugments?.at(-1)
   const wasUserSelection = clickedAt > 0 || Boolean(inferred && inferred.pickedAt === now)
   if (inferred && inferred.pickedAt === now) {
+    recordLiveAugmentPickRank(runtime.gameState, inferred.augmentId, tracker.candidateIds)
     runtime.pickTracker = rememberAutoInferredPick(
       tracker,
       inferred,

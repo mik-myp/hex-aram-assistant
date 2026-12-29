@@ -440,7 +440,7 @@ export function inferredPick(
       confidence,
       evidence,
       pickedAt: now,
-      ...(tracker.offerId ? { offerId: tracker.offerId } : {}),
+      ...(tracker.offerId ? { roundId: tracker.offerId, offerId: tracker.offerId } : {}),
       ...(tracker.candidateIds.length ? { candidateIds: [...tracker.candidateIds] } : {}),
       ...(previous ? { itemsAtPick: [...previous.currentItemIds] } : {})
     })
@@ -686,13 +686,59 @@ export function retractOverlappingAutoPick(
     retracted: true
   }
 }
+function pickSourceRank(source: PickedAugmentRecord['source']): number {
+  if (source === 'user-confirmed' || source === 'simulator') return 4
+  if (source === 'scoreboard') return 3
+  if (source === 'api-verified') return 2
+  return 1
+}
+
 export function applyTrackedPick(state: GameLiveState, record: PickedAugmentRecord): GameLiveState {
+  const existingRecords = state.pickedAugments ?? []
+  const roundKey = record.roundId ?? record.offerId
+  const sameRoundIndex = roundKey
+    ? existingRecords.findIndex((row) => (row.roundId ?? row.offerId) === roundKey)
+    : -1
+  if (sameRoundIndex >= 0) {
+    const existing = existingRecords[sameRoundIndex]
+    const existingRank = pickSourceRank(existing.source)
+    const incomingRank = pickSourceRank(record.source)
+    // Never overwrite a confirmed/scoreboard record or append a second pick for the same round.
+    if (
+      existingRank >= 3 ||
+      incomingRank < existingRank ||
+      (incomingRank === existingRank && record.confidence <= existing.confidence)
+    ) {
+      return state
+    }
+    if (
+      record.augmentId !== existing.augmentId &&
+      state.pickedAugmentIds.includes(record.augmentId)
+    ) {
+      return state
+    }
+    const nextRecords = existingRecords.map((row, idx) => (idx === sameRoundIndex ? record : row))
+    const nextIds = state.pickedAugmentIds.map((id) =>
+      id === existing.augmentId ? record.augmentId : id
+    )
+    return {
+      ...state,
+      pickedAugmentIds: nextIds,
+      pickedAugments: nextRecords,
+      pendingAugmentConfirmation:
+        !state.pendingAugmentConfirmation ||
+        state.pendingAugmentConfirmation.candidateIds.includes(record.augmentId) ||
+        state.pendingAugmentConfirmation.milestone === record.milestone
+          ? undefined
+          : state.pendingAugmentConfirmation
+    }
+  }
   if (state.pickedAugmentIds.includes(record.augmentId) || state.pickedAugmentIds.length >= 6)
     return state
   return {
     ...state,
     pickedAugmentIds: [...state.pickedAugmentIds, record.augmentId],
-    pickedAugments: [...(state.pickedAugments ?? []), record],
+    pickedAugments: [...existingRecords, record],
     pendingAugmentConfirmation:
       !state.pendingAugmentConfirmation ||
       state.pendingAugmentConfirmation.candidateIds.includes(record.augmentId) ||

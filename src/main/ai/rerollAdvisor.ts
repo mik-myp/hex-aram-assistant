@@ -111,11 +111,11 @@ export function evaluateRerollAdvice(
   const rarity = bundle.augments[best.augmentId]?.rarity || 'gold'
   const rarityLabel = RARITY_LABELS[rarity]
   const reference = getReference(rarity)
+  const shouldReroll = annotatedCandidates.every((c) => c.rerollAction === 'reroll')
   const suggestedRerollIds = annotatedCandidates
-    .filter((c) => c.rerollAction === 'reroll')
+    .filter((c) => c.rerollAction === 'reroll' && (shouldReroll || c.augmentId !== best.augmentId))
     .sort((a, b) => a.rankingScore - b.rankingScore)
     .map((c) => c.augmentId)
-  const shouldReroll = annotatedCandidates.every((c) => c.rerollAction === 'reroll')
   const weakest = [...annotatedCandidates].sort((a, b) => a.rankingScore - b.rankingScore)[0]
   const weakestName = bundle.augments[weakest.augmentId]?.name || '较弱候选'
   let summary: string

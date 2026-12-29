@@ -126,7 +126,7 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
     .filter((id) => Boolean(augments?.[id]))
     .slice(0, 4)
   const visiblePendingCandidates = pendingConfirmation
-    ? pendingConfirmation.candidateIds.filter((id) => Boolean(augments?.[id])).slice(0, 3)
+    ? pendingConfirmation.candidateIds.filter((id) => Boolean(augments?.[id])).slice(0, 4)
     : []
   const visibleRemovedAugment =
     removedAugment && augments?.[removedAugment.id] ? removedAugment : undefined

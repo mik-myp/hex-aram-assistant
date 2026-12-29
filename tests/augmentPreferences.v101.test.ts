@@ -148,7 +148,11 @@ describe('v1.0.1 augment preference and honest ranking', () => {
     expect(ap.dynamicBuildPlan.map((row) => row.itemId)).not.toEqual(
       tank.dynamicBuildPlan.map((row) => row.itemId)
     )
-    expect(ap.situationalCandidates).toEqual(tank.situationalCandidates)
+    const scoringOnly = (rows: typeof ap.situationalCandidates) =>
+      rows.map(({ routePreview: _preview, actionDirective: _directive, ...rest }) => rest)
+    expect(scoringOnly(ap.situationalCandidates)).toEqual(scoringOnly(tank.situationalCandidates))
+    expect(ap.situationalCandidates.every((row) => row.routePreview?.style === 'AP')).toBe(true)
+    expect(tank.situationalCandidates.every((row) => row.routePreview?.style === 'TANK')).toBe(true)
   })
   it('blends 30+ stage samples with denominator 300 and distinguishes round one from round four', () => {
     const b = readSeedBundle(),
