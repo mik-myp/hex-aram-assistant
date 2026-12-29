@@ -338,10 +338,17 @@ app.on('before-quit', () => {
   markCleanProcessExit()
 })
 
+const WM_QUERYENDSESSION = 0x0011
+const WM_ENDSESSION = 0x0016
+
 app.on('browser-window-created', (_, win) => {
   win.on('session-end', () => {
     markCleanProcessExit()
   })
+  if (process.platform === 'win32' && typeof win.hookWindowMessage === 'function') {
+    win.hookWindowMessage(WM_QUERYENDSESSION, () => markCleanProcessExit())
+    win.hookWindowMessage(WM_ENDSESSION, () => markCleanProcessExit())
+  }
 })
 
 app.on('child-process-gone', (_, details) => {

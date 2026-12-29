@@ -101,6 +101,8 @@ export interface DiagnosticReportServiceOptions {
   fetcher?: typeof fetch
   now?: () => number
   systemBootAt?: () => number | null
+  /** Awake-only OS uptime in ms (excludes sleep/hibernate/Windows Fast Startup). */
+  unbiasedUptimeMs?: () => number | null
 }
 
 export function diagnosticReportUtf8Bytes(input: string): number {

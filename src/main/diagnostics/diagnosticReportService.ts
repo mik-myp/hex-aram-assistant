@@ -75,6 +75,8 @@ export function diagnosticReportFingerprint(
 }
 
 const SYSTEM_BOOT_MARGIN_MS = 5_000
+/** Minimum wall-clock minus awake-clock gap indicating Windows Fast Startup / hibernation / OS power-off. */
+const SYSTEM_OFFLINE_GAP_MS = 30_000
 
 export class DiagnosticReportService {
   private store: DiagnosticReportStore | null = null
@@ -126,7 +128,11 @@ export class DiagnosticReportService {
       const interruptedReport =
         this.automaticConsent &&
         saved.marker &&
-        !this.shouldIgnoreStaleUncleanExit(saved.marker, saved.markerUpdatedAt)
+        !this.shouldIgnoreStaleUncleanExit(
+          saved.marker,
+          saved.markerUpdatedAt,
+          saved.markerUnbiasedUptimeMs
+        )
           ? saved.marker
           : null
       if (isDiagnosticReportIssueUrl(saved.history.lastIssueUrl))
@@ -152,7 +158,7 @@ export class DiagnosticReportService {
       store.removeMarker()
       if (this.automaticConsent) {
         this.session = this.makeEntry('automatic', 'unclean-exit', this.snapshot)
-        store.saveMarker(this.session, this.now())
+        store.saveMarker(this.session, this.now(), this.unbiasedUptimeMs())
       }
       await this.refreshSnapshot()
       if (this.stopped || lifecycle !== this.lifecycle) return
@@ -626,7 +632,8 @@ export class DiagnosticReportService {
 
   private shouldIgnoreStaleUncleanExit(
     marker: QueuedDiagnosticReport,
-    markerUpdatedAt: number | null
+    markerUpdatedAt: number | null,
+    markerUnbiasedUptimeMs: number | null
   ): boolean {
     if (marker.payload.category !== 'unclean-exit') return false
     const markerPlatform = marker.payload.diagnostics.environment?.platform
@@ -652,6 +659,19 @@ export class DiagnosticReportService {
       this.log('已忽略上次系统重启或关机前的残留退出标记，不作为闪退上报。')
       return true
     }
+    const currentUnbiased = this.unbiasedUptimeMs()
+    if (currentUnbiased !== null && markerUnbiasedUptimeMs !== null) {
+      if (currentUnbiased + SYSTEM_BOOT_MARGIN_MS < markerUnbiasedUptimeMs) {
+        this.log('已忽略上次系统重启前的残留退出标记，不作为闪退上报。')
+        return true
+      }
+      const wallElapsed = this.now() - lastObservedAt
+      const awakeElapsed = currentUnbiased - markerUnbiasedUptimeMs
+      if (wallElapsed >= 0 && wallElapsed - awakeElapsed >= SYSTEM_OFFLINE_GAP_MS) {
+        this.log('已忽略系统休眠或 Windows 快速启动关机前的残留退出标记，不作为闪退上报。')
+        return true
+      }
+    }
     return false
   }
 
@@ -666,11 +686,20 @@ export class DiagnosticReportService {
     }
   }
 
+  private unbiasedUptimeMs(): number | null {
+    try {
+      const value = this.options.unbiasedUptimeMs?.()
+      return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
+    } catch {
+      return null
+    }
+  }
+
   private saveMarker(): void {
     if (!this.session || !this.store || !this.enabled() || this.stopped) return
     if (this.suspended && this.session.payload.category === 'unclean-exit') return
     try {
-      this.store.saveMarker(this.session, this.now())
+      this.store.saveMarker(this.session, this.now(), this.unbiasedUptimeMs())
     } catch {
       this.lastError = '本地故障恢复标记无法保存。'
       this.log(this.lastError)

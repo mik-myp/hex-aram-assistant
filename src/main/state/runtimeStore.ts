@@ -31,6 +31,7 @@ import {
 } from '../diagnostics/reportScheduling'
 import { lcuReadOnlyGet } from '../game/lcuWatcher'
 import { ExperimentalAutomationController } from '../game/experimentalAutomationController'
+import { queryUnbiasedInterruptTimeMs } from '../game/win32Native'
 import { hasActiveGameWindow } from '../game/windowTracker'
 import type { LcuChampSelectSnapshot, ReadOnlyLcuWatcher } from '../game/lcuWatcher'
 import type { LcuCredentials } from '../game/lcuCredentials'
@@ -222,6 +223,7 @@ export const diagnosticReports = new DiagnosticReportService({
     }),
   buildDiagnostics: () => diagnosticsBundleBuilder(),
   systemBootAt: () => Date.now() - Math.floor(uptime() * 1000),
+  unbiasedUptimeMs: () => queryUnbiasedInterruptTimeMs(),
   log: (message) => logDiag('DIAGNOSTICS', message)
 })
 

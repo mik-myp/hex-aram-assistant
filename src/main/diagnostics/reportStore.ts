@@ -133,6 +133,7 @@ export class DiagnosticReportStore {
     history: Record<string, unknown>
     marker: QueuedDiagnosticReport | null
     markerUpdatedAt: number | null
+    markerUnbiasedUptimeMs: number | null
   } {
     const saved = reportRecord(
       this.read(
@@ -167,15 +168,39 @@ export class DiagnosticReportStore {
         ? rawUpdatedAt
         : validMarker.createdAt
       : null
-    return { queue, history: reportRecord(saved.history), marker: validMarker, markerUpdatedAt }
+    const rawUnbiased = markerValue.unbiasedUptimeMs
+    const markerUnbiasedUptimeMs =
+      validMarker &&
+      typeof rawUnbiased === 'number' &&
+      Number.isFinite(rawUnbiased) &&
+      rawUnbiased >= 0
+        ? rawUnbiased
+        : null
+    return {
+      queue,
+      history: reportRecord(saved.history),
+      marker: validMarker,
+      markerUpdatedAt,
+      markerUnbiasedUptimeMs
+    }
   }
 
   save(queue: QueuedDiagnosticReport[], history: DiagnosticReportHistory): void {
     this.write(this.queuePath, { schemaVersion: 1, queue, history })
   }
 
-  saveMarker(entry: QueuedDiagnosticReport, updatedAt = entry.createdAt): void {
-    this.write(this.markerPath, { schemaVersion: 1, automaticConsent: true, updatedAt, entry })
+  saveMarker(
+    entry: QueuedDiagnosticReport,
+    updatedAt = entry.createdAt,
+    unbiasedUptimeMs: number | null = null
+  ): void {
+    this.write(this.markerPath, {
+      schemaVersion: 1,
+      automaticConsent: true,
+      updatedAt,
+      ...(unbiasedUptimeMs !== null ? { unbiasedUptimeMs } : {}),
+      entry
+    })
   }
 
   removeMarker(): void {

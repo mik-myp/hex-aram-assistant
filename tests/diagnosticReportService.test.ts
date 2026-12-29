@@ -6,6 +6,7 @@ import {
   diagnosticReportFingerprint,
   DiagnosticReportService
 } from '../src/main/diagnostics/diagnosticReportService'
+import { queryUnbiasedInterruptTimeMsWithApi } from '../src/main/game/win32Native'
 import {
   DIAGNOSTIC_REPORT_ENDPOINT,
   DIAGNOSTIC_REPORT_FLUSH_INTERVAL_MS,
@@ -31,6 +32,7 @@ function makeService(
     version?: string
     now?: number
     systemBootAt?: () => number | null
+    unbiasedUptimeMs?: () => number | null
   } = {}
 ) {
   const directory = options.directory ?? mkdtempSync(join(tmpdir(), 'hexbuddy-reports-'))
@@ -71,7 +73,8 @@ function makeService(
     log,
     fetcher,
     now: () => state.now,
-    ...(options.systemBootAt ? { systemBootAt: options.systemBootAt } : {})
+    ...(options.systemBootAt ? { systemBootAt: options.systemBootAt } : {}),
+    ...(options.unbiasedUptimeMs ? { unbiasedUptimeMs: options.unbiasedUptimeMs } : {})
   })
   services.push(service)
   return { service, state, fetcher, log, buildDiagnostics, directory }
@@ -435,6 +438,61 @@ describe('DiagnosticReportService 授权与手动快照', () => {
     expect(afterReboot.service.status().automaticPendingCount).toBe(0)
     await afterReboot.service.flush()
     expect(afterReboot.fetcher).not.toHaveBeenCalled()
+  })
+
+  it('Windows 快速启动/混合关机不重置 os.uptime() 时，通过 unbiasedUptimeMs 离线差值忽略误报并保留同开机真崩溃', async () => {
+    const bootWall = 1_800_000_000_000
+    const markerWall = bootWall + 7_200_000 // 2h after original cold boot
+    const previous = makeService({
+      now: markerWall,
+      systemBootAt: () => bootWall,
+      unbiasedUptimeMs: () => 7_200_000
+    })
+    await previous.service.init()
+
+    // Case 1: Windows Fast Startup hybrid shutdown for 4 hours — os.uptime() keeps counting so
+    // systemBootAt stays at bootWall, while unbiasedUptimeMs only advanced by 90s while awake!
+    const afterFastStartup = makeService({
+      directory: previous.directory,
+      now: markerWall + 4 * 3_600_000,
+      systemBootAt: () => bootWall,
+      unbiasedUptimeMs: () => 7_200_000 + 90_000
+    })
+    await afterFastStartup.service.init()
+    expect(afterFastStartup.service.status().automaticPendingCount).toBe(0)
+    await afterFastStartup.service.flush()
+    expect(afterFastStartup.fetcher).not.toHaveBeenCalled()
+
+    // Case 2: Genuine crash while PC stayed awake for 10 minutes — wall & awake clocks both grew by 10m.
+    const awakeSession = makeService({
+      now: markerWall,
+      systemBootAt: () => bootWall,
+      unbiasedUptimeMs: () => 7_200_000
+    })
+    await awakeSession.service.init()
+    const restartedAfterCrash = makeService({
+      directory: awakeSession.directory,
+      now: markerWall + 600_000,
+      systemBootAt: () => bootWall,
+      unbiasedUptimeMs: () => 7_200_000 + 600_000
+    })
+    await restartedAfterCrash.service.init()
+    expect(restartedAfterCrash.service.status().automaticPendingCount).toBe(1)
+    await restartedAfterCrash.service.flush()
+    expect(restartedAfterCrash.fetcher).toHaveBeenCalledOnce()
+    expect(requestBody(restartedAfterCrash.fetcher).category).toBe('unclean-exit')
+
+    // Case 3: Win32 QueryUnbiasedInterruptTime 100ns ticks -> ms conversion & failure fallback.
+    expect(
+      queryUnbiasedInterruptTimeMsWithApi({
+        QueryUnbiasedInterruptTime: (buf) => {
+          buf.writeBigUInt64LE(123_456n * 10_000n, 0)
+          return 1
+        }
+      })
+    ).toBe(123_456)
+    expect(queryUnbiasedInterruptTimeMsWithApi({ QueryUnbiasedInterruptTime: () => 0 })).toBeNull()
+    expect(queryUnbiasedInterruptTimeMsWithApi(null)).toBeNull()
   })
 
   it('忽略非 Windows 开发环境残留的 unclean-exit 标记，不作为生产故障上报', async () => {

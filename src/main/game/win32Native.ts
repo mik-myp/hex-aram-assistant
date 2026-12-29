@@ -71,6 +71,7 @@ export interface Win32Bindings {
     lpExeName: Buffer,
     lpdwSize: [number]
   ) => number
+  QueryUnbiasedInterruptTime?: (unbiasedTime: Buffer) => number
   OpenProcessToken: (
     ProcessHandle: unknown,
     DesiredAccess: number,
@@ -203,6 +204,9 @@ export function getWin32(): Win32Bindings | null {
       QueryFullProcessImageNameW: kernel32.func(
         'int32 __stdcall QueryFullProcessImageNameW(void *hProcess, uint32 dwFlags, void *lpExeName, _Inout_ uint32 *lpdwSize)'
       ) as Win32Bindings['QueryFullProcessImageNameW'],
+      QueryUnbiasedInterruptTime: kernel32.func(
+        'int32 __stdcall QueryUnbiasedInterruptTime(void *UnbiasedTime)'
+      ) as Win32Bindings['QueryUnbiasedInterruptTime'],
       OpenProcessToken: advapi32.func(
         'int32 __stdcall OpenProcessToken(void *ProcessHandle, uint32 DesiredAccess, _Out_ void **TokenHandle)'
       ) as Win32Bindings['OpenProcessToken'],
@@ -216,6 +220,29 @@ export function getWin32(): Win32Bindings | null {
     logDiag('WIN32', `koffi Win32 init failed: ${String(err).slice(0, 180)}`)
     return null
   }
+}
+
+export function queryUnbiasedInterruptTimeMsWithApi(
+  api: Pick<Win32Bindings, 'QueryUnbiasedInterruptTime'> | null
+): number | null {
+  if (!api || typeof api.QueryUnbiasedInterruptTime !== 'function') return null
+  try {
+    const out = Buffer.alloc(8)
+    if (api.QueryUnbiasedInterruptTime(out) === 0) return null
+    const ms = Number(out.readBigUInt64LE(0) / 10_000n)
+    return Number.isFinite(ms) && ms >= 0 ? ms : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Windows awake-only monotonic uptime in ms (excludes sleep, hibernate, and Windows Fast Startup
+ * hybrid-shutdown time, unlike `os.uptime()` / `GetTickCount64()`).
+ */
+export function queryUnbiasedInterruptTimeMs(): number | null {
+  if (process.platform !== 'win32') return null
+  return queryUnbiasedInterruptTimeMsWithApi(getWin32())
 }
 
 export function enumerateProcessEntries(): Win32ProcessInfo[] {
