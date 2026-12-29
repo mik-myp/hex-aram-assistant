@@ -48,7 +48,11 @@ export interface DynamicScorerInput {
   candidateIds: readonly string[]
   requiredIds?: readonly string[]
   preferredIds?: readonly string[]
-  preferredAugmentItems?: readonly { itemId: string; augmentId: string }[]
+  preferredAugmentItems?: readonly {
+    itemId: string
+    augmentId: string
+    origin?: 'hero-observed' | 'style-observed' | 'mechanic-family'
+  }[]
   contextualIds?: readonly string[]
   priorityIds?: readonly string[]
   baselineIds?: readonly string[]
@@ -139,12 +143,9 @@ function augmentWeight(
   mechanics: AugmentMechanicsIndex
 ): { score: number; topAugmentId?: string } {
   const heroId = input.context.myHero?.id ?? input.state.myHeroId ?? ''
-  const preferredAugmentIds = [
-    ...new Set(
-      input.preferredAugmentItems?.filter((row) => row.itemId === id).map((row) => row.augmentId) ??
-        []
-    )
-  ]
+  const preferredAugmentRows = input.preferredAugmentItems?.filter((row) => row.itemId === id) ?? []
+  const preferredAugmentMap = new Map(preferredAugmentRows.map((row) => [row.augmentId, row]))
+  const preferredAugmentIds = [...preferredAugmentMap.keys()]
   const preferredAugmentSet = new Set(preferredAugmentIds)
   const hasMappedPreference = preferredAugmentIds.length > 0
   const fallbackPreference = input.preferredIds?.includes(id) && !hasMappedPreference
@@ -166,29 +167,23 @@ function augmentWeight(
       const effect = augmentEffect(input.bundle, augmentId)
       const required = [...(effect.requiredItems ?? []), ...(effect.anyOfItems ?? [])].includes(id)
       const heroPrior = input.bundle.heroes[heroId]?.smoothedWinRate ?? 0.5
-      let empirical = (input.bundle.heroAugmentItems[heroId]?.[augmentId] ?? [])
-        .filter((row) => row[0] === id && row[2] >= 20)
-        .reduce(
-          (best, row) =>
-            Math.max(
-              best,
-              ((14 * row[2]) / (row[2] + 80)) *
-                clamp(
-                  (cnRate(
-                    input.bundle,
-                    `augment-item:${heroId}:${augmentId}:${id}`,
-                    row[3] / row[2]
-                  ) -
-                    heroPrior) *
-                    7,
-                  0,
-                  1
-                )
-            ),
-          0
-        )
-      // Fall back to CN crowdsourced style-level augment-item observations when hero-level sample is still sparse.
-      if (empirical === 0) {
+      const heroRows = (input.bundle.heroAugmentItems[heroId]?.[augmentId] ?? []).filter(
+        (row) => row[0] === id && row[2] >= 20
+      )
+      let empirical = 0
+      if (heroRows.length > 0) {
+        // Preserve hero-level negative evidence instead of clamping to 0 and falling back to cross-hero style stats.
+        empirical = heroRows.reduce((best, row) => {
+          const wr = cnRate(
+            input.bundle,
+            `augment-item:${heroId}:${augmentId}:${id}`,
+            row[3] / row[2]
+          )
+          const value = ((14 * row[2]) / (row[2] + 80)) * clamp((wr - heroPrior) * 7, -0.5, 1)
+          return Math.max(best, value)
+        }, -Infinity)
+      } else {
+        // Fall back to CN crowdsourced style-level augment-item observations only when hero-level sample is still sparse.
         const styleRow = input.bundle.styleAugmentItems?.[input.style]?.[augmentId]?.find(
           (row) => row[0] === id && row[1] >= 20
         )
@@ -199,7 +194,16 @@ function augmentWeight(
             ((10 * styleGames) / (styleGames + 140)) * clamp((styleWr - heroPrior) * 6, 0, 1)
         }
       }
-      const preferred = preferredAugmentSet.has(augmentId) ? 12 : 0
+      const prefEntry = preferredAugmentMap.get(augmentId)
+      const preferred = prefEntry
+        ? prefEntry.origin === 'style-observed'
+          ? empirical < 0
+            ? 0
+            : 4
+          : prefEntry.origin === 'hero-observed' && empirical < 0
+            ? 0
+            : 12
+        : 0
       return { augmentId, score: raw * 7 + (required ? 14 : 0) + empirical + preferred }
     })
     .sort((a, b) => b.score - a.score)

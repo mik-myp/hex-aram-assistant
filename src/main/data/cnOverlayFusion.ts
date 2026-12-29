@@ -136,8 +136,17 @@ function mergeHighDimensions(
     )
   }
   if (adjacent && !overlay.heroes[heroId]) return false
+  const FATE_WEAPON_AUGMENT_ID = '3081'
   for (const [augmentId, rows] of Object.entries(overlay.heroAugmentItems?.[heroId] ?? {})) {
     if (!hasAugment(augmentId)) continue
+    // Upstream seed `3081` (Fate's Weapon) rows measure FIRST-LEGENDARY picks, whereas CN
+    // `heroAugmentItems` measures end-of-game holdings. Never mix incompatible semantics into
+    // existing first-item rows (CN first-item data flows through `.v4` `heroDecisions` instead).
+    if (
+      augmentId === FATE_WEAPON_AUGMENT_ID &&
+      (base.heroAugmentItems[heroId]?.[FATE_WEAPON_AUGMENT_ID]?.length ?? 0) > 0
+    )
+      continue
     for (const [itemId, games, wins] of rows) {
       const observed = primary?.heroAugmentItems?.[heroId]?.[augmentId]?.find(
         (row) => row[0] === itemId

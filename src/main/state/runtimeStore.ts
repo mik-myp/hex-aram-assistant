@@ -43,7 +43,12 @@ import { updateWindowsStartupTask } from '../system/windowsStartupTask'
 import { buildHudStateProjectionKey } from '@shared/hudProjection'
 import { perfTelemetry } from '../logger/perfTelemetry'
 import { getOcrTelemetryStats } from '../ocr/ocrTelemetry'
-import { setActiveUsageTelemetry, UsageTelemetryService } from '../telemetry/usageTelemetry'
+import {
+  recordUsageAugmentAudit,
+  setActiveUsageTelemetry,
+  UsageTelemetryService
+} from '../telemetry/usageTelemetry'
+import { PostMatchAugmentAuditor } from '../telemetry/postMatchAugmentAudit'
 
 import { createPickTracker } from '../game/augmentPickTracker'
 
@@ -190,6 +195,18 @@ export const usageTelemetry = new UsageTelemetryService({
   development: () => !app.isPackaged
 })
 setActiveUsageTelemetry(usageTelemetry)
+
+export const postMatchAugmentAuditor = new PostMatchAugmentAuditor({
+  read: (creds, path) => lcuReadOnlyGet(creds, path, 10_000),
+  networkBlocked: () =>
+    runtime.isQuitting ||
+    runtime.latestLcu?.inChampSelect === true ||
+    isInActiveMatchOrChampSelect() ||
+    runtime.latestLive?.inGame === true ||
+    runtime.gameState.connectionMode === 'live-in-game' ||
+    (process.platform === 'win32' && hasActiveGameWindow()),
+  recordResult: (result) => recordUsageAugmentAudit(result)
+})
 
 let diagnosticsBundleBuilder: () => Promise<Record<string, unknown>> = async () => ({})
 let hudBoundsSyncTrigger: () => void = () => {}
@@ -463,6 +480,7 @@ let deliveredHudKey = ''
 
 export function broadcastGameState(options: { forceHud?: boolean } = {}): void {
   runtime.gameState = { ...runtime.gameState, lastUpdatedAt: Date.now() }
+  postMatchAugmentAuditor.observeLiveState(runtime.gameState, runtime.liveGameId)
   for (const win of [runtime.mainWindow, runtime.hudWindow]) {
     if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) {
       const isHud = win === runtime.hudWindow

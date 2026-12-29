@@ -129,7 +129,15 @@ test('usage telemetry HTTP ingress aggregates daily counters/profiles and gates 
             pickRank2Count: 1,
             rerollCount: 2,
             ocrIconFastHitCount: 3,
-            ocrWinrtHitCount: 1
+            ocrWinrtHitCount: 1,
+            auditMatchCount: 2,
+            auditExactMatchCount: 1,
+            auditTruthTotalCount: 8,
+            auditCorrectCount: 7,
+            auditMissingCount: 1,
+            auditFalsePositiveCount: 1,
+            auditAutoInferredCorrectCount: 3,
+            auditAutoInferredWrongCount: 1
           },
           app: { launchCount: 1, matchCompletedCount: 1, tabHeroDetailCount: 2 },
           profile: sampleProfile({ expEnabled: true, expItemOrder: 'hexbuddy' })
@@ -180,6 +188,16 @@ test('usage telemetry HTTP ingress aggregates daily counters/profiles and gates 
         counters: Record<string, number>
         augmentAdoption: { totalRankedPicks: number; rank1Pct: number }
         ocrPathShare: { totalHits: number; iconFastPct: number }
+        augmentAudit: {
+          auditedMatches: number
+          exactMatchPct: number
+          truthTotal: number
+          recallPct: number
+          precisionPct: number
+          missPct: number
+          falsePositivePct: number
+          autoInferredPrecisionPct: number
+        }
       }
       profileDistribution: {
         enums: Record<string, Record<string, number>>
@@ -195,6 +213,14 @@ test('usage telemetry HTTP ingress aggregates daily counters/profiles and gates 
     assert.equal(summary.totals.augmentAdoption.rank1Pct, 66.7)
     assert.equal(summary.totals.ocrPathShare.totalHits, 8)
     assert.equal(summary.totals.ocrPathShare.iconFastPct, 37.5)
+    assert.equal(summary.totals.augmentAudit.auditedMatches, 2)
+    assert.equal(summary.totals.augmentAudit.exactMatchPct, 50)
+    assert.equal(summary.totals.augmentAudit.truthTotal, 8)
+    assert.equal(summary.totals.augmentAudit.recallPct, 87.5)
+    assert.equal(summary.totals.augmentAudit.precisionPct, 87.5)
+    assert.equal(summary.totals.augmentAudit.missPct, 12.5)
+    assert.equal(summary.totals.augmentAudit.falsePositivePct, 12.5)
+    assert.equal(summary.totals.augmentAudit.autoInferredPrecisionPct, 75)
     assert.equal(summary.profileDistribution.enums.resolutionBucket['1920x1440'], 1)
     assert.equal(summary.profileDistribution.enums.resolutionBucket['2560x1440'], 1)
     assert.equal(summary.profileDistribution.enums.expItemOrder.hexbuddy, 1)

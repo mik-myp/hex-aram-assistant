@@ -42,6 +42,7 @@ import {
   isInActiveMatchOrChampSelect,
   loadSettingsAndPrefs,
   notifyDiagnosticsReadinessChanged,
+  postMatchAugmentAuditor,
   registerDiagnosticsBundleBuilder,
   registerHudBoundsSyncTrigger,
   runtime,
@@ -246,6 +247,7 @@ if (!gotSingleInstanceLock) {
             .catch(() => {})
         }
         cnStatsCollector.onPhase(phase, credentials)
+        postMatchAugmentAuditor.onPhase(phase, credentials)
         onUsageTelemetryPhase(phase)
         diagnosticReports.suspendIfBlocked()
         if (cnStatsCollector.canSync()) void syncService.refreshCnStats()
@@ -263,10 +265,12 @@ if (!gotSingleInstanceLock) {
       (snap) => {
         if (snap?.inGame) {
           cnStatsCollector.suspend()
+          postMatchAugmentAuditor.suspend()
           suspendUsageTelemetry()
           syncService.suspendCnStats()
         }
         if (snap?.gameEnded) {
+          postMatchAugmentAuditor.onLiveMatchEnded()
           onUsageTelemetryLiveMatchEnded()
         }
         runtime.latestLive = snap
@@ -444,6 +448,7 @@ app.on('will-quit', (event) => {
   experimentalController.stop()
   runtime.lcuWatcher?.stop()
   cnStatsCollector.stop()
+  postMatchAugmentAuditor.stop()
   stopUsageTelemetry()
   syncService.suspendCnStats()
   runtime.liveWatcher?.stop()

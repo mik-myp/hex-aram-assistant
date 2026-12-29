@@ -13,6 +13,7 @@ export interface OwnedItemSynergy {
   label: string
   reason: string
   itemIds: string[]
+  immediateUpgrade?: boolean
 }
 
 const RULES = [
@@ -167,13 +168,17 @@ export function itemToAugmentSynergy(
         reason: `已有【${names}】，任务需 ${stacks} 层（层数未知）`
       }
     }
-    const label = upgradeCandidates ? '⚡ 已有底装·即刻升级' : rule!.label
-    const effect = upgradeCandidates ? '即刻升级' : rule!.effect
+    const isImmediateUpgrade = Boolean(upgradeCandidates)
+    const label = isImmediateUpgrade ? '⚡ 已有底装·即刻升级' : rule!.label
+    const effect = isImmediateUpgrade ? '即刻升级' : rule!.effect
     return {
-      score: Math.min(1.6, 1 + exactItemIds.length * 0.3),
+      score: isImmediateUpgrade
+        ? Math.min(2.2, 1.5 + exactItemIds.length * 0.4)
+        : Math.min(1.6, 1 + exactItemIds.length * 0.3),
       itemIds: exactItemIds,
       label,
-      reason: `配已有【${names}】${effect}`
+      reason: `配已有【${names}】${effect}`,
+      ...(isImmediateUpgrade ? { immediateUpgrade: true } : {})
     }
   }
 

@@ -62,7 +62,15 @@ const HUD_METRIC_LABELS: Record<string, string> = {
   'app.tabSettingsCount': '打开设置页',
   'app.commandPaletteOpenCount': '打开快捷命令面板',
   'app.onboardingCompletedCount': '完成新手引导',
-  'app.onboardingSkippedCount': '跳过新手引导'
+  'app.onboardingSkippedCount': '跳过新手引导',
+  'augments.auditMatchCount': '盘后审计完成局数',
+  'augments.auditExactMatchCount': '盘后审计整局完全一致',
+  'augments.auditTruthTotalCount': '盘后审计真实海克斯总数',
+  'augments.auditCorrectCount': '盘后审计命中海克斯数',
+  'augments.auditMissingCount': '盘后审计漏记海克斯数',
+  'augments.auditFalsePositiveCount': '盘后审计误记海克斯数',
+  'augments.auditAutoInferredCorrectCount': '自动推断命中数',
+  'augments.auditAutoInferredWrongCount': '自动推断误记数'
 }
 
 const BOOL_PREF_LABELS: Record<string, string> = {
@@ -276,6 +284,76 @@ export function TelemetryPage({ days }: TelemetryPageProps) {
           </CardContent>
         </Card>
       </div>
+
+      <Card className="hex-panel">
+        <CardHeader>
+          <CardTitle className="text-base">海克斯记录盘后静默审计（LCU 真实对局核对）</CardTitle>
+          <CardDescription>
+            对局结束后自动核对本地记录与 LCU 真实 playerAugment1..6（零局内开销、零 PII）
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {!data.totals.augmentAudit || data.totals.augmentAudit.auditedMatches === 0 ? (
+            <Empty className="h-36 border-none">
+              <EmptyHeader>
+                <EmptyTitle>暂无盘后审计样本</EmptyTitle>
+                <EmptyDescription>新版客户端完成大乱斗对局后将自动汇总准确率指标</EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="flex flex-col gap-1.5 rounded-lg border border-border/70 p-3">
+                <div className="flex items-center justify-between text-xs text-muted-foreground">
+                  <span>整局完全一致率</span>
+                  <span className="font-mono tabular-nums">
+                    {data.totals.augmentAudit.auditedMatches} 局
+                  </span>
+                </div>
+                <div className="font-mono text-lg font-semibold tabular-nums">
+                  {data.totals.augmentAudit.exactMatchPct}%
+                </div>
+                <Progress value={data.totals.augmentAudit.exactMatchPct} />
+              </div>
+              <div className="flex flex-col gap-1.5 rounded-lg border border-border/70 p-3">
+                <div className="flex items-center justify-between text-xs text-muted-foreground">
+                  <span>召回率（未漏记）</span>
+                  <span className="font-mono tabular-nums">
+                    漏 {data.totals.augmentAudit.missPct}%
+                  </span>
+                </div>
+                <div className="font-mono text-lg font-semibold tabular-nums">
+                  {data.totals.augmentAudit.recallPct}%
+                </div>
+                <Progress value={data.totals.augmentAudit.recallPct} />
+              </div>
+              <div className="flex flex-col gap-1.5 rounded-lg border border-border/70 p-3">
+                <div className="flex items-center justify-between text-xs text-muted-foreground">
+                  <span>精确率（未误记）</span>
+                  <span className="font-mono tabular-nums">
+                    误 {data.totals.augmentAudit.falsePositivePct}%
+                  </span>
+                </div>
+                <div className="font-mono text-lg font-semibold tabular-nums">
+                  {data.totals.augmentAudit.precisionPct}%
+                </div>
+                <Progress value={data.totals.augmentAudit.precisionPct} />
+              </div>
+              <div className="flex flex-col gap-1.5 rounded-lg border border-border/70 p-3">
+                <div className="flex items-center justify-between text-xs text-muted-foreground">
+                  <span>自动推断准确率</span>
+                  <span className="font-mono tabular-nums">
+                    共 {data.totals.augmentAudit.truthTotal} 枚真值
+                  </span>
+                </div>
+                <div className="font-mono text-lg font-semibold tabular-nums">
+                  {data.totals.augmentAudit.autoInferredPrecisionPct}%
+                </div>
+                <Progress value={data.totals.augmentAudit.autoInferredPrecisionPct} />
+              </div>
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Card className="hex-panel">

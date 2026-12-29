@@ -176,6 +176,7 @@ describe('v1.0.4 bounded CN prior and style evidence', () => {
     expect(augmentItemSynergy(next, state, 'AD_CRIT')).toContainEqual({
       itemId: '3031',
       augmentId: '1048',
+      origin: 'style-observed',
       reason: `【${next.augments['1048'].name}】国服同流派实测常见搭配（20场）`
     })
   })

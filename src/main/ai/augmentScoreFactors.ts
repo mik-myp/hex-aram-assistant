@@ -288,7 +288,7 @@ export function scoreFactors(
   const buckets = { combo: 0, route: 0, team: 0, timing: 0, conflict: 0 }
   for (const factor of factors) buckets[factor.bucket] += factor.deltaPoints
   buckets.combo = clamp(buckets.combo, -2, 2.8)
-  buckets.route = clamp(buckets.route, -2.5, 1.8)
+  buckets.route = clamp(buckets.route, -2.5, ownedSynergy?.immediateUpgrade ? 2.4 : 1.8)
   buckets.team = clamp(buckets.team, -1.2, 1.2)
   buckets.timing = clamp(buckets.timing, -1.8, 1.4)
   buckets.conflict = clamp(buckets.conflict, -6, 0)

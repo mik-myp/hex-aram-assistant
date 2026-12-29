@@ -117,6 +117,13 @@ vi.mock('../src/main/state/runtimeStore', () => ({
   registerDiagnosticsBundleBuilder: vi.fn(),
   registerHudBoundsSyncTrigger: vi.fn(),
   cnStatsCollector: { stop: vi.fn(), suspend: vi.fn(), onPhase: vi.fn(), canSync: () => false },
+  postMatchAugmentAuditor: {
+    stop: vi.fn(),
+    suspend: vi.fn(),
+    onPhase: vi.fn(),
+    onLiveMatchEnded: vi.fn(),
+    observeLiveState: vi.fn()
+  },
   experimentalController: {
     stop: vi.fn(),
     onPhase: vi.fn(),

@@ -73,6 +73,16 @@ export interface UsageTelemetrySummary {
       winrtPct: number
       tesseractPct: number
     }
+    augmentAudit?: {
+      auditedMatches: number
+      exactMatchPct: number
+      truthTotal: number
+      recallPct: number
+      precisionPct: number
+      missPct: number
+      falsePositivePct: number
+      autoInferredPrecisionPct: number
+    }
   }
   profileDistribution: {
     enums: Record<string, Record<string, number>>

@@ -388,7 +388,11 @@ export function planDynamicItems(
     candidateIds: [...new Set([...previousPlan.keys(), ...legalPool, ...routePreferredIds])],
     requiredIds,
     preferredIds: augmentSynergy.map((row) => row.itemId),
-    preferredAugmentItems: augmentSynergy.map(({ itemId, augmentId }) => ({ itemId, augmentId })),
+    preferredAugmentItems: augmentSynergy.map(({ itemId, augmentId, origin }) => ({
+      itemId,
+      augmentId,
+      ...(origin ? { origin } : {})
+    })),
     contextualIds,
     priorityIds: urgentCounterIds,
     baselineIds: effectiveBaselineIds,

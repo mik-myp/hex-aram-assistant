@@ -21,6 +21,25 @@ export type UsageTelemetryAugmentKey =
   | 'ocrIconFusionHitCount'
   | 'ocrWinrtHitCount'
   | 'ocrTesseractHitCount'
+  | 'auditMatchCount'
+  | 'auditExactMatchCount'
+  | 'auditTruthTotalCount'
+  | 'auditCorrectCount'
+  | 'auditMissingCount'
+  | 'auditFalsePositiveCount'
+  | 'auditAutoInferredCorrectCount'
+  | 'auditAutoInferredWrongCount'
+
+export const USAGE_TELEMETRY_AUDIT_KEYS: readonly UsageTelemetryAugmentKey[] = [
+  'auditMatchCount',
+  'auditExactMatchCount',
+  'auditTruthTotalCount',
+  'auditCorrectCount',
+  'auditMissingCount',
+  'auditFalsePositiveCount',
+  'auditAutoInferredCorrectCount',
+  'auditAutoInferredWrongCount'
+]
 
 export type UsageTelemetryAppKey =
   | 'launchCount'

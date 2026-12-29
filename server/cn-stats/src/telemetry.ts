@@ -44,7 +44,15 @@ const AUGMENT_KEYS = [
   'ocrIconFastHitCount',
   'ocrIconFusionHitCount',
   'ocrWinrtHitCount',
-  'ocrTesseractHitCount'
+  'ocrTesseractHitCount',
+  'auditMatchCount',
+  'auditExactMatchCount',
+  'auditTruthTotalCount',
+  'auditCorrectCount',
+  'auditMissingCount',
+  'auditFalsePositiveCount',
+  'auditAutoInferredCorrectCount',
+  'auditAutoInferredWrongCount'
 ] as const
 
 const APP_KEYS = [
@@ -304,6 +312,16 @@ export interface UsageTelemetrySummary {
       winrtPct: number
       tesseractPct: number
     }
+    augmentAudit: {
+      auditedMatches: number
+      exactMatchPct: number
+      truthTotal: number
+      recallPct: number
+      precisionPct: number
+      missPct: number
+      falsePositivePct: number
+      autoInferredPrecisionPct: number
+    }
   }
   profileDistribution: {
     enums: Record<string, Record<string, number>>
@@ -406,6 +424,17 @@ export function queryUsageTelemetrySummary(
   const tess = totalCounters['augments.ocrTesseractHitCount'] ?? 0
   const totalOcr = fast + fusion + winrt + tess
 
+  const auditMatches = totalCounters['augments.auditMatchCount'] ?? 0
+  const auditExact = totalCounters['augments.auditExactMatchCount'] ?? 0
+  const auditTruth = totalCounters['augments.auditTruthTotalCount'] ?? 0
+  const auditCorrect = totalCounters['augments.auditCorrectCount'] ?? 0
+  const auditMissing = totalCounters['augments.auditMissingCount'] ?? 0
+  const auditFp = totalCounters['augments.auditFalsePositiveCount'] ?? 0
+  const auditAutoOk = totalCounters['augments.auditAutoInferredCorrectCount'] ?? 0
+  const auditAutoWrong = totalCounters['augments.auditAutoInferredWrongCount'] ?? 0
+  const auditRecordedTotal = auditCorrect + auditFp
+  const auditAutoTotal = auditAutoOk + auditAutoWrong
+
   const booleans: Record<string, { enabled: number; total: number; rate: number }> = {}
   for (const [key, stat] of Object.entries(boolCounts)) {
     booleans[key] = { ...stat, rate: pct(stat.enabled, stat.total) }
@@ -433,6 +462,16 @@ export function queryUsageTelemetrySummary(
         iconFusionPct: pct(fusion, totalOcr),
         winrtPct: pct(winrt, totalOcr),
         tesseractPct: pct(tess, totalOcr)
+      },
+      augmentAudit: {
+        auditedMatches: auditMatches,
+        exactMatchPct: pct(auditExact, auditMatches),
+        truthTotal: auditTruth,
+        recallPct: pct(auditCorrect, auditTruth),
+        precisionPct: pct(auditCorrect, auditRecordedTotal),
+        missPct: pct(auditMissing, auditTruth),
+        falsePositivePct: pct(auditFp, auditRecordedTotal),
+        autoInferredPrecisionPct: pct(auditAutoOk, auditAutoTotal)
       }
     },
     profileDistribution: {

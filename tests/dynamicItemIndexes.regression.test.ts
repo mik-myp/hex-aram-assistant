@@ -237,6 +237,7 @@ describe('16-dimensional augment mechanic index', () => {
     const familyDimensions: readonly (readonly AugmentMechanic[])[] = [
       ['itemHaste'],
       ['spellCrit'],
+      ['critAttack'],
       ['burnDot'],
       ['manaScale'],
       ['healthScale', 'healShield', 'vampSustain'],

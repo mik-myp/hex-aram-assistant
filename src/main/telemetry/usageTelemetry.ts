@@ -5,12 +5,14 @@ import { parseCnStatsEndpoint } from '@shared/cnStatsEndpoint'
 import type { OcrTelemetryStats, UserPreferences } from '@shared/types'
 import {
   buildUsageTelemetryProfile,
+  USAGE_TELEMETRY_AUDIT_KEYS,
   type UsageTelemetryAppKey,
   type UsageTelemetryAugmentKey,
   type UsageTelemetryBatch,
   type UsageTelemetryHudKey,
   type UsageTelemetryUiEvent
 } from '@shared/usageTelemetry'
+import type { AugmentAuditComparison } from './postMatchAugmentAudit'
 
 const SAFE_PHASES = new Set(['None', 'Lobby', 'EndOfGame', 'PreEndOfGame', 'WaitingForStats'])
 const MATCH_PHASES = new Set(['InProgress', 'Reconnect'])
@@ -97,6 +99,27 @@ export class UsageTelemetryService {
     else if (index === 1) this.recordAugment('pickRank2Count', 1)
     else if (index === 2) this.recordAugment('pickRank3Count', 1)
     else this.recordAugment('pickUnrankedCount', 1)
+  }
+
+  recordAugmentAudit(result: AugmentAuditComparison): void {
+    if (this.stopped || result.truthTotal <= 0) return
+    this.recordAugment('auditMatchCount', 1)
+    if (result.exactMatch) this.recordAugment('auditExactMatchCount', 1)
+    this.recordAugment('auditTruthTotalCount', result.truthTotal)
+    if (result.correct > 0) this.recordAugment('auditCorrectCount', result.correct)
+    if (result.missing > 0) this.recordAugment('auditMissingCount', result.missing)
+    if (result.falsePositive > 0) {
+      this.recordAugment('auditFalsePositiveCount', result.falsePositive)
+    }
+    if (result.autoInferredCorrect > 0) {
+      this.recordAugment('auditAutoInferredCorrectCount', result.autoInferredCorrect)
+    }
+    if (result.autoInferredWrong > 0) {
+      this.recordAugment('auditAutoInferredWrongCount', result.autoInferredWrong)
+    }
+    if (this.canFlush() && !this.timer && !this.inFlight) {
+      this.scheduleFlush(5_000)
+    }
   }
 
   recordUiEvent(event: UsageTelemetryUiEvent): void {
@@ -269,20 +292,50 @@ export class UsageTelemetryService {
 
     try {
       if (signal.aborted || !this.canFlush()) return false
-      const response = await (this.deps.fetch ?? fetch)(`${endpoint}/api/v1/telemetry/events`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-HexBuddy-Client': this.installId
-        },
-        body: JSON.stringify(payload),
-        redirect: 'error',
-        signal: AbortSignal.any([signal, AbortSignal.timeout(8000)])
-      })
+      const post = (body: UsageTelemetryBatch) =>
+        (this.deps.fetch ?? fetch)(`${endpoint}/api/v1/telemetry/events`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-HexBuddy-Client': this.installId
+          },
+          body: JSON.stringify(body),
+          redirect: 'error',
+          signal: AbortSignal.any([signal, AbortSignal.timeout(8000)])
+        })
+      let sentAugments = augmentsSnapshot
+      let response = await post(payload)
+      const hasAuditKeys = USAGE_TELEMETRY_AUDIT_KEYS.some(
+        (key) => augmentsSnapshot[key] !== undefined
+      )
+      if (response.status === 400 && hasAuditKeys && !signal.aborted && this.canFlush()) {
+        void response.body?.cancel().catch(() => {})
+        const strippedAugments: Partial<Record<UsageTelemetryAugmentKey, number>> = {}
+        const auditKeySet = new Set<string>(USAGE_TELEMETRY_AUDIT_KEYS)
+        for (const [k, v] of Object.entries(augmentsSnapshot) as Array<
+          [UsageTelemetryAugmentKey, number | undefined]
+        >) {
+          if (!auditKeySet.has(k) && v !== undefined) strippedAugments[k] = v
+        }
+        const hasFallbackMetrics =
+          Object.keys(hudSnapshot).length > 0 ||
+          Object.keys(strippedAugments).length > 0 ||
+          Object.keys(appSnapshot).length > 0
+        if (!hasFallbackMetrics && !includeProfile) return false
+        sentAugments = strippedAugments
+        response = await post({
+          schemaVersion: 1,
+          version: payload.version,
+          ...(Object.keys(hudSnapshot).length > 0 ? { hud: hudSnapshot } : {}),
+          ...(Object.keys(strippedAugments).length > 0 ? { augments: strippedAugments } : {}),
+          ...(Object.keys(appSnapshot).length > 0 ? { app: appSnapshot } : {}),
+          ...(payload.profile ? { profile: payload.profile } : {})
+        })
+      }
       void response.body?.cancel().catch(() => {})
       if (!response.ok) return false
       this.subtractSent(this.hud, hudSnapshot)
-      this.subtractSent(this.augments, augmentsSnapshot)
+      this.subtractSent(this.augments, sentAugments)
       this.subtractSent(this.app, appSnapshot)
       if (includeProfile) {
         this.lastProfileDay = today
@@ -375,6 +428,10 @@ export function recordUsageAugmentPickRank(
   orderedCandidateIds: readonly string[]
 ): void {
   activeUsageTelemetry?.recordAugmentPickRank(augmentId, orderedCandidateIds)
+}
+
+export function recordUsageAugmentAudit(result: AugmentAuditComparison): void {
+  activeUsageTelemetry?.recordAugmentAudit(result)
 }
 
 export function recordUsageUiEvent(event: UsageTelemetryUiEvent): void {

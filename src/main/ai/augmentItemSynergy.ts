@@ -15,6 +15,7 @@ export interface AugmentItemSynergy {
   itemId: string
   augmentId: string
   reason: string
+  origin?: 'hero-observed' | 'style-observed' | 'mechanic-family'
 }
 
 export const AUGMENT_ITEM_FAMILIES: Family[] = [
@@ -31,7 +32,7 @@ export const AUGMENT_ITEM_FAMILIES: Family[] = [
     }
   },
   {
-    names: ['珠光护手', '易损', '关键暴击', '灵魂虹吸'],
+    names: ['珠光护手'],
     reason: '技能暴击机制放大爆发，优先补强暴击或法穿收益',
     items: {
       AP: ['4645', '4646', '3135'],
@@ -41,8 +42,17 @@ export const AUGMENT_ITEM_FAMILIES: Family[] = [
     }
   },
   {
-    names: ['炼狱导管', '火上浇油', '双生火焰', '小蜜蜂！！！'],
-    reason: '持续灼烧叠加持续伤害与减速，延长有效输出时间',
+    names: ['关键暴击', '灵魂虹吸'],
+    reason: '暴击几率放大普攻暴击收益，优先补强暴击核心或暴伤装',
+    items: {
+      AD_CASTER: ['6676', '3031', '3508', '3036'],
+      AD_CRIT: ['3031', '6676', '3508', '3036'],
+      AD_ONHIT: ['3031', '6676']
+    }
+  },
+  {
+    names: ['炼狱导管', '火上浇油', '双生火焰', '小蜜蜂！！！', '易损'],
+    reason: '持续灼烧或装备持续特效叠加输出与减速，延长有效输出时间',
     items: {
       AP: ['6653', '2503', '3116'],
       TANK: ['3068', '6664']
@@ -191,6 +201,7 @@ export function augmentItemSynergy(
       candidates.push({
         itemId: row[0],
         augmentId,
+        origin: 'hero-observed',
         conditional: true,
         observed: observed.has(row[0]),
         score: heroItemScore(bundle, heroId, row[0]) + conditionalLift * evidenceWeight,
@@ -201,9 +212,23 @@ export function augmentItemSynergy(
       const styleRows = bundle.styleAugmentItems?.[style]?.[augmentId] ?? []
       const maximum = Math.max(1, ...styleRows.map((row) => row[1]))
       const prior = bundle.heroes[heroId]?.smoothedWinRate ?? 0.5
+      const heroNegativeItems = new Set(
+        (bundle.heroAugmentItems[heroId]?.[augmentId] ?? [])
+          .filter((row) => {
+            if (row[2] < 20) return false
+            const wr = cnRate(
+              bundle,
+              `augment-item:${heroId}:${augmentId}:${row[0]}`,
+              row[3] / row[2]
+            )
+            return wr < prior - 0.015
+          })
+          .map((row) => row[0])
+      )
       for (const [itemId, games, wins] of styleRows) {
         if (
           games < 20 ||
+          heroNegativeItems.has(itemId) ||
           (wins / games <= prior && games / maximum < 0.35) ||
           !itemFitsStyle(bundle, itemId, style, false) ||
           !canRecommendItem(bundle, state, itemId)
@@ -212,6 +237,7 @@ export function augmentItemSynergy(
         candidates.push({
           itemId,
           augmentId,
+          origin: 'style-observed',
           conditional: true,
           observed: observed.has(itemId),
           score:
@@ -227,6 +253,7 @@ export function augmentItemSynergy(
         candidates.push({
           itemId,
           augmentId,
+          origin: 'mechanic-family',
           conditional: false,
           observed: observed.has(itemId),
           flagship: index === 0,
@@ -273,7 +300,12 @@ export function augmentItemSynergy(
     picked[1] = missedFlagship
   }
   for (const row of picked) {
-    result.push({ itemId: row.itemId, augmentId: row.augmentId, reason: row.reason })
+    result.push({
+      itemId: row.itemId,
+      augmentId: row.augmentId,
+      reason: row.reason,
+      ...(row.origin ? { origin: row.origin } : {})
+    })
   }
   return result
 }
