@@ -736,8 +736,18 @@ describe('Stage 2: L2 Flow & L3 Single-Target One-Shot Bench Snipe', () => {
     controller.stop()
   })
 
-  it('falls back to single-set POST on HTTP 413 without triggering a WebSocket reassert loop (Issue #21)', async () => {
+  it('retries atomic single-primary PUT on HTTP 413 without ever calling POST or looping on WebSocket echo (Issue #23)', async () => {
     vi.useFakeTimers()
+    const zeriSets = buildHeroItemSetPayloads(seed, '221')
+    expect(zeriSets.length).toBeGreaterThan(1)
+    for (const set of zeriSets) {
+      for (const block of set.blocks) {
+        expect('recMath' in block).toBe(false)
+        expect('minSummonerLevel' in block).toBe(false)
+        expect('maxSummonerLevel' in block).toBe(false)
+      }
+    }
+
     const writes: Array<{ path: string; method: string; body?: unknown }> = []
     const preserved28 = Array.from({ length: 28 }, (_, i) => ({
       uid: `player-custom-${i}`,
@@ -761,16 +771,16 @@ describe('Stage 2: L2 Flow & L3 Single-Target One-Shot Bench Snipe', () => {
     })
     const snap: LcuChampSelectSnapshot = {
       inChampSelect: true,
-      gameId: '2021',
+      gameId: '2023',
       modeSupport: {
         status: 'supported',
         queueId: 2400,
-        gameId: '2021',
+        gameId: '2023',
         ruleset: 'unverified',
         reason: 'test'
       },
-      myHeroId: '17',
-      allyHeroIds: ['17'],
+      myHeroId: '221',
+      allyHeroIds: ['221'],
       benchHeroIds: [],
       timerPhase: 'FINALIZATION'
     }
@@ -788,7 +798,12 @@ describe('Stage 2: L2 Flow & L3 Single-Target One-Shot Bench Snipe', () => {
       },
       transport: async (req) => {
         writes.push({ path: req.path, method: req.method, body: req.body })
-        if (req.method === 'PUT') {
+        const body = req.body as { itemSets?: Array<Record<string, unknown>> } | undefined
+        const hexCount = (body?.itemSets ?? []).filter(
+          (entry) =>
+            typeof entry.uid === 'string' && entry.uid.startsWith(HEXBUDDY_ITEM_SET_UID_PREFIX)
+        ).length
+        if (req.method === 'PUT' && hexCount > 1) {
           return {
             ok: false,
             statusCode: 413,
@@ -801,41 +816,41 @@ describe('Stage 2: L2 Flow & L3 Single-Target One-Shot Bench Snipe', () => {
             errorMessage: '客户端拒绝操作（HTTP 413）'
           }
         }
-        if (req.method === 'POST') {
-          currentItemSets = [...currentItemSets, req.body as Record<string, unknown>]
+        if (req.method === 'PUT' && body?.itemSets) {
+          currentItemSets = [...body.itemSets]
           return { ok: true, statusCode: 204 }
         }
-        return { ok: true, statusCode: 204 }
+        return { ok: false, statusCode: 405, errorCode: 'UNEXPECTED_METHOD' }
       }
     })
 
     const res = await controller.syncCurrentHeroItemSets({ trigger: 'manual' })
     expect(res.ok).toBe(true)
-    expect(writes[0].method).toBe('PUT')
-    expect(writes.slice(1).every((w) => w.method === 'POST')).toBe(true)
-    const posted = writes[1].body as {
-      uid: string
-      sortrank: number
-      associatedChampions: number[]
+    expect(writes).toHaveLength(2)
+    expect(writes.every((w) => w.method === 'PUT')).toBe(true)
+    expect(writes.some((w) => w.method === 'POST')).toBe(false)
+    const compactEnvelope = writes[1].body as {
+      itemSets: Array<{ uid: string; sortrank: number; associatedChampions: number[] }>
     }
-    expect(posted.uid).toBe('hexbuddy-aram-mayhem-0')
-    expect(posted.associatedChampions).toEqual([17])
-    expect(posted.sortrank).toBeGreaterThanOrEqual(2_000_000_000)
+    expect(compactEnvelope.itemSets).toHaveLength(29)
+    expect(compactEnvelope.itemSets[0].uid).toBe('hexbuddy-aram-mayhem-0')
+    expect(compactEnvelope.itemSets[0].associatedChampions).toEqual([221])
+    expect(compactEnvelope.itemSets[0].sortrank).toBeGreaterThanOrEqual(2_000_000_000)
 
-    // LCU WebSocket echo returns the appended item set at index 28; controller must NOT loop.
-    const countAfterFallback = writes.length
+    // LCU WebSocket echo returns the atomic single-primary envelope; controller must NOT loop.
     controller.onItemSetsChanged(
       { accountId: 888, timestamp: 200, itemSets: currentItemSets },
       creds
     )
     await vi.advanceTimersByTimeAsync(2000)
-    expect(writes).toHaveLength(countAfterFallback)
+    expect(writes).toHaveLength(2)
 
     controller.stop()
     vi.useRealTimers()
   })
 
-  it('returns actionable Chinese guidance when both PUT and POST fallback hit HTTP 413', async () => {
+  it('fails safely with actionable Chinese guidance without calling POST when single-primary PUT also hits HTTP 413', async () => {
+    const writes: Array<{ path: string; method: string }> = []
     const preserved28 = Array.from({ length: 28 }, (_, i) => ({
       uid: `player-custom-${i}`,
       title: `自定义方案 ${i}`,
@@ -845,25 +860,30 @@ describe('Stage 2: L2 Flow & L3 Single-Target One-Shot Bench Snipe', () => {
       creds,
       prefs: enabledExpPrefs({ enableItemSets: true }),
       bundle: seed,
-      heroId: '17',
+      heroId: '221',
       readJson: async (path) => {
         if (path === '/lol-summoner/v1/current-summoner') {
           return { summonerId: 777, accountId: 888 } as never
         }
         return { accountId: 888, timestamp: 100, itemSets: preserved28 } as never
       },
-      transport: async () => ({
-        ok: false,
-        statusCode: 413,
-        data: { errorCode: 'BAD_REQUEST_HEADERS', httpStatus: 413 },
-        errorCode: 'HTTP_413',
-        errorMessage: '客户端拒绝操作（HTTP 413）'
-      })
+      transport: async (req) => {
+        writes.push({ path: req.path, method: req.method })
+        return {
+          ok: false,
+          statusCode: 413,
+          data: { errorCode: 'BAD_REQUEST_HEADERS', httpStatus: 413 },
+          errorCode: 'HTTP_413',
+          errorMessage: '客户端拒绝操作（HTTP 413）'
+        }
+      }
     })
     expect(res.ok).toBe(false)
     expect(res.code).toBe('HTTP_413')
     expect(res.message).toContain('28 套')
     expect(res.message).toContain('藏品 → 装备')
+    expect(writes.every((w) => w.method === 'PUT')).toBe(true)
+    expect(writes.some((w) => w.method === 'POST')).toBe(false)
   })
 
   it('retains Stage 1 and Stage 2 sanitized diagnostic log prefixes', () => {

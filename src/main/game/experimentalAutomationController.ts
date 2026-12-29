@@ -84,7 +84,6 @@ export class ExperimentalAutomationController {
   private gameStartEnteredAt: number | null = null
   private externalItemSetReassertKey = ''
   private externalItemSetReassertCount = 0
-  private itemSetPutOverLimit = false
 
   private benchSwapInFlight = false
   private snipeTimeoutTimer: NodeJS.Timeout | null = null
@@ -140,7 +139,6 @@ export class ExperimentalAutomationController {
     this.gameStartEnteredAt = null
     this.externalItemSetReassertKey = ''
     this.externalItemSetReassertCount = 0
-    this.itemSetPutOverLimit = false
     this.flowState = {
       ...DEFAULT_EXPERIMENTAL_FLOW_STATE,
       snipeTask: { ...DEFAULT_BENCH_SNIPE_TASK }
@@ -224,7 +222,6 @@ export class ExperimentalAutomationController {
       this.lastSupportedChampHeroId = null
       this.lastSupportedChampGameId = null
       this.gameStartEnteredAt = null
-      this.itemSetPutOverLimit = false
       if (this.flowState.snipeTask.status === 'watching') {
         this.finishSnipeTask('cancelled', '客户端连接已断开')
       }
@@ -712,13 +709,11 @@ export class ExperimentalAutomationController {
       bundle: this.deps.getBundle(),
       heroId,
       skipIfSatisfied: options?.skipIfSatisfied,
-      allowRankOnlyOrder: this.itemSetPutOverLimit,
       trigger: options?.trigger,
       readJson: creds ? (path) => this.readJson(creds, path) : undefined,
       transport: this.deps.transport
     })
     if (res.ok && heroId) {
-      this.itemSetPutOverLimit = res.usedSingleSetFallback === true
       this.flowState.lastSyncedItemSetHeroId = heroId
       this.flowState.lastSyncedItemSetCount = res.syncedCount ?? 0
       this.emit()
@@ -917,11 +912,12 @@ export class ExperimentalAutomationController {
     if (expectedSets.length === 0) return
 
     const focusByDefault = prefs.focusItemSetByDefault !== false
-    if (
-      isItemSetOrderSatisfied(payload, heroId, expectedSets.length, focusByDefault, {
-        allowRankOnlyOrder: this.itemSetPutOverLimit
-      })
-    ) {
+    const expectedCount =
+      this.flowState.lastSyncedItemSetHeroId === heroId &&
+      this.flowState.lastSyncedItemSetCount === 1
+        ? 1
+        : expectedSets.length
+    if (isItemSetOrderSatisfied(payload, heroId, expectedCount, focusByDefault)) {
       return
     }
 

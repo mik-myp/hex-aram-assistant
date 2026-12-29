@@ -64,4 +64,20 @@ describe('selected champion-select diagnostic retention', () => {
     expect(JSON.stringify(bundle)).not.toContain('PRIVATE')
     expect(bundle.logsTruncated).toBe(true)
   })
+
+  it('retains [EXP-ITEMS] and [EXP-LCU] write evidence even after 100+ later [LCU] ChampSelect discovery lines', () => {
+    const expLogs = [
+      line(0, '[EXP-LCU] write feature=item-sets method=PUT ok=false status=413 code=HTTP_413'),
+      line(1, '[EXP-ITEMS] sync hero=221 trigger=champ-select-hero sets=3 preserved=28 ok=false')
+    ]
+    const idleDiscovery = Array.from({ length: 120 }, (_, index) =>
+      line(index + 10, '[LCU] ChampSelect discovery state=None')
+    )
+    const selection = [...expLogs, ...idleDiscovery]
+    const recent = [...idleDiscovery.slice(-60)]
+    const selected = selectDiagnosticLogLines(recent, selection, 120)
+    expect(selected).toContain(expLogs[0])
+    expect(selected).toContain(expLogs[1])
+    expect(selected.length).toBeLessThanOrEqual(120)
+  })
 })
