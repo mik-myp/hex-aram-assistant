@@ -33,7 +33,9 @@ vi.mock('../src/main/game/win32Native', () => ({
       point.y = mocks.point.y
       return 1
     }
-  })
+  }),
+  getWin32InitError: () => null,
+  isWin32NativeUnavailable: () => false
 }))
 vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: vi.fn() }))
 vi.mock('../src/main/window/hudInteraction', () => ({

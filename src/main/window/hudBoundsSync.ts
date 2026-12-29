@@ -1,6 +1,11 @@
 import { type BrowserWindow, screen } from 'electron'
 import type { WindowBoundsRect } from '@shared/types'
-import { getActiveLeagueWindow, raiseWindowTopmostNoActivate } from '../game/windowTracker'
+import {
+  getActiveLeagueWindow,
+  raiseWindowTopmostNoActivate,
+  type TrackedLeagueWindow
+} from '../game/windowTracker'
+import { isWin32NativeUnavailable } from '../game/win32Native'
 import { syncAugmentClickObserver } from '../game/augmentClickObserver'
 import { logDiag } from '../logger/diagLogger'
 import { broadcastGameState, runtime, savePrefsToDisk } from '../state/runtimeStore'
@@ -36,6 +41,7 @@ let lastChampSelectVisibilityLogAt = 0
 let lastChampSelectVisibilityLog = ''
 let lastAppliedTargetBounds: WindowBoundsRect | null = null
 let compactDragOrigin: WindowBoundsRect | null = null
+let lastDegradedBoundsLogged = false
 let createHud: (() => void) | null = null
 export function registerHudRecreation(create: () => void): void {
   createHud = create
@@ -48,6 +54,7 @@ export function resetHudVisibility(): void {
   lastChampSelectVisibilityLog = ''
   lastAppliedTargetBounds = null
   compactDragOrigin = null
+  lastDegradedBoundsLogged = false
   setHudDragActive(false)
 }
 export function resetHudBoundsSyncState(): void {
@@ -112,10 +119,32 @@ export function handleCompactHudDrag(payload: {
   }
 }
 
+function buildDegradedPrimaryTrackedWindow(): TrackedLeagueWindow | null {
+  if (typeof screen?.getPrimaryDisplay !== 'function') return null
+  const primary = screen.getPrimaryDisplay()
+  const dip = primary?.bounds
+  if (!dip || dip.width < 640 || dip.height < 360) return null
+  const scale =
+    typeof primary.scaleFactor === 'number' && primary.scaleFactor > 0 ? primary.scaleFactor : 1
+  return {
+    kind: 'game',
+    physicalBounds: {
+      x: Math.round(dip.x * scale),
+      y: Math.round(dip.y * scale),
+      width: Math.round(dip.width * scale),
+      height: Math.round(dip.height * scale)
+    },
+    isForeground: true
+  }
+}
+
 export function isLeagueCurrentlyForeground(): boolean {
   if (process.platform !== 'win32') return true
   const tracked = getActiveLeagueWindow()
-  return Boolean(tracked?.isForeground)
+  if (tracked) return Boolean(tracked.isForeground)
+  // When Win32 native FFI (koffi) failed to initialize, avoid permanently blocking live OCR.
+  if (isWin32NativeUnavailable() && runtime.latestLive?.inGame === true) return true
+  return false
 }
 
 export function ensureHudTopmost(win: BrowserWindow | null = runtime.hudWindow): void {
@@ -145,7 +174,6 @@ export function syncHudBoundsToLeagueWindow(
   )
   const inLiveGame = Boolean(runtime.latestLive?.inGame && !newChampSelectMatch)
   const inChampSelect = Boolean(runtime.latestLcu?.inChampSelect && !inLiveGame)
-  const tracked = getActiveLeagueWindow(inChampSelect ? 'client' : 'game')
   const latestMode = inLiveGame ? runtime.latestLive?.modeSupport : runtime.latestLcu?.modeSupport
   const modeStatus =
     latestMode?.status === 'unsupported'
@@ -155,6 +183,17 @@ export function syncHudBoundsToLeagueWindow(
             runtime.gameState.modeSupport.manualConfirmed === true)
         ? 'supported'
         : 'unknown'
+  const rawTracked = getActiveLeagueWindow(inChampSelect ? 'client' : 'game')
+  const degradedTracked =
+    !rawTracked && inLiveGame && modeStatus === 'supported' && isWin32NativeUnavailable()
+      ? buildDegradedPrimaryTrackedWindow()
+      : null
+  if (degradedTracked && !lastDegradedBoundsLogged) {
+    lastDegradedBoundsLogged = true
+    const b = degradedTracked.physicalBounds
+    logDiag('HUD', `degraded-bounds reason=win32-native-unavailable bounds=${b.width}x${b.height}`)
+  }
+  const tracked = rawTracked ?? degradedTracked
   const existingHud =
     runtime.hudWindow && !runtime.hudWindow.isDestroyed() ? runtime.hudWindow : null
   const wasVisible = existingHud?.isVisible() === true

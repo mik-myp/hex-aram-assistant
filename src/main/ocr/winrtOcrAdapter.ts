@@ -7,10 +7,12 @@ import {
   type StripGeometryHint
 } from './ocrColumnMatcher'
 import {
+  getLastNativeOcrError,
   getNativeOcrSupportState,
   isNativeOcrWorkerAlive,
   recognizeNativeOcr,
   recognizeNativeOcrBgra,
+  recordNativeOcrHelperError,
   terminateNativeOcrWorker
 } from './winrtNativeHelper'
 import type { NativeOcrLine } from './winrtNativeProtocol'
@@ -49,6 +51,10 @@ export function getWinrtOcrBackend(): Backend {
 
 export function getWinNativeOcrSupportState(): boolean | null {
   return getNativeOcrSupportState()
+}
+
+export function getWinrtNativeOcrLastError(): string | null {
+  return getLastNativeOcrError()
 }
 
 export function isWinrtWorkerAlive(): boolean {
@@ -101,7 +107,10 @@ async function runNativeOcr(
 ): Promise<WinNativeOcrOutcome> {
   if (process.platform !== 'win32') return { status: 'unsupported' }
   const { path } = selectBackend()
-  if (!path) return { status: 'error', errorCode: 'helper-missing' }
+  if (!path) {
+    recordNativeOcrHelperError('helper-missing')
+    return { status: 'error', errorCode: 'helper-missing' }
+  }
   onActivity?.()
   const started = performance.now()
   const line = await recognize(path).finally(() =>

@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   runtime: {} as typeof import('../src/main/state/runtimeStore').runtime,
   broadcast: vi.fn(),
   tracked: vi.fn(),
+  win32Unavailable: vi.fn(() => false),
   raise: vi.fn(),
   hitSync: vi.fn(),
   start: vi.fn(),
@@ -27,6 +28,9 @@ vi.mock('../src/main/game/windowTracker', () => ({
   getActiveLeagueWindow: mocks.tracked,
   raiseWindowTopmostNoActivate: mocks.raise
 }))
+vi.mock('../src/main/game/win32Native', () => ({
+  isWin32NativeUnavailable: mocks.win32Unavailable
+}))
 vi.mock('../src/main/logger/diagLogger', () => ({ logDiag: mocks.log }))
 vi.mock('../src/main/game/augmentClickObserver', () => ({
   syncAugmentClickObserver: mocks.clickObserver
@@ -39,6 +43,7 @@ vi.mock('../src/main/window/hudInteraction', () => ({
   isHudDragActive: () => false
 }))
 import {
+  isLeagueCurrentlyForeground,
   syncHudBoundsToLeagueWindow,
   resetHudVisibility,
   registerHudRecreation
@@ -535,5 +540,25 @@ describe('Windows unknown-mode manual HUD confirmation', () => {
 
     expect(win.showInactive).toHaveBeenCalledOnce()
     mocks.runtime.liveProgressionComplete = false
+  })
+
+  it('falls back to primary display bounds and foreground when Win32 native FFI (koffi) failed to initialize (Issue #22)', () => {
+    mocks.tracked.mockReturnValue(null)
+    mocks.win32Unavailable.mockReturnValue(true)
+    mocks.runtime.currentPrefs.autoHideDuringCombat = false
+    mocks.runtime.gameState = makeGameState({ connectionMode: 'live-in-game', isDead: true })
+    mocks.runtime.latestLive!.isDead = true
+    win.isVisible.mockReturnValue(false)
+
+    expect(isLeagueCurrentlyForeground()).toBe(true)
+    syncHudBoundsToLeagueWindow()
+
+    expect(win.showInactive).toHaveBeenCalledOnce()
+    expect(mocks.runtime.lastTrackedDipBounds).toEqual({ x: 0, y: 0, width: 1920, height: 1080 })
+    expect(mocks.log).toHaveBeenCalledWith(
+      'HUD',
+      expect.stringContaining('degraded-bounds reason=win32-native-unavailable')
+    )
+    mocks.win32Unavailable.mockReturnValue(false)
   })
 })

@@ -48,14 +48,18 @@ export function collectDiagnosticExtra(): DiagnosticExtra {
   const elevation = checkWindowsElevationParity()
   const meta = syncService.getMeta()
   const bounds = runtime.lastTrackedDipBounds
+  const boundsText = bounds
+    ? `${runtime.gameState.targetWindowKind || 'game'} ${bounds.width}x${bounds.height} @(${bounds.x},${bounds.y})`
+    : '未锁定游戏窗口'
   return {
     isSelfElevated: elevation.isSelfElevated,
     leagueElevatedMismatch: elevation.leagueElevatedMismatch,
+    ...(elevation.win32NativeError ? { win32NativeError: elevation.win32NativeError } : {}),
     exclusiveFullscreenSuspected: isExclusiveFullscreenSuspected(),
     connectionMode: runtime.gameState.connectionMode,
-    trackedWindowSummary: bounds
-      ? `${runtime.gameState.targetWindowKind || 'game'} ${bounds.width}x${bounds.height} @(${bounds.x},${bounds.y})`
-      : '未锁定游戏窗口',
+    trackedWindowSummary: elevation.win32NativeError
+      ? `Win32原生模块异常(${elevation.win32NativeError}) | ${bounds ? `降级主屏 ${boundsText}` : boundsText}`
+      : boundsText,
     ocrEngineSummary: getOcrDiagnosticStatus('auto'),
     winrtOcrBackend: getWinrtOcrBackend(),
     datasetSummary: `${meta.patch} (${meta.modeLabel} · seq#${meta.seq} · ${meta.fromSource})`,

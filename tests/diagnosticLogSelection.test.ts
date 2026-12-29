@@ -80,4 +80,21 @@ describe('selected champion-select diagnostic retention', () => {
     expect(selected).toContain(expLogs[1])
     expect(selected.length).toBeLessThanOrEqual(120)
   })
+
+  it('retains [WIN32] and [OCR] winrt-helper-error startup failures after 120 later idle lines (Issue #22)', () => {
+    const nativeErrors = [
+      line(0, '[WIN32] koffi load failed, falling back safely: koffi-load:ERR_DLOPEN_FAILED'),
+      line(1, '[OCR] winrt-helper-error reason=spawn:EACCES')
+    ]
+    const idleDiscovery = Array.from({ length: 120 }, (_, index) =>
+      line(index + 10, '[LCU] ChampSelect discovery window=missing result=none')
+    )
+    const selection = [...nativeErrors, ...idleDiscovery]
+    const recent = [...idleDiscovery.slice(-60)]
+    const selected = selectDiagnosticLogLines(recent, selection, 120)
+    expect(isChampSelectDiagnosticLine(nativeErrors[0])).toBe(true)
+    expect(isChampSelectDiagnosticLine(nativeErrors[1])).toBe(true)
+    expect(selected).toContain(nativeErrors[0])
+    expect(selected).toContain(nativeErrors[1])
+  })
 })

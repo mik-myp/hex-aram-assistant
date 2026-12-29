@@ -311,6 +311,7 @@ export interface DiagnosticSummary {
   isWindows: boolean
   isSelfElevated: boolean
   leagueElevatedMismatch: boolean
+  win32NativeError?: string
   exclusiveFullscreenSuspected?: boolean
   connectionMode: GameLiveState['connectionMode']
   trackedWindowSummary: string

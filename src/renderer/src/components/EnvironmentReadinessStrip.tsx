@@ -139,11 +139,14 @@ export const EnvironmentReadinessStrip: React.FC<EnvironmentReadinessStripProps>
     lobbyConnected
       ? 'ready'
       : 'pending'
+  const hasWin32NativeError = Boolean(summary?.isWindows && summary?.win32NativeError)
   const permissionLabel = !summary
     ? `权限${pendingLabel}`
-    : summary.leagueElevatedMismatch
-      ? '需管理员权限一致'
-      : '权限正常'
+    : hasWin32NativeError
+      ? '原生组件异常'
+      : summary.leagueElevatedMismatch
+        ? '需管理员权限一致'
+        : '权限正常'
   const inLiveMatch =
     gameState.connectionMode === 'live-in-game' && summary?.connectionMode === 'live-in-game'
   const liveModeStatus =
@@ -212,11 +215,13 @@ export const EnvironmentReadinessStrip: React.FC<EnvironmentReadinessStripProps>
           onClick={() => onOpenSettings('about', 'diagnostics')}
           aria-label={`权限状态，${permissionLabel}，打开诊断与更新`}
           title={
-            summary
-              ? '打开「诊断与更新 → 运行环境健康度自检」，查看应用与客户端权限是否一致。'
-              : diagnosticHint
+            hasWin32NativeError
+              ? `Win32 原生组件加载失败（${summary?.win32NativeError}），可能被杀毒软件拦截或安装目录不完整；请将 HexBuddy 目录加入白名单后重新安装。点击查看诊断详情。`
+              : summary
+                ? '打开「诊断与更新 → 运行环境健康度自检」，查看应用与客户端权限是否一致。'
+                : diagnosticHint
           }
-          className={`h-auto ${capsuleClass} ${TONE_CLASSES[!summary ? 'pending' : summary.leagueElevatedMismatch ? 'error' : 'ready']}`}
+          className={`h-auto ${capsuleClass} ${TONE_CLASSES[!summary ? 'pending' : hasWin32NativeError || summary.leagueElevatedMismatch ? 'error' : 'ready']}`}
         >
           <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
           {permissionLabel}

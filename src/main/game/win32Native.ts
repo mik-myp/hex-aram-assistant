@@ -96,8 +96,31 @@ const nodeRequire = createRequire(import.meta.url)
 let koffiMod: KoffiModule | null = null
 let win32: Win32Bindings | null = null
 let win32InitFailed = false
+let win32InitError: string | null = null
 let structsDefined = false
 let processEntryType: unknown = null
+
+function formatSanitizedWin32Error(stage: 'koffi-load' | 'win32-init', err: unknown): string {
+  const code =
+    err && typeof err === 'object' && 'code' in err && typeof err.code === 'string'
+      ? err.code.replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 32)
+      : ''
+  const rawMessage = err instanceof Error ? err.message : String(err)
+  const sanitized = rawMessage
+    .replace(/(?:\\\\\?\\)?[a-z]:[\\/][^\r\n"'<>|]*/gi, '<path>')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 120)
+  return `${stage}${code ? `:${code}` : ''}${sanitized ? ` (${sanitized})` : ''}`
+}
+
+export function isWin32NativeUnavailable(): boolean {
+  return process.platform === 'win32' && win32InitFailed
+}
+
+export function getWin32InitError(): string | null {
+  return win32InitError
+}
 
 export function loadKoffiSafe(): KoffiModule | null {
   if (koffiMod) return koffiMod
@@ -106,7 +129,8 @@ export function loadKoffiSafe(): KoffiModule | null {
     return koffiMod
   } catch (err) {
     win32InitFailed = true
-    logDiag('WIN32', `koffi load failed, falling back safely: ${String(err).slice(0, 180)}`)
+    win32InitError ??= formatSanitizedWin32Error('koffi-load', err)
+    logDiag('WIN32', `koffi load failed, falling back safely: ${win32InitError}`)
     return null
   }
 }
@@ -204,9 +228,15 @@ export function getWin32(): Win32Bindings | null {
       QueryFullProcessImageNameW: kernel32.func(
         'int32 __stdcall QueryFullProcessImageNameW(void *hProcess, uint32 dwFlags, void *lpExeName, _Inout_ uint32 *lpdwSize)'
       ) as Win32Bindings['QueryFullProcessImageNameW'],
-      QueryUnbiasedInterruptTime: kernel32.func(
-        'int32 __stdcall QueryUnbiasedInterruptTime(void *UnbiasedTime)'
-      ) as Win32Bindings['QueryUnbiasedInterruptTime'],
+      QueryUnbiasedInterruptTime: (() => {
+        try {
+          return kernel32.func(
+            'int32 __stdcall QueryUnbiasedInterruptTime(void *UnbiasedTime)'
+          ) as Win32Bindings['QueryUnbiasedInterruptTime']
+        } catch {
+          return undefined
+        }
+      })(),
       OpenProcessToken: advapi32.func(
         'int32 __stdcall OpenProcessToken(void *ProcessHandle, uint32 DesiredAccess, _Out_ void **TokenHandle)'
       ) as Win32Bindings['OpenProcessToken'],
@@ -217,7 +247,8 @@ export function getWin32(): Win32Bindings | null {
     return win32
   } catch (err) {
     win32InitFailed = true
-    logDiag('WIN32', `koffi Win32 init failed: ${String(err).slice(0, 180)}`)
+    win32InitError ??= formatSanitizedWin32Error('win32-init', err)
+    logDiag('WIN32', `koffi Win32 init failed: ${win32InitError}`)
     return null
   }
 }

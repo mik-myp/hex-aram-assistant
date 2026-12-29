@@ -50,6 +50,7 @@ vi.mock('../src/main/ocr/ocrRecoveryPipeline', () => ({
 }))
 vi.mock('../src/main/ocr/winrtOcrAdapter', () => ({
   getWinNativeOcrSupportState: () => mocks.winRtState,
+  getWinrtNativeOcrLastError: () => null,
   isWinrtWorkerAlive: () => false,
   tryWindowsNativeOcrOnBuffer: mocks.nativeOcr,
   tryWindowsNativeOcrOnBgra: mocks.nativeOcr,

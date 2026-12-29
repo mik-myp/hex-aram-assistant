@@ -17,7 +17,11 @@ import {
   isWin32FastCaptureAvailable,
   isExclusiveFullscreenSuspected
 } from './win32ScreenCapture'
-import { getWinNativeOcrSupportState, terminateWinrtOcrWorker } from './winrtOcrAdapter'
+import {
+  getWinNativeOcrSupportState,
+  getWinrtNativeOcrLastError,
+  terminateWinrtOcrWorker
+} from './winrtOcrAdapter'
 
 import {
   buildResultFromPass,
@@ -74,13 +78,19 @@ export interface ExtendedOcrResult extends OcrRecognizeResult {
 export function getOcrDiagnosticStatus(preferredMode: OcrEngineMode = 'auto'): string {
   const fpCount = getIconFingerprintCount()
   const captureTag = isWin32FastCaptureAvailable() ? 'GDI局部抓屏' : '桌面抓屏'
+  const nativeErr =
+    process.platform === 'win32' && typeof getWinrtNativeOcrLastError === 'function'
+      ? getWinrtNativeOcrLastError()
+      : null
   const ocrTag =
     preferredMode === 'tesseract'
       ? 'Tesseract'
       : process.platform === 'win32'
         ? getWinNativeOcrSupportState() === false
           ? 'Tesseract兜底'
-          : 'WinRT常驻管道'
+          : nativeErr
+            ? `WinRT常驻管道(异常:${nativeErr})`
+            : 'WinRT常驻管道'
         : 'Tesseract'
   return `${captureTag} + 图标指纹(${fpCount}张) + ${ocrTag} | ${getLastOcrStatsSummary()}`
 }

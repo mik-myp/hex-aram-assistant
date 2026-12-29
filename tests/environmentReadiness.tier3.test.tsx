@@ -550,4 +550,24 @@ describe('Tier 3 environment readiness strip', () => {
     view.hooks.unmount()
     expect(unsubscribe).toHaveBeenCalledTimes(1)
   })
+
+  it('shows red 原生组件异常 instead of 权限正常 when Win32 native FFI failed to load (Issue #22)', async () => {
+    mocks.getDiagnostics.mockResolvedValue(
+      diagnostic({
+        isWindows: true,
+        leagueElevatedMismatch: false,
+        win32NativeError: 'koffi-load:ERR_DLOPEN_FAILED'
+      })
+    )
+    const view = mount({ gameState: makeGameState({ connectionMode: 'live-in-game' }) })
+    const tree = await view.flush()
+    expect(treeText(tree)).toContain('原生组件异常')
+    expect(treeText(tree)).not.toContain('权限正常')
+    const nativeBtn = findTreeElement(
+      tree,
+      (node) => node.type === Button && treeText(node.props.children) === '原生组件异常'
+    )
+    expect(nativeBtn.props.className).toContain('text-red-300')
+    expect(String(nativeBtn.props.title)).toContain('koffi-load:ERR_DLOPEN_FAILED')
+  })
 })

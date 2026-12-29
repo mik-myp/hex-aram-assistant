@@ -21,10 +21,23 @@ let requestQueue: Promise<void> = Promise.resolve()
 let requestGeneration = 0
 let pendingRequests = 0
 let stopping: Promise<void> | null = null
+let lastNativeOcrError: string | null = null
+let lastLoggedNativeOcrError = ''
 
 export const getNativeOcrSupportState = (): boolean | null => supported
+export const getLastNativeOcrError = (): string | null => lastNativeOcrError
 export const isNativeOcrWorkerAlive = (): boolean =>
   Boolean(worker && !worker.killed && worker.exitCode === null)
+
+export function recordNativeOcrHelperError(reason: string): void {
+  const clean = reason.replace(/[^A-Za-z0-9_:.-]/g, '').slice(0, 64)
+  if (!clean) return
+  lastNativeOcrError = clean
+  if (clean !== lastLoggedNativeOcrError) {
+    lastLoggedNativeOcrError = clean
+    logDiag('OCR', `winrt-helper-error reason=${clean}`)
+  }
+}
 
 function clearIdle(): void {
   clearTimeout(idleTimer)
@@ -101,8 +114,12 @@ async function ensureWorker(helperPath: string): Promise<NativeOcrLine> {
   let proc: Worker
   try {
     proc = spawn(helperPath, [], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] })
-  } catch {
-    logDiag('OCR', 'Could not start native WinRT OCR helper')
+  } catch (err) {
+    const code =
+      err && typeof err === 'object' && 'code' in err && typeof err.code === 'string'
+        ? err.code
+        : ''
+    recordNativeOcrHelperError(code ? `spawn:${code}` : 'spawn')
     return error('spawn')
   }
   worker = proc
@@ -133,13 +150,42 @@ async function ensureWorker(helperPath: string): Promise<NativeOcrLine> {
       newline = stdout.indexOf('\n')
     }
   })
-  proc.on('error', () => discard(proc, error('spawn')))
-  proc.on('close', () => discard(proc, error('worker-exit')))
+  proc.on('error', (err) => {
+    const code =
+      err && typeof err === 'object' && 'code' in err && typeof err.code === 'string'
+        ? err.code
+        : ''
+    recordNativeOcrHelperError(code ? `spawn:${code}` : 'spawn')
+    discard(proc, error('spawn'))
+  })
+  proc.on('close', (code, signal) => {
+    if (!stopping && supported !== false && code !== 0) {
+      const detail =
+        typeof code === 'number'
+          ? `worker-exit:${code}`
+          : signal
+            ? `worker-exit:${signal}`
+            : 'worker-exit'
+      recordNativeOcrHelperError(detail)
+    }
+    discard(proc, error('worker-exit'))
+  })
   let reply = await ready
   if (reply.kind === 'result') reply = error('protocol')
   if (reply.kind === 'unsupported') supported = false
-  if (reply.kind !== 'ready') discard(proc, reply)
-  else supported = true
+  if (reply.kind !== 'ready') {
+    if (
+      reply.kind === 'error' &&
+      reply.errorCode !== 'spawn' &&
+      reply.errorCode !== 'worker-exit'
+    ) {
+      recordNativeOcrHelperError(reply.errorCode)
+    }
+    discard(proc, reply)
+  } else {
+    supported = true
+    lastNativeOcrError = null
+  }
   return reply
 }
 

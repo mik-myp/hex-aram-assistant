@@ -212,6 +212,8 @@ vi.mock('../src/main/window/systemTray', () => ({
 }))
 vi.mock('../src/main/game/win32Native', () => ({
   getWin32: mocks.getWin32,
+  getWin32InitError: () => null,
+  isWin32NativeUnavailable: () => false,
   hwndAddr: (value: unknown) => (typeof value === 'bigint' ? value : 0n),
   queryExePathByPid: mocks.queryExePathByPid,
   PROCESS_QUERY_INFORMATION: 1,

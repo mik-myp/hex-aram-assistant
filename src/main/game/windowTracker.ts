@@ -4,6 +4,7 @@ import { logDiag } from '../logger/diagLogger'
 import { perfTelemetry } from '../logger/perfTelemetry'
 import {
   getWin32,
+  getWin32InitError,
   hwndAddr,
   PROCESS_QUERY_INFORMATION,
   PROCESS_QUERY_LIMITED_INFORMATION,
@@ -285,9 +286,17 @@ let cachedSelfElevated: boolean | null = null
 export function checkWindowsElevationParity(): {
   isSelfElevated: boolean
   leagueElevatedMismatch: boolean
+  win32NativeError?: string
 } {
   const api = getWin32()
-  if (!api) return { isSelfElevated: false, leagueElevatedMismatch: false }
+  if (!api) {
+    const win32NativeError = getWin32InitError()
+    return {
+      isSelfElevated: false,
+      leagueElevatedMismatch: false,
+      ...(win32NativeError ? { win32NativeError } : {})
+    }
+  }
 
   try {
     if (cachedSelfElevated === null) {

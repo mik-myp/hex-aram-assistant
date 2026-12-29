@@ -46,6 +46,7 @@ vi.mock('../src/main/ocr/iconFingerprintStore', () => ({
 vi.mock('../src/main/ocr/winrtOcrAdapter', () => ({
   getWinrtOcrBackend: () => 'none',
   getWinNativeOcrSupportState: () => false,
+  getWinrtNativeOcrLastError: () => null,
   isWinrtWorkerAlive: () => false,
   terminateWinrtOcrWorker: vi.fn(),
   tryWindowsNativeOcrOnBgra: vi

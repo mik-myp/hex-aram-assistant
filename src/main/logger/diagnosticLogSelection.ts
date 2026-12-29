@@ -1,8 +1,12 @@
+const NATIVE_INIT_LINE_RE =
+  /\[WIN32\]|\[OCR\] winrt-helper-error\b|\[CAPTURE\] GDI local capture init failed|\[HUD\] degraded-bounds\b/
 const EXP_LINE_RE = /\[EXP-(?:LCU|SPELL|ITEMS|FLOW|BENCH|SNIPE)\]/
 
 export function isChampSelectDiagnosticLine(line: string): boolean {
-  return /\[HUD-CHAMP\]|\[LCU\] ChampSelect\b|\[LCU-CATALOG\]|\[EXP-(?:LCU|SPELL|ITEMS|FLOW|BENCH|SNIPE)\]/.test(
-    line
+  return (
+    /\[HUD-CHAMP\]|\[LCU\] ChampSelect\b|\[LCU-CATALOG\]|\[EXP-(?:LCU|SPELL|ITEMS|FLOW|BENCH|SNIPE)\]/.test(
+      line
+    ) || NATIVE_INIT_LINE_RE.test(line)
   )
 }
 
@@ -13,14 +17,23 @@ export function selectDiagnosticLogLines(
 ): string[] {
   const uniqueChamp = [...new Set(champSelect)]
   const reservedBudget = Math.floor(limit * 0.4)
-  // Always keep recent [EXP-*] write logs so hours of idle LCU discovery lines cannot evict them.
-  const expBudget = Math.min(Math.max(4, Math.floor(reservedBudget * 0.4)), reservedBudget)
-  const expLines = uniqueChamp.filter((line) => EXP_LINE_RE.test(line)).slice(-expBudget)
-  const expSet = new Set(expLines)
+  // Always keep critical Win32/WinRT native init failures and recent [EXP-*] write logs
+  // so hours of idle LCU discovery or not-foreground lines cannot evict them.
+  const nativeBudget = Math.min(4, reservedBudget)
+  const nativeLines = uniqueChamp
+    .filter((line) => NATIVE_INIT_LINE_RE.test(line))
+    .slice(-nativeBudget)
+  const nativeSet = new Set(nativeLines)
+  const remainingAfterNative = reservedBudget - nativeLines.length
+  const expBudget = Math.min(Math.max(4, Math.floor(reservedBudget * 0.4)), remainingAfterNative)
+  const expLines = uniqueChamp
+    .filter((line) => !nativeSet.has(line) && EXP_LINE_RE.test(line))
+    .slice(-expBudget)
+  const keptSet = new Set([...nativeLines, ...expLines])
   const otherChamp = uniqueChamp
-    .filter((line) => !expSet.has(line))
-    .slice(-(reservedBudget - expLines.length))
-  const reserved = [...expLines, ...otherChamp]
+    .filter((line) => !keptSet.has(line))
+    .slice(-(reservedBudget - keptSet.size))
+  const reserved = [...nativeLines, ...expLines, ...otherChamp]
   const reservedSet = new Set(reserved)
   const tail = recent.filter((line) => !reservedSet.has(line)).slice(-(limit - reserved.length))
   return [...reserved, ...tail].sort((first, second) =>

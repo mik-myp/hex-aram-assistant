@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const native = vi.hoisted(() => ({ get: vi.fn(), exe: vi.fn(), processes: vi.fn() }))
 vi.mock('../src/main/game/win32Native', () => ({
   getWin32: native.get,
+  getWin32InitError: () => null,
+  isWin32NativeUnavailable: () => false,
   hwndAddr: (value: unknown) => (typeof value === 'bigint' ? value : 0n),
   queryExePathByPid: native.exe,
   enumerateProcessEntries: native.processes,

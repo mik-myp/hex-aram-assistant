@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
 import { appendFile, mkdir, readFile, rename, stat } from 'node:fs/promises'
+import { release as osRelease } from 'node:os'
 import { dirname, join } from 'node:path'
 import { app, screen } from 'electron'
 import type { DiagnosticSummary, GameLiveState, UserPreferences } from '@shared/types'
@@ -87,6 +88,7 @@ export function logDiag(tag: string, message: string): void {
 export interface DiagnosticExtra {
   isSelfElevated: boolean
   leagueElevatedMismatch: boolean
+  win32NativeError?: string
   exclusiveFullscreenSuspected?: boolean
   connectionMode: GameLiveState['connectionMode']
   trackedWindowSummary: string
@@ -141,10 +143,10 @@ export async function buildDiagnosticSummary(extra: DiagnosticExtra): Promise<Di
     `版本: v${typeof app?.getVersion === 'function' ? app.getVersion() : packageJson.version} (${
       process.env.PORTABLE_EXECUTABLE_FILE ? 'Portable便携版' : 'Setup安装版/开发版'
     })`,
-    `系统: ${process.platform} ${process.arch} | 主进程 RSS: ${memMb} MB`,
+    `系统: ${process.platform} ${process.arch} (${osRelease()}) | 主进程 RSS: ${memMb} MB`,
     `权限状态: 当前管理员=${extra.isSelfElevated ? '是' : '否'} | 游戏提权不匹配(UIPI)=${
       extra.leagueElevatedMismatch ? '⚠️是(请以管理员身份运行)' : '正常'
-    }`,
+    }${extra.win32NativeError ? ` | Win32原生组件=⚠️异常(${sanitizeDiagnosticText(extra.win32NativeError)})` : ''}`,
     `显示器: ${displays.join(', ') || '未知'}`,
     `连接状态: ${extra.connectionMode} | 追踪客户区: ${extra.trackedWindowSummary}`,
     `显示模式提示: ${
@@ -176,6 +178,9 @@ export async function buildDiagnosticSummary(extra: DiagnosticExtra): Promise<Di
     isWindows: process.platform === 'win32',
     isSelfElevated: extra.isSelfElevated,
     leagueElevatedMismatch: extra.leagueElevatedMismatch,
+    ...(extra.win32NativeError
+      ? { win32NativeError: sanitizeDiagnosticText(extra.win32NativeError) }
+      : {}),
     exclusiveFullscreenSuspected: Boolean(extra.exclusiveFullscreenSuspected),
     connectionMode: extra.connectionMode,
     trackedWindowSummary: sanitizeDiagnosticText(extra.trackedWindowSummary),

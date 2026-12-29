@@ -143,6 +143,18 @@ export const AboutDiagnosticsSection: React.FC<AboutDiagnosticsSectionProps> = (
             </CardAction>
           </CardHeader>
           <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {diag.isWindows && diag.win32NativeError && (
+              <Alert variant="destructive" className="md:col-span-2">
+                <AlertTriangle className="text-red-400 mt-0.5" />
+                <AlertTitle>
+                  检测到 Win32 原生窗口组件加载失败（{diag.win32NativeError}
+                  ）：常见原因为杀毒软件（如火绒 / 360 / Windows
+                  Defender）拦截或隔离了安装目录中的原生模块，或安装包未完整解压。请将 HexBuddy
+                  安装目录加入白名单后重新安装（局内已自动启用主屏降级显示以尽量保持可用）。
+                </AlertTitle>
+              </Alert>
+            )}
+
             {diag.exclusiveFullscreenSuspected && (
               <Alert variant="destructive" className="md:col-span-2">
                 <AlertTriangle className="text-amber-400 mt-0.5" />
@@ -166,21 +178,28 @@ export const AboutDiagnosticsSection: React.FC<AboutDiagnosticsSectionProps> = (
             </div>
 
             <div className="p-3 rounded-lg bg-[#0d1627] border border-white/[0.08] flex items-start gap-2.5">
-              {diag.leagueElevatedMismatch ? (
+              {diag.win32NativeError || diag.leagueElevatedMismatch ? (
                 <AlertTriangle className="size-4 text-amber-400 shrink-0 mt-0.5" />
               ) : (
                 <CheckCircle2 className="size-4 text-emerald-400 shrink-0 mt-0.5" />
               )}
               <div>
                 <div className="text-xs font-semibold text-foreground">
-                  系统权限：{diag.leagueElevatedMismatch ? '检测到提权不匹配' : '对等正常'}
+                  系统权限：
+                  {diag.win32NativeError
+                    ? '原生组件异常（无法检测权限）'
+                    : diag.leagueElevatedMismatch
+                      ? '检测到提权不匹配'
+                      : '对等正常'}
                 </div>
                 <p className="text-2xs text-muted-foreground mt-0.5">
-                  {diag.isWindows
-                    ? diag.isSelfElevated
-                      ? '当前已运行在管理员权限'
-                      : '标准用户权限运行中'
-                    : '非 Windows 开发预览环境'}
+                  {diag.win32NativeError
+                    ? `Win32 模块加载失败：${diag.win32NativeError}`
+                    : diag.isWindows
+                      ? diag.isSelfElevated
+                        ? '当前已运行在管理员权限'
+                        : '标准用户权限运行中'
+                      : '非 Windows 开发预览环境'}
                 </p>
               </div>
             </div>
