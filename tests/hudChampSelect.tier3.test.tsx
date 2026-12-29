@@ -437,6 +437,45 @@ describe('Tier 3 champion-select HUD', () => {
     )
     expect(blockedMarkup).not.toContain('data-hud-drag-handle="top-capsule"')
   })
+
+  it('renders bench hover swap impact (换入增益 / 换出损失)', () => {
+    props = {
+      ...makeProps(),
+      benchList: [
+        {
+          ...makeSuggestions()[0],
+          heroId: '12',
+          benchIndex: 0,
+          swapImpact: { gains: ['补足团队前排', '胜率 +3.2pp'], losses: [] }
+        },
+        {
+          ...makeSuggestions()[1],
+          heroId: '99',
+          benchIndex: 1,
+          swapImpact: { gains: [], losses: ['失去队内唯一前排', '胜率 -2.5pp'] }
+        }
+      ]
+    }
+    let tree = renderLayer()
+    const badges = treeElements(tree).filter((node) => node.props['data-hud-bench-badge'] === '1')
+    badges[0].props.onMouseEnter?.()
+    tree = renderLayer()
+    const impact0 = findTreeElement(
+      tree,
+      (node) => node.props['data-hud-bench-swap-impact'] === '1'
+    )
+    expect(treeText(impact0)).toContain('换入增益：补足团队前排 · 胜率 +3.2pp')
+    expect(treeText(impact0)).toContain('换出损失：无明显阵容损失')
+
+    badges[0].props.onMouseLeave?.()
+    badges[1].props.onMouseEnter?.()
+    tree = renderLayer()
+    const impact1 = findTreeElement(
+      tree,
+      (node) => node.props['data-hud-bench-swap-impact'] === '1'
+    )
+    expect(treeText(impact1)).toContain('换出损失：失去队内唯一前排 · 胜率 -2.5pp')
+  })
 })
 
 function renderLayerMarkup(brief: NonNullable<TacticalAdvice['champSelectBrief']>): string {

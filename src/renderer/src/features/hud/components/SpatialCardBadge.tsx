@@ -8,6 +8,8 @@ interface SpatialCardBadgeProps {
   ev: NonNullable<TacticalAdvice['situationalCandidates'][number]>
   isBest: boolean
   isTrap: boolean
+  isDreamAlternative?: boolean
+  hasDreamAlternative?: boolean
   pickHint?: PickDiscrepancyHint | null
   opacityMode: OverlayOpacityMode
   densityMode: HudDensityMode
@@ -33,11 +35,14 @@ export const SpatialCardBadge: React.FC<SpatialCardBadgeProps> = ({
   ev,
   isBest,
   isTrap,
+  isDreamAlternative = false,
+  hasDreamAlternative = false,
   pickHint = null,
   opacityMode,
   densityMode
 }) => {
   isBest = isBest && ev.isRecommendedPick && !ev.excluded && !ev.referenceOnly
+  const showDreamBadge = !isBest && !isTrap && !ev.excluded && isDreamAlternative
   const surfaceClass =
     opacityMode === 'clear'
       ? isBest
@@ -82,11 +87,23 @@ export const SpatialCardBadge: React.FC<SpatialCardBadgeProps> = ({
           {isBest ? (
             <span className="px-1.5 py-0.5 rounded bg-[#0AC8B9] text-[#070B12] text-[11px] font-extrabold flex items-center gap-0.5 shrink-0 [text-shadow:none]">
               <Crown className="w-3 h-3" />
-              {pickHint?.tone === 'positive' ? '本局首选' : '首选'}
+              {pickHint?.tone === 'positive'
+                ? '本局首选'
+                : hasDreamAlternative
+                  ? '稳健首选'
+                  : '首选'}
             </span>
           ) : isTrap ? (
             <span className="px-1.5 py-0.5 rounded bg-rose-500 text-white text-[11px] font-bold shrink-0">
               避坑
+            </span>
+          ) : showDreamBadge ? (
+            <span
+              data-hud-role="dream-synergy-badge"
+              className="px-1.5 py-0.5 rounded bg-amber-400/22 text-amber-200 border border-amber-300/50 text-[11px] font-extrabold flex items-center gap-0.5 shrink-0"
+            >
+              <Sparkles className="w-3 h-3" />
+              追梦联动
             </span>
           ) : (
             <span className="px-1.5 py-0.5 rounded bg-white/18 text-[#F8FAFC] text-[11px] font-semibold shrink-0">

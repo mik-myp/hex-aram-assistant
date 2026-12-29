@@ -2,7 +2,11 @@ import React, { useEffect, useRef, useState } from 'react'
 import { isIncompleteOffer } from '@shared/hudProjection'
 import { Dices, ShieldCheck } from 'lucide-react'
 import { computeClientBenchSlotLayout, type GameAugmentCardBox } from '@shared/layoutGeometry'
-import { explainAugmentPickDiscrepancy, isOfferTrap } from '@shared/hudPickExplanation'
+import {
+  explainAugmentPickDiscrepancy,
+  isOfferTrap,
+  selectDreamSynergyAlternative
+} from '@shared/hudPickExplanation'
 import type {
   AugmentMeta,
   BenchSnipeTargetKind,
@@ -261,7 +265,7 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
               hoveredBenchSlot?.sessionKey === champSelectSessionKey &&
               hoveredBenchSlot.heroId === sug.heroId &&
               hoveredBenchSlot.benchIndex === sug.benchIndex
-            const previewWidth = Math.min(232, Math.max(0, viewportW - 16))
+            const previewWidth = Math.min(252, Math.max(0, viewportW - 16))
             const previewLeft = Math.max(
               8,
               Math.min(slot.centerX - previewWidth / 2, viewportW - previewWidth - 8)
@@ -358,6 +362,30 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
                         阵容补位：{TEAM_GAP_LABELS[sug.matchedGap]}
                       </div>
                     )}
+                    {sug.swapImpact &&
+                      (sug.swapImpact.gains.length > 0 || sug.swapImpact.losses.length > 0) && (
+                        <div
+                          data-hud-bench-swap-impact="1"
+                          className="mt-1.5 space-y-0.5 border-t border-white/10 pt-1.5 text-[11px] leading-snug"
+                        >
+                          {sug.swapImpact.gains.length > 0 && (
+                            <div className="text-emerald-300">
+                              <span className="font-semibold">换入增益：</span>
+                              {sug.swapImpact.gains.join(' · ')}
+                            </div>
+                          )}
+                          <div
+                            className={
+                              sug.swapImpact.losses.length > 0 ? 'text-rose-300' : 'text-slate-400'
+                            }
+                          >
+                            <span className="font-semibold">换出损失：</span>
+                            {sug.swapImpact.losses.length > 0
+                              ? sug.swapImpact.losses.join(' · ')
+                              : '无明显阵容损失'}
+                          </div>
+                        </div>
+                      )}
                   </div>
                 )}
               </div>
@@ -487,7 +515,9 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
           )}
 
           {(() => {
-            const discrepancyHints = explainAugmentPickDiscrepancy(partialOffer ? [] : visibleEvals)
+            const visibleForHints = partialOffer ? [] : visibleEvals
+            const discrepancyHints = explainAugmentPickDiscrepancy(visibleForHints)
+            const dreamAlternativeId = selectDreamSynergyAlternative(visibleForHints)
             return gameState.cardSlots.map((slot) => {
               const meta = augments[slot.augmentId]
               const ev = evalByAugId.get(slot.augmentId)
@@ -526,6 +556,8 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
                     ev={ev}
                     isBest={isBest}
                     isTrap={isTrap}
+                    isDreamAlternative={slot.augmentId === dreamAlternativeId}
+                    hasDreamAlternative={Boolean(dreamAlternativeId)}
                     pickHint={discrepancyHints.get(slot.augmentId) ?? null}
                     opacityMode={opacityMode}
                     densityMode={densityMode}

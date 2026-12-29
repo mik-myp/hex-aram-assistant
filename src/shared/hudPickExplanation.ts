@@ -117,3 +117,46 @@ export function explainAugmentPickDiscrepancy(
   }
   return hints
 }
+
+/**
+ * Selects at most ONE non-crowned candidate as a lightweight "✨ 追梦联动" (dream synergy)
+ * secondary badge when an offer already has a safe crowned pick (`稳健首选`), and another
+ * non-trap, non-conflict, non-reroll candidate offers a genuine high-ceiling combo/synergy.
+ */
+export function selectDreamSynergyAlternative(
+  candidates: readonly SituationalAugmentEval[]
+): string | null {
+  if (candidates.length < 2) return null
+  const best = candidates.find((c) => c.isRecommendedPick && !c.excluded && !c.referenceOnly)
+  if (!best) return null
+
+  const eligible = candidates
+    .filter((c) => {
+      if (c.augmentId === best.augmentId) return false
+      if (c.excluded || c.hasConflict || isOfferTrap(c) || c.rerollAction === 'reroll') return false
+      const hasStrongSynergy =
+        Boolean(c.comboName) ||
+        c.funSignal?.level === 'high' ||
+        (c.adjustmentBuckets?.combo ?? 0) >= 1.2 ||
+        (c.adjustmentBuckets?.route ?? 0) >= 1.4
+      if (!hasStrongSynergy) return false
+      // Never label a deeply weak card as a dream alternative.
+      const competitiveScore = c.rankingScore >= best.rankingScore - 4.5
+      const nonNegativeDelta =
+        c.statistics !== null &&
+        Number.isFinite(c.statistics.deltaFromHero) &&
+        c.statistics.deltaFromHero >= 0
+      return competitiveScore || nonNegativeDelta
+    })
+    .sort((a, b) => {
+      const aCombo = a.comboName ? 1 : 0
+      const bCombo = b.comboName ? 1 : 0
+      if (bCombo !== aCombo) return bCombo - aCombo
+      const aSyn = (a.adjustmentBuckets?.combo ?? 0) + (a.adjustmentBuckets?.route ?? 0)
+      const bSyn = (b.adjustmentBuckets?.combo ?? 0) + (b.adjustmentBuckets?.route ?? 0)
+      if (bSyn !== aSyn) return bSyn - aSyn
+      return b.rankingScore - a.rankingScore
+    })
+
+  return eligible[0]?.augmentId ?? null
+}

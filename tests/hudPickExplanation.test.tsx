@@ -1,6 +1,9 @@
 import React from 'react'
 import { describe, expect, it } from 'vitest'
-import { explainAugmentPickDiscrepancy } from '../src/shared/hudPickExplanation'
+import {
+  explainAugmentPickDiscrepancy,
+  selectDreamSynergyAlternative
+} from '../src/shared/hudPickExplanation'
 import { SpatialCardBadge } from '../src/renderer/src/features/hud/components/SpatialCardBadge'
 import { evaluateSituationalAugments } from '../src/main/ai/augmentScoring'
 import { analyzeMatchContext } from '../src/main/ai/matchContext'
@@ -227,5 +230,103 @@ describe('scoring shrinkage & trap crown guardrails', () => {
     )
     expect(evals.every((e) => e.verdict === 'TRAP')).toBe(true)
     expect(evals.some((e) => e.isRecommendedPick)).toBe(false)
+  })
+})
+
+describe('compact dual-badge (稳健首选 + 追梦联动)', () => {
+  it('selects at most one non-trap high-synergy alternative and skips weak/conflict/reroll cards', () => {
+    const safeBest = makeEval({
+      augmentId: 'safe-1',
+      isRecommendedPick: true,
+      rankingScore: 55.2
+    })
+    const dreamCombo = makeEval({
+      augmentId: 'dream-2',
+      rankingScore: 53.6,
+      comboName: '已观测组合',
+      funSignal: { level: 'high', label: '⚡ 黄金连招', reason: '连招上限高' }
+    })
+    const trapCard = makeEval({
+      augmentId: 'trap-3',
+      rankingScore: 54.0,
+      hasConflict: true,
+      verdict: 'TRAP',
+      comboName: '已观测组合'
+    })
+    expect(selectDreamSynergyAlternative([safeBest, dreamCombo, trapCard])).toBe('dream-2')
+
+    const weakFun = makeEval({
+      augmentId: 'weak-fun',
+      rankingScore: 47.0,
+      statistics: {
+        games: 2000,
+        wins: 900,
+        observedWinRate: 0.45,
+        smoothedWinRate: 0.45,
+        deltaFromHero: -0.05,
+        lowSample: false
+      },
+      funSignal: { level: 'high', label: '🔥 爽局质变', reason: '测试' }
+    })
+    expect(selectDreamSynergyAlternative([safeBest, weakFun])).toBeNull()
+
+    const rerollFun = makeEval({
+      augmentId: 'reroll-fun',
+      rankingScore: 53.0,
+      rerollAction: 'reroll',
+      funSignal: { level: 'high', label: '🔥 爽局质变', reason: '测试' }
+    })
+    expect(selectDreamSynergyAlternative([safeBest, rerollFun])).toBeNull()
+  })
+
+  it('renders 稳健首选 on crowned card and 追梦联动 on secondary synergy card without changing normal offers', () => {
+    const baseMeta = {
+      id: 'safe-1',
+      name: '稳健卡',
+      rarity: 'gold' as const,
+      desc: '测试',
+      iconUrl: '',
+      tags: [],
+      pinyinFull: '',
+      pinyinInitials: ''
+    }
+    const bestWithDream = SpatialCardBadge({
+      meta: baseMeta,
+      ev: makeEval({ augmentId: 'safe-1', isRecommendedPick: true }),
+      isBest: true,
+      isTrap: false,
+      hasDreamAlternative: true,
+      opacityMode: 'solid',
+      densityMode: 'compact'
+    }) as React.ReactElement
+    expect(treeText(bestWithDream)).toContain('稳健首选')
+
+    const bestAlone = SpatialCardBadge({
+      meta: baseMeta,
+      ev: makeEval({ augmentId: 'safe-1', isRecommendedPick: true }),
+      isBest: true,
+      isTrap: false,
+      hasDreamAlternative: false,
+      opacityMode: 'solid',
+      densityMode: 'compact'
+    }) as React.ReactElement
+    expect(treeText(bestAlone)).toContain('首选')
+    expect(treeText(bestAlone)).not.toContain('稳健首选')
+
+    const dreamBadge = SpatialCardBadge({
+      meta: { ...baseMeta, id: 'dream-2', name: '珠光护手' },
+      ev: makeEval({ augmentId: 'dream-2', isRecommendedPick: false }),
+      isBest: false,
+      isTrap: false,
+      isDreamAlternative: true,
+      hasDreamAlternative: true,
+      opacityMode: 'solid',
+      densityMode: 'compact'
+    }) as React.ReactElement
+    const dreamPill = findTreeElement(
+      dreamBadge,
+      (node) => node.props['data-hud-role'] === 'dream-synergy-badge'
+    )
+    expect(treeText(dreamPill)).toContain('追梦联动')
   })
 })

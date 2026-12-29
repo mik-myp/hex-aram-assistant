@@ -1,6 +1,91 @@
 import type { BenchSuggestion, HeroMeta, SeedBundle, UserPreferences } from '@shared/types'
 import { defaultBuildStyle, ROUTE_LABELS } from '../ai/buildProfiles'
-import { analyzeAllyTeamGaps, evaluateBenchHeroGapFit } from '../ai/allyTeamGapAnalyzer'
+import {
+  analyzeAllyTeamGaps,
+  evaluateBenchHeroGapFit,
+  heroTeamCapability,
+  type AllyTeamGapReport
+} from '../ai/allyTeamGapAnalyzer'
+
+const TIER_ORDER: Record<HeroMeta['tier'], number> = {
+  T0: 0,
+  T1: 1,
+  T2: 2,
+  T3: 3,
+  T4: 4
+}
+
+function buildBenchSwapImpact(params: {
+  bundle: SeedBundle
+  candidate: HeroMeta
+  myHero: HeroMeta | null
+  otherAllies: readonly HeroMeta[]
+  beforeReport: AllyTeamGapReport
+  delta: number
+  isFavorite: boolean
+  isMayhemBonusHero: boolean
+}): { gains: string[]; losses: string[] } | undefined {
+  const {
+    bundle,
+    candidate,
+    myHero,
+    otherAllies,
+    beforeReport,
+    delta,
+    isFavorite,
+    isMayhemBonusHero
+  } = params
+  const gains: string[] = []
+  const losses: string[] = []
+  const afterTeamIds = [...otherAllies.map((ally) => ally.id), candidate.id]
+  const afterReport = analyzeAllyTeamGaps(bundle, afterTeamIds)
+
+  if (beforeReport.needFrontline && !afterReport.needFrontline) gains.push('补足团队前排')
+  else if (beforeReport.needEngage && !afterReport.needEngage) gains.push('补足先手开团')
+  if (beforeReport.needAd && !afterReport.needAd) gains.push('补足物理输出')
+  if (beforeReport.needAp && !afterReport.needAp) gains.push('补足法术输出')
+  if (beforeReport.needWaveclearOrRange && !afterReport.needWaveclearOrRange) {
+    gains.push('补足手长清线')
+  }
+
+  if (myHero) {
+    if (delta >= 0.015) gains.push(`胜率 +${(delta * 100).toFixed(1)}pp`)
+    if (TIER_ORDER[candidate.tier] < TIER_ORDER[myHero.tier] && gains.length < 3) {
+      gains.push(`梯队 ${myHero.tier}→${candidate.tier}`)
+    }
+  }
+  if (isFavorite && gains.length < 3) gains.push('本命英雄')
+  else if (isMayhemBonusHero && gains.length < 2) gains.push('海斗版本红利')
+
+  if (myHero) {
+    const outCap = heroTeamCapability(bundle, myHero)
+    const inCap = heroTeamCapability(bundle, candidate)
+    const otherHasTank = otherAllies.some((ally) => heroTeamCapability(bundle, ally).isTank)
+
+    if (
+      (!beforeReport.needFrontline && afterReport.needFrontline) ||
+      (outCap.isTank && !inCap.isTank && !otherHasTank && otherAllies.length >= 1)
+    ) {
+      losses.push('失去队内唯一前排')
+    } else if (!beforeReport.needEngage && afterReport.needEngage) {
+      losses.push('失去团队先手开团')
+    }
+    if (!beforeReport.needAd && afterReport.needAd) losses.push('失去关键物理输出')
+    if (!beforeReport.needAp && afterReport.needAp) losses.push('失去关键法术输出')
+    if (!beforeReport.needWaveclearOrRange && afterReport.needWaveclearOrRange) {
+      losses.push('失去唯一手长清线')
+    }
+    if (delta <= -0.015) losses.push(`胜率 ${(delta * 100).toFixed(1)}pp`)
+    if (myHero.tier === 'T0' && candidate.tier !== 'T0' && losses.length < 3) {
+      losses.push(`放弃 T0 ${myHero.name}`)
+    }
+  }
+
+  const trimmedGains = gains.slice(0, 3)
+  const trimmedLosses = losses.slice(0, 3)
+  if (trimmedGains.length === 0 && trimmedLosses.length === 0) return undefined
+  return { gains: trimmedGains, losses: trimmedLosses }
+}
 
 const MAYHEM_DIVIDEND_HERO_IDS = new Set([
   '10', // Kayle
@@ -89,6 +174,16 @@ export function computeBenchSuggestions(
 
       const score = h.smoothedWinRate + (isFavorite ? 0.045 : 0) + compBonus
       const primaryStyle = defaultBuildStyle(h, bundle)
+      const swapImpact = buildBenchSwapImpact({
+        bundle,
+        candidate: h,
+        myHero,
+        otherAllies,
+        beforeReport: teamReport,
+        delta,
+        isFavorite,
+        isMayhemBonusHero
+      })
 
       return {
         heroId: id,
@@ -102,7 +197,8 @@ export function computeBenchSuggestions(
         shortTag,
         reason: reasons.join(' · '),
         ...(gapFit.matchedGap ? { matchedGap: gapFit.matchedGap } : {}),
-        primaryStyleLabel: ROUTE_LABELS[primaryStyle]
+        primaryStyleLabel: ROUTE_LABELS[primaryStyle],
+        ...(swapImpact ? { swapImpact } : {})
       }
     })
     .filter((x): x is Exclude<typeof x, null> => x !== null)

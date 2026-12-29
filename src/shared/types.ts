@@ -330,6 +330,10 @@ export interface BenchSuggestion {
   reason: string
   matchedGap?: AllyTeamGapKind
   primaryStyleLabel?: string
+  swapImpact?: {
+    gains: string[]
+    losses: string[]
+  }
 }
 
 export type AugmentOfferSlotIndex = 0 | 1 | 2 | 3
