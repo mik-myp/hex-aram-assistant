@@ -27,7 +27,7 @@ HexBuddy（海斗军师）的所有面向玩家的功能演进、体验优化与
 - **消除底部状态栏易歧义提示**：将 `等待首次抓屏` 细分为 `选卡时自动抓屏`、`待确认模式`（琥珀色提醒手动确认）与 `非海克斯模式·已静默`；将 `兜底曾成功` / `兜底就绪` / `WinRT 曾成功` 改为 `内置识屏可用` / `内置识屏就绪` / `WinRT 识屏可用`，悬停明确解释原因。
 - **盘后静默海克斯核对（零局内开销、零 PII）**：对局结束后仅以匿名聚合计数核对本地记录与 LCU 真实 `playerAugment1..6` 的一致率/召回率/误记率，持续量化后续识别准确率改进。
 
-> 验证范围：`main` 提交 `746a9ad` 已通过本地 `pnpm check:win` 全量验证（174 个测试文件 / 2,676 项测试及 Electron 生产构建）与 GitHub Actions `windows-latest` `Verify Windows desktop (no release)` 及 `Deploy CN stats service` 全绿校验。
+> 验证范围：`main` 提交 `4a10e0f` 已通过本地 `pnpm check:win` 全量验证（175 个测试文件 / 2,680 项测试及 Electron 生产构建）与 GitHub Actions `windows-latest` `Verify Windows desktop (no release)` 及 `Deploy CN stats service` 全绿校验。
 
 ---
 
