@@ -231,14 +231,14 @@ describe('Tier 3 environment readiness strip', () => {
     expect(view.props.onOpenSettings).toHaveBeenLastCalledWith('about', 'diagnostics')
     click(tree, '疑似独占全屏')
     expect(view.props.onOpenSettings).toHaveBeenLastCalledWith('about', 'diagnostics')
-    click(tree, '兜底曾成功')
+    click(tree, '内置识屏可用')
     expect(view.props.onOpenSettings).toHaveBeenLastCalledWith('hotkeys', 'ocr')
   })
 
   it.each([
-    [{ winrtHits: 1 }, 'WinRT 曾成功'],
-    [{ tesseractHits: 1 }, '兜底曾成功'],
-    [{ iconFastHit: 1 }, '图标识别曾命中'],
+    [{ winrtHits: 1 }, 'WinRT 识屏可用'],
+    [{ tesseractHits: 1 }, '内置识屏可用'],
+    [{ iconFastHit: 1 }, '图标识屏已命中'],
     [{ winrtErrors: 1 }, '识屏待检查'],
     [{}, 'WinRT 就绪']
   ] as const)(
@@ -253,18 +253,52 @@ describe('Tier 3 environment readiness strip', () => {
       )
       const html = treeText(await mount().flush())
       expect(html).toContain(label)
-      if (label.includes('曾成功')) expect(html).not.toContain('无边框就绪')
+      if (label.includes('识屏可用')) expect(html).not.toContain('无边框就绪')
     }
   )
 
-  it('distinguishes unobserved live capture, healthy non-black GDI capture, and fallback/black-frame attempts', async () => {
+  it('distinguishes mode-gated live states, unobserved live capture, healthy non-black GDI capture, and fallback/black-frame attempts', async () => {
+    const unknownMode = mount({
+      gameState: makeGameState({
+        connectionMode: 'live-in-game',
+        modeSupport: {
+          status: 'unknown',
+          queueId: null,
+          gameId: null,
+          ruleset: 'unverified',
+          reason: '待核验'
+        }
+      })
+    })
+    const unknownTree = await unknownMode.flush()
+    const unknownDisplay = findTreeElement(
+      unknownTree,
+      (node) => node.type === Button && treeText(node.props.children) === '待确认模式'
+    )
+    expect(unknownDisplay.props.className).toContain('text-amber-200')
+
+    const unsupportedMode = mount({
+      gameState: makeGameState({
+        connectionMode: 'live-in-game',
+        modeSupport: {
+          status: 'unsupported',
+          queueId: 450,
+          gameId: '1',
+          ruleset: 'unverified',
+          reason: '非海克斯'
+        }
+      })
+    })
+    const unsupportedTree = await unsupportedMode.flush()
+    expect(treeText(unsupportedTree)).toContain('非海克斯模式·已静默')
+
     const unobserved = mount({ gameState: makeGameState({ connectionMode: 'live-in-game' }) })
     const unobservedTree = await unobserved.flush()
-    expect(treeText(unobservedTree)).toContain('等待首次抓屏')
+    expect(treeText(unobservedTree)).toContain('选卡时自动抓屏')
     expect(
       findTreeElement(
         unobservedTree,
-        (node) => node.type === Button && treeText(node.props.children) === '等待首次抓屏'
+        (node) => node.type === Button && treeText(node.props.children) === '选卡时自动抓屏'
       ).props.className
     ).toContain('text-muted-foreground')
     mocks.getDiagnostics.mockResolvedValue(
@@ -315,7 +349,7 @@ describe('Tier 3 environment readiness strip', () => {
         ocrTelemetry: { ...diagnostic().ocrTelemetry!, tesseractTriggers: 1, tesseractHits: 1 }
       })
     )
-    expect(treeText(await mount().flush())).toContain('兜底曾成功')
+    expect(treeText(await mount().flush())).toContain('内置识屏可用')
   })
 
   it('does not reuse the prior match capture warning during champion select or while disconnected', async () => {
@@ -390,7 +424,7 @@ describe('Tier 3 environment readiness strip', () => {
     first.resolve(diagnostic({ leagueElevatedMismatch: true, ocrEngineSummary: 'WinRT 就绪' }))
     const html = treeText(await view.flush())
     expect(html).toContain('已连接对局')
-    expect(html).toContain('兜底就绪')
+    expect(html).toContain('内置识屏就绪')
     expect(html).toContain('权限正常')
     expect(html).not.toContain('需管理员权限一致')
 
@@ -460,7 +494,7 @@ describe('Tier 3 environment readiness strip', () => {
     listeners.get('focus')?.forEach((handler) => handler())
     const refreshed = treeText(await view.flush())
     expect(refreshed).toContain('局内抓屏正常')
-    expect(refreshed).toContain('WinRT 曾成功')
+    expect(refreshed).toContain('WinRT 识屏可用')
     expect(vi.getTimerCount()).toBe(0)
   })
 
@@ -503,14 +537,14 @@ describe('Tier 3 environment readiness strip', () => {
 
     const view = mount({ gameState: makeGameState({ connectionMode: 'live-in-game' }) })
     const initial = treeText(await view.flush())
-    expect(initial).toContain('等待首次抓屏')
+    expect(initial).toContain('选卡时自动抓屏')
     expect(initial).toContain('WinRT 就绪')
     expect(pushedHandler).toBeTypeOf('function')
 
     pushedHandler!()
     const updated = treeText(await view.flush())
     expect(updated).toContain('局内抓屏正常')
-    expect(updated).toContain('WinRT 曾成功')
+    expect(updated).toContain('WinRT 识屏可用')
     expect(vi.getTimerCount()).toBe(0)
 
     view.hooks.unmount()

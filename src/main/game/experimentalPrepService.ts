@@ -398,7 +398,8 @@ export function isItemSetOrderSatisfied(
   existingRaw: unknown,
   heroId: string,
   expectedCount: number,
-  focusByDefault: boolean
+  focusByDefault: boolean,
+  options?: { allowRankOnlyOrder?: boolean }
 ): boolean {
   const heroNum = validPositiveInt(heroId)
   if (!heroNum || expectedCount <= 0) return false
@@ -416,24 +417,49 @@ export function isItemSetOrderSatisfied(
     }
   }
 
-  if (hexEntries.length !== expectedCount) return false
+  const allowRankOnlyOrder = options?.allowRankOnlyOrder === true
+  const matchingHexEntries = allowRankOnlyOrder
+    ? (() => {
+        const byUid = new Map<string, { idx: number; entry: LcuItemSetEntry }>()
+        for (const row of hexEntries) {
+          const champs = Array.isArray(row.entry.associatedChampions)
+            ? row.entry.associatedChampions
+            : []
+          const maps = Array.isArray(row.entry.associatedMaps) ? row.entry.associatedMaps : []
+          if (!champs.includes(heroNum) || !maps.includes(12)) continue
+          const prev = byUid.get(row.entry.uid)
+          if (!prev || row.entry.sortrank > prev.entry.sortrank) {
+            byUid.set(row.entry.uid, row)
+          }
+        }
+        const ordered: Array<{ idx: number; entry: LcuItemSetEntry }> = []
+        for (let i = 0; i < expectedCount; i++) {
+          const found = byUid.get(`${HEXBUDDY_ITEM_SET_UID_PREFIX}${i}`)
+          if (!found) return null
+          ordered.push(found)
+        }
+        return ordered
+      })()
+    : hexEntries
+
+  if (!matchingHexEntries || matchingHexEntries.length !== expectedCount) return false
   for (let i = 0; i < expectedCount; i++) {
-    const row = hexEntries[i]
+    const row = matchingHexEntries[i]
     if (row.entry.uid !== `${HEXBUDDY_ITEM_SET_UID_PREFIX}${i}`) return false
     const champs = Array.isArray(row.entry.associatedChampions) ? row.entry.associatedChampions : []
     const maps = Array.isArray(row.entry.associatedMaps) ? row.entry.associatedMaps : []
     if (!champs.includes(heroNum) || !maps.includes(12)) return false
     if (typeof row.entry.sortrank !== 'number' || !Number.isFinite(row.entry.sortrank)) return false
-    if (i > 0 && row.entry.sortrank >= hexEntries[i - 1].entry.sortrank) return false
+    if (i > 0 && row.entry.sortrank >= matchingHexEntries[i - 1].entry.sortrank) return false
   }
 
-  const firstHexIdx = hexEntries[0].idx
-  const lastHexIdx = hexEntries[hexEntries.length - 1].idx
-  const minHexRank = hexEntries[hexEntries.length - 1].entry.sortrank
-  const maxHexRank = hexEntries[0].entry.sortrank
+  const firstHexIdx = matchingHexEntries[0].idx
+  const lastHexIdx = matchingHexEntries[matchingHexEntries.length - 1].idx
+  const minHexRank = matchingHexEntries[matchingHexEntries.length - 1].entry.sortrank
+  const maxHexRank = matchingHexEntries[0].entry.sortrank
 
   if (focusByDefault) {
-    if (firstHexIdx !== 0 || lastHexIdx !== expectedCount - 1) return false
+    if (!allowRankOnlyOrder && (firstHexIdx !== 0 || lastHexIdx !== expectedCount - 1)) return false
     if (maxHexRank < PRIMARY_SORTRANK_BASE - expectedCount) return false
     for (const { entry } of preservedEntries) {
       const rank =
@@ -445,11 +471,16 @@ export function isItemSetOrderSatisfied(
 
   if (preservedEntries.length === 0) return true
   const lastPreservedIdx = preservedEntries[preservedEntries.length - 1].idx
-  if (firstHexIdx <= lastPreservedIdx) return false
+  if (!allowRankOnlyOrder && firstHexIdx <= lastPreservedIdx) return false
   for (const { entry } of preservedEntries) {
     const rank =
       typeof entry.sortrank === 'number' && Number.isFinite(entry.sortrank) ? entry.sortrank : 0
-    if (rank <= maxHexRank) return false
+    if (
+      allowRankOnlyOrder
+        ? rank < maxHexRank || (rank > 0 && rank <= maxHexRank)
+        : rank <= maxHexRank
+    )
+      return false
   }
   return true
 }
@@ -593,10 +624,25 @@ export async function syncHeroItemSetsToClient(
     bundle: SeedBundle
     heroId: string | null
     skipIfSatisfied?: boolean
+    allowRankOnlyOrder?: boolean
     trigger?: string
   }
-): Promise<ExperimentalWriteActionResult & { syncedCount?: number; skipped?: boolean }> {
-  const { creds, bundle, heroId, skipIfSatisfied = false, trigger = 'manual', transport } = params
+): Promise<
+  ExperimentalWriteActionResult & {
+    syncedCount?: number
+    skipped?: boolean
+    usedSingleSetFallback?: boolean
+  }
+> {
+  const {
+    creds,
+    bundle,
+    heroId,
+    skipIfSatisfied = false,
+    allowRankOnlyOrder = false,
+    trigger = 'manual',
+    transport
+  } = params
   const gate = assertExperimentalWriteAllowed(itemSetPrefs(params), 'item-sets')
   if (!gate.allowed) {
     return { ok: false, code: gate.code, message: gate.reason }
@@ -617,7 +663,10 @@ export async function syncHeroItemSetsToClient(
   const { existing, path, accountId } = snapshot
   const prefs = itemSetPrefs(params)
   const focusByDefault = prefs?.focusItemSetByDefault !== false
-  if (skipIfSatisfied && isItemSetOrderSatisfied(existing, heroId, sets.length, focusByDefault)) {
+  if (
+    skipIfSatisfied &&
+    isItemSetOrderSatisfied(existing, heroId, sets.length, focusByDefault, { allowRankOnlyOrder })
+  ) {
     logDiag(
       'EXP-ITEMS',
       `sync hero=${heroId} trigger=${trigger} sets=${sets.length} focus=${focusByDefault} skipped=already-ordered ok=true`
@@ -626,10 +675,12 @@ export async function syncHeroItemSetsToClient(
       ok: true,
       syncedCount: sets.length,
       skipped: true,
+      ...(allowRankOnlyOrder ? { usedSingleSetFallback: true } : {}),
       message: '商店出装方案已就绪'
     }
   }
   const { envelope, preserved } = mergeHeroItemSets(existing, sets, focusByDefault, accountId)
+  const envelopeBytes = Buffer.byteLength(JSON.stringify(envelope), 'utf-8')
   const heroNum = validPositiveInt(heroId)
   const sameHeroPreservedEntries = preserved.filter((entry) => {
     const champs = Array.isArray(entry.associatedChampions) ? entry.associatedChampions : []
@@ -668,15 +719,92 @@ export async function syncHeroItemSetsToClient(
   })
   logDiag(
     'EXP-ITEMS',
-    `sync hero=${heroId} trigger=${trigger} sets=${sets.length} focus=${focusByDefault} preserved=${preserved.length} sameHero=${sameHeroPreserved} maxRank=${maxPreservedRank} minRank=${Number.isFinite(minPreservedRank) ? minPreservedRank : 0} topType=${topPreservedType} ok=${res.ok}`
+    `sync hero=${heroId} trigger=${trigger} sets=${sets.length} focus=${focusByDefault} preserved=${preserved.length} sameHero=${sameHeroPreserved} maxRank=${maxPreservedRank} minRank=${Number.isFinite(minPreservedRank) ? minPreservedRank : 0} topType=${topPreservedType} bytes=${envelopeBytes} ok=${res.ok}`
   )
-  return res.ok
-    ? {
+  if (res.ok) {
+    return {
+      ok: true,
+      syncedCount: sets.length,
+      message: `已写入 ${sets.length} 套流派出装方案`
+    }
+  }
+
+  // Riot LCU PUT /lol-item-sets/v1/item-sets/{summonerId}/sets rejects large envelopes with HTTP 413
+  // when the player already has many saved item sets (~25+). Fall back to single-set POST so all
+  // existing player sets stay intact without exceeding LCU's Content-Length limit.
+  if (res.statusCode === 413) {
+    if (
+      isItemSetOrderSatisfied(existing, heroId, sets.length, focusByDefault, {
+        allowRankOnlyOrder: true
+      })
+    ) {
+      logDiag(
+        'EXP-ITEMS',
+        `sync hero=${heroId} trigger=${trigger} fallback=post-single skipped=already-ranked preserved=${preserved.length} ok=true`
+      )
+      return {
         ok: true,
         syncedCount: sets.length,
-        message: `已写入 ${sets.length} 套流派出装方案`
+        skipped: true,
+        usedSingleSetFallback: true,
+        message: '商店出装方案已就绪'
       }
-    : { ok: false, code: res.errorCode, message: res.errorMessage ?? '写入商店出装方案失败' }
+    }
+    const safeMinPreserved = Number.isFinite(minPreservedRank) ? minPreservedRank : 0
+    const primaryRankBase = Math.min(
+      2_147_483_000,
+      Math.max(PRIMARY_SORTRANK_BASE, maxPreservedRank + sets.length + 100)
+    )
+    const secondaryRankBase =
+      safeMinPreserved > sets.length ? Math.min(SECONDARY_SORTRANK_BASE, safeMinPreserved - 1) : 0
+    const singleSets: LcuItemSetEntry[] = sets.map((entry, idx) => ({
+      ...entry,
+      priority: focusByDefault ? idx === 0 : false,
+      sortrank: Math.max(0, (focusByDefault ? primaryRankBase : secondaryRankBase) - idx)
+    }))
+    let postFailed: { errorCode?: string; errorMessage?: string; statusCode: number } | null = null
+    for (const singleSet of singleSets) {
+      const postRes = await lcuExperimentalWrite({
+        creds,
+        prefs: itemSetPrefs(params),
+        feature: 'item-sets',
+        path,
+        method: 'POST',
+        body: singleSet,
+        transport
+      })
+      if (!postRes.ok) {
+        postFailed = postRes
+        break
+      }
+    }
+    logDiag(
+      'EXP-ITEMS',
+      `sync hero=${heroId} trigger=${trigger} fallback=post-single sets=${singleSets.length} preserved=${preserved.length} ok=${!postFailed}${postFailed ? ` status=${postFailed.statusCode}` : ''}`
+    )
+    if (!postFailed) {
+      return {
+        ok: true,
+        syncedCount: singleSets.length,
+        usedSingleSetFallback: true,
+        message: `已写入 ${singleSets.length} 套流派出装方案（客户端原有方案较多，已自动切换单套写入）`
+      }
+    }
+    if (postFailed.statusCode === 413) {
+      return {
+        ok: false,
+        code: 'HTTP_413',
+        message: `客户端现有 ${preserved.length} 套出装方案已超出容量上限（HTTP 413），请在 LOL 客户端「藏品 → 装备」中删除部分闲置方案后重试`
+      }
+    }
+    return {
+      ok: false,
+      code: postFailed.errorCode,
+      message: postFailed.errorMessage ?? '写入商店出装方案失败'
+    }
+  }
+
+  return { ok: false, code: res.errorCode, message: res.errorMessage ?? '写入商店出装方案失败' }
 }
 
 export async function clearHexBuddyItemSetsFromClient(
@@ -693,7 +821,7 @@ export async function clearHexBuddyItemSetsFromClient(
   const snapshot = await readItemSetSnapshot(creds, params.readJson)
   if (!snapshot.ok) return snapshot
   const { existing, path, accountId } = snapshot
-  const { envelope, removedCount } = mergeHeroItemSets(existing, [], false, accountId)
+  const { envelope, removedCount, preserved } = mergeHeroItemSets(existing, [], false, accountId)
   if (removedCount === 0) {
     logDiag('EXP-ITEMS', 'clear removed=0 ok=true')
     return { ok: true, message: '客户端中当前没有 HexBuddy 写入的商店方案' }
@@ -707,7 +835,14 @@ export async function clearHexBuddyItemSetsFromClient(
     body: envelope,
     transport
   })
-  logDiag('EXP-ITEMS', `clear removed=${removedCount} ok=${res.ok}`)
+  logDiag('EXP-ITEMS', `clear removed=${removedCount} preserved=${preserved.length} ok=${res.ok}`)
+  if (!res.ok && res.statusCode === 413) {
+    return {
+      ok: false,
+      code: 'HTTP_413',
+      message: `客户端现有 ${preserved.length} 套出装方案体积超出接口上限（HTTP 413），请先在 LOL 客户端「藏品 → 装备」中手动删除部分闲置方案后再试`
+    }
+  }
   return res.ok
     ? { ok: true, message: `已清除 ${removedCount} 套 HexBuddy 商店出装方案` }
     : { ok: false, code: res.errorCode, message: res.errorMessage ?? '清除商店方案失败' }

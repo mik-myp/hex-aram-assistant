@@ -736,6 +736,136 @@ describe('Stage 2: L2 Flow & L3 Single-Target One-Shot Bench Snipe', () => {
     controller.stop()
   })
 
+  it('falls back to single-set POST on HTTP 413 without triggering a WebSocket reassert loop (Issue #21)', async () => {
+    vi.useFakeTimers()
+    const writes: Array<{ path: string; method: string; body?: unknown }> = []
+    const preserved28 = Array.from({ length: 28 }, (_, i) => ({
+      uid: `player-custom-${i}`,
+      title: `自定义方案 ${i}`,
+      type: 'custom',
+      map: 'any',
+      mode: 'any',
+      priority: false,
+      sortrank: i === 0 ? 1 : 0,
+      startedFrom: 'blank',
+      associatedMaps: [12],
+      associatedChampions: [i + 1],
+      preferredItemSlots: [],
+      blocks: []
+    }))
+    let currentItemSets: Array<Record<string, unknown>> = [...preserved28]
+    const prefs = enabledExpPrefs({
+      enableItemSets: true,
+      autoSyncItemSetsOnHeroChange: true,
+      focusItemSetByDefault: true
+    })
+    const snap: LcuChampSelectSnapshot = {
+      inChampSelect: true,
+      gameId: '2021',
+      modeSupport: {
+        status: 'supported',
+        queueId: 2400,
+        gameId: '2021',
+        ruleset: 'unverified',
+        reason: 'test'
+      },
+      myHeroId: '17',
+      allyHeroIds: ['17'],
+      benchHeroIds: [],
+      timerPhase: 'FINALIZATION'
+    }
+    const controller = new ExperimentalAutomationController({
+      getPrefs: () => prefs,
+      getBundle: () => seed,
+      getCredentials: () => creds,
+      getChampSelectSnapshot: () => snap,
+      onFlowStateChanged: () => {},
+      readJson: async (_c, path) => {
+        if (path === '/lol-summoner/v1/current-summoner') {
+          return { summonerId: 777, accountId: 888 } as never
+        }
+        return { accountId: 888, timestamp: 100, itemSets: currentItemSets } as never
+      },
+      transport: async (req) => {
+        writes.push({ path: req.path, method: req.method, body: req.body })
+        if (req.method === 'PUT') {
+          return {
+            ok: false,
+            statusCode: 413,
+            data: {
+              errorCode: 'BAD_REQUEST_HEADERS',
+              httpStatus: 413,
+              message: 'Content length is too large'
+            },
+            errorCode: 'HTTP_413',
+            errorMessage: '客户端拒绝操作（HTTP 413）'
+          }
+        }
+        if (req.method === 'POST') {
+          currentItemSets = [...currentItemSets, req.body as Record<string, unknown>]
+          return { ok: true, statusCode: 204 }
+        }
+        return { ok: true, statusCode: 204 }
+      }
+    })
+
+    const res = await controller.syncCurrentHeroItemSets({ trigger: 'manual' })
+    expect(res.ok).toBe(true)
+    expect(writes[0].method).toBe('PUT')
+    expect(writes.slice(1).every((w) => w.method === 'POST')).toBe(true)
+    const posted = writes[1].body as {
+      uid: string
+      sortrank: number
+      associatedChampions: number[]
+    }
+    expect(posted.uid).toBe('hexbuddy-aram-mayhem-0')
+    expect(posted.associatedChampions).toEqual([17])
+    expect(posted.sortrank).toBeGreaterThanOrEqual(2_000_000_000)
+
+    // LCU WebSocket echo returns the appended item set at index 28; controller must NOT loop.
+    const countAfterFallback = writes.length
+    controller.onItemSetsChanged(
+      { accountId: 888, timestamp: 200, itemSets: currentItemSets },
+      creds
+    )
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(writes).toHaveLength(countAfterFallback)
+
+    controller.stop()
+    vi.useRealTimers()
+  })
+
+  it('returns actionable Chinese guidance when both PUT and POST fallback hit HTTP 413', async () => {
+    const preserved28 = Array.from({ length: 28 }, (_, i) => ({
+      uid: `player-custom-${i}`,
+      title: `自定义方案 ${i}`,
+      sortrank: 0
+    }))
+    const res = await syncHeroItemSetsToClient({
+      creds,
+      prefs: enabledExpPrefs({ enableItemSets: true }),
+      bundle: seed,
+      heroId: '17',
+      readJson: async (path) => {
+        if (path === '/lol-summoner/v1/current-summoner') {
+          return { summonerId: 777, accountId: 888 } as never
+        }
+        return { accountId: 888, timestamp: 100, itemSets: preserved28 } as never
+      },
+      transport: async () => ({
+        ok: false,
+        statusCode: 413,
+        data: { errorCode: 'BAD_REQUEST_HEADERS', httpStatus: 413 },
+        errorCode: 'HTTP_413',
+        errorMessage: '客户端拒绝操作（HTTP 413）'
+      })
+    })
+    expect(res.ok).toBe(false)
+    expect(res.code).toBe('HTTP_413')
+    expect(res.message).toContain('28 套')
+    expect(res.message).toContain('藏品 → 装备')
+  })
+
   it('retains Stage 1 and Stage 2 sanitized diagnostic log prefixes', () => {
     expect(isChampSelectDiagnosticLine('2026-12-23T00:00:00Z [LCU-CATALOG] healed heroes=1')).toBe(
       true

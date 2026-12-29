@@ -29,7 +29,7 @@ const TONE_CLASSES: Record<ReadinessTone, string> = {
 function pendingOcrReadiness(summary: DiagnosticSummary): { label: string; tone: ReadinessTone } {
   const engine = summary.ocrEngineSummary.split('|')[0].trim()
   if (/Tesseract兜底/i.test(engine) || (summary.isWindows && summary.winrtOcrBackend === 'none')) {
-    return { label: '兜底就绪', tone: 'pending' }
+    return { label: '内置识屏就绪', tone: 'pending' }
   }
   if (/WinRT/i.test(engine) && summary.isWindows) {
     return summary.winrtOcrBackend === 'native-helper'
@@ -68,10 +68,10 @@ function ocrReadiness(summary: DiagnosticSummary): { label: string; tone: Readin
   const recognitionFailed =
     stats.winrtErrors + stats.tesseractFailures + stats.tesseractTimeouts > 0
 
-  if (winrtVerified) return { label: 'WinRT 曾成功', tone: 'ready' }
-  if (tesseractVerified) return { label: '兜底曾成功', tone: 'ready' }
+  if (winrtVerified) return { label: 'WinRT 识屏可用', tone: 'ready' }
+  if (tesseractVerified) return { label: '内置识屏可用', tone: 'ready' }
   if (stats.iconFastHit + stats.iconFusionHit > 0) {
-    return { label: '图标识别曾命中', tone: 'ready' }
+    return { label: '图标识屏已命中', tone: 'ready' }
   }
   if (recognitionFailed) return { label: '识屏待检查', tone: 'warning' }
   return pendingOcrReadiness(summary)
@@ -146,26 +146,36 @@ export const EnvironmentReadinessStrip: React.FC<EnvironmentReadinessStripProps>
       : '权限正常'
   const inLiveMatch =
     gameState.connectionMode === 'live-in-game' && summary?.connectionMode === 'live-in-game'
+  const liveModeStatus =
+    gameState.connectionMode === 'live-in-game' ? gameState.modeSupport?.status : undefined
   const captureAttempted = summary ? hasObservedCaptureAttempt(summary) : false
   const gdiHealthy = summary ? hasHealthyGdiCapture(summary) : false
   const displayLabel = !summary
     ? `显示模式${pendingLabel}`
-    : inLiveMatch && summary.exclusiveFullscreenSuspected
-      ? '疑似独占全屏'
-      : inLiveMatch && gdiHealthy
-        ? '局内抓屏正常'
-        : inLiveMatch && captureAttempted
-          ? '抓屏已尝试'
-          : gameState.connectionMode === 'live-in-game'
-            ? '等待首次抓屏'
-            : '进局后检测显示'
+    : liveModeStatus === 'unsupported'
+      ? '非海克斯模式·已静默'
+      : liveModeStatus === 'unknown'
+        ? '待确认模式'
+        : inLiveMatch && summary.exclusiveFullscreenSuspected
+          ? '疑似独占全屏'
+          : inLiveMatch && gdiHealthy
+            ? '局内抓屏正常'
+            : inLiveMatch && captureAttempted
+              ? '抓屏已尝试'
+              : gameState.connectionMode === 'live-in-game'
+                ? '选卡时自动抓屏'
+                : '进局后检测显示'
   const displayTone: ReadinessTone = !summary
     ? 'pending'
-    : inLiveMatch && summary.exclusiveFullscreenSuspected
-      ? 'warning'
-      : inLiveMatch && gdiHealthy
-        ? 'ready'
-        : 'pending'
+    : liveModeStatus === 'unsupported'
+      ? 'pending'
+      : liveModeStatus === 'unknown'
+        ? 'warning'
+        : inLiveMatch && summary.exclusiveFullscreenSuspected
+          ? 'warning'
+          : inLiveMatch && gdiHealthy
+            ? 'ready'
+            : 'pending'
   const ocr = summary
     ? ocrReadiness(summary)
     : { label: `识屏${pendingLabel}`, tone: 'pending' as const }
@@ -173,6 +183,11 @@ export const EnvironmentReadinessStrip: React.FC<EnvironmentReadinessStripProps>
     diagnosticsCurrent && diagnostics.phase === 'failed'
       ? '环境自检读取失败，请在设置中查看诊断。'
       : '正在读取环境自检。'
+  const ocrTitle = !summary
+    ? diagnosticHint
+    : ocr.label === '内置识屏可用' || ocr.label === '内置识屏就绪'
+      ? `未检测到系统 WinRT 简体中文识屏组件，已自动启用内置 Tesseract 识屏（不影响使用）。${summary.ocrEngineSummary}`
+      : summary.ocrEngineSummary
   const capsuleClass =
     'inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] leading-none transition-colors hover:border-primary/40'
 
@@ -213,15 +228,21 @@ export const EnvironmentReadinessStrip: React.FC<EnvironmentReadinessStripProps>
           onClick={() => onOpenSettings('about', 'diagnostics')}
           aria-label={`显示模式，${displayLabel}，打开诊断与更新`}
           title={
-            inLiveMatch && summary?.exclusiveFullscreenSuspected
-              ? '请将游戏视频设置切换为无边框或窗口化模式，以正常叠加原位 HUD；点击查看运行环境自检。'
-              : inLiveMatch && gdiHealthy
-                ? '已获取局内正常非黑屏抓帧（无黑屏告警）；点击查看运行环境自检。'
-                : captureAttempted
-                  ? '已有局内抓屏调用记录，点击查看运行环境自检。'
-                  : summary
-                    ? '进入游戏对局后将自动检测显示模式与抓屏状态，请确认游戏使用无边框或窗口化模式；点击查看运行环境自检。'
-                    : diagnosticHint
+            liveModeStatus === 'unsupported'
+              ? '当前对局不是海克斯大乱斗，已自动静默隐藏 HUD 与识屏；点击查看运行环境自检。'
+              : liveModeStatus === 'unknown'
+                ? '未能自动确认当前是否为海克斯大乱斗，暂不触发 HUD 与抓屏；请在主界面顶部提示条手动确认，或点击查看运行环境自检。'
+                : inLiveMatch && summary?.exclusiveFullscreenSuspected
+                  ? '请将游戏视频设置切换为无边框或窗口化模式，以正常叠加原位 HUD；点击查看运行环境自检。'
+                  : inLiveMatch && gdiHealthy
+                    ? '已获取局内正常非黑屏抓帧（无黑屏告警）；点击查看运行环境自检。'
+                    : captureAttempted
+                      ? '已有局内抓屏调用记录，点击查看运行环境自检。'
+                      : gameState.connectionMode === 'live-in-game' && summary
+                        ? '仅在出现海克斯三选一弹窗或手动按快捷键识屏时才会抓屏，平时不抓屏并非异常；请确认游戏使用无边框或窗口化模式。'
+                        : summary
+                          ? '进入游戏对局后将自动检测显示模式与抓屏状态，请确认游戏使用无边框或窗口化模式；点击查看运行环境自检。'
+                          : diagnosticHint
           }
           className={`h-auto ${capsuleClass} ${TONE_CLASSES[displayTone]}`}
         >
@@ -234,7 +255,7 @@ export const EnvironmentReadinessStrip: React.FC<EnvironmentReadinessStripProps>
           size="xs"
           onClick={() => onOpenSettings('hotkeys', 'ocr')}
           aria-label={`识屏引擎，${ocr.label}，打开快捷键与识屏设置`}
-          title={summary?.ocrEngineSummary || diagnosticHint}
+          title={ocrTitle}
           className={`h-auto ${capsuleClass} ${TONE_CLASSES[ocr.tone]}`}
         >
           <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
