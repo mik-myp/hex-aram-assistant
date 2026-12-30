@@ -63,6 +63,7 @@ import {
   formatProcessExitCode,
   GPU_CRASH_LOOP_THRESHOLD,
   GPU_CRASH_LOOP_WINDOW_MS,
+  isRecentGpuCrash,
   persistGpuSoftwareFallback,
   RENDERER_SOFTWARE_FALLBACK_THRESHOLD,
   RENDERER_SOFTWARE_FALLBACK_WINDOW_MS,
@@ -104,6 +105,7 @@ const rendererCrashWindow = new CrashRateWindow(
   RENDERER_SOFTWARE_FALLBACK_WINDOW_MS
 )
 let gpuFallbackPersistedThisRun = false
+let lastGpuCrashAt: number | null = null
 
 // Prevent fatal crash dialogs on edge-case OS/driver/LCU transient errors
 process.on('uncaughtException', (err) => {
@@ -359,6 +361,9 @@ app.on('child-process-gone', (_, details) => {
   if (runtime.isQuitting || details.reason === 'clean-exit') return
   const exitLabel = formatProcessExitCode(details.exitCode)
   logDiag('CHILD-PROCESS', `type=${details.type} reason=${details.reason} exitCode=${exitLabel}`)
+  if (details.type === 'GPU') {
+    lastGpuCrashAt = Date.now()
+  }
   if (
     process.platform === 'win32' &&
     details.type === 'GPU' &&
@@ -393,9 +398,10 @@ app.on('web-contents-created', (_, contents) => {
       return
     const target = contents === runtime.hudWindow?.webContents ? 'hud' : 'main'
     const exitLabel = formatProcessExitCode(details.exitCode)
+    const recentGpuCrash = isRecentGpuCrash(lastGpuCrashAt)
     logDiag(
       'RENDERER',
-      `render-process-gone target=${target} reason=${details.reason} exitCode=${exitLabel}`
+      `render-process-gone target=${target} reason=${details.reason} exitCode=${exitLabel} gpuCrashRecent=${recentGpuCrash}`
     )
     if (!shouldReportRendererGone(details.reason)) {
       return
@@ -404,20 +410,17 @@ app.on('web-contents-created', (_, contents) => {
       process.platform === 'win32' &&
       !gpuSoftwareFallbackActive &&
       !gpuFallbackPersistedThisRun &&
-      rendererCrashWindow.record().reachedThreshold
+      (recentGpuCrash || rendererCrashWindow.record().reachedThreshold)
     ) {
       gpuFallbackPersistedThisRun = true
       try {
-        if (
-          persistGpuSoftwareFallback(
-            app.getPath('userData'),
-            app.getVersion(),
-            `renderer-${target}:${details.reason}:${exitLabel}`
-          )
-        ) {
+        const fallbackReason = recentGpuCrash
+          ? `gpu-cascade-${target}:${details.reason}:${exitLabel}`
+          : `renderer-${target}:${details.reason}:${exitLabel}`
+        if (persistGpuSoftwareFallback(app.getPath('userData'), app.getVersion(), fallbackReason)) {
           logDiag(
             'GPU-FALLBACK',
-            `Persisted software-rendering fallback after repeated ${target} renderer crashes`
+            `Persisted software-rendering fallback after ${recentGpuCrash ? 'GPU-cascade ' : 'repeated '}${target} renderer crash`
           )
         }
       } catch {

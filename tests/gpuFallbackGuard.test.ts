@@ -8,6 +8,7 @@ import {
   GPU_CRASH_LOOP_THRESHOLD,
   GPU_CRASH_LOOP_WINDOW_MS,
   GPU_FALLBACK_MAX_AGE_MS,
+  isRecentGpuCrash,
   persistGpuSoftwareFallback,
   RENDERER_SOFTWARE_FALLBACK_THRESHOLD,
   RENDERER_SOFTWARE_FALLBACK_WINDOW_MS,
@@ -94,5 +95,10 @@ describe('GPU software-rendering fallback & crash-rate guard (Issues #11 / #13)'
     expect(shouldReportRendererGone('crashed')).toBe(true)
     expect(shouldReportRendererGone('oom')).toBe(true)
     expect(shouldReportRendererGone('abnormal-exit')).toBe(true)
+
+    expect(isRecentGpuCrash(null, 50_000)).toBe(false)
+    expect(isRecentGpuCrash(50_000, 50_000 + GPU_CRASH_LOOP_WINDOW_MS)).toBe(true)
+    expect(isRecentGpuCrash(50_000, 50_000 + GPU_CRASH_LOOP_WINDOW_MS + 1)).toBe(false)
+    expect(isRecentGpuCrash(60_000, 50_000)).toBe(false)
   })
 })

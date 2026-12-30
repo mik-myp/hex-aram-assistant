@@ -205,7 +205,7 @@ it('registers the initial global HUD shortcut as a manual invocation and stops d
   fakeContents.emit('render-process-gone', {}, { reason: 'crashed', exitCode: -1 })
   expect(mocks.logDiag).toHaveBeenCalledWith(
     'RENDERER',
-    'render-process-gone target=main reason=crashed exitCode=-1'
+    'render-process-gone target=main reason=crashed exitCode=-1 gpuCrashRecent=true'
   )
   expect(mocks.captureDiagnostic).toHaveBeenCalledWith('renderer-crash', 'main:crashed (exit=-1)')
   mocks.runtime.mainWindow = null

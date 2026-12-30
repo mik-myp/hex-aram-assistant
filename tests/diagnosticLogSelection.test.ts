@@ -97,4 +97,22 @@ describe('selected champion-select diagnostic retention', () => {
     expect(selected).toContain(nativeErrors[0])
     expect(selected).toContain(nativeErrors[1])
   })
+
+  it('retains [CHILD-PROCESS], [RENDERER], and [GPU-FALLBACK] crash context across hours of idle LCU logs (Issue #24)', () => {
+    const crashLines = [
+      line(0, '[CHILD-PROCESS] type=GPU reason=crashed exitCode=0xC0000005'),
+      line(1, '[RENDERER] render-process-gone target=hud reason=crashed exitCode=0xC0000005'),
+      line(2, '[GPU-FALLBACK] Persisted software-rendering fallback after GPU-cascade hud crash')
+    ]
+    const idleDiscovery = Array.from({ length: 120 }, (_, index) =>
+      line(index + 10, '[LCU] ChampSelect discovery window=missing result=none')
+    )
+    const selection = [...crashLines, ...idleDiscovery]
+    const recent = [...idleDiscovery.slice(-60)]
+    const selected = selectDiagnosticLogLines(recent, selection, 120)
+    for (const entry of crashLines) {
+      expect(isChampSelectDiagnosticLine(entry)).toBe(true)
+      expect(selected).toContain(entry)
+    }
+  })
 })

@@ -32,6 +32,18 @@ export function shouldReportRendererGone(reason: string): boolean {
   return reason !== 'clean-exit' && reason !== 'killed'
 }
 
+/**
+ * Returns true when a Chromium GPU process crash occurred within `GPU_CRASH_LOOP_WINDOW_MS`,
+ * indicating that an immediately following `render-process-gone` is likely GPU/driver-induced.
+ */
+export function isRecentGpuCrash(lastGpuCrashAt: number | null, now = Date.now()): boolean {
+  return (
+    lastGpuCrashAt !== null &&
+    now >= lastGpuCrashAt &&
+    now - lastGpuCrashAt <= GPU_CRASH_LOOP_WINDOW_MS
+  )
+}
+
 interface GpuFallbackMarker {
   version: string
   createdAt: number
