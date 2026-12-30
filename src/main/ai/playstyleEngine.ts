@@ -53,8 +53,24 @@ export function inferStarterComponentIntent(
 ): { style: EffectiveBuildStyle; itemId: string; itemName: string } | null {
   if (completedItemIds(bundle, itemIds).length > 0) return null
   const styles = availableBuildStyles(hero, bundle)
+  // Any component that builds into the hero's own default-style core items (e.g. Serrated Dirk
+  // into Collector for Crit ADCs, Giant's Belt into Rylai's for AP mages, Aether Wisp into Ardent
+  // Censer for enchanters) is building the default route, never pivoting away from it.
+  const defaultCoreItems = new Set<string>(routeItems(defaultStyle, hero, bundle))
+  for (const path of bundle.heroBuildPaths?.[hero.id] ?? []) {
+    if (!isDerivedBuildPath(path) && effectiveBuildPathStyle(bundle, path) === defaultStyle) {
+      for (const id of path.coreItems) defaultCoreItems.add(id)
+    }
+  }
+  const defaultCoreComponents = new Set<string>()
+  for (const coreId of defaultCoreItems) {
+    for (const compId of bundle.itemRecipes?.[coreId]?.from ?? []) {
+      defaultCoreComponents.add(compId)
+    }
+  }
   const votes = new Map<EffectiveBuildStyle, { count: number; itemId: string }>()
   for (const id of itemIds) {
+    if (defaultCoreComponents.has(id)) continue
     for (const style of styles) {
       if (DIRECTIONAL_STARTER_COMPONENTS[style].includes(id)) {
         const prev = votes.get(style)
@@ -101,7 +117,15 @@ export function inferItemCommitment(
     const onHit =
       (rule.hasOnHit && item.types.includes('AttackSpeed')) || id === '3124' || id === '3091'
     if (['2501', '3053', '3748'].includes(id)) counts.builtTankCount++
-    else if (['3181', '6631'].includes(id)) counts.builtAdCasterCount++
+    else if (['3181', '6631', '3078'].includes(id)) counts.builtAdCasterCount++
+    else if (id === '6676' && defaultStyle === 'AD_CASTER') counts.builtAdCasterCount++
+    else if (id === '4005' && defaultStyle !== 'SUPPORT') counts.builtApCount++
+    else if (id === '3083' && defaultStyle === 'SUPPORT') continue
+    else if (id === '6333' && defaultStyle?.startsWith('AD_')) {
+      if (defaultStyle === 'AD_CRIT') counts.builtAdCritCount++
+      else if (defaultStyle === 'AD_ONHIT') counts.builtOnHitCount++
+      else counts.builtAdCasterCount++
+    } else if (id === '3085' && defaultStyle === 'AD_ONHIT') counts.builtOnHitCount++
     else if (['3072', '3139'].includes(id)) counts.builtAdCritCount++
     else if (id === '123430' && defaultStyle !== 'AP') counts.builtAdCritCount++
     else if (id === '2510' && defaultStyle !== 'AP') counts.builtOnHitCount++

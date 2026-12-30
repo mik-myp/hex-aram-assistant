@@ -668,5 +668,105 @@ describe('v1.1.11 tactical upgrades', () => {
       expect(critAdv.route.style).toBe('AD_CRIT')
       expect(critAdv.dynamicBuildPlan.some((s) => s.itemId === '3302')).toBe(false)
     }
+
+    // 4. Shared core components (Dirk->Collector, Belt->Rylai's, Wisp->Ardent) & core items
+    // (Trinity on Camille, Collector on Zed, Warmog's on Soraka, Mandate on Ashe, DD on Yasuo)
+    // never mis-flip hero styles or inject 0-sample off-role items.
+    expect(
+      computeLocalTacticalAdvice(
+        seed,
+        makeGameState({
+          myHeroId: '202',
+          enemyHeroIds: enemies,
+          currentItemIds: ['3134'],
+          isDead: true
+        }),
+        '202'
+      ).route.style
+    ).toBe('AD_CRIT')
+    expect(
+      computeLocalTacticalAdvice(
+        seed,
+        makeGameState({
+          myHeroId: '136',
+          enemyHeroIds: enemies,
+          currentItemIds: ['1011'],
+          isDead: true
+        }),
+        '136'
+      ).route.style
+    ).toBe('AP')
+    expect(
+      computeLocalTacticalAdvice(
+        seed,
+        makeGameState({
+          myHeroId: '117',
+          enemyHeroIds: enemies,
+          currentItemIds: ['3113'],
+          isDead: true
+        }),
+        '117'
+      ).route.style
+    ).toBe('SUPPORT')
+    expect(
+      computeLocalTacticalAdvice(
+        seed,
+        makeGameState({
+          myHeroId: '164',
+          enemyHeroIds: enemies,
+          currentItemIds: ['3078'],
+          isDead: true
+        }),
+        '164'
+      ).route.style
+    ).toBe('AD_CASTER')
+    expect(
+      computeLocalTacticalAdvice(
+        seed,
+        makeGameState({
+          myHeroId: '238',
+          enemyHeroIds: enemies,
+          currentItemIds: ['6676'],
+          isDead: true
+        }),
+        '238'
+      ).route.style
+    ).toBe('AD_CASTER')
+    expect(
+      computeLocalTacticalAdvice(
+        seed,
+        makeGameState({
+          myHeroId: '16',
+          enemyHeroIds: enemies,
+          currentItemIds: ['3083'],
+          isDead: true
+        }),
+        '16'
+      ).route.style
+    ).toBe('SUPPORT')
+    expect(
+      computeLocalTacticalAdvice(
+        seed,
+        makeGameState({
+          myHeroId: '157',
+          enemyHeroIds: enemies,
+          currentItemIds: ['6333'],
+          isDead: true
+        }),
+        '157'
+      ).route.style
+    ).toBe('AD_CRIT')
+    const asheMandate = computeLocalTacticalAdvice(
+      seed,
+      makeGameState({
+        myHeroId: '22',
+        enemyHeroIds: enemies,
+        currentItemIds: ['4005'],
+        isDead: true
+      }),
+      '22'
+    )
+    expect(asheMandate.route.style).toBe('AP')
+    expect(asheMandate.dynamicBuildPlan.some((s) => s.itemId === '3190')).toBe(false)
   })
 })

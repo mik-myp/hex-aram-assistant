@@ -86,13 +86,32 @@ export function counterSuggestions(
     ) {
       itemId = measured.find((id) => id !== '3302') ?? legal.find((id) => id !== '3302') ?? itemId
     }
+    // For melee AP bruisers/tanks whose hero pool has 0 games on Banshee's Veil (3102) but real
+    // observed MR items (Spirit Visage 3065 / Kaenic Rookern 2504 / Abyssal Mask 8020 / Force of
+    // Nature 4401), recommend their actual measured MR item instead of a 0-sample Banshee's Veil.
+    if (category === 'mr' && style === 'AP' && itemId === '3102' && !pool.has('3102')) {
+      const measuredBruiserMr = ['3065', '2504', '8020', '4401']
+        .filter((id) => pool.has(id) && canRecommendItem(bundle, state, id, planned))
+        .sort((a, b) => heroItemScore(bundle, heroId, b) - heroItemScore(bundle, heroId, a))
+      if (measuredBruiserMr.length > 0) itemId = measuredBruiserMr[0]
+    }
     // For defensive armor/MR counters on AD carries/fighters, never force-inject a 0-sample item
     // (such as Maw 3156 on Tryndamere/Caitlyn/Ezreal) ahead of core damage items.
     const effectiveDefer =
       defer ||
       (category === 'mr' && style.startsWith('AD_') && measured.length === 0 && pool.size >= 5)
-    // Against 2+ crit threats on tanks, prioritize Randuin's Omen (3143) when legal.
-    if (category === 'armor' && tank && ctx.enemyCritThreats >= 2 && legal.includes('3143')) {
+    // Against 3+ crit threats (or 2+ when Randuin's isn't severely underperforming on this tank),
+    // prioritize Randuin's Omen (3143) when legal; otherwise let hero-observed armor ranking decide.
+    const randuinRow = bundle.heroItems[heroId]?.find((row) => row[0] === '3143')
+    const randuinSeverelyWeak = Boolean(
+      randuinRow && randuinRow[1] >= 1000 && randuinRow[2] / randuinRow[1] - heroBaseWr <= -0.035
+    )
+    if (
+      category === 'armor' &&
+      tank &&
+      legal.includes('3143') &&
+      (ctx.enemyCritThreats >= 3 || (ctx.enemyCritThreats >= 2 && !randuinSeverelyWeak))
+    ) {
       itemId = '3143'
     }
     if (!itemId) return

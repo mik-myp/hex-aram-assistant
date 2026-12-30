@@ -335,7 +335,10 @@ export function planDynamicItems(
       contextualIds.push('6653')
     }
   }
-  if (route.style === 'TANK' && ctx.enemyCritThreats >= 2) {
+  if (
+    route.style === 'TANK' &&
+    (ctx.enemyCritThreats >= 3 || (ctx.enemyCritThreats >= 2 && threatRadar.enemyApRatio <= 0.38))
+  ) {
     contextualIds.push('3143')
     urgentCounterIds.unshift('3143')
   }

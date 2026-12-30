@@ -296,10 +296,14 @@ export function augmentItemSynergy(
       continue
     legalCandidates.push(row)
   }
-  const picked = legalCandidates.slice(0, 2)
+  const hasEvidenceCandidate = legalCandidates.some((row) => row.conditional || row.observed)
+  const poolForPick = hasEvidenceCandidate
+    ? legalCandidates.filter((row) => row.conditional || row.observed)
+    : legalCandidates
+  const picked = poolForPick.slice(0, 2)
   // Keep an observed flagship mechanism item (e.g. 3003 Archangel's for Overflow) from being
   // crowded out of the 2-item cap by a lower-priority secondary item when 3+ family items are observed.
-  const missedFlagship = legalCandidates
+  const missedFlagship = poolForPick
     .slice(2)
     .find((row) => row.flagship && row.observed && !row.conditional)
   if (
