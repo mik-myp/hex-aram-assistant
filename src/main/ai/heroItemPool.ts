@@ -115,6 +115,18 @@ export function buildLegalItemPool(
       const heroGames = bundle.heroes[heroId]?.games ?? 0
       return Boolean(row && row[1] >= 300 && (heroGames < 20_000 || row[1] >= heroGames * 0.05))
     }
+    // Under stat-conversion augments (ADAPt / ESCAPADe), the hero's historical heroItems table
+    // reflects their pre-conversion damage type — never leak opposite-stat legacy items across it.
+    const statConverted = state.pickedAugmentIds.some((aid) =>
+      /物理转魔法|魔法转物理/.test(bundle.augments[aid]?.name ?? '')
+    )
+    if (statConverted) {
+      const constraint = bundle.itemConstraints?.[id]
+      const pureAdOnly = (constraint?.ad ?? 0) > 0 && (constraint?.ap ?? 0) === 0
+      const pureApOnly = (constraint?.ap ?? 0) > 0 && (constraint?.ad ?? 0) === 0
+      if (style === 'AP' && pureAdOnly && id !== '3087') return false
+      if (style.startsWith('AD_') && pureApOnly) return false
+    }
     return Boolean(heroId && hasConfidentHeroItem(bundle, heroId, id))
   })
 }

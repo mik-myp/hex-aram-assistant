@@ -768,5 +768,50 @@ describe('v1.1.11 tactical upgrades', () => {
     )
     expect(asheMandate.route.style).toBe('AP')
     expect(asheMandate.dynamicBuildPlan.some((s) => s.itemId === '3190')).toBe(false)
+
+    // 5. Stat-conversion augments never leak opposite-stat legacy items (0-AD Rite of Ruin into
+    // ESCAPADe AD_CRIT or pure-AD Infinity Edge/Terminus into ADAPt AP); Rengar #1 Hubris stays AD_CRIT.
+    const escapadeId = byName('魔法转物理').id
+    const adaptId = byName('物理转魔法').id
+    for (const mageId of ['1', '7', '13', '268']) {
+      const adv = computeLocalTacticalAdvice(
+        seed,
+        makeGameState({
+          myHeroId: mageId,
+          enemyHeroIds: enemies,
+          pickedAugmentIds: [escapadeId],
+          isDead: true
+        }),
+        mageId
+      )
+      expect(adv.route.style).toBe('AD_CRIT')
+      expect(adv.dynamicBuildPlan.some((s) => s.itemId === '123430')).toBe(false)
+    }
+    const yiAdapt = computeLocalTacticalAdvice(
+      seed,
+      makeGameState({
+        myHeroId: '11',
+        enemyHeroIds: enemies,
+        pickedAugmentIds: [adaptId],
+        isDead: true
+      }),
+      '11'
+    )
+    expect(yiAdapt.route.style).toBe('AP')
+    expect(yiAdapt.dynamicBuildPlan.some((s) => s.itemId === '3031' || s.itemId === '3302')).toBe(
+      false
+    )
+    expect(
+      computeLocalTacticalAdvice(
+        seed,
+        makeGameState({
+          myHeroId: '107',
+          enemyHeroIds: enemies,
+          currentItemIds: ['126697'],
+          isDead: true
+        }),
+        '107'
+      ).route.style
+    ).toBe('AD_CRIT')
   })
 })

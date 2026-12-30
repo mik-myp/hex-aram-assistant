@@ -40,13 +40,15 @@ export function itemFitsStyle(
   const attackSpeed = item.types.includes('AttackSpeed')
   const onHitCarry =
     onHit && attackSpeed && (!item.types.includes('SpellDamage') || item.types.includes('Damage'))
+  const pureApOnly = (constraint?.ap ?? 0) > 0 && (constraint?.ad ?? 0) === 0
   const ap =
     !support && !onHitCarry && (item.types.includes('SpellDamage') || item.category === 'mage')
   const ad =
-    onHitCarry ||
-    item.types.includes('Damage') ||
-    item.types.includes('CriticalStrike') ||
-    ['marksman', 'fighter', 'assassin'].includes(item.category)
+    !pureApOnly &&
+    (onHitCarry ||
+      item.types.includes('Damage') ||
+      item.types.includes('CriticalStrike') ||
+      ['marksman', 'fighter', 'assassin'].includes(item.category))
   const tank =
     !support &&
     (item.category === 'tank' ||

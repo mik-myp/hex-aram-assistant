@@ -119,6 +119,7 @@ export function inferItemCommitment(
     if (['2501', '3053', '3748'].includes(id)) counts.builtTankCount++
     else if (['3181', '6631', '3078'].includes(id)) counts.builtAdCasterCount++
     else if (id === '6676' && defaultStyle === 'AD_CASTER') counts.builtAdCasterCount++
+    else if (id === '126697' && defaultStyle === 'AD_CRIT') counts.builtAdCritCount++
     else if (id === '4005' && defaultStyle !== 'SUPPORT') counts.builtApCount++
     else if (id === '3083' && defaultStyle === 'SUPPORT') continue
     else if (id === '6333' && defaultStyle?.startsWith('AD_')) {
