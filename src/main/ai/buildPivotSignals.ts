@@ -38,7 +38,11 @@ export function suggestBuildPivot(
       supportsApRoute(hero, bundle)
     )
       target = 'AP'
-    else if (lastComponents.every((id) => id === '1043') && styles.includes('AD_ONHIT'))
+    else if (
+      lastComponents.every((id) => id === '1043') &&
+      style !== 'AP' &&
+      styles.includes('AD_ONHIT')
+    )
       target = 'AD_ONHIT'
   }
   // Duality scales both damage types; offer a real alternate path instead of inventing a mandatory conversion.

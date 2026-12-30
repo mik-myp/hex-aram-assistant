@@ -38,7 +38,8 @@ import { effectiveBuildPathStyle, isDerivedBuildPath } from './heroItemPool'
 const DIRECTIONAL_STARTER_COMPONENTS: Readonly<Record<EffectiveBuildStyle, readonly string[]>> = {
   AP: ['3802', '3112', '3145', '1058', '1026', '2508', '3108', '4630', '3113', '3191', '4632'],
   AD_CRIT: ['1038', '1018', '6670', '3086', '3144', '3184'],
-  AD_ONHIT: ['1043', '3051'],
+  // Recurve Bow (1043) builds into AP Nashor's Tooth (3115) and Crit Runaan's (3085) — never treat it as AD_ONHIT-only.
+  AD_ONHIT: ['3051'],
   AD_CASTER: ['3134', '2020', '3133', '3077', '3044', '3177'],
   TANK: ['2051', '1011', '6660', '3211', '3082', '1031', '1057', '3024', '3801'],
   SUPPORT: ['3114', '4642']
@@ -206,14 +207,23 @@ export function inferBuildRoute(
     proposed = 'AD_CASTER'
     evidence.push('明确技能／大招强化核心支持技能控制循环，不等同于法强增益')
   } else if (
-    picked.some(
-      (a) =>
-        a.tags.includes('onhit') &&
-        a.id !== '2018' &&
-        a.id !== '3018' &&
-        !/纯粹主义者\s*[-－]\s*术师|^大腕$/.test(a.name)
+    picked.some((a) =>
+      ['双刀流', '台风', '双发快射', '点亮他们！', '虚幻武器', '嗡嗡怪兽'].includes(a.name)
     ) &&
-    styles.includes('AD_ONHIT')
+    styles.includes('AD_ONHIT') &&
+    (defaultStyle === 'AD_ONHIT' ||
+      (bundle.heroBuildPaths?.[hero.id] ?? []).some(
+        (path) =>
+          !isDerivedBuildPath(path) &&
+          effectiveBuildPathStyle(bundle, path) === 'AD_ONHIT' &&
+          path.games >= 3000
+      ) ||
+      (defaultStyle === 'AD_CRIT' &&
+        (bundle.heroBuildPaths?.[hero.id] ?? []).some(
+          (path) =>
+            effectiveBuildPathStyle(bundle, path) === 'AD_ONHIT' &&
+            path.games >= Math.max(3000, hero.games * 0.08)
+        )))
   ) {
     proposed = 'AD_ONHIT'
     evidence.push('已选普攻特效机制，优先持续普攻路线')

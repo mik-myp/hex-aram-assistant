@@ -597,4 +597,76 @@ describe('v1.1.11 tactical upgrades', () => {
     )
     expect(luxBraceletSynergy.length).toBeGreaterThan(0)
   })
+
+  it('prevents Azir/Kayle/crit ADCs from flipping to AD_ONHIT Terminus on Recurve Bow or generic AS/range augments', () => {
+    const byName = (name: string) => Object.values(seed.augments).find((a) => a.name === name)!
+    const enemies = ['86', '99', '22', '51', '12']
+
+    // 1. Azir buying Recurve Bow (1043) toward Nashor's Tooth stays AP with zero Terminus (3302)
+    const azirBow = computeLocalTacticalAdvice(
+      seed,
+      makeGameState({
+        connectionMode: 'live-in-game',
+        myHeroId: '268',
+        allyHeroIds: ['268', '54', '22', '103', '412'],
+        enemyHeroIds: enemies,
+        currentItemIds: ['1043'],
+        isDead: true
+      }),
+      '268'
+    )
+    expect(azirBow.route.style).toBe('AP')
+    expect(azirBow.dynamicBuildPlan.some((s) => s.itemId === '3302')).toBe(false)
+
+    // 2. Azir picking Dual Wield / Tap Dancer / Scoped Weapons / Deft / Giant Slayer stays AP
+    for (const augName of ['双刀流', '踢踏舞', '万用瞄准镜', '灵巧', '巨人杀手']) {
+      const azirAug = computeLocalTacticalAdvice(
+        seed,
+        makeGameState({
+          connectionMode: 'live-in-game',
+          myHeroId: '268',
+          allyHeroIds: ['268', '54', '22', '103', '412'],
+          enemyHeroIds: enemies,
+          pickedAugmentIds: [byName(augName).id],
+          isDead: true
+        }),
+        '268'
+      )
+      expect(azirAug.route.style, `Azir + ${augName}`).toBe('AP')
+      expect(azirAug.dynamicBuildPlan.some((s) => s.itemId === '3302')).toBe(false)
+    }
+
+    // 3. Kayle + Dual Wield stays AP; Caitlyn & Jhin + Scoped Weapons stay AD_CRIT
+    const kayleDual = computeLocalTacticalAdvice(
+      seed,
+      makeGameState({
+        connectionMode: 'live-in-game',
+        myHeroId: '10',
+        allyHeroIds: ['10', '54', '22', '103', '412'],
+        enemyHeroIds: enemies,
+        pickedAugmentIds: [byName('双刀流').id],
+        isDead: true
+      }),
+      '10'
+    )
+    expect(kayleDual.route.style).toBe('AP')
+    expect(kayleDual.dynamicBuildPlan.some((s) => s.itemId === '3302')).toBe(false)
+
+    for (const heroId of ['51', '202']) {
+      const critAdv = computeLocalTacticalAdvice(
+        seed,
+        makeGameState({
+          connectionMode: 'live-in-game',
+          myHeroId: heroId,
+          allyHeroIds: [heroId, '54', '103', '412', '238'],
+          enemyHeroIds: enemies,
+          pickedAugmentIds: [byName('万用瞄准镜').id],
+          isDead: true
+        }),
+        heroId
+      )
+      expect(critAdv.route.style).toBe('AD_CRIT')
+      expect(critAdv.dynamicBuildPlan.some((s) => s.itemId === '3302')).toBe(false)
+    }
+  })
 })

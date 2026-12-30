@@ -66,15 +66,25 @@ export function counterSuggestions(
           heroItemScore(bundle, heroId, b) - heroItemScore(bundle, heroId, a)
       )
     let itemId = measured[0] ?? legal[0]
-    // Avoid force-injecting unmeasured Terminus (3302) on heroes with zero Terminus observations
-    // when standard % armor-pen alternatives are legal.
+    // Avoid force-injecting Terminus (3302) on heroes where Terminus is unmeasured or a tiny niche
+    // (<4% pick share) when standard % armor-pen alternatives are legal.
+    const heroGames = bundle.heroes[heroId]?.games ?? 0
+    const heroBaseWr = bundle.heroes[heroId]?.smoothedWinRate ?? 0.5
+    const terminusRow = bundle.heroItems[heroId]?.find((row) => row[0] === '3302')
+    const terminusCoreOnHero = Boolean(
+      terminusRow &&
+      terminusRow[1] >= 500 &&
+      (heroGames < 10_000 ||
+        terminusRow[1] >= heroGames * 0.04 ||
+        terminusRow[2] / terminusRow[1] >= heroBaseWr + 0.01)
+    )
     if (
       category === 'penetration' &&
-      measured.length === 0 &&
       itemId === '3302' &&
+      !terminusCoreOnHero &&
       legal.some((id) => id !== '3302')
     ) {
-      itemId = legal.find((id) => id !== '3302') ?? itemId
+      itemId = measured.find((id) => id !== '3302') ?? legal.find((id) => id !== '3302') ?? itemId
     }
     // For defensive armor/MR counters on AD carries/fighters, never force-inject a 0-sample item
     // (such as Maw 3156 on Tryndamere/Caitlyn/Ezreal) ahead of core damage items.
