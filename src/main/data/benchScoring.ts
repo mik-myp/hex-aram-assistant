@@ -47,6 +47,12 @@ function buildBenchSwapImpact(params: {
   if (beforeReport.needWaveclearOrRange && !afterReport.needWaveclearOrRange) {
     gains.push('补足手长清线')
   }
+  if (beforeReport.needSustained && !afterReport.needSustained && gains.length < 3) {
+    gains.push('补足持续输出')
+  }
+  if (beforeReport.needProtection && !afterReport.needProtection && gains.length < 3) {
+    gains.push('补足团队保护')
+  }
 
   if (myHero) {
     if (delta >= 0.015) gains.push(`胜率 +${(delta * 100).toFixed(1)}pp`)
@@ -60,7 +66,10 @@ function buildBenchSwapImpact(params: {
   if (myHero) {
     const outCap = heroTeamCapability(bundle, myHero)
     const inCap = heroTeamCapability(bundle, candidate)
-    const otherHasTank = otherAllies.some((ally) => heroTeamCapability(bundle, ally).isTank)
+    const otherCaps = otherAllies.map((ally) => heroTeamCapability(bundle, ally))
+    const otherHasTank = otherCaps.some((cap) => cap.isTank)
+    const otherHasAd = otherCaps.some((cap) => cap.isAd)
+    const otherHasAp = otherCaps.some((cap) => cap.isAp)
 
     if (
       (!beforeReport.needFrontline && afterReport.needFrontline) ||
@@ -70,8 +79,18 @@ function buildBenchSwapImpact(params: {
     } else if (!beforeReport.needEngage && afterReport.needEngage) {
       losses.push('失去团队先手开团')
     }
-    if (!beforeReport.needAd && afterReport.needAd) losses.push('失去关键物理输出')
-    if (!beforeReport.needAp && afterReport.needAp) losses.push('失去关键法术输出')
+    if (
+      (!beforeReport.needAd && afterReport.needAd) ||
+      (outCap.isAd && !inCap.isAd && !otherHasAd && otherAllies.length >= 2)
+    ) {
+      losses.push('失去队内唯一物理输出')
+    }
+    if (
+      (!beforeReport.needAp && afterReport.needAp) ||
+      (outCap.isAp && !inCap.isAp && !otherHasAp && otherAllies.length >= 2)
+    ) {
+      losses.push('失去队内唯一法术输出')
+    }
     if (!beforeReport.needWaveclearOrRange && afterReport.needWaveclearOrRange) {
       losses.push('失去唯一手长清线')
     }

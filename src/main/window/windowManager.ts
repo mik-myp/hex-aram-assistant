@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { app, BrowserWindow, screen, shell } from 'electron'
-import { terminateOcrWorker } from '../ocr/augmentOcr'
+import { resetAutoOcrVisualCache, terminateOcrWorker } from '../ocr/augmentOcr'
 import { logDiag } from '../logger/diagLogger'
 import { perfTelemetry } from '../logger/perfTelemetry'
 import { broadcastGameState, runtime } from '../state/runtimeStore'
@@ -201,6 +201,11 @@ export function showMainWindow(): void {
   const isInActiveGame =
     runtime.gameState.connectionMode === 'live-in-game' ||
     runtime.gameState.connectionMode === 'lcu-champ-select'
+  runtime.lastMainWindowShownAt = Date.now()
+  runtime.hudInteractiveHovered = false
+  if (isInActiveGame) {
+    resetAutoOcrVisualCache()
+  }
   markMainWindowOpenedDuringMatch()
   if (!runtime.mainWindow || runtime.mainWindow.isDestroyed()) {
     createMainWindow({ focusLiveHeroOnLoad: isInActiveGame })

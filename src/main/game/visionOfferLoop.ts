@@ -70,6 +70,22 @@ const OCCLUSION_RETURN_WATCH_MS = 15_000
 const OCCLUSION_POLL_INTERVAL_MS = 1_500
 const STALE_PARTIAL_CLICK_INVALIDATE_MS = 3_000
 const STALE_PARTIAL_OFFER_TIMEOUT_MS = 12_000
+const MAIN_WINDOW_OCR_GUARD_MS = 1_500
+const MAIN_WINDOW_FOREGROUND_SUPPRESS_MS = 30_000
+
+function isMainWindowBlockingOcr(now: number): boolean {
+  const main = runtime.mainWindow
+  if (main && !main.isDestroyed() && typeof main.isFocused === 'function' && main.isFocused()) {
+    return true
+  }
+  const shownAt = runtime.lastMainWindowShownAt ?? 0
+  return shownAt > 0 && now >= shownAt && now - shownAt < MAIN_WINDOW_OCR_GUARD_MS
+}
+
+function wasGuideOpenedRecently(now: number): boolean {
+  const shownAt = runtime.lastMainWindowShownAt ?? 0
+  return shownAt > 0 && now >= shownAt && now - shownAt <= MAIN_WINDOW_FOREGROUND_SUPPRESS_MS
+}
 
 export function logOcrDiagnostic(
   reason: string,
@@ -602,11 +618,16 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
     return
   }
 
+  const now = Date.now()
+  if (isMainWindowBlockingOcr(now)) {
+    logOcrDiagnostic('main-window-active')
+    return
+  }
+
   const milestone = augmentMilestone(runtime.latestLive.currentLevel)
   const offerCurrentlyOpen =
     runtime.gameState.cardSlots.length > 0 || runtime.gameState.candidateAugmentIds.length > 0
   if (!runtime.currentPrefs.autoOcrOnMilestone && !offerCurrentlyOpen) return
-  const now = Date.now()
   let returnedToForeground = false
   if ((runtime.lastLeagueForegroundAt ?? 0) > lastHandledForegroundAt) {
     lastHandledForegroundAt = runtime.lastLeagueForegroundAt
@@ -615,9 +636,13 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
       runtime.gameState.pickedAugmentIds.length
     )
     const milestoneClosedForForeground = runtime.closedOfferMilestones.has(milestone)
+    const returnedFromOwnGuide = !offerCurrentlyOpen && wasGuideOpenedRecently(now)
     const shouldWakeForForeground =
       offerCurrentlyOpen ||
-      (!runtime.liveProgressionComplete && pendingForForeground && !milestoneClosedForForeground)
+      (!returnedFromOwnGuide &&
+        !runtime.liveProgressionComplete &&
+        pendingForForeground &&
+        !milestoneClosedForForeground)
     if (shouldWakeForForeground) {
       returnedToForeground = true
       runtime.lastOcrScanAt = 0
@@ -679,6 +704,14 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
         }
       )
       const completedAt = Date.now()
+      if (
+        !isLeagueCurrentlyForeground() ||
+        isMainWindowBlockingOcr(completedAt) ||
+        (runtime.lastMainWindowShownAt ?? 0) >= now
+      ) {
+        resetAutoOcrVisualCache()
+        return
+      }
       if (token !== selectionToken(runtime.gameState)) return
       if (!result.skippedUnchanged) {
         if (result.diagnosticReason) logOcrDiagnostic(result.diagnosticReason, result)
@@ -801,6 +834,14 @@ export async function tickSpatialOfferRecognition(): Promise<void> {
     )
     const completedAt = Date.now()
     if (result.diagnosticReason) logOcrDiagnostic(result.diagnosticReason, result)
+    if (
+      !isLeagueCurrentlyForeground() ||
+      isMainWindowBlockingOcr(completedAt) ||
+      (runtime.lastMainWindowShownAt ?? 0) >= now
+    ) {
+      resetAutoOcrVisualCache()
+      return
+    }
     if (token !== selectionToken(runtime.gameState) || result.skippedUnchanged) return
     const totalSlots = resolveOfferSlotCount(
       result.totalSlots,

@@ -361,6 +361,12 @@ export interface WindowBoundsRect {
   height: number
 }
 
+export interface EnemyPurchaseEvent {
+  heroId: string
+  itemId: string
+  atSec: number
+}
+
 export interface GameLiveState {
   isMelee?: boolean
   lcuClientConnected?: boolean
@@ -390,6 +396,7 @@ export interface GameLiveState {
   benchHeroIds: string[]
   enemyHeroIds: string[]
   enemyPlayers: EnemyPlayerLiveInfo[]
+  enemyPurchases?: EnemyPurchaseEvent[]
   allyPlayers?: AllyPlayerLiveInfo[]
   lastKillerHeroId?: string | null
   repeatedKiller?: boolean
@@ -459,6 +466,8 @@ export type {
   DynamicBuildStep,
   EffectiveItemCost,
   FountainShoppingPlan,
+  HeroSynergyNextAugment,
+  HeroSynergySimulationResult,
   RecipeNode,
   RerollAction,
   RerollOfferAdvice,

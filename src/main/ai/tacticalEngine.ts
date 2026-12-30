@@ -12,6 +12,40 @@ import { evaluateSituationalAugments } from './augmentScoring'
 import { analyzeMatchContext } from './matchContext'
 import { evaluateRerollAdvice } from './rerollAdvisor'
 import { buildChampSelectBrief } from './champSelectBrief'
+import { buildEnemyPurchaseNote } from './enemyPurchaseNote'
+
+function buildTargetChangeReason(
+  bundle: SeedBundle,
+  state: GameLiveState,
+  targetStep: TacticalAdvice['dynamicBuildPlan'][number] | undefined,
+  enemyPurchaseNote: string | undefined
+): string | undefined {
+  if (!targetStep || targetStep.owned) return undefined
+  const itemName = bundle.items[targetStep.itemId]?.name
+  if (!itemName) return undefined
+  if (enemyPurchaseNote && enemyPurchaseNote.includes(itemName)) {
+    return enemyPurchaseNote
+  }
+  if (targetStep.sourceTag === '海克斯变阵') {
+    const pickedNames = state.pickedAugmentIds
+      .map((id) => bundle.augments[id]?.name)
+      .filter((name): name is string => Boolean(name))
+      .slice(-2)
+    return pickedNames.length
+      ? `因持有【${pickedNames.join('/')}】→ 下件切【${itemName}】`
+      : `海克斯联动变阵 → 下件切【${itemName}】`
+  }
+  if (
+    targetStep.sourceTag === '专治大爹' ||
+    targetStep.sourceTag === '打坦穿透' ||
+    targetStep.sourceTag === '重伤克制' ||
+    targetStep.sourceTag === '防秒抗性'
+  ) {
+    const shortReason = targetStep.reason.split(/[；。]/)[0]?.trim()
+    return shortReason ? `${shortReason} → 优先【${itemName}】` : undefined
+  }
+  return undefined
+}
 
 export { evaluateSituationalAugments }
 
@@ -159,6 +193,7 @@ export function computeLocalTacticalAdvice(
 
   const playstyleTips: string[] = route.warning ? [route.warning] : []
   if (threatRadar.allyDamageWarning) playstyleTips.push(threatRadar.allyDamageWarning)
+  if (ctx.controlThreats.summaryNote) playstyleTips.push(ctx.controlThreats.summaryNote)
   if (ctx.enemyPokeThreat >= 2) {
     playstyleTips.push(`敌方 ${ctx.enemyPokeThreat} 长手消耗，优先续航或果断开团`)
   }
@@ -166,10 +201,15 @@ export function computeLocalTacticalAdvice(
     playstyleTips.push('敌方护盾较厚，AD 刺客/战士可考虑巨蛇之牙破盾')
   }
 
+  const enemyPurchaseNote = buildEnemyPurchaseNote(bundle, state, ctx, dynamicBuildPlan)
+  const targetStep = dynamicBuildPlan.find((step) => !step.owned)
+  const targetChangeReason = buildTargetChangeReason(bundle, state, targetStep, enemyPurchaseNote)
   const anvilFocus = computeStatAnvilFocus(ctx, { bundle, state, pendingItems: dynamicBuildPlan })
 
   return {
     purchaseNote: note,
+    ...(enemyPurchaseNote ? { enemyPurchaseNote } : {}),
+    ...(targetChangeReason ? { targetChangeReason } : {}),
     pendingPurchase:
       forecast && currentTarget && forecast.alternatives.some((id) => id !== currentTarget)
         ? {

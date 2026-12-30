@@ -76,11 +76,14 @@ export function planDynamicItems(
   const allowMrBootOverride =
     isFrontlineBootUser ||
     defensiveBootShare('3111') >= 0.18 ||
-    (threatRadar.enemyApRatio >= 0.78 && (threatRadar.enemyCcThreat ?? 0) >= 4)
+    (threatRadar.enemyApRatio >= 0.78 && ctx.controlThreats.reducibleHardCcCount >= 3)
   const allowArmorBootOverride =
     isFrontlineBootUser ||
     defensiveBootShare('3047') >= 0.18 ||
     (threatRadar.enemyApRatio <= 0.18 && threatRadar.enemyDiveThreat >= 2)
+
+  const reducibleCcHeavy = ctx.controlThreats.reducibleHardCcCount >= 3
+  const displacementOnlyAvoidMercury = ctx.controlThreats.displacementHeavy && !threatRadar.mrFocus
 
   let recommendedShoe: TacticalAdvice['recommendedShoe'] = null
   if (bootlessHero || soldBootsForSixth) {
@@ -88,13 +91,17 @@ export function planDynamicItems(
   } else if (
     ctx.enemies.length >= 3 &&
     allowMrBootOverride &&
-    (threatRadar.mrFocus || (threatRadar.enemyCcThreat ?? 0) >= 3) &&
+    !displacementOnlyAvoidMercury &&
+    (threatRadar.mrFocus || reducibleCcHeavy) &&
     bundle.items['3111']
   ) {
     recommendedShoe = {
       itemId: '3111',
       owned: ownedSet.has('3111'),
-      reason: `防敌方 ${Math.round(threatRadar.enemyApRatio * 100)}% 高法伤与控制`
+      reason:
+        reducibleCcHeavy && !threatRadar.mrFocus
+          ? `敌方 ${ctx.controlThreats.reducibleHardCcNames.slice(0, 3).join('/')} 可减控硬控密集，水银鞋韧性收益高`
+          : `防敌方 ${Math.round(threatRadar.enemyApRatio * 100)}% 高法伤${reducibleCcHeavy ? '与可减控硬控' : ''}`
     }
   } else if (
     ctx.enemies.length >= 3 &&

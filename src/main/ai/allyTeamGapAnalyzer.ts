@@ -13,6 +13,8 @@ export interface HeroTeamCapability {
   isAd: boolean
   isAp: boolean
   isWaveclearOrRange: boolean
+  isSustained: boolean
+  canProtect: boolean
 }
 
 export interface AllyTeamGapReport {
@@ -23,6 +25,8 @@ export interface AllyTeamGapReport {
   needAd: boolean
   needAp: boolean
   needWaveclearOrRange: boolean
+  needSustained: boolean
+  needProtection: boolean
   priority: AllyTeamGapKind[]
   primaryGap?: AllyTeamGapKind
 }
@@ -30,6 +34,8 @@ export interface AllyTeamGapReport {
 export interface BenchHeroGapEvaluation {
   matchedGap?: AllyTeamGapKind
   breaksSoleFrontline: boolean
+  breaksSoleAd: boolean
+  breaksSoleAp: boolean
   compBonus: number
   reasons: string[]
 }
@@ -48,6 +54,8 @@ function playerForHero(
   used.add(index)
   return players[index]
 }
+
+const SUSTAINED_MAGE_IDS = new Set(['10', '13', '50', '69', '136', '268'])
 
 export function heroTeamCapability(
   bundle: SeedBundle,
@@ -70,7 +78,16 @@ export function heroTeamCapability(
       profile.attackRange >= 500 &&
       (profile.isPoke ||
         hero.roles.includes('marksman') ||
-        (hero.roles.includes('mage') && profile.style !== 'SUPPORT'))
+        (hero.roles.includes('mage') && profile.style !== 'SUPPORT')),
+    isSustained:
+      hero.roles.includes('marksman') ||
+      SUSTAINED_MAGE_IDS.has(hero.id) ||
+      (hero.roles.includes('fighter') && profile.style === 'AD'),
+    canProtect:
+      profile.style === 'SUPPORT' ||
+      hero.roles.includes('support') ||
+      profile.isShielder ||
+      profile.isHealer
   }
 }
 
@@ -104,11 +121,15 @@ export function analyzeAllyTeamGaps(
   const waveclearOrRangeCount = capabilities.filter(
     (capability) => capability.isWaveclearOrRange
   ).length
+  const sustainedCount = capabilities.filter((capability) => capability.isSustained).length
+  const protectionCount = capabilities.filter((capability) => capability.canProtect).length
   const needFrontline = allyCount >= 2 && tankCount === 0
   const needEngage = allyCount >= 2 && tankCount > 0 && engageCount === 0
   const needAd = allyCount >= 2 && (apCount >= 4 || (apCount >= 3 && adCount === 0))
   const needAp = allyCount >= 2 && (adCount >= 4 || (adCount >= 3 && apCount === 0))
   const needWaveclearOrRange = allyCount >= 4 && waveclearOrRangeCount === 0
+  const needSustained = allyCount >= 4 && sustainedCount === 0
+  const needProtection = allyCount >= 4 && protectionCount === 0
   const priority = GAP_PRIORITY.filter((gap) =>
     gap === 'frontline'
       ? needFrontline
@@ -128,6 +149,8 @@ export function analyzeAllyTeamGaps(
     needAd,
     needAp,
     needWaveclearOrRange,
+    needSustained,
+    needProtection,
     priority,
     primaryGap: priority[0]
   }
@@ -157,13 +180,20 @@ export function evaluateBenchHeroGapFit(
   const reasons: string[] = []
   let compBonus = 0
   const matchedGap = report.priority.find((gap) => heroMatchesTeamGap(bundle, hero, gap))
-  const otherHasTank = otherAllies.some((ally) => heroTeamCapability(bundle, ally).isTank)
+  const otherCaps = otherAllies.map((ally) => heroTeamCapability(bundle, ally))
+  const myCap = myHero ? heroTeamCapability(bundle, myHero) : null
+  const heroCap = heroTeamCapability(bundle, hero)
+  const otherHasTank = otherCaps.some((cap) => cap.isTank)
+  const otherHasAd = otherCaps.some((cap) => cap.isAd)
+  const otherHasAp = otherCaps.some((cap) => cap.isAp)
   const breaksSoleFrontline = Boolean(
-    myHero &&
-    heroTeamCapability(bundle, myHero).isTank &&
-    !otherHasTank &&
-    otherAllies.length >= 3 &&
-    !heroTeamCapability(bundle, hero).isTank
+    myCap?.isTank && !otherHasTank && otherAllies.length >= 3 && !heroCap.isTank
+  )
+  const breaksSoleAd = Boolean(
+    myCap?.isAd && !otherHasAd && otherAllies.length >= 2 && !heroCap.isAd
+  )
+  const breaksSoleAp = Boolean(
+    myCap?.isAp && !otherHasAp && otherAllies.length >= 2 && !heroCap.isAp
   )
   if (matchedGap) {
     const reason =
@@ -184,17 +214,27 @@ export function evaluateBenchHeroGapFit(
           ? 0.012
           : 0.02
   }
+  if (!matchedGap && report.needSustained && heroCap.isSustained) {
+    reasons.push('补持续输出')
+    compBonus += 0.008
+  } else if (!matchedGap && report.needProtection && heroCap.canProtect) {
+    reasons.push('补团队保护')
+    compBonus += 0.006
+  }
   if (breaksSoleFrontline) {
     reasons.push('换后无前排')
     compBonus -= 0.014
-  } else if (
-    !matchedGap &&
-    !otherHasTank &&
-    heroTeamCapability(bundle, hero).isTank &&
-    otherAllies.length >= 3
-  ) {
+  } else if (!matchedGap && !otherHasTank && heroCap.isTank && otherAllies.length >= 3) {
     reasons.push('换后补前排')
     compBonus += 0.022
   }
-  return { matchedGap, breaksSoleFrontline, compBonus, reasons }
+  if (breaksSoleAd) {
+    reasons.push('换后缺唯一物理核')
+    compBonus -= 0.014
+  }
+  if (breaksSoleAp) {
+    reasons.push('换后缺唯一法术核')
+    compBonus -= 0.014
+  }
+  return { matchedGap, breaksSoleFrontline, breaksSoleAd, breaksSoleAp, compBonus, reasons }
 }

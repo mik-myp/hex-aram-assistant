@@ -7,6 +7,7 @@ import {
 import { ipcMain, screen } from 'electron'
 import type { AugmentOfferSlotIndex } from '@shared/types'
 import { computeLocalTacticalAdvice } from '../ai/tacticalEngine'
+import { simulateHeroSynergy } from '../ai/heroSynergySimulator'
 import { buildSubsetCardComparison } from '../ai/subsetCardCompare'
 import {
   buildAugmentReverseDetail,
@@ -99,6 +100,25 @@ export function registerDataAndGameplayIpc(): void {
 
   ipcMain.handle('data:get-hero-guide', (_, heroId: string) =>
     buildHeroDetailGuide(syncService.getBundle(), heroId)
+  )
+  ipcMain.handle(
+    'data:simulate-hero-synergy',
+    (
+      _,
+      heroId: string,
+      pickedAugmentIds: string[],
+      rarityFilter?: 'all' | 'prismatic' | 'gold' | 'silver'
+    ) => {
+      if (typeof heroId !== 'string' || !heroId) return null
+      const safePicked = Array.isArray(pickedAugmentIds)
+        ? pickedAugmentIds.filter((id): id is string => typeof id === 'string')
+        : []
+      const safeRarity =
+        rarityFilter === 'prismatic' || rarityFilter === 'gold' || rarityFilter === 'silver'
+          ? rarityFilter
+          : 'all'
+      return simulateHeroSynergy(syncService.getBundle(), heroId, safePicked, safeRarity)
+    }
   )
   ipcMain.handle('data:get-augment-reverse', (_, augmentId: string) =>
     buildAugmentReverseDetail(syncService.getBundle(), augmentId)

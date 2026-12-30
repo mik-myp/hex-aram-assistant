@@ -215,6 +215,7 @@ export function recomputeRealGameState(): void {
       runtime.emptyOfferScans = 0
       runtime.lastRespawnedAt = 0
       runtime.lastLeagueForegroundAt = 0
+      runtime.lastMainWindowShownAt = 0
       runtime.liveProgressionComplete = false
       runtime.wasDeadInLive = false
       runtime.wasInChampSelect = false
@@ -303,6 +304,7 @@ export function recomputeRealGameState(): void {
             selectedArchetypeId: null,
             buildPathId: undefined,
             resistanceFocus: undefined,
+            enemyPurchases: undefined,
             pickedAugmentIds: [],
             pickedAugments: [],
             pickRounds: [],
@@ -327,6 +329,7 @@ export function recomputeRealGameState(): void {
       clientZoomScale: null,
       enemyHeroIds: runtime.latestLive.enemyHeroIds,
       enemyPlayers: runtime.latestLive.enemyPlayers,
+      enemyPurchases: runtime.latestLive.enemyPurchases,
       allyPlayers: runtime.latestLive.allyPlayers ?? [],
       lastKillerHeroId: runtime.latestLive.lastKillerHeroId ?? null,
       repeatedKiller: runtime.latestLive.repeatedKiller,

@@ -22,6 +22,7 @@ import { critPurchaseDiscount, reachedLateShoppingStage } from '@shared/liveStat
 import { findLocalPlayer } from './liveIdentity'
 import { hudShoppingGold, livePlayerProjection } from '@shared/hudProjection'
 import { CounterObservation } from './counterObservation'
+import { EnemyInventoryTracker } from './enemyInventoryTracker'
 import { perfTelemetry } from '../logger/perfTelemetry'
 
 export interface LiveMatchSnapshot {
@@ -34,6 +35,7 @@ export interface LiveMatchSnapshot {
   allyHeroIds: string[]
   enemyHeroIds: string[]
   enemyPlayers: EnemyPlayerLiveInfo[]
+  enemyPurchases?: import('@shared/types').EnemyPurchaseEvent[]
   allyPlayers?: AllyPlayerLiveInfo[]
   repeatedKiller?: boolean
   lastKillerHeroId?: string | null
@@ -110,6 +112,7 @@ export class ReadOnlyLiveWatcher {
   private melee: boolean | undefined
   private rangeChangeTicks = 0
   private counterObservation = new CounterObservation()
+  private enemyInventory = new EnemyInventoryTracker()
   private lastSnapshot: LiveMatchSnapshot | null = null
 
   constructor(
@@ -146,6 +149,7 @@ export class ReadOnlyLiveWatcher {
     this.windowMissingSince = null
     this.lastSnapKey = ''
     this.counterObservation.reset()
+    this.enemyInventory.reset()
     this.lastSnapshot = null
     perfTelemetry.setActive(false)
     if (this.timer) {
@@ -155,7 +159,10 @@ export class ReadOnlyLiveWatcher {
   }
 
   private emitIfChanged(snap: LiveMatchSnapshot | null, force = false): void {
-    if (!snap) this.counterObservation.reset()
+    if (!snap) {
+      this.counterObservation.reset()
+      this.enemyInventory.reset()
+    }
     this.lastSnapshot = snap
     const drawerOpen = snap !== null && this.detailsVisible()
     const key = snap
@@ -299,6 +306,12 @@ export class ReadOnlyLiveWatcher {
         this.melee = !this.melee
         this.rangeChangeTicks = 0
       }
+      const enemyPurchases = this.enemyInventory.observe({
+        matchKey: latchKey,
+        enemyPlayers,
+        items,
+        gameTimeSec
+      })
       const snapshot: LiveMatchSnapshot = {
         inGame: true,
         playerCount: data.allPlayers.length,
@@ -309,6 +322,7 @@ export class ReadOnlyLiveWatcher {
         allyHeroIds,
         enemyHeroIds,
         enemyPlayers,
+        ...(enemyPurchases.length > 0 ? { enemyPurchases } : {}),
         allyPlayers,
         lastKillerHeroId,
         lastDeathEvent,

@@ -5,6 +5,9 @@ import { SUPPORT_ITEM_IDS } from '../data/boundItemSelection'
 
 const ANTI_HEAL = new Set(['3123', '3916', '3076', '3033', '3165', '3075', '6609'])
 const ANTI_SHIELD = new Set(['6695'])
+export const UNIQUE_TEAM_AURA_ITEM_IDS = ['3071', '8010', '6695', '3110', '8020'] as const
+export type UniqueTeamAuraItemId = (typeof UNIQUE_TEAM_AURA_ITEM_IDS)[number]
+const UNIQUE_TEAM_AURA_SET = new Set<string>(UNIQUE_TEAM_AURA_ITEM_IDS)
 const STRONG_HEAL_ITEMS = new Set(['3072', '6610', '2502', '6617', '3074', '3146', '3107'])
 const LIGHT_SUSTAIN_ITEMS = new Set(['3153', '4633', '3065', '6631'])
 const ENEMY_SHIELD_ITEMS = new Set(['6692', '3053', '6673', '3190', '3156', '3119', '3121', '3040'])
@@ -59,6 +62,7 @@ export interface PlayerCombatProfile {
   hasHeartsteel: boolean
   hasAntiHeal: boolean
   hasAntiShield: boolean
+  uniqueAuraItemIds: UniqueTeamAuraItemId[]
   hasHealItem: boolean
   hasShieldItem: boolean
   isFed: boolean
@@ -91,6 +95,7 @@ export function playerCombatProfile(
   let healthStacker = false
   let hasAntiHeal = false
   let hasAntiShield = false
+  const uniqueAuraItemIds = new Set<UniqueTeamAuraItemId>()
   let strongHealCount = 0
   let sustainItemCount = 0
   let shieldItemCount = 0
@@ -108,6 +113,7 @@ export function playerCombatProfile(
     totalBonusHp += c.hp ?? 0
     hasAntiHeal ||= c.hasAntiHeal === true || ANTI_HEAL.has(id)
     hasAntiShield ||= ANTI_SHIELD.has(id)
+    if (UNIQUE_TEAM_AURA_SET.has(id)) uniqueAuraItemIds.add(id as UniqueTeamAuraItemId)
     if (STRONG_HEAL_ITEMS.has(id)) {
       strongHealCount++
       sustainItemCount++
@@ -183,6 +189,7 @@ export function playerCombatProfile(
     hasHeartsteel,
     hasAntiHeal,
     hasAntiShield,
+    uniqueAuraItemIds: [...uniqueAuraItemIds],
     hasHealItem,
     hasShieldItem,
     isFed,
@@ -243,6 +250,12 @@ export function analyzeTeamComposition(
     : null
   const allyAntiHealNames = otherAllies.filter((p) => p.hasAntiHeal).map((p) => p.name)
   const allyAntiShieldNames = otherAllies.filter((p) => p.hasAntiShield).map((p) => p.name)
+  const allyUniqueAuraOwners: Partial<Record<UniqueTeamAuraItemId, string>> = {}
+  for (const ally of otherAllies) {
+    for (const itemId of ally.uniqueAuraItemIds) {
+      allyUniqueAuraOwners[itemId] ??= ally.name
+    }
+  }
   const allyFedCarry = otherAllies.filter((p) => p.isFed && ['AD', 'AP'].includes(p.style))[0]
   const allyHasStrongEnchanter = otherAllies.some(
     (p) =>
@@ -262,6 +275,7 @@ export function analyzeTeamComposition(
     killerWarning,
     allyAntiHealNames,
     allyAntiShieldNames,
+    allyUniqueAuraOwners,
     allyHasStrongEnchanter,
     allyHasNoEngage,
     allyFedCarry,

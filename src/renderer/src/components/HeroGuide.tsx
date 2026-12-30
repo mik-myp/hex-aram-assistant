@@ -10,6 +10,7 @@ import { HeroGuideHover } from './HeroGuideHover'
 import { HeroArchetypeStrip } from './HeroArchetypeStrip'
 import { HeroPivotBuilds } from './HeroPivotBuilds'
 import { HeroItemCatalogPanel } from './HeroItemCatalogPanel'
+import { HeroSynergySimulatorPanel } from './HeroSynergySimulatorPanel'
 import type {
   AugmentMeta,
   AugmentVerdict,
@@ -285,9 +286,7 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
         ? 'augments'
         : activeTab === 'items' && itemCatalogCount === 0
           ? 'augments'
-          : activeTab === 'combos' && comboCount === 0
-            ? 'augments'
-            : activeTab
+          : activeTab
 
   const { hero } = guide
   const primaryBuild = guide.coreBuilds[0]
@@ -559,89 +558,109 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
   const comboStageNode = useMemo(
     () => (
       <section
-        aria-label="英雄海克斯连招组合"
-        className="flex-1 min-h-0 overflow-y-auto overscroll-contain bg-[#060A12] p-4 xl:p-5 space-y-3"
+        aria-label="英雄海克斯连招组合与联动试搭"
+        className="flex-1 min-h-0 overflow-y-auto overscroll-contain bg-[#060A12] p-4 xl:p-5 space-y-4"
       >
-        <div className="flex items-center justify-between text-[11px] text-muted-foreground flex-wrap gap-2">
-          <span>
-            结合国服同局双海克斯实测与 HexBuddy 机制连招库，点击任意海克斯图标可跳转百科反查
-          </span>
-          <span className="tabular-nums">共 {comboCount} 组强力组合</span>
-        </div>
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-          {(guide.augmentCombos ?? []).map((combo) => {
-            const [idA, idB] = combo.augmentIds
-            const augA = augments[idA]
-            const augB = augments[idB]
-            if (!augA || !augB) return null
-            return (
-              <div
-                key={`${idA}-${idB}`}
-                className="rounded-xl border border-white/[0.08] bg-[#0b1220] p-3.5 space-y-2.5 hover:border-primary/35 transition"
-              >
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <div className="flex items-center gap-1.5">
-                    <span
-                      className={`text-[10px] px-1.5 py-0.5 rounded border font-semibold ${
-                        combo.source === 'cn-observed'
-                          ? 'border-accent/40 bg-accent/14 text-accent'
-                          : 'border-amber-400/40 bg-amber-500/14 text-amber-200'
-                      }`}
-                    >
-                      {combo.source === 'cn-observed' ? '国服实测组合' : '黄金机制连招'}
-                    </span>
-                    {combo.comboName && (
-                      <span className="text-xs font-bold text-[#F0E6D2]">{combo.comboName}</span>
+        <HeroSynergySimulatorPanel
+          guide={guide}
+          augments={augments}
+          items={items}
+          onHoverItem={setHoveredItem}
+          onHoverAugment={handleHoverAugmentById}
+          onOpenInAugmentDex={onOpenInAugmentDex}
+        />
+        {comboCount > 0 && (
+          <>
+            <div className="flex items-center justify-between text-[11px] text-muted-foreground flex-wrap gap-2 pt-1 border-t border-white/[0.06]">
+              <span>
+                结合国服同局双海克斯实测与 HexBuddy 机制连招库，点击任意海克斯图标可跳转百科反查
+              </span>
+              <span className="tabular-nums">共 {comboCount} 组强力组合</span>
+            </div>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+              {(guide.augmentCombos ?? []).map((combo) => {
+                const [idA, idB] = combo.augmentIds
+                const augA = augments[idA]
+                const augB = augments[idB]
+                if (!augA || !augB) return null
+                return (
+                  <div
+                    key={`${idA}-${idB}`}
+                    className="rounded-xl border border-white/[0.08] bg-[#0b1220] p-3.5 space-y-2.5 hover:border-primary/35 transition"
+                  >
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className={`text-[10px] px-1.5 py-0.5 rounded border font-semibold ${
+                            combo.source === 'cn-observed'
+                              ? 'border-accent/40 bg-accent/14 text-accent'
+                              : 'border-amber-400/40 bg-amber-500/14 text-amber-200'
+                          }`}
+                        >
+                          {combo.source === 'cn-observed' ? '国服实测组合' : '黄金机制连招'}
+                        </span>
+                        {combo.comboName && (
+                          <span className="text-xs font-bold text-[#F0E6D2]">
+                            {combo.comboName}
+                          </span>
+                        )}
+                      </div>
+                      {combo.winRate !== undefined && combo.games !== undefined && (
+                        <div className="flex items-center gap-2 text-xs tabular-nums">
+                          <span className="font-bold text-accent">
+                            {(combo.winRate * 100).toFixed(1)}%
+                          </span>
+                          <span className="text-[11px] text-muted-foreground">
+                            {combo.games.toLocaleString()} 局
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {[augA, augB].map((aug, idx) => (
+                        <React.Fragment key={aug.id}>
+                          <button
+                            type="button"
+                            onClick={() => onOpenInAugmentDex(aug.id)}
+                            onMouseEnter={() => handleHoverAugmentById(aug.id)}
+                            onMouseLeave={() => handleHoverAugmentById(null)}
+                            className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-[#070c16] px-2.5 py-1.5 hover:border-accent/45 cursor-pointer transition"
+                          >
+                            {aug.iconUrl && (
+                              <img
+                                src={aug.iconUrl}
+                                alt=""
+                                loading="lazy"
+                                decoding="async"
+                                className="size-7 rounded bg-black/50 p-0.5 border border-white/15 shrink-0"
+                              />
+                            )}
+                            <span className="text-xs font-semibold text-foreground">
+                              {aug.name}
+                            </span>
+                          </button>
+                          {idx === 0 && (
+                            <span className="text-xs font-bold text-primary/70">+</span>
+                          )}
+                        </React.Fragment>
+                      ))}
+                    </div>
+
+                    {combo.desc && (
+                      <p className="text-[11px] text-muted-foreground leading-relaxed">
+                        {combo.desc}
+                      </p>
                     )}
                   </div>
-                  {combo.winRate !== undefined && combo.games !== undefined && (
-                    <div className="flex items-center gap-2 text-xs tabular-nums">
-                      <span className="font-bold text-accent">
-                        {(combo.winRate * 100).toFixed(1)}%
-                      </span>
-                      <span className="text-[11px] text-muted-foreground">
-                        {combo.games.toLocaleString()} 局
-                      </span>
-                    </div>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-2 flex-wrap">
-                  {[augA, augB].map((aug, idx) => (
-                    <React.Fragment key={aug.id}>
-                      <button
-                        type="button"
-                        onClick={() => onOpenInAugmentDex(aug.id)}
-                        onMouseEnter={() => handleHoverAugmentById(aug.id)}
-                        onMouseLeave={() => handleHoverAugmentById(null)}
-                        className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-[#070c16] px-2.5 py-1.5 hover:border-accent/45 cursor-pointer transition"
-                      >
-                        {aug.iconUrl && (
-                          <img
-                            src={aug.iconUrl}
-                            alt=""
-                            loading="lazy"
-                            decoding="async"
-                            className="size-7 rounded bg-black/50 p-0.5 border border-white/15 shrink-0"
-                          />
-                        )}
-                        <span className="text-xs font-semibold text-foreground">{aug.name}</span>
-                      </button>
-                      {idx === 0 && <span className="text-xs font-bold text-primary/70">+</span>}
-                    </React.Fragment>
-                  ))}
-                </div>
-
-                {combo.desc && (
-                  <p className="text-[11px] text-muted-foreground leading-relaxed">{combo.desc}</p>
-                )}
-              </div>
-            )
-          })}
-        </div>
+                )
+              })}
+            </div>
+          </>
+        )}
       </section>
     ),
-    [comboCount, guide.augmentCombos, augments, onOpenInAugmentDex, handleHoverAugmentById]
+    [guide, comboCount, augments, items, onOpenInAugmentDex, handleHoverAugmentById]
   )
 
   const pivotStageNode = useMemo(
@@ -763,13 +782,13 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
               </TabsTrigger>
             )}
 
-            {comboCount > 0 && (
-              <TabsTrigger value="combos">
-                <Link2 />
-                <span>连招组合</span>
+            <TabsTrigger value="combos">
+              <Link2 />
+              <span>连招与试搭</span>
+              {comboCount > 0 && (
                 <span className="text-[11px] opacity-75 tabular-nums">{comboCount}</span>
-              </TabsTrigger>
-            )}
+              )}
+            </TabsTrigger>
 
             {pivotCount > 0 && (
               <TabsTrigger value="pivots">

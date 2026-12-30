@@ -135,6 +135,21 @@ export function classifyAugmentVerdict(
 
 const heroGuideCache = new WeakMap<SeedBundle, Map<string, HeroDetailGuide | null>>()
 
+function resolveStageBias(
+  name: string,
+  desc: string | undefined,
+  stageStats: Partial<Record<'1' | '2' | '3' | '4', { games: number; winRate: number }>>
+): 'early' | 'late' | 'neutral' {
+  const s1 = stageStats['1']
+  const s4 = stageStats['4']
+  if (s1 && s4 && s1.games >= 30 && s4.games >= 30) {
+    const diff = s1.winRate - s4.winRate
+    if (diff >= 0.025) return 'early'
+    if (diff <= -0.025) return 'late'
+  }
+  return classifyStageBias(name, desc ?? '')
+}
+
 export function buildHeroDetailGuide(bundle: SeedBundle, heroId: string): HeroDetailGuide | null {
   let byHero = heroGuideCache.get(bundle)
   if (!byHero) {
@@ -211,7 +226,7 @@ export function buildHeroDetailGuide(bundle: SeedBundle, heroId: string): HeroDe
           }
         }
       }
-      const stageBias = classifyStageBias(augMeta.name, augMeta.desc)
+      const stageBias = resolveStageBias(augMeta.name, augMeta.desc, stageStats)
       return {
         augmentId: augId,
         games,
@@ -497,7 +512,7 @@ export function buildAugmentReverseDetail(
       stageStats[stage] = { games: g, winRate: Number((w / g).toFixed(4)) }
     }
   }
-  const stageBias = classifyStageBias(augment.name, augment.desc)
+  const stageBias = resolveStageBias(augment.name, augment.desc, stageStats)
 
   // Aggregate cross-hero CN observed partner stats for this augment
   const observedPartners = new Map<string, [number, number]>()

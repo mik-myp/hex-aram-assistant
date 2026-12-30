@@ -1154,6 +1154,70 @@ describe('bounded automatic scan scheduling', () => {
     expect(mocks.capture.mock.calls[0][3].textRetryIntervalMs).toBeUndefined()
     mocks.runtime.hudShoppingDrawerOpen = false
   })
+
+  it('suppresses OCR scanning when HeroGuide main window opens and discards in-flight guide frames', async () => {
+    vi.useFakeTimers()
+    resetVisionOfferPollingState()
+    vi.setSystemTime(60_000)
+    mocks.capture.mockClear()
+    mocks.runtime.liveProgressionComplete = false
+    mocks.runtime.manuallyHiddenHud = false
+    mocks.runtime.ocrBusy = false
+    mocks.runtime.simulatorActive = false
+    mocks.runtime.hudCaptureMaskRects = []
+    mocks.runtime.hudShoppingDrawerOpen = false
+    mocks.runtime.currentPrefs = {
+      ...DEFAULT_USER_PREFERENCES,
+      autoOcrOnMilestone: true
+    }
+    mocks.runtime.gameState = makeGameState({
+      connectionMode: 'live-in-game',
+      currentLevel: 7,
+      pickedAugmentIds: ['1001']
+    })
+    mocks.runtime.latestLive = {
+      ...mocks.runtime.gameState,
+      inGame: true,
+      currentLevel: 7,
+      gameTimeSec: 220,
+      isDead: false
+    }
+    mocks.runtime.lastOcrScanAt = 0
+    mocks.runtime.lastMainWindowShownAt = 60_000
+    mocks.runtime.lastLeagueForegroundAt = 60_000
+
+    // Immediately after opening HeroGuide from top HUD: auto-OCR must not run.
+    await tickSpatialOfferRecognition()
+    expect(mocks.capture).not.toHaveBeenCalled()
+
+    // Returning to League after viewing our own HeroGuide must not wake a 4s foreground-return burst.
+    vi.setSystemTime(63_000)
+    mocks.runtime.lastLeagueForegroundAt = 63_000
+    mocks.runtime.lastOcrScanAt = 62_500
+    mocks.runtime.midGameRecovery = createMidGameRecoveryState(60_000, 7)
+    await tickSpatialOfferRecognition()
+    expect(mocks.capture).not.toHaveBeenCalled()
+    expect(mocks.runtime.midGameRecovery.foregroundReturnUntil).toBe(0)
+
+    // If an in-flight capture finishes after the user opened HeroGuide, discard the frame.
+    vi.setSystemTime(100_000)
+    mocks.runtime.lastMainWindowShownAt = 0
+    mocks.runtime.lastOcrScanAt = 0
+    let resolveCapture!: (value: ReturnType<typeof observation>) => void
+    mocks.capture.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveCapture = resolve
+        })
+    )
+    const inflight = tickSpatialOfferRecognition()
+    mocks.runtime.lastMainWindowShownAt = 100_050
+    const sampleIds = Object.keys(mocks.getBundle().augments).slice(0, 3)
+    resolveCapture(observation(sampleIds))
+    await inflight
+    expect(mocks.runtime.gameState.cardSlots).toEqual([])
+    mocks.runtime.lastMainWindowShownAt = 0
+  })
 })
 
 afterEach(() => {

@@ -240,6 +240,7 @@ describe('16-dimensional augment mechanic index', () => {
       ['critAttack'],
       ['burnDot'],
       ['manaScale'],
+      ['abilityHaste'],
       ['healthScale', 'healShield', 'vampSustain'],
       ['onHitAttackSpeed'],
       ['sheenWeave'],

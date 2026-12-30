@@ -24,6 +24,7 @@ import type {
   HudCaptureMaskRect,
   HeroDetailGuide,
   HeroMeta,
+  HeroSynergySimulationResult,
   ItemMeta,
   OcrRecognizeResult,
   ShortcutStatusMap,
@@ -66,6 +67,11 @@ export interface HexBuddyApi {
   }>
   releaseRendererCache: () => void
   getHeroGuide: (heroId: string) => Promise<HeroDetailGuide | null>
+  simulateHeroSynergy?: (
+    heroId: string,
+    pickedAugmentIds: string[],
+    rarityFilter?: 'all' | 'prismatic' | 'gold' | 'silver'
+  ) => Promise<HeroSynergySimulationResult | null>
   getAugmentReverse: (augmentId: string) => Promise<AugmentReverseDetail | null>
   getBenchSuggestions: (
     myHeroId: string | null,
@@ -212,6 +218,8 @@ const api: HexBuddyApi = {
     }
   },
   getHeroGuide: (heroId) => ipcRenderer.invoke('data:get-hero-guide', heroId),
+  simulateHeroSynergy: (heroId, pickedAugmentIds, rarityFilter = 'all') =>
+    ipcRenderer.invoke('data:simulate-hero-synergy', heroId, pickedAugmentIds, rarityFilter),
   getAugmentReverse: (augmentId) => ipcRenderer.invoke('data:get-augment-reverse', augmentId),
   getBenchSuggestions: (myHeroId, allyIds, benchIds) =>
     ipcRenderer.invoke('data:get-bench-suggestions', myHeroId, allyIds, benchIds),

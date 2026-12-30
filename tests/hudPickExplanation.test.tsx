@@ -2,7 +2,8 @@ import React from 'react'
 import { describe, expect, it } from 'vitest'
 import {
   explainAugmentPickDiscrepancy,
-  selectDreamSynergyAlternative
+  selectDreamSynergyAlternative,
+  selectSecondaryHighlight
 } from '../src/shared/hudPickExplanation'
 import { SpatialCardBadge } from '../src/renderer/src/features/hud/components/SpatialCardBadge'
 import { evaluateSituationalAugments } from '../src/main/ai/augmentScoring'
@@ -328,5 +329,96 @@ describe('compact dual-badge (稳健首选 + 追梦联动)', () => {
       (node) => node.props['data-hud-role'] === 'dream-synergy-badge'
     )
     expect(treeText(dreamPill)).toContain('追梦联动')
+  })
+
+  it('preserves a secondary 高胜原卡 highlight when situational bonus lets A overtake higher-WR B, and does not dilute a dominant dream crown', () => {
+    const situationalWinner = makeEval({
+      augmentId: 'sit-a',
+      isRecommendedPick: true,
+      rankingScore: 53.2,
+      baselineScore: 51.4,
+      ruleAdjustment: 1.8,
+      statistics: {
+        games: 8000,
+        wins: 4112,
+        observedWinRate: 0.514,
+        smoothedWinRate: 0.514,
+        deltaFromHero: 0.014,
+        lowSample: false
+      }
+    })
+    const higherStaticPeer = makeEval({
+      augmentId: 'static-b',
+      rankingScore: 52.8,
+      baselineScore: 52.8,
+      ruleAdjustment: 0,
+      statistics: {
+        games: 8000,
+        wins: 4224,
+        observedWinRate: 0.528,
+        smoothedWinRate: 0.528,
+        deltaFromHero: 0.028,
+        lowSample: false
+      }
+    })
+    expect(selectSecondaryHighlight([situationalWinner, higherStaticPeer])).toEqual({
+      augmentId: 'static-b',
+      kind: 'high-wr'
+    })
+
+    const highWrBadge = SpatialCardBadge({
+      meta: {
+        id: 'static-b',
+        name: '尤里卡',
+        rarity: 'prismatic',
+        desc: '技能急速',
+        iconUrl: '',
+        tags: [],
+        pinyinFull: '',
+        pinyinInitials: ''
+      },
+      ev: higherStaticPeer,
+      isBest: false,
+      isTrap: false,
+      secondaryHighlightKind: 'high-wr',
+      opacityMode: 'solid',
+      densityMode: 'compact'
+    }) as React.ReactElement
+    const highWrPill = findTreeElement(
+      highWrBadge,
+      (node) => node.props['data-hud-role'] === 'high-wr-alternative-badge'
+    )
+    expect(treeText(highWrPill)).toContain('高胜原卡')
+
+    // When the crowned pick is already a dream pick leading by >1.5 pts, do not dilute it.
+    const dominantDreamBest = makeEval({
+      augmentId: 'dream-best',
+      isRecommendedPick: true,
+      rankingScore: 56.0,
+      comboName: '技能暴击核弹',
+      funSignal: { level: 'high', label: '⚡ 黄金连招', reason: '连招' },
+      statistics: {
+        games: 5000,
+        wins: 2800,
+        observedWinRate: 0.56,
+        smoothedWinRate: 0.56,
+        deltaFromHero: 0.06,
+        lowSample: false
+      }
+    })
+    const trailingFun = makeEval({
+      augmentId: 'trailing-fun',
+      rankingScore: 54.0,
+      funSignal: { level: 'high', label: '🔥 爽局质变', reason: '质变' },
+      statistics: {
+        games: 5000,
+        wins: 2700,
+        observedWinRate: 0.54,
+        smoothedWinRate: 0.54,
+        deltaFromHero: 0.04,
+        lowSample: false
+      }
+    })
+    expect(selectSecondaryHighlight([dominantDreamBest, trailingFun])).toBeNull()
   })
 })

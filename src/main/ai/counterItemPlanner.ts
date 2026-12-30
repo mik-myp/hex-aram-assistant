@@ -49,6 +49,15 @@ export function counterSuggestions(
         legal = candidates.filter((id) => id !== '3033')
       else if (timing.combineAntiHeal) legal = ['3033']
     }
+    const allyAuraOwners = team.allyUniqueAuraOwners ?? {}
+    const nonDuplicateLegal = legal.filter(
+      (id) => !allyAuraOwners[id as keyof typeof allyAuraOwners]
+    )
+    const skippedAuraId =
+      nonDuplicateLegal.length > 0 && nonDuplicateLegal.length < legal.length
+        ? legal.find((id) => Boolean(allyAuraOwners[id as keyof typeof allyAuraOwners]))
+        : undefined
+    if (nonDuplicateLegal.length > 0) legal = nonDuplicateLegal
     const measured = legal
       .filter((id) => pool.has(id))
       .sort(
@@ -56,8 +65,19 @@ export function counterSuggestions(
           manaPenalty(a) - manaPenalty(b) ||
           heroItemScore(bundle, heroId, b) - heroItemScore(bundle, heroId, a)
       )
-    const itemId = measured[0] ?? legal[0]
+    let itemId = measured[0] ?? legal[0]
+    // Against 2+ crit threats on tanks, prioritize Randuin's Omen (3143) when legal.
+    if (category === 'armor' && tank && ctx.enemyCritThreats >= 2 && legal.includes('3143')) {
+      itemId = '3143'
+    }
     if (!itemId) return
+    if (skippedAuraId && itemId !== skippedAuraId) {
+      const owner = allyAuraOwners[skippedAuraId as keyof typeof allyAuraOwners]
+      const skippedName = bundle.items[skippedAuraId]?.name
+      if (owner && skippedName) {
+        reason += `（队友【${owner}】已出${skippedName}，避重不叠）`
+      }
+    }
     const defense: CounterSuggestion['defense'] =
       category === 'armor' || category === 'mr'
         ? { resistance: category, heroId: threatHeroId }
@@ -196,11 +216,36 @@ export function counterSuggestions(
     choose(
       'armor',
       '防秒抗性',
-      `敌方物理/暴击压力，针对 ${team.enemies
-        .filter((p) => p.magicShare < 0.5 || p.isCrit)
-        .map((p) => p.name)
-        .join('/')}`
+      ctx.enemyCritThreats >= 2
+        ? `敌方多核暴击成型（${team.enemies
+            .filter((p) => p.isCrit)
+            .map((p) => p.name)
+            .join('/')}），优先兰顿减暴击`
+        : `敌方物理/暴击压力，针对 ${team.enemies
+            .filter((p) => p.magicShare < 0.5 || p.isCrit)
+            .map((p) => p.name)
+            .join('/')}`
     )
+  if (
+    style.startsWith('AD_') &&
+    ctx.controlThreats.suppressionHeroNames.length >= 1 &&
+    !state.currentItemIds.includes('3140') &&
+    !state.currentItemIds.includes('3139')
+  ) {
+    const supNames = ctx.controlThreats.suppressionHeroNames.slice(0, 2).join('/')
+    const urgentSuppression =
+      timing.core >= 2 ||
+      Boolean(
+        state.lastKillerHeroId &&
+        ctx.controlThreats.suppressionHeroIds.includes(state.lastKillerHeroId)
+      )
+    choose(
+      'qss',
+      '防秒抗性',
+      `敌方【${supNames}】压制大招（韧性无效），留意水银饰带/水银弯刀`,
+      !urgentSuppression
+    )
+  }
   if ((tank || support) && team.allyFedCarry)
     choose('peel', '团队补位', `保护我方超神大核【${team.allyFedCarry.name}】，优先保排`)
   for (const request of deferred) resolve(...request)

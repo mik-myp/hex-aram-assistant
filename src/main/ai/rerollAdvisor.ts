@@ -139,6 +139,39 @@ export function evaluateRerollAdvice(
     summary = `可拿【${bestName}】，本轮同阶参考接近`
   }
 
+  const higherScoreReferenceCount = reference.scores.filter(
+    (score) => score > best.rankingScore + 0.5
+  ).length
+  const hasPoolReference = reference.scores.length >= 4 && reference.average !== null
+  const bestPercentile = hasPoolReference
+    ? Math.max(
+        1,
+        Math.min(
+          99,
+          Math.round(((higherScoreReferenceCount + 1) / (reference.scores.length + 1)) * 100)
+        )
+      )
+    : null
+  const expectedScoreGain = hasPoolReference
+    ? Number((reference.average! - best.rankingScore).toFixed(2))
+    : null
+  let poolRankSummary: string | undefined
+  if (hasPoolReference && bestPercentile !== null) {
+    if (best.rerollAction === 'keep' || bestPercentile <= 20) {
+      poolRankSummary = `本品阶前 ${bestPercentile}% · 稳拿不刷`
+    } else if (
+      expectedScoreGain !== null &&
+      expectedScoreGain > 0.3 &&
+      higherScoreReferenceCount >= 3
+    ) {
+      poolRankSummary = `同品阶还有 ${higherScoreReferenceCount} 张更高分卡（预计 +${expectedScoreGain.toFixed(1)} 分）`
+    } else if (higherScoreReferenceCount > 0) {
+      poolRankSummary = `本品阶前 ${bestPercentile}% · 同阶还有 ${higherScoreReferenceCount} 张更高分卡`
+    } else {
+      poolRankSummary = `本品阶前 ${bestPercentile}%`
+    }
+  }
+
   return {
     annotatedCandidates,
     rerollAdvice: {
@@ -147,9 +180,11 @@ export function evaluateRerollAdvice(
       rarityLabel,
       poolAverageScore: reference.average === null ? null : Number(reference.average.toFixed(2)),
       bestCandidateScore: best.rankingScore,
-      higherScoreReferenceCount: reference.scores.filter((score) => score > best.rankingScore + 0.5)
-        .length,
+      higherScoreReferenceCount,
       referencePoolSize: reference.scores.length,
+      bestPercentile,
+      expectedScoreGain,
+      ...(poolRankSummary ? { poolRankSummary } : {}),
       suggestedRerollIds,
       summary,
       limitation: LIMITATION

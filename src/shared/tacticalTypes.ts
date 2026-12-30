@@ -15,6 +15,9 @@ export interface ThreatRadar {
   meleeBrawlLobby?: boolean
   heavyPokeLobby?: boolean
   enemyCcThreat?: number
+  enemyReducibleCcCount?: number
+  enemySuppressionNames?: string[]
+  enemyDisplacementHeavy?: boolean
   armorFocus?: boolean
   mrFocus?: boolean
   killerWarning?: string | null
@@ -45,6 +48,12 @@ export interface RerollOfferAdvice {
   bestCandidateScore: number
   higherScoreReferenceCount: number
   referencePoolSize: number
+  /** Percentile of the best current candidate within same-rarity reference pool (1..100, lower = better). */
+  bestPercentile?: number | null
+  /** Heuristic expected ranking-score delta when rerolling into same-rarity pool. */
+  expectedScoreGain?: number | null
+  /** Concise 1-line zero-click readout (e.g. "本品阶前 8% · 稳拿不刷" or "同品阶还有 12 张更高分卡（预计 +3.4 分）"). */
+  poolRankSummary?: string
   suggestedRerollIds: string[]
   summary: string
   limitation: string
@@ -116,6 +125,33 @@ export interface TeamSwapCallout {
   headline: string
   candidateHeroIds: string[]
   gapKind?: AllyTeamGapKind
+}
+
+export interface HeroSynergyNextAugment {
+  augmentId: string
+  name: string
+  rarity: import('./types').AugmentRarity
+  rankingScore: number
+  deltaFromHero: number
+  observedWinRate: number | null
+  games: number
+  primaryTag: string
+  comboName?: string
+  comboPartnerName?: string
+  reason: string
+}
+
+export interface HeroSynergySimulationResult {
+  heroId: string
+  pickedAugmentIds: string[]
+  routeTitle: string
+  baselineRouteTitle: string
+  routeChanged: boolean
+  routeReason?: string
+  recommendedShoeId: string | null
+  baselineItemIds: string[]
+  simulatedItemIds: string[]
+  nextAugments: HeroSynergyNextAugment[]
 }
 
 export interface FountainRationale {
@@ -237,6 +273,10 @@ export interface DynamicBuildStep {
 
 export interface TacticalAdvice {
   fountainRationale?: FountainRationale | null
+  /** Concise 1-line alert when an enemy recently completed a notable counterable item. */
+  enemyPurchaseNote?: string
+  /** Concise 1-line explanation when the top recommended target item changed vs previous state. */
+  targetChangeReason?: string
   pendingPurchase?: {
     augmentId: string
     ifConfirmedItemId: string

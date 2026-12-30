@@ -1,4 +1,5 @@
 import { analyzeTeamComposition } from './teamCompAnalyzer'
+import { analyzeEnemyControlThreats, type EnemyControlThreatProfile } from './controlThreats'
 import { inferBuildRoute, inferItemCommitment } from './playstyleEngine'
 import { analyzeLobbyTempo } from './lobbyTempoAnalyzer'
 import type { BuildRouteDecision, EffectiveBuildStyle } from '@shared/types'
@@ -131,6 +132,7 @@ export type GamePhase = 'early' | 'mid' | 'late'
 
 export interface GlobalMatchContext {
   team: ReturnType<typeof analyzeTeamComposition>
+  controlThreats: EnemyControlThreatProfile
   selfShortRange: boolean
   selfHpStackEligible: boolean
   meleeBrawlLobby: boolean
@@ -194,6 +196,7 @@ export function analyzeMatchContext(
 
   const route = inferBuildRoute(bundle, state, myHero || Object.values(bundle.heroes)[0])
   const team = analyzeTeamComposition(bundle, state, heroId, route.style)
+  const controlThreats = analyzeEnemyControlThreats(bundle, team.enemies)
   const tempo = analyzeLobbyTempo(bundle, state, myHero, team.allies, team.enemies)
   const { allyApCount, allyAdCount, allyTankCount, allyHasNoTank } = team
   const enemyPokeThreat = team.enemies.filter((p) => p.isPoke).length
@@ -236,6 +239,11 @@ export function analyzeMatchContext(
     enemyCcThreat: team.enemies.filter(
       (p) => bundle.heroCombatProfiles?.[p.heroId]?.hasHardCc || p.hasEngage
     ).length,
+    enemyReducibleCcCount: controlThreats.reducibleHardCcCount,
+    ...(controlThreats.suppressionHeroNames.length > 0
+      ? { enemySuppressionNames: controlThreats.suppressionHeroNames }
+      : {}),
+    enemyDisplacementHeavy: controlThreats.displacementHeavy,
     allyApCount,
     allyAdCount,
     allyTankCount,
@@ -267,6 +275,7 @@ export function analyzeMatchContext(
     meleeBrawlLobby: tempo.meleeBrawlLobby,
     heavyPokeLobby: tempo.heavyPokeLobby,
     team,
+    controlThreats,
     myHero,
     allies,
     otherAllies,

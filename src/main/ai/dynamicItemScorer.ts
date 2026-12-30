@@ -326,7 +326,7 @@ function matchupWeight(
   )
     score += id === '3084' ? 8 : 6
   if (input.context.heavyPokeLobby && (input.style === 'TANK' || input.context.selfShortRange)) {
-    if (id === '3084') score -= 6
+    if (id === '3084' && !(input.manualVariant && input.baselineIds?.includes('3084'))) score -= 6
     if (id === '3083') score += 7
   }
   return clamp(score, -6, 26)
@@ -336,17 +336,77 @@ function styleIsAd(style: EffectiveBuildStyle): boolean {
   return style.startsWith('AD_')
 }
 
-function allyWeight(input: DynamicScorerInput, f: ItemFeatureVector): number {
+function allyWeight(input: DynamicScorerInput, f: ItemFeatureVector, itemId: string): number {
   const { team, effectiveStyle } = input.context
   let score = 0
   if (team.allyAntiHealNames.length && f.antiHeal) score -= 8
   if (team.allyAntiShieldNames.length && f.antiShield) score -= 6
+  const auraOwners = team.allyUniqueAuraOwners ?? {}
+  if (
+    itemId !== '6695' &&
+    auraOwners[itemId as keyof typeof auraOwners] &&
+    !ownsItemOrEvolution(input.bundle, input.state.currentItemIds, itemId)
+  ) {
+    // Non-stacking team shred/aura (Black Cleaver / Bloodletter's / Frozen Heart / Abyssal Mask)
+    score -= 4.5
+  }
   if ((effectiveStyle === 'SUPPORT' || effectiveStyle === 'TANK') && team.allyFedCarry) {
     score += f.healShieldPower * 6 + f.activeOrProcCd * 4
   }
   if (input.context.allyApCount >= 4 && effectiveStyle === 'AP') score += f.magicPenPct * 4
   if (input.context.allyAdCount >= 4 && effectiveStyle.startsWith('AD_')) score += f.armorPenPct * 4
-  return clamp(score, -8, 10)
+  return clamp(score, -10, 10)
+}
+
+/**
+ * Conservative empirical purchase-order bonus from CN crowdsourced `.v4` `heroDecisions`
+ * (`n0/n1/n2` slot order, `i<prev>` 1st->2nd transition, `a<slot>:<aug>`, `s<slot>:<style>:<aug>`,
+ * and `p<slot>:<aug1>:<aug2>`). Never activates below 25 observed games.
+ */
+function cnDecisionOrderWeight(
+  bundle: SeedBundle,
+  heroId: string,
+  style: EffectiveBuildStyle,
+  slot: number,
+  owned: readonly string[],
+  pickedAugmentIds: readonly string[],
+  itemId: string
+): number {
+  const evidence = bundle.cnDecisionEvidence
+  if (!evidence || slot > 2) return 0
+  const prior = bundle.heroes[heroId]?.smoothedWinRate ?? 0.5
+  const conditions: string[] = []
+  const picked = [...new Set(pickedAugmentIds)].sort()
+  if (picked.length >= 2) {
+    for (let i = 0; i < picked.length; i++) {
+      for (let j = i + 1; j < picked.length; j++) {
+        conditions.push(`p${slot}:${picked[i]}:${picked[j]}`)
+      }
+    }
+  }
+  for (const augId of picked) {
+    conditions.push(`s${slot}:${style}:${augId}`)
+    conditions.push(`a${slot}:${augId}`)
+  }
+  if (slot === 1 && owned.length === 1) {
+    conditions.push(`i${owned[0]}`)
+  }
+  conditions.push(`s${slot}:${style}`, `n${slot}`)
+
+  let bestScore = 0
+  let bestMagnitude = 0
+  for (const cond of conditions) {
+    const row = evidence[`${heroId}|${cond}|${itemId}`]
+    if (!row || row.games < 25) continue
+    const wr = row.wins / row.games
+    const shrunk = (row.games / (row.games + 60)) * Math.min(1, row.weight)
+    const raw = shrunk * clamp((wr - prior) * 14, -3, 4.5)
+    if (Math.abs(raw) > bestMagnitude) {
+      bestMagnitude = Math.abs(raw)
+      bestScore = raw
+    }
+  }
+  return clamp(bestScore, -3, 4.5)
 }
 
 function slotWeight(slot: number, f: ItemFeatureVector): number {
@@ -554,10 +614,10 @@ export function scoreDynamicItemPool(input: DynamicScorerInput): ScoredItem[] {
         const manualRouteBonus = input.manualVariant
           ? inBaselineCore
             ? baselineIndex === slot
-              ? 12
-              : 6
+              ? 22
+              : 10
             : inRoutePreferred
-              ? 3
+              ? 4
               : 0
           : input.manualLock && owned.length > 0
             ? inBaselineCore
@@ -605,8 +665,10 @@ export function scoreDynamicItemPool(input: DynamicScorerInput): ScoredItem[] {
           augment: augment.score,
           matchup:
             matchupWeight(input, vector, id, slot) + (input.priorityIds?.includes(id) ? 6 : 0),
-          ally: allyWeight(input, vector),
-          slot: slotWeight(slot, vector)
+          ally: allyWeight(input, vector, id),
+          slot:
+            slotWeight(slot, vector) +
+            cnDecisionOrderWeight(bundle, heroId, style, slot, owned, state.pickedAugmentIds, id)
         }
         return {
           id,

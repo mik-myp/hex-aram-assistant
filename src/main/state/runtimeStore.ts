@@ -100,6 +100,7 @@ export const runtime = {
   wasDeadInLive: false,
   lastRespawnedAt: 0,
   lastLeagueForegroundAt: 0,
+  lastMainWindowShownAt: 0,
   liveProgressionComplete: false,
   lastTrackedDipBounds: undefined as WindowBoundsRect | undefined,
   lastTrackedPhysicalBounds: undefined as WindowBoundsRect | undefined,

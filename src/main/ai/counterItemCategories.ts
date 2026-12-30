@@ -32,6 +32,7 @@ type CounterCategory =
   | 'armor'
   | 'mr'
   | 'peel'
+  | 'qss'
 type StyleCandidates = Record<EffectiveBuildStyle, readonly string[]>
 
 /** Functional exceptions are scoped to each route; order is used only without hero observations. */
@@ -91,5 +92,13 @@ export const COUNTER_ITEMS: Record<CounterCategory, StyleCandidates> = {
     AD_CASTER: [],
     TANK: ['3109', '3190'],
     SUPPORT: ['3190', '3107']
+  },
+  qss: {
+    AP: [],
+    AD_CRIT: ['3139'],
+    AD_ONHIT: ['3139'],
+    AD_CASTER: ['3139'],
+    TANK: [],
+    SUPPORT: []
   }
 }

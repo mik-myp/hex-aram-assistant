@@ -73,7 +73,7 @@ function summarizeLossReason(peer: SituationalAugmentEval): PickDiscrepancyHint 
       tone: 'muted'
     }
   }
-  return { label: '综合略低', tone: 'muted' }
+  return { label: '原卡胜率更高', tone: 'muted' }
 }
 
 /**
@@ -118,35 +118,67 @@ export function explainAugmentPickDiscrepancy(
   return hints
 }
 
+export interface SecondaryHighlight {
+  augmentId: string
+  kind: 'dream' | 'high-wr'
+}
+
+function hasStrongSynergySignal(c: SituationalAugmentEval): boolean {
+  return (
+    Boolean(c.comboName) ||
+    c.funSignal?.level === 'high' ||
+    (c.adjustmentBuckets?.combo ?? 0) >= 1.2 ||
+    (c.adjustmentBuckets?.route ?? 0) >= 1.4
+  )
+}
+
+function isReliableCompetitivePeer(
+  c: SituationalAugmentEval,
+  best: SituationalAugmentEval,
+  maxScoreGap = 3.0
+): boolean {
+  if (c.augmentId === best.augmentId) return false
+  if (c.excluded || c.hasConflict || isOfferTrap(c) || c.rerollAction === 'reroll') return false
+  return c.rankingScore >= best.rankingScore - maxScoreGap
+}
+
 /**
- * Selects at most ONE non-crowned candidate as a lightweight "✨ 追梦联动" (dream synergy)
- * secondary badge when an offer already has a safe crowned pick (`稳健首选`), and another
- * non-trap, non-conflict, non-reroll candidate offers a genuine high-ceiling combo/synergy.
+ * Selects at most ONE non-crowned candidate for a secondary amber highlight:
+ * - `dream` (`✨ 追梦联动`): a genuinely competitive (within 3.0 pts) high-synergy / fun-ceiling
+ *   pick when the crowned pick is not already strictly dominating it as a dream pick itself.
+ * - `high-wr` (`✨ 高胜原卡`): when the crowned pick won via situational bonus over a reliable,
+ *   statically higher-winrate peer within 3.0 pts, keep the higher-WR card visibly highlighted
+ *   so situational nudges never bury strong/fun base cards.
  */
-export function selectDreamSynergyAlternative(
+export function selectSecondaryHighlight(
   candidates: readonly SituationalAugmentEval[]
-): string | null {
+): SecondaryHighlight | null {
   if (candidates.length < 2) return null
   const best = candidates.find((c) => c.isRecommendedPick && !c.excluded && !c.referenceOnly)
   if (!best) return null
 
-  const eligible = candidates
+  const bestIsAlreadyDream = Boolean(best.comboName) || best.funSignal?.level === 'high'
+  const bestStaticDelta =
+    best.statistics && Number.isFinite(best.statistics.deltaFromHero)
+      ? best.statistics.deltaFromHero
+      : null
+
+  const dreamEligible = candidates
     .filter((c) => {
-      if (c.augmentId === best.augmentId) return false
-      if (c.excluded || c.hasConflict || isOfferTrap(c) || c.rerollAction === 'reroll') return false
-      const hasStrongSynergy =
-        Boolean(c.comboName) ||
-        c.funSignal?.level === 'high' ||
-        (c.adjustmentBuckets?.combo ?? 0) >= 1.2 ||
-        (c.adjustmentBuckets?.route ?? 0) >= 1.4
-      if (!hasStrongSynergy) return false
-      // Never label a deeply weak card as a dream alternative.
-      const competitiveScore = c.rankingScore >= best.rankingScore - 4.5
-      const nonNegativeDelta =
-        c.statistics !== null &&
-        Number.isFinite(c.statistics.deltaFromHero) &&
-        c.statistics.deltaFromHero >= 0
-      return competitiveScore || nonNegativeDelta
+      if (!isReliableCompetitivePeer(c, best, 3.0)) return false
+      if (!hasStrongSynergySignal(c)) return false
+      const cStaticDelta =
+        c.statistics && Number.isFinite(c.statistics.deltaFromHero)
+          ? c.statistics.deltaFromHero
+          : null
+      const beatsBestStatic =
+        bestStaticDelta !== null && cStaticDelta !== null && cStaticDelta > bestStaticDelta + 0.0005
+      // If the crowned pick is already a high-ceiling dream pick AND leads clearly (> 1.5 pts)
+      // without being behind in static win rate, keep a clean single crown instead of diluting it.
+      if (bestIsAlreadyDream && best.rankingScore - c.rankingScore > 1.5 && !beatsBestStatic) {
+        return false
+      }
+      return true
     })
     .sort((a, b) => {
       const aCombo = a.comboName ? 1 : 0
@@ -158,5 +190,38 @@ export function selectDreamSynergyAlternative(
       return b.rankingScore - a.rankingScore
     })
 
-  return eligible[0]?.augmentId ?? null
+  if (dreamEligible[0]) {
+    return { augmentId: dreamEligible[0].augmentId, kind: 'dream' }
+  }
+
+  if (bestStaticDelta !== null) {
+    const higherStaticPeers = candidates
+      .filter((c) => {
+        if (!isReliableCompetitivePeer(c, best, 3.0)) return false
+        if (c.referenceOnly || !c.statistics || !Number.isFinite(c.statistics.deltaFromHero)) {
+          return false
+        }
+        return c.statistics.deltaFromHero > bestStaticDelta + 0.0005
+      })
+      .sort(
+        (a, b) =>
+          (b.statistics?.deltaFromHero ?? 0) - (a.statistics?.deltaFromHero ?? 0) ||
+          b.rankingScore - a.rankingScore
+      )
+    if (higherStaticPeers[0]) {
+      return { augmentId: higherStaticPeers[0].augmentId, kind: 'high-wr' }
+    }
+  }
+
+  return null
+}
+
+/**
+ * Backward-compatible helper returning the secondary `✨ 追梦联动` augment ID when applicable.
+ */
+export function selectDreamSynergyAlternative(
+  candidates: readonly SituationalAugmentEval[]
+): string | null {
+  const hit = selectSecondaryHighlight(candidates)
+  return hit?.kind === 'dream' ? hit.augmentId : null
 }

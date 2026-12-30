@@ -51,7 +51,7 @@ export const AUGMENT_MECHANIC_ANCHORS: Record<AugmentMechanic, readonly string[]
     '海克斯科技龙魂'
   ],
   burnDot: ['炼狱导管', '易损', '火上浇油', '双生火焰', '小蜜蜂！！！', '升级：献祭'],
-  manaScale: ['溢流', '大法师', '由心及物', '蓝色屏障', '注魔'],
+  manaScale: ['溢流', '由心及物', '蓝色屏障', '注魔'],
   healthScale: [
     '歌利亚巨人',
     '钢化你心',
@@ -67,13 +67,19 @@ export const AUGMENT_MECHANIC_ANCHORS: Record<AugmentMechanic, readonly string[]
   healShield: ['死亡之环', '蛋白粉奶昔', '急救用具', '巨像的勇气'],
   // Skill-triggered effects benefit from cast frequency; this does not claim that haste reduces a proc's own cooldown.
   abilityHaste: [
+    '大法师',
     '尤里卡',
     '循环往复',
+    '无限循环往复',
     '终极刷新',
     '终极唤醒',
     '奥术公理',
+    '面包和黄油',
     '面包和果酱',
     '面包和奶酪',
+    '全凭身法',
+    '缩小引擎',
+    '急速之追求',
     '叠角龙',
     '炽烈黎明',
     '三重射击',

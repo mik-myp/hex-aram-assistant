@@ -220,7 +220,7 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
               {tag.label}
             </span>
           ))}
-        {advice.fountainRationale && (
+        {advice.fountainRationale ? (
           <span
             data-hud-role="fountain-rationale"
             title={advice.fountainRationale.detail ?? advice.fountainRationale.text}
@@ -232,8 +232,27 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
           >
             {advice.fountainRationale.text}
           </span>
-        )}
+        ) : (advice.enemyPurchaseNote ?? advice.targetChangeReason) ? (
+          <span
+            data-hud-role="fountain-shift-note"
+            title={advice.enemyPurchaseNote ?? advice.targetChangeReason}
+            className="min-w-0 flex-1 truncate text-amber-200"
+          >
+            {advice.enemyPurchaseNote ?? advice.targetChangeReason}
+          </span>
+        ) : null}
       </div>
+      {advice.fountainRationale &&
+        advice.enemyPurchaseNote &&
+        advice.enemyPurchaseNote !== advice.fountainRationale.text && (
+          <div
+            data-hud-role="fountain-enemy-purchase"
+            title={advice.enemyPurchaseNote}
+            className="truncate rounded bg-amber-400/10 border border-amber-300/25 px-2 py-0.5 text-[9.5px] text-amber-200"
+          >
+            {advice.enemyPurchaseNote}
+          </div>
+        )}
       {showAugmentStrip && augments && (
         <div
           data-hud-role="fountain-augment-strip"

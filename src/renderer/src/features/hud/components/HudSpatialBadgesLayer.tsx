@@ -5,7 +5,7 @@ import { computeClientBenchSlotLayout, type GameAugmentCardBox } from '@shared/l
 import {
   explainAugmentPickDiscrepancy,
   isOfferTrap,
-  selectDreamSynergyAlternative
+  selectSecondaryHighlight
 } from '@shared/hudPickExplanation'
 import type {
   AugmentMeta,
@@ -511,13 +511,18 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
               )}
               <span className="text-[10px] opacity-70 shrink-0">规则参考</span>
               <span>{advice.rerollAdvice.summary}</span>
+              {advice.rerollAdvice.poolRankSummary && (
+                <span className="text-[10.5px] opacity-85 border-l border-current/25 pl-1.5 tabular-nums">
+                  {advice.rerollAdvice.poolRankSummary}
+                </span>
+              )}
             </div>
           )}
 
           {(() => {
             const visibleForHints = partialOffer ? [] : visibleEvals
             const discrepancyHints = explainAugmentPickDiscrepancy(visibleForHints)
-            const dreamAlternativeId = selectDreamSynergyAlternative(visibleForHints)
+            const secondaryHighlight = selectSecondaryHighlight(visibleForHints)
             return gameState.cardSlots.map((slot) => {
               const meta = augments[slot.augmentId]
               const ev = evalByAugId.get(slot.augmentId)
@@ -534,6 +539,8 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
                 viewportW,
                 userHudScale
               )
+              const secondaryKind =
+                secondaryHighlight?.augmentId === slot.augmentId ? secondaryHighlight.kind : null
 
               return (
                 <div
@@ -556,8 +563,9 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
                     ev={ev}
                     isBest={isBest}
                     isTrap={isTrap}
-                    isDreamAlternative={slot.augmentId === dreamAlternativeId}
-                    hasDreamAlternative={Boolean(dreamAlternativeId)}
+                    isDreamAlternative={secondaryKind === 'dream'}
+                    secondaryHighlightKind={secondaryKind}
+                    hasDreamAlternative={secondaryHighlight?.kind === 'dream'}
                     pickHint={discrepancyHints.get(slot.augmentId) ?? null}
                     opacityMode={opacityMode}
                     densityMode={densityMode}

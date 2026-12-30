@@ -193,14 +193,19 @@ export const HudTopControlBar: React.FC<HudTopControlBarProps> = ({
               )}
             </button>
           )}
+          {!isChampSelect && <span aria-hidden="true" className="mx-0.5 h-3 w-px bg-white/15" />}
           <button
             type="button"
-            onClick={() => window.hexbuddy.showMainWindow()}
+            onClick={() => {
+              leaveInteractive()
+              void window.hexbuddy.showMainWindow()
+            }}
             title="打开完整攻略与设置"
             aria-label="打开完整攻略与设置"
-            className="p-1 rounded-full hover:bg-white/10 text-[#C8C1B2] cursor-pointer"
+            className="flex items-center gap-0.5 px-1.5 py-0.5 rounded-full hover:bg-white/10 text-[#C8C1B2] cursor-pointer"
           >
             <BookOpen className="w-3.5 h-3.5" />
+            <span className="text-[10.5px]">攻略</span>
           </button>
           <button
             type="button"

@@ -17,7 +17,9 @@ import { currentAugmentStage } from './scoringBaseline'
 import { classifyCardTraits, type ScoreBucket, type ScoreFactor } from './augmentTraits'
 const clamp = (n: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, n))
 
-const RANDOM_TRANSMUTE_RE = /^质变[：:]|潘朵拉的盒子|潘多拉的魔盒|全能龙魂/
+const RANDOM_TRANSMUTE_RE = /^质变[：:]|全能龙魂/
+const PANDORA_REROLL_RE = /潘朵拉的盒子|潘多拉的魔盒/
+const RANDOM_STAT_ANVIL_RE = /^属性(?:叠属性)*！$/
 
 export function scoreFactors(
   bundle: SeedBundle,
@@ -43,7 +45,41 @@ export function scoreFactors(
     factors.push({ bucket, deltaPoints, reason, tag, priority })
   }
   const stage = currentAugmentStage(state)
-  if (hasStage && bundle.componentSources?.[`cn-stage:${ctx.myHero?.id}:${stage}:${meta.id}`]) {
+  const heroStages = ctx.myHero ? bundle.heroAugmentStages?.[ctx.myHero.id] : undefined
+  const s1Row = heroStages?.['1']?.find((row) => row[0] === meta.id)
+  const s4Row = heroStages?.['4']?.find((row) => row[0] === meta.id)
+  const empiricalStageDiff =
+    s1Row && s4Row && s1Row[1] >= 30 && s4Row[1] >= 30
+      ? s1Row[2] / s1Row[1] - s4Row[2] / s4Row[1]
+      : null
+  if (empiricalStageDiff !== null && stage === '1' && empiricalStageDiff >= 0.03) {
+    add(
+      'timing',
+      0,
+      `国服分轮实测：1 轮胜率高于末轮 +${(empiricalStageDiff * 100).toFixed(1)}pp`,
+      '国服前期强卡',
+      71
+    )
+  } else if (empiricalStageDiff !== null && stage === '4' && empiricalStageDiff >= 0.03) {
+    add(
+      'timing',
+      0,
+      `国服分轮实测：末轮胜率低于 1 轮 ${(empiricalStageDiff * 100).toFixed(1)}pp，末轮慎拿`,
+      '末轮慎拿',
+      71
+    )
+  } else if (empiricalStageDiff !== null && stage === '4' && empiricalStageDiff <= -0.03) {
+    add(
+      'timing',
+      0,
+      `国服分轮实测：末轮胜率高于 1 轮 +${(-empiricalStageDiff * 100).toFixed(1)}pp`,
+      '国服后期强卡',
+      71
+    )
+  } else if (
+    hasStage &&
+    bundle.componentSources?.[`cn-stage:${ctx.myHero?.id}:${stage}:${meta.id}`]
+  ) {
     add('timing', 0, `第 ${stage} 轮国服实测胜率`, '国服分轮观测', 70)
   }
   if (
@@ -139,8 +175,29 @@ export function scoreFactors(
     ? undefined
     : itemToAugmentSynergy(bundle, state, meta)
   if (ownedSynergy) add('route', ownedSynergy.score, ownedSynergy.reason, ownedSynergy.label, 89)
-  if (!conflict?.hardConflict && RANDOM_TRANSMUTE_RE.test(meta.name)) {
-    add('timing', 0, '随机盲盒上限高，但可能开出与现有海克斯或出装互斥的组合', '🎲 随机盲盒', 74)
+  if (!conflict?.hardConflict) {
+    if (PANDORA_REROLL_RE.test(meta.name)) {
+      const hasExisting = state.pickedAugmentIds.length > 0
+      add(
+        'timing',
+        hasExisting ? -1.8 : -1.2,
+        hasExisting
+          ? '会重掷全部已选海克斯，极易破坏现有连招与出装路线'
+          : '随机重掷全部强化符文，结果波动大且不稳定',
+        '🎲 随机重掷',
+        74
+      )
+    } else if (RANDOM_TRANSMUTE_RE.test(meta.name)) {
+      add(
+        'timing',
+        -1.2,
+        '随机盲盒波动较大，可能开出与现有海克斯或出装脱节的组合',
+        '🎲 随机盲盒',
+        74
+      )
+    } else if (RANDOM_STAT_ANVIL_RE.test(meta.name)) {
+      add('timing', -1.0, '属性锻造器词条完全随机，成型稳定性低于确定性核心强化', '🎲 随机锻砧', 74)
+    }
   }
   const completedCount = completedItemIds(bundle, state.currentItemIds).length
   // Option B: during the 1-3 completed-item window, keep strong cross-style pivot cards visible
@@ -293,10 +350,14 @@ export function scoreFactors(
   buckets.timing = clamp(buckets.timing, -1.8, 1.4)
   buckets.conflict = clamp(buckets.conflict, -6, 0)
   const funBonus = fun.balancedBonus
+  // Soft situational heuristics (team/timing/fun) should break close ties without overriding
+  // a 3-4% stronger base augment; reserve wider swings for real combos or immediate owned upgrades.
+  const hasConcreteAnchor = Boolean(comboName || ownedSynergy?.immediateUpgrade)
+  const positiveNonConflictCap = hasConcreteAnchor ? 4.2 : 2.6
   const nonConflict = clamp(
     buckets.combo + buckets.route + buckets.team + buckets.timing + funBonus,
     -3,
-    4.8
+    positiveNonConflictCap
   )
   const contributions = conflict?.hardConflict
     ? { combo: 0, route: 0, team: 0, timing: 0, conflict: -20, fun: 0, cap: 0 }

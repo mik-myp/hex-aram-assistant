@@ -9,6 +9,7 @@ interface SpatialCardBadgeProps {
   isBest: boolean
   isTrap: boolean
   isDreamAlternative?: boolean
+  secondaryHighlightKind?: 'dream' | 'high-wr' | null
   hasDreamAlternative?: boolean
   pickHint?: PickDiscrepancyHint | null
   opacityMode: OverlayOpacityMode
@@ -36,31 +37,42 @@ export const SpatialCardBadge: React.FC<SpatialCardBadgeProps> = ({
   isBest,
   isTrap,
   isDreamAlternative = false,
+  secondaryHighlightKind = null,
   hasDreamAlternative = false,
   pickHint = null,
   opacityMode,
   densityMode
 }) => {
   isBest = isBest && ev.isRecommendedPick && !ev.excluded && !ev.referenceOnly
-  const showDreamBadge = !isBest && !isTrap && !ev.excluded && isDreamAlternative
+  const resolvedSecondaryKind =
+    !isBest && !isTrap && !ev.excluded
+      ? (secondaryHighlightKind ?? (isDreamAlternative ? 'dream' : null))
+      : null
+  const hasSecondaryHighlight = resolvedSecondaryKind !== null
   const surfaceClass =
     opacityMode === 'clear'
       ? isBest
         ? 'bg-[#05151E]/72 border-2 border-[#0AC8B9]'
         : isTrap
           ? 'bg-[#1D0810]/72 border border-rose-500/80'
-          : 'bg-[#080E18]/68 border border-[#C8AA6E]/55'
+          : hasSecondaryHighlight
+            ? 'bg-[#171207]/76 border-2 border-amber-400/80'
+            : 'bg-[#080E18]/68 border border-[#C8AA6E]/55'
       : opacityMode === 'glass'
         ? isBest
           ? 'bg-[#072230]/86 border-2 border-[#0AC8B9] shadow-[0_0_16px_rgba(10,200,185,0.28)]'
           : isTrap
             ? 'bg-[#240B15]/88 border border-rose-500/75'
-            : 'bg-[#0A111E]/86 border border-[#C8AA6E]/50'
+            : hasSecondaryHighlight
+              ? 'bg-[#1A1408]/88 border-2 border-amber-400/75 shadow-[0_0_14px_rgba(251,191,36,0.2)]'
+              : 'bg-[#0A111E]/86 border border-[#C8AA6E]/50'
         : isBest
           ? 'bg-[#072230]/96 border-2 border-[#0AC8B9] shadow-[0_0_20px_rgba(10,200,185,0.34)]'
           : isTrap
             ? 'bg-[#240B15]/96 border border-rose-500/75'
-            : 'bg-[#0A111E]/96 border border-[#C8AA6E]/50'
+            : hasSecondaryHighlight
+              ? 'bg-[#1A1408]/96 border-2 border-amber-400/75 shadow-[0_0_16px_rgba(251,191,36,0.24)]'
+              : 'bg-[#0A111E]/96 border border-[#C8AA6E]/50'
 
   const statistics =
     ev.statistics && ev.statistics.games > 0 && Number.isFinite(ev.statistics.deltaFromHero)
@@ -97,13 +109,21 @@ export const SpatialCardBadge: React.FC<SpatialCardBadgeProps> = ({
             <span className="px-1.5 py-0.5 rounded bg-rose-500 text-white text-[11px] font-bold shrink-0">
               避坑
             </span>
-          ) : showDreamBadge ? (
+          ) : resolvedSecondaryKind === 'dream' ? (
             <span
               data-hud-role="dream-synergy-badge"
               className="px-1.5 py-0.5 rounded bg-amber-400/22 text-amber-200 border border-amber-300/50 text-[11px] font-extrabold flex items-center gap-0.5 shrink-0"
             >
               <Sparkles className="w-3 h-3" />
               追梦联动
+            </span>
+          ) : resolvedSecondaryKind === 'high-wr' ? (
+            <span
+              data-hud-role="high-wr-alternative-badge"
+              className="px-1.5 py-0.5 rounded bg-amber-400/22 text-amber-200 border border-amber-300/50 text-[11px] font-extrabold flex items-center gap-0.5 shrink-0"
+            >
+              <Sparkles className="w-3 h-3" />
+              高胜原卡
             </span>
           ) : (
             <span className="px-1.5 py-0.5 rounded bg-white/18 text-[#F8FAFC] text-[11px] font-semibold shrink-0">
