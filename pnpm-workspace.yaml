@@ -6,12 +6,12 @@ packages:
 # Compatibility is covered by packagingPatterns.regression.test.ts and local packaging.
 overrides:
   glob: "^14.0.6"
-  minimatch: ">=11.0.10"
-  "app-builder-lib@26.18.0>minimatch": ">=11.0.10"
-  "@electron/universal@2.0.3>minimatch": ">=11.0.10"
+  minimatch: ">=11.0.25"
+  "app-builder-lib@26.18.0>minimatch": ">=11.0.25"
+  "@electron/universal@2.0.3>minimatch": ">=11.0.25"
   "app-builder-lib@26.18.0>semver": ">=7.8.6"
-  "app-builder-lib@26.18.0>tar": "8.0.5"
-  "node-gyp@12.4.0>tar": "8.0.5"
+  "app-builder-lib@26.18.0>tar": "8.2.3"
+  "node-gyp@12.4.0>tar": "8.2.3"
   plist: "^5.2.2"
 
 allowBuilds:
@@ -22,7 +22,8 @@ allowBuilds:
   tesseract.js: true
 
 minimumReleaseAgeExclude:
-  - tar@8.0.5
+  - tar@8.2.3
+  - minimatch@11.0.31
 
 patchedDependencies:
   '@electron/asar@3.4.1': patches/@electron__asar@3.4.1.patch
