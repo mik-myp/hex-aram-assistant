@@ -13,6 +13,11 @@ import { buildHeroDetailGuide } from '../src/main/data/synergyEngine'
 import { analyzeMatchContext } from '../src/main/ai/matchContext'
 import { counterSuggestions } from '../src/main/ai/counterItemPlanner'
 import { scoreDynamicItemPool } from '../src/main/ai/dynamicItemScorer'
+import { heroItemScore } from '../src/main/ai/heroItemPool'
+import { canRecommendItem } from '../src/main/ai/itemConstraints'
+import { deriveAugmentMechanics } from '../src/main/ai/augmentMechanicsIndex'
+import { augmentItemSynergy } from '../src/main/ai/augmentItemSynergy'
+import { ITEM_EXCLUSIVE_GROUPS } from '../src/shared/seedMechanics'
 import { makeGameState, readSeedBundle } from './helpers/regressionFixtures'
 
 const seed = readSeedBundle()
@@ -390,5 +395,206 @@ describe('v1.1.11 tactical upgrades', () => {
       '大法师极速互刷'
     )
     expect(findGoldenAugmentCombo([byName('大法师')], byName('蓝色屏障'))).toBeNull()
+  })
+
+  it('prevents Teemo Shiv->Terminus mis-pivot, unlocks observed Gluttonous Greaves, and blocks off-role tank/weak-item leaks', () => {
+    // 1. Teemo buying Statikk Shiv (3087) stays AP and never gets recommended Terminus (3302)
+    const teemoState = makeGameState({
+      connectionMode: 'live-in-game',
+      myHeroId: '17',
+      allyHeroIds: ['17', '54', '22', '103', '412'],
+      enemyHeroIds: ['54', '12', '111', '36', '22'],
+      currentLevel: 11,
+      isDead: true,
+      currentItemIds: ['3087']
+    })
+    const teemoAdv = computeLocalTacticalAdvice(seed, teemoState, '17')
+    expect(teemoAdv.route.style).toBe('AP')
+    expect(teemoAdv.dynamicBuildPlan.some((s) => s.itemId === '3302')).toBe(false)
+
+    // 2. Observed high-WR Gluttonous Greaves (3008) beats Sorc Shoes (3020) on Ryze (13)
+    const ryzeAdv = computeLocalTacticalAdvice(
+      seed,
+      makeGameState({
+        connectionMode: 'live-in-game',
+        myHeroId: '13',
+        allyHeroIds: ['13', '54', '22', '103', '412'],
+        enemyHeroIds: ['54', '103', '22', '412', '238'],
+        isDead: true
+      }),
+      '13'
+    )
+    expect(ryzeAdv.recommendedShoe?.itemId).toBe('3008')
+
+    // 3. AP mage (LeBlanc) never gets Heartsteel (3084) or Unending Despair (2502) in tank/AD lobbies
+    const lbTankLobby = computeLocalTacticalAdvice(
+      seed,
+      makeGameState({
+        connectionMode: 'live-in-game',
+        myHeroId: '7',
+        allyHeroIds: ['7', '54', '22', '103', '412'],
+        enemyHeroIds: ['54', '12', '111', '36', '22'],
+        isDead: true
+      }),
+      '7'
+    )
+    expect(
+      lbTankLobby.dynamicBuildPlan.some((s) => s.itemId === '3084' || s.itemId === '2502')
+    ).toBe(false)
+
+    // 4. Apex Inventor (1002) no longer force-pushes Eclipse (6692) or Sundered Sky (6610) onto ADCs
+    const asheApex = computeLocalTacticalAdvice(
+      seed,
+      makeGameState({
+        connectionMode: 'live-in-game',
+        myHeroId: '22',
+        allyHeroIds: ['22', '54', '103', '412', '238'],
+        enemyHeroIds: ['54', '103', '22', '412', '238'],
+        isDead: true,
+        pickedAugmentIds: ['1002']
+      }),
+      '22'
+    )
+    expect(
+      asheApex.dynamicBuildPlan.slice(0, 3).some((s) => s.itemId === '6692' || s.itemId === '6610')
+    ).toBe(false)
+
+    // 5. Heavy AP lobby does not push 0-sample Maw (3156) onto Tryndamere or #1 slot onto Lee Sin
+    const fedApEnemies = ['99', '63', '103', '112', '54']
+    const fedApPlayers = [
+      {
+        heroId: '99',
+        name: '拉克丝',
+        kills: 11,
+        deaths: 1,
+        assists: 8,
+        itemIds: ['6655', '4645', '3089'],
+        isFedBoss: true
+      },
+      {
+        heroId: '63',
+        name: '布兰德',
+        kills: 6,
+        deaths: 2,
+        assists: 9,
+        itemIds: ['2503', '6653'],
+        isFedBoss: false
+      },
+      {
+        heroId: '103',
+        name: '阿狸',
+        kills: 5,
+        deaths: 3,
+        assists: 6,
+        itemIds: ['3118', '4645'],
+        isFedBoss: false
+      },
+      {
+        heroId: '112',
+        name: '维克托',
+        kills: 4,
+        deaths: 2,
+        assists: 7,
+        itemIds: ['2503', '3100'],
+        isFedBoss: false
+      },
+      {
+        heroId: '54',
+        name: '墨菲特',
+        kills: 2,
+        deaths: 3,
+        assists: 8,
+        itemIds: ['3118', '4645'],
+        isFedBoss: false
+      }
+    ]
+    const tryndAdv = computeLocalTacticalAdvice(
+      seed,
+      makeGameState({
+        connectionMode: 'live-in-game',
+        myHeroId: '23',
+        allyHeroIds: ['23', '54', '22', '103', '412'],
+        enemyHeroIds: fedApEnemies,
+        enemyPlayers: fedApPlayers,
+        isDead: true,
+        repeatedKiller: true
+      }),
+      '23'
+    )
+    expect(tryndAdv.dynamicBuildPlan.some((s) => s.itemId === '3156')).toBe(false)
+
+    const leeAdv = computeLocalTacticalAdvice(
+      seed,
+      makeGameState({
+        connectionMode: 'live-in-game',
+        myHeroId: '64',
+        allyHeroIds: ['64', '54', '22', '103', '412'],
+        enemyHeroIds: fedApEnemies,
+        enemyPlayers: fedApPlayers,
+        isDead: true,
+        repeatedKiller: true
+      }),
+      '64'
+    )
+    expect(leeAdv.dynamicBuildPlan[0]?.itemId).not.toBe('3156')
+  })
+
+  it('prevents premature 2nd-item % pen, enforces annul exclusivity, recovers Tear win rates, and anchors 16.24 augments', () => {
+    // 1. Annul unique passive group blocks Banshee's (3102) and Edge of Night (3814) together
+    expect(ITEM_EXCLUSIVE_GROUPS.annul).toEqual(expect.arrayContaining(['4632', '3102', '3814']))
+    expect(
+      canRecommendItem(
+        seed,
+        { myHeroId: '99', currentItemIds: ['3102'], pickedAugmentIds: [] },
+        '3814'
+      )
+    ).toBe(false)
+
+    // 2. Zero-resistance balanced lobby does not rush % pen or 0-healer Mortal Reminder at slot 0-1
+    const penIds = new Set(['3135', '3137', '4630', '3036', '3033', '6694', '3302'])
+    const balancedEnemies = ['86', '99', '22', '51', '12']
+    const balancedEnemyPlayers = [
+      { heroId: '86', kills: 2, deaths: 2, assists: 3, itemIds: ['3078'], isFedBoss: false },
+      { heroId: '99', kills: 2, deaths: 2, assists: 4, itemIds: ['6655'], isFedBoss: false },
+      { heroId: '22', kills: 2, deaths: 2, assists: 4, itemIds: ['3032'], isFedBoss: false },
+      { heroId: '51', kills: 2, deaths: 2, assists: 3, itemIds: ['6676'], isFedBoss: false },
+      { heroId: '12', kills: 1, deaths: 2, assists: 6, itemIds: ['3084'], isFedBoss: false }
+    ]
+    for (const heroId of ['22', '10', '517', '432']) {
+      const adv = computeLocalTacticalAdvice(
+        seed,
+        makeGameState({
+          connectionMode: 'live-in-game',
+          myHeroId: heroId,
+          allyHeroIds: [heroId, '54', '103', '412', '238'],
+          enemyHeroIds: balancedEnemies,
+          enemyPlayers: balancedEnemyPlayers,
+          isDead: true
+        }),
+        heroId
+      )
+      expect(penIds.has(adv.dynamicBuildPlan[0]?.itemId ?? '')).toBe(false)
+      expect(penIds.has(adv.dynamicBuildPlan[1]?.itemId ?? '')).toBe(false)
+    }
+
+    // 3. Tear survival-bias recovery lifts Archangel's/Manamune/Whispering Circlet back to coreBuilds WR
+    expect(heroItemScore(seed, '13', '3003')).toBeGreaterThan(0.54)
+    expect(heroItemScore(seed, '427', '2526')).toBeGreaterThan(0.58)
+    expect(heroItemScore(seed, '81', '3004')).toBeGreaterThan(0.5)
+
+    // 4. Patch 16.24 high-WR augments are anchored in mechanics index & item synergy
+    const byName = (name: string) => Object.values(seed.augments).find((a) => a.name === name)!
+    const jeweledBracelet = byName('珠光手镯')
+    const armorImpact = byName('装甲冲击')
+    const steadfast = byName('超坚定风采')
+    expect(deriveAugmentMechanics(jeweledBracelet).spellCrit).toBe(1)
+    expect(deriveAugmentMechanics(armorImpact).resistScale).toBe(1)
+    expect(deriveAugmentMechanics(steadfast).resistScale).toBe(1)
+    const luxBraceletSynergy = augmentItemSynergy(
+      seed,
+      makeGameState({ myHeroId: '99', pickedAugmentIds: [jeweledBracelet.id] }),
+      'AP'
+    )
+    expect(luxBraceletSynergy.length).toBeGreaterThan(0)
   })
 })

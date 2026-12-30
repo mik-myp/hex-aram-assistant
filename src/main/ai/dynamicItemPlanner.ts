@@ -314,14 +314,14 @@ export function planDynamicItems(
     .map((row) => row.itemId)
   const contextualIds: string[] = []
   const heroId = myHero?.id ?? state.myHeroId ?? ''
-  if (
-    ctx.meleeBrawlLobby &&
-    ctx.selfHpStackEligible &&
-    (route.style === 'TANK' ||
-      myHero?.roles.some((role) => ['tank', 'fighter'].includes(role)) ||
-      CLOSE_COMBAT_RANGED_IDS.has(heroId) ||
-      hasConfidentHeroItem(bundle, heroId, '3084'))
-  ) {
+  const isTankOrPureFighter =
+    route.style === 'TANK' ||
+    myHero?.roles.includes('tank') === true ||
+    (route.style === 'AD_CASTER' &&
+      myHero?.roles.includes('fighter') === true &&
+      !myHero.roles.includes('assassin') &&
+      !myHero.roles.includes('mage'))
+  if (ctx.meleeBrawlLobby && ctx.selfHpStackEligible && isTankOrPureFighter) {
     contextualIds.push('3084', '3748', '2501', '2502')
   }
   if (ctx.heavyPokeLobby && (route.style === 'TANK' || ctx.selfShortRange)) {

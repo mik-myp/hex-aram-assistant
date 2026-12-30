@@ -85,7 +85,7 @@ function enemyNamesFor(
       const combat = playerCombatProfile(bundle, hero, player)
       if (!matches(hero, combat)) return []
       const activity =
-        player.kills * 3 + player.assists + (combat.isFed ? 12 : 0) + player.itemIds.length
+        player.kills * 3 + player.assists + (combat.isFed ? 12 : 0) + (player.itemIds?.length ?? 0)
       return [{ name: shortName(hero.name, 4), activity, strength: threatStrength(hero, player) }]
     })
     .sort((left, right) => right.strength - left.strength || right.activity - left.activity)

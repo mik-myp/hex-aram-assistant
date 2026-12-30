@@ -79,15 +79,47 @@ export function buildLegalItemPool(
     )
     .map((item) => item.id)
   const candidates = [...new Set([...requiredItemIds, ...contextualItemIds, ...observed, ...shop])]
-  return candidates.filter(
-    (id) =>
-      canRecommendItem(bundle, state, id) &&
-      (requiredItemIds.includes(id) ||
-        contextualItemIds.includes(id) ||
-        (heroId && hasConfidentHeroItem(bundle, heroId, id)) ||
-        itemFitsStyle(bundle, id, style, true))
-  )
+  const heroRoles = heroId ? (bundle.heroes[heroId]?.roles ?? []) : []
+  const isTankOrBruiserHero =
+    style === 'TANK' ||
+    heroRoles.includes('tank') ||
+    (heroRoles.includes('fighter') &&
+      !heroRoles.includes('mage') &&
+      !heroRoles.includes('assassin'))
+  const isPureTankItem = (id: string): boolean =>
+    itemFitsStyle(bundle, id, 'TANK') &&
+    !itemFitsStyle(bundle, id, style, true) &&
+    [
+      '3084',
+      '2502',
+      '2504',
+      '3065',
+      '6665',
+      '3075',
+      '3143',
+      '3068',
+      '6664',
+      '3083',
+      '4401'
+    ].includes(id)
+  return candidates.filter((id) => {
+    if (!canRecommendItem(bundle, state, id)) return false
+    if (requiredItemIds.includes(id) || contextualItemIds.includes(id)) return true
+    if (itemFitsStyle(bundle, id, style, true)) return true
+    // Never leak pure tank items (e.g. Heartsteel / Unending Despair) into AP mages,
+    // ADCs, supports, or assassins via tiny-share raw heroItems rows, while still admitting
+    // genuinely core defensive items (e.g. Spirit Visage 3065 on Sylas at >=5% pick share).
+    if (!isTankOrBruiserHero && isPureTankItem(id)) {
+      if (!heroId) return false
+      const row = bundle.heroItems[heroId]?.find((entry) => entry[0] === id)
+      const heroGames = bundle.heroes[heroId]?.games ?? 0
+      return Boolean(row && row[1] >= 300 && (heroGames < 20_000 || row[1] >= heroGames * 0.05))
+    }
+    return Boolean(heroId && hasConfidentHeroItem(bundle, heroId, id))
+  })
 }
+
+const TEAR_BASE_ITEM_IDS = new Set(['3003', '3004', '3119', '2526'])
 
 /** Shared ranking for independent hero-item observations, not a joint build win rate. */
 export function heroItemScore(bundle: SeedBundle, heroId: string, itemId: string): number {
@@ -95,26 +127,43 @@ export function heroItemScore(bundle: SeedBundle, heroId: string, itemId: string
   const prior = hero?.smoothedWinRate ?? 0.5
   const heroGames = hero?.games ?? 0
   const sample = bundle.heroItems[heroId]?.find((row) => row[0] === itemId)
-  const core = !sample
-    ? [...(bundle.coreBuilds[heroId] ?? [])]
-        .filter((row) => row.items.includes(itemId))
-        .sort((a, b) => b.games - a.games)[0]
-    : undefined
-  const games = sample?.[1] ?? core?.games ?? 0
-  const wins = sample?.[2] ?? (core ? core.games * core.winRate : 0)
+  const matchingCores = (bundle.coreBuilds[heroId] ?? []).filter((row) =>
+    row.items.includes(itemId)
+  )
+  const core = !sample ? [...matchingCores].sort((a, b) => b.games - a.games)[0] : undefined
+  let games = sample?.[1] ?? core?.games ?? 0
+  let wins = sample?.[2] ?? (core ? core.games * core.winRate : 0)
+  // Upstream hero_items only records unstacked Tear items (3003/3004/3119/2526) from short/losing
+  // games while coreBuilds folds evolved Tear completions (3040/3042/3121/2530) back into the base
+  // ID. Recover the true full-game win rate from coreBuilds when survival bias is evident.
+  let tearCoreRate: number | undefined
+  if (TEAR_BASE_ITEM_IDS.has(itemId) && matchingCores.length > 0) {
+    let coreGames = 0
+    let coreWins = 0
+    for (const row of matchingCores) {
+      coreGames += row.games
+      coreWins += row.games * row.winRate
+    }
+    const sampleRate = games > 0 ? smoothWinRate(wins, games, prior, 200) : 0
+    const foldedRate = smoothWinRate(coreWins, coreGames, prior, 200)
+    if (coreGames >= 500 && foldedRate > sampleRate + 0.03) {
+      games = Math.max(games, coreGames)
+      wins = coreWins
+      tearCoreRate = foldedRate
+    }
+  }
   // Shrink ultra-low-pick-share (<1.5%) "win-more / 5th-slot" items gently toward champion baseline.
   const share = heroGames > 0 ? games / heroGames : 1
   const lowSharePrior =
     heroGames >= 50000 && games > 0 && share < 0.015
       ? Math.min(600, Math.round(heroGames * 0.015 * (1 - share / 0.015) * 0.08))
       : 0
-  return (
-    cnRate(
-      bundle,
-      `item:${heroId}:${itemId}`,
-      smoothWinRate(wins, games, prior, 200 + lowSharePrior)
-    ) + Math.min(0.015, Math.log10(Math.max(10, games)) * 0.004)
-  )
+  const baseRate = tearCoreRate ?? smoothWinRate(wins, games, prior, 200 + lowSharePrior)
+  const resolvedRate =
+    tearCoreRate !== undefined
+      ? Math.max(tearCoreRate, cnRate(bundle, `item:${heroId}:${itemId}`, tearCoreRate))
+      : cnRate(bundle, `item:${heroId}:${itemId}`, baseRate)
+  return resolvedRate + Math.min(0.015, Math.log10(Math.max(10, games)) * 0.004)
 }
 
 export function rankHeroStyleItems(

@@ -39,3 +39,45 @@ it('streams hero × augment × completed equipment counts, filters rare rows and
     await rm(directory, { recursive: true, force: true })
   }
 })
+
+it('folds evolved Tear items (3040/3042/3121/2530) into shop-buyable base IDs during aggregation', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'cn-tear-fold-'))
+  const db = openDatabase(join(directory, 'matches.db'))
+  try {
+    for (let index = 0; index < 5; index++) {
+      const match = fixture(index)
+      match.participants[0].championId = '13'
+      match.participants[0].items = ['6657', '3040', '3089', '3008', '0', '0']
+      match.participants[1].championId = '81'
+      match.participants[1].items = ['3078', '3042', '3036', '3008', '0', '0']
+      match.participants[2].championId = '427'
+      match.participants[2].items = ['6617', '2530', '6616', '3158', '0', '0']
+      match.participants[3].championId = '113'
+      match.participants[3].items = ['3084', '3121', '2502', '3047', '0', '0']
+      ingest(db, match, clientId)
+    }
+    await aggregate(db, join(directory, 'stats'))
+    const current: Overlay = JSON.parse(
+      await readFile(join(directory, 'stats/16.23/cn-overlay.json'), 'utf8')
+    )
+    assert.deepEqual(
+      current.heroItems['13']?.find(([id]) => id === '3003'),
+      ['3003', 5, 5]
+    )
+    assert.deepEqual(
+      current.heroItems['81']?.find(([id]) => id === '3004'),
+      ['3004', 5, 5]
+    )
+    assert.deepEqual(
+      current.heroItems['427']?.find(([id]) => id === '2526'),
+      ['2526', 5, 5]
+    )
+    assert.deepEqual(
+      current.heroItems['113']?.find(([id]) => id === '3119'),
+      ['3119', 5, 5]
+    )
+  } finally {
+    db.close()
+    await rm(directory, { recursive: true, force: true })
+  }
+})

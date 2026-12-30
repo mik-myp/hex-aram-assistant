@@ -84,6 +84,15 @@ interface ItemCatalog {
   completedItems: string[]
   itemStyles?: Record<string, BuildStyle>
 }
+const TEAR_EVOLUTION_TO_BASE: Readonly<Record<string, string>> = {
+  '3040': '3003', // Seraph's Embrace -> Archangel's Staff
+  '3042': '3004', // Muramana -> Manamune
+  '3121': '3119', // Fimbulwinter -> Winter's Approach
+  '2530': '2526' // Crown of Song -> Whispering Circlet
+}
+
+const canonicalItemId = (id: string): string => TEAR_EVOLUTION_TO_BASE[id] ?? id
+
 const catalog: ItemCatalog = JSON.parse(
   readFileSync(new URL('../data/item-catalog.json', import.meta.url), 'utf8')
 )
@@ -263,7 +272,7 @@ async function* aggregateHeroes(
       add(stages, `${i + 1}:${p.augments[i]}`, win)
     for (const ids of combinations([...new Set(p.augments)].sort(), 2))
       add(pairs, ids.join('_'), win)
-    const uniqueItems = [...new Set(p.items)]
+    const uniqueItems = [...new Set(p.items.map(canonicalItemId))]
     const playerBoots = uniqueItems.filter((id) => bootIds.has(id))
     for (const id of playerBoots) add(boots, id, win)
     const complete = uniqueItems.filter((id) => itemIds.has(id) && !bootIds.has(id)).sort()
@@ -271,7 +280,8 @@ async function* aggregateHeroes(
     // Upgrade, granted or combined equipment biases ordinary item/core tables; keep for conditional dimensions.
     const ordinary = isOrdinaryInventory(p)
     if (ordinary && p.decisionPath) {
-      const { items: order, picks } = p.decisionPath
+      const order = [...new Set(p.decisionPath.items.map(canonicalItemId))]
+      const { picks } = p.decisionPath
       if (order.length === complete.length && complete.every((id) => order.includes(id))) {
         const observe = (condition: string, id: string) =>
           addBoundedDecision(decisions, condition + '|' + id, win)

@@ -66,6 +66,21 @@ export function counterSuggestions(
           heroItemScore(bundle, heroId, b) - heroItemScore(bundle, heroId, a)
       )
     let itemId = measured[0] ?? legal[0]
+    // Avoid force-injecting unmeasured Terminus (3302) on heroes with zero Terminus observations
+    // when standard % armor-pen alternatives are legal.
+    if (
+      category === 'penetration' &&
+      measured.length === 0 &&
+      itemId === '3302' &&
+      legal.some((id) => id !== '3302')
+    ) {
+      itemId = legal.find((id) => id !== '3302') ?? itemId
+    }
+    // For defensive armor/MR counters on AD carries/fighters, never force-inject a 0-sample item
+    // (such as Maw 3156 on Tryndamere/Caitlyn/Ezreal) ahead of core damage items.
+    const effectiveDefer =
+      defer ||
+      (category === 'mr' && style.startsWith('AD_') && measured.length === 0 && pool.size >= 5)
     // Against 2+ crit threats on tanks, prioritize Randuin's Omen (3143) when legal.
     if (category === 'armor' && tank && ctx.enemyCritThreats >= 2 && legal.includes('3143')) {
       itemId = '3143'
@@ -83,12 +98,12 @@ export function counterSuggestions(
         ? { resistance: category, heroId: threatHeroId }
         : undefined
     const prior = result.find((row) => row.itemId === itemId)
-    if (defense && !defer && !prior?.defense) {
+    if (defense && !effectiveDefer && !prior?.defense) {
       const benefit = defenseBenefit(bundle, itemId, defense.resistance)
       if (benefit) reason += '，考虑' + benefit
     }
     if (prior) {
-      if (!prior.defer && defer) {
+      if (!prior.defer && effectiveDefer) {
         const threatName = threatHeroId ? bundle.heroes[threatHeroId]?.name : undefined
         if (threatName && prior.defense?.resistance === category)
           prior.reason += `，留意【${threatName}】`
@@ -99,7 +114,7 @@ export function counterSuggestions(
         prior.sourceTag = sourceTag
         prior.defense = defense
       }
-      prior.defer = Boolean(prior.defer && defer)
+      prior.defer = Boolean(prior.defer && effectiveDefer)
     } else {
       if (category === 'penetration' && timing.ally && radar.enemyHealThreat >= 2)
         reason += `，队友【${timing.ally}】已出重伤`
@@ -110,7 +125,7 @@ export function counterSuggestions(
         reason: bundle.componentSources?.[`cn-item:${heroId}:${itemId}`]
           ? `${reason}；国服实测出装参考（相关性不代表克制收益）`
           : reason,
-        defer
+        defer: effectiveDefer
       })
     }
   }

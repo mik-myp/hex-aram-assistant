@@ -104,6 +104,7 @@ export function inferItemCommitment(
     else if (['3072', '3139'].includes(id)) counts.builtAdCritCount++
     else if (id === '123430' && defaultStyle !== 'AP') counts.builtAdCritCount++
     else if (id === '2510' && defaultStyle !== 'AP') counts.builtOnHitCount++
+    else if (id === '3087' && defaultStyle === 'AP') continue
     else if (id === '3146' && defaultStyle?.startsWith('AD_')) counts.builtAdCasterCount++
     else if (itemFitsStyle(bundle, id, 'SUPPORT')) counts.builtSupportCount++
     else if (itemFitsStyle(bundle, id, 'AP')) counts.builtApCount++
@@ -365,7 +366,8 @@ export function inferBuildRoute(
           bundle,
           hero,
           style,
-          path && path.style === style ? path.boots : undefined
+          path && path.style === style ? path.boots : undefined,
+          Boolean(source === 'manual' && path && path.id === state.selectedArchetypeId)
         )[0] ??
         (style === 'AD_CASTER' || (style === 'AP' && skill)
           ? '3158'

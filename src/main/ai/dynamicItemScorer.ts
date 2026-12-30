@@ -87,6 +87,8 @@ const LINKS: FeatureLinks = {
 const clamp = (value: number, min: number, max: number): number =>
   Math.max(min, Math.min(max, value))
 
+const TEAR_SURVIVAL_BIAS_IDS = new Set(['3003', '3004', '3119', '2526'])
+
 function heroWeight(
   bundle: SeedBundle,
   heroId: string,
@@ -99,6 +101,7 @@ function heroWeight(
   const item = bundle.items[id]
   if (!item) return 0
   const heroGames = bundle.heroes[heroId]?.games ?? 0
+  const heroBaseWr = bundle.heroes[heroId]?.smoothedWinRate ?? 0.5
   const sample = (bundle.heroItems[heroId] ?? []).find((row) => row[0] === id)
   const itemGames = sample?.[1] ?? 0
   const confident = hasConfidentHeroItem(bundle, heroId, id)
@@ -111,6 +114,11 @@ function heroWeight(
     confident && fitsActiveStyle ? Math.min(5, Math.sqrt(Math.min(1, itemShare)) * 8) : 0
   const observedBonus = confident ? 3 : 0
   const offPoolPenalty = heroGames >= 5000 && !confident && !inCore && !explicitOverride ? -10 : 0
+  const itemWrDelta = sample && itemGames >= 500 ? sample[2] / itemGames - heroBaseWr : 0
+  const underperformPenalty =
+    !explicitOverride && !TEAR_SURVIVAL_BIAS_IDS.has(id) && itemWrDelta <= -0.015
+      ? clamp((itemWrDelta + 0.01) * 140, -7, 0)
+      : 0
   return clamp(
     heroItemScore(bundle, heroId, id) * 30 +
       coreBonus +
@@ -118,7 +126,8 @@ function heroWeight(
       observedBonus +
       adoptionBonus +
       firstItemBonus +
-      offPoolPenalty,
+      offPoolPenalty +
+      underperformPenalty,
     0,
     baselineId ? 48 : 32
   )
@@ -259,14 +268,22 @@ function matchupWeight(
     (input.style === 'AP' && heavyEnemyMr) ||
     (styleIsAd(input.style) && heavyEnemyArmor)
   ) {
+    // Only rush % penetration at slot 1 when enemies actually stacked 2+ resistance items;
+    // otherwise finish 2nd core item first and spike % pen at slots 2-4.
+    const earlyPenScale =
+      slot < 2
+        ? (input.style === 'AP' && heavyEnemyMr) || (styleIsAd(input.style) && heavyEnemyArmor)
+          ? 0.8
+          : 0.25
+        : 1
     const penScore =
-      input.style === 'AP'
+      (input.style === 'AP'
         ? f.magicPenPct * (heavyEnemyMr ? 12 : 8)
         : styleIsAd(input.style)
           ? f.armorPenPct * (heavyEnemyArmor ? 12 : 8) +
             (input.context.myHero?.damageType === 'MIXED' ? f.magicPenPct * 3 : 0)
-          : Math.max(f.armorPenPct, f.magicPenPct) * 5
-    score += f.maxHpDamage * 9 + penScore + f.onHit * 2
+          : Math.max(f.armorPenPct, f.magicPenPct) * 5) * earlyPenScale
+    score += f.maxHpDamage * (slot < 2 ? 4 : 9) + penScore + f.onHit * 2
   } else if (radar.enemyTankCount === 0) score += f.lethality * 8 + f.crit * 4 - f.maxHpDamage * 5
   if (radar.enemyHealThreat >= 2 && team.allyAntiHealNames.length === 0) {
     const holdingAntiHealComponent = input.state.currentItemIds.some((itemId) =>
@@ -275,7 +292,13 @@ function matchupWeight(
     // When already holding an 800g anti-heal component early (slots 0-1), let core items finish
     // before upgrading the full anti-heal item in slots 2-4.
     const antiHealWeight =
-      holdingAntiHealComponent && slot < 2 ? 4 : radar.enemyHealThreat >= 3 ? 22 : 14
+      holdingAntiHealComponent && slot < 2
+        ? 4
+        : radar.enemyHealThreat >= 3
+          ? slot === 0
+            ? 22
+            : 26
+          : 14
     score += f.antiHeal * antiHealWeight
   }
   if (
@@ -290,34 +313,50 @@ function matchupWeight(
     input.state.liveStats?.stats.attackRange ??
     input.bundle.heroCombatProfiles?.[heroIdForRange]?.attackRange ??
     (input.style === 'TANK' ? 175 : 500)
-  const isFrontlineDefenseProfile =
-    input.style === 'TANK' ||
-    heroRange < 350 ||
-    (input.style === 'AD_CASTER' &&
-      input.context.myHero?.roles.includes('fighter') === true &&
-      !input.context.myHero.roles.includes('assassin'))
-  const resistWeight = isFrontlineDefenseProfile ? 20 : slot < 2 ? 3 : 8
-  const offResistPenalty = isFrontlineDefenseProfile ? 2 : 0.5
-  const resistHealthBonus = isFrontlineDefenseProfile ? 3 : 0.5
+  const isPureTank = input.style === 'TANK'
+  const isMeleeBruiser =
+    !isPureTank &&
+    (heroRange < 350 ||
+      (input.style === 'AD_CASTER' &&
+        input.context.myHero?.roles.includes('fighter') === true &&
+        !input.context.myHero.roles.includes('assassin')))
+  // True tanks buy resistance from slot 0; melee carries/fighters finish their first core before
+  // pivoting into defensive resistance (avoiding #1 Maw / triple-MR tank stacking on carries).
+  const resistWeight = isPureTank
+    ? 20
+    : isMeleeBruiser
+      ? slot === 0
+        ? 4
+        : slot === 1
+          ? 8
+          : 15
+      : slot < 2
+        ? 2
+        : 7
+  const offResistPenalty = isPureTank ? 2 : isMeleeBruiser ? 1 : 0.5
+  const resistHealthBonus = isPureTank ? 3 : isMeleeBruiser ? 1.5 : 0.5
   if (radar.enemyApRatio >= 0.62)
     score += f.mr * resistWeight + f.health * resistHealthBonus - f.armor * offResistPenalty
   if (radar.enemyApRatio <= 0.38)
     score += f.armor * resistWeight + f.health * resistHealthBonus - f.mr * offResistPenalty
   if (input.context.fedBoss) {
     const bossDamageType = input.context.fedBossHero?.damageType
+    const bossResistScale = isPureTank ? 5 : slot === 0 ? 1.5 : 3.5
     score +=
       bossDamageType === 'AP'
-        ? f.mr * 5
+        ? f.mr * bossResistScale
         : bossDamageType === 'AD'
-          ? f.armor * 5
-          : f.armor * 2.5 + f.mr * 2.5
+          ? f.armor * bossResistScale
+          : f.armor * (bossResistScale * 0.5) + f.mr * (bossResistScale * 0.5)
   }
   const heroId = input.context.myHero?.id ?? input.state.myHeroId ?? ''
   const hpStackBrawler =
     input.style === 'TANK' ||
-    input.context.myHero?.roles.some((role) => ['tank', 'fighter'].includes(role)) ||
-    CLOSE_COMBAT_RANGED_IDS.has(heroId) ||
-    hasConfidentHeroItem(input.bundle, heroId, '3084')
+    input.context.myHero?.roles.includes('tank') === true ||
+    (input.style === 'AD_CASTER' &&
+      input.context.myHero?.roles.includes('fighter') === true &&
+      !input.context.myHero.roles.includes('assassin') &&
+      !input.context.myHero.roles.includes('mage'))
   if (
     input.context.meleeBrawlLobby &&
     input.context.selfHpStackEligible &&
@@ -420,15 +459,7 @@ function slotWeight(slot: number, f: ItemFeatureVector): number {
       -18,
       12
     )
-  if (slot === 1)
-    return clamp(
-      f.antiHeal * 5 +
-        f.antiShield * 5 +
-        f.maxHpDamage * 3 +
-        Math.max(f.armorPenPct, f.magicPenPct) * 3,
-      -4,
-      10
-    )
+  if (slot === 1) return clamp(-Math.max(f.armorPenPct, f.magicPenPct) * 2.5, -4, 0)
   if (slot === 2 || slot === 3)
     return clamp(f.multiplierCap * 10 + Math.max(f.armorPenPct, f.magicPenPct) * 3, -3, 12)
   return clamp(f.armor * 2 + f.mr * 2 + f.health * 2 + f.activeOrProcCd * 2, -4, 10)
@@ -597,11 +628,15 @@ export function scoreDynamicItemPool(input: DynamicScorerInput): ScoredItem[] {
           ])
         ) as ItemFeatureVector
         const augment = augmentWeight(input, id, vector, saturation, mechanics)
+        const activeReactiveCounter =
+          (vector.antiHeal > 0 && context.threatRadar.enemyHealThreat >= 2) ||
+          (vector.antiShield > 0 && context.enemyShieldThreat >= 2)
         const explicitOverride = Boolean(
           required.includes(id) ||
           input.preferredIds?.includes(id) ||
           input.contextualIds?.includes(id) ||
-          input.priorityIds?.includes(id)
+          input.priorityIds?.includes(id) ||
+          activeReactiveCounter
         )
         const fitsActiveStyle = itemFitsStyle(bundle, id, style, true)
         const baselineIndex = input.baselineIds?.indexOf(id) ?? -1

@@ -88,11 +88,11 @@ const STYLE_FALLBACK_BOOTS: Record<EffectiveBuildStyle, readonly string[]> = {
 }
 
 const STYLE_COMPATIBLE_BOOTS: Record<EffectiveBuildStyle, readonly string[]> = {
-  AP: ['3020', '3158', '3111', '3047', '3009'],
-  AD_CRIT: ['3006', '3047', '3111', '3009', '3158', '3008'],
-  AD_ONHIT: ['3006', '3047', '3111', '3009', '3158', '3008'],
-  AD_CASTER: ['3158', '3111', '3047', '3009', '3006'],
-  TANK: ['3111', '3047', '3009', '3158'],
+  AP: ['3008', '3020', '3158', '3111', '3047', '3009'],
+  AD_CRIT: ['3008', '3006', '3047', '3111', '3009', '3158'],
+  AD_ONHIT: ['3008', '3006', '3047', '3111', '3009', '3158'],
+  AD_CASTER: ['3008', '3158', '3111', '3047', '3009', '3006'],
+  TANK: ['3111', '3047', '3009', '3008', '3158'],
   SUPPORT: ['3158', '3009', '3111', '3047', '3020']
 }
 
@@ -100,43 +100,77 @@ export function resolveStyleBoots(
   bundle: SeedBundle,
   hero: HeroMeta,
   style: EffectiveBuildStyle,
-  pathBoots?: readonly string[]
+  pathBoots?: readonly string[],
+  preferExplicitPathBoots = false
 ): string[] {
   if (isBootlessHero(hero.id)) return []
   const compatible = STYLE_COMPATIBLE_BOOTS[style]
   const preferred = STYLE_FALLBACK_BOOTS[style]
   const isOffensiveStyle = style === 'AP' || style === 'AD_CRIT' || style === 'AD_ONHIT'
+  const shoeStats = new Map((hero.topShoes ?? []).map((s) => [s.itemId, s]))
+  const explicitPathBoot =
+    preferExplicitPathBoots && pathBoots?.[0] && bundle.items[pathBoots[0]]
+      ? pathBoots[0]
+      : undefined
   const candidates = [...(pathBoots ?? []), ...(hero.topShoes?.map((s) => s.itemId) ?? [])].filter(
     (id, idx, arr) =>
       arr.indexOf(id) === idx && Boolean(bundle.items[id]) && compatible.includes(id)
   )
-  // For offensive styles (e.g. AP Alistar or AD Ashe), prefer offensive boots that match the
-  // target style over inherited defensive boots from another primary style.
+  // Promote observed Gluttonous Greaves (3008) when a champion actually builds it reliably
+  // (>= 8% pick rate) and it outperforms default fallback boots in win rate.
+  const reliableGlutton = shoeStats.get('3008')
+  const allowObservedGlutton = Boolean(
+    !explicitPathBoot &&
+    compatible.includes('3008') &&
+    bundle.items['3008'] &&
+    reliableGlutton &&
+    reliableGlutton.pickRate >= 0.08 &&
+    reliableGlutton.winRate >= hero.smoothedWinRate + 0.005
+  )
+  const effectivePreferred = allowObservedGlutton ? ['3008', ...preferred] : preferred
   const prefRank = (id: string): number => {
-    const idx = preferred.indexOf(id)
+    const idx = effectivePreferred.indexOf(id)
     return idx === -1 ? 99 : idx
   }
-  const offensivePreferred = isOffensiveStyle
-    ? candidates.filter((id) => preferred.includes(id))
-    : candidates
-  if (offensivePreferred.length > 0) {
-    offensivePreferred.sort(
-      (a, b) => prefRank(a) - prefRank(b) || compatible.indexOf(a) - compatible.indexOf(b)
-    )
-    const extras = candidates.filter((id) => !offensivePreferred.includes(id))
-    return [...offensivePreferred, ...extras].slice(0, 2)
+  const bootQualityScore = (id: string): number => {
+    const stat = shoeStats.get(id)
+    const fallbackBonus = Math.max(0, 4 - prefRank(id)) * 0.003
+    if (!stat) return hero.smoothedWinRate - 0.015 + fallbackBonus
+    const reliablePick = stat.pickRate >= 0.08
+    const shrunkWr = reliablePick
+      ? stat.winRate
+      : stat.winRate * 0.5 + hero.smoothedWinRate * 0.5 - 0.005
+    return shrunkWr + Math.min(0.006, stat.pickRate * 0.015) + fallbackBonus
   }
-  if (isOffensiveStyle) {
-    const fallback = preferred.filter((id) => Boolean(bundle.items[id]))
+  if (explicitPathBoot) {
+    const rest = candidates.filter((id) => id !== explicitPathBoot)
+    return [explicitPathBoot, ...rest].slice(0, 2)
+  }
+  const styleMatched = candidates.filter((id) => effectivePreferred.includes(id))
+  if (styleMatched.length > 0) {
+    styleMatched.sort(
+      (a, b) =>
+        bootQualityScore(b) - bootQualityScore(a) ||
+        prefRank(a) - prefRank(b) ||
+        compatible.indexOf(a) - compatible.indexOf(b)
+    )
+    const extras = candidates
+      .filter((id) => !styleMatched.includes(id))
+      .sort((a, b) => bootQualityScore(b) - bootQualityScore(a))
+    return [...styleMatched, ...extras].slice(0, 2)
+  }
+  if (isOffensiveStyle || style === 'AD_CASTER') {
+    const fallback = effectivePreferred.filter((id) => Boolean(bundle.items[id]))
     if (fallback.length > 0) return [...fallback, ...candidates].slice(0, 2)
   }
   candidates.sort(
     (a, b) =>
-      Number(preferred.includes(b)) - Number(preferred.includes(a)) ||
+      bootQualityScore(b) - bootQualityScore(a) ||
+      Number(effectivePreferred.includes(b)) - Number(effectivePreferred.includes(a)) ||
       compatible.indexOf(a) - compatible.indexOf(b)
   )
   if (candidates.length > 0) return candidates.slice(0, 2)
-  return preferred.filter((id) => Boolean(bundle.items[id])).slice(0, 2)
+  return effectivePreferred.filter((id) => Boolean(bundle.items[id])).slice(0, 2)
 }
 
 function appendLegalStyleItems(

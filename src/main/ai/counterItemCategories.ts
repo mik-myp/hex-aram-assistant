@@ -79,9 +79,9 @@ export const COUNTER_ITEMS: Record<CounterCategory, StyleCandidates> = {
   },
   mr: {
     AP: ['3102'],
-    AD_CRIT: ['3156', '3091'],
+    AD_CRIT: ['3091', '3139', '3156'],
     AD_ONHIT: ['3091', '3156'],
-    AD_CASTER: ['3156', '3814'],
+    AD_CASTER: ['3814', '3156'],
     TANK: ['2504', '3065', '4401', '8020'],
     SUPPORT: ['3190', '3107']
   },

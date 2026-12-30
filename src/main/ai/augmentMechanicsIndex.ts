@@ -25,7 +25,7 @@ export type AugmentMechanicVector = Record<AugmentMechanic, number>
 /** Exact names retain the established eight-family synergy anchors at full confidence. */
 export const AUGMENT_MECHANIC_ANCHORS: Record<AugmentMechanic, readonly string[]> = {
   itemHaste: ['尖端发明家', '大师铸就'],
-  spellCrit: ['珠光护手', '易损'],
+  spellCrit: ['珠光护手', '珠光手镯', '易损'],
   critAttack: [
     '关键暴击',
     '灵魂虹吸',
@@ -91,7 +91,7 @@ export const AUGMENT_MECHANIC_ANCHORS: Record<AugmentMechanic, readonly string[]
     '纯粹主义者 - 术师'
   ],
   sheenWeave: ['升级：耀光', '秘术冲拳', '吸元秘术', '面包和黄油', '邦！'],
-  resistScale: ['坦克引擎', '狂徒豪气', '不动如山', '升级：献祭', '豪猪'],
+  resistScale: ['坦克引擎', '狂徒豪气', '不动如山', '升级：献祭', '豪猪', '装甲冲击', '超坚定风采'],
   lethalityBurst: ['玻璃大炮', '暗影疾奔', '残忍', '夜狩', '有始有终', '升级：收集者', '小丑学院'],
   vampSustain: ['渴血', '灵魂虹吸', '战争交响乐', '升级：贪欲九头蛇', '终极九头蛇', '升级：焚天'],
   statConversion: [
