@@ -13,7 +13,6 @@ const DAY_MS = 24 * 60 * 60 * 1000
 const MAX_ARCHIVE_LOG_LINES = 240
 const MAX_ARCHIVE_LINE_BYTES = 1600
 const MAX_SAMPLES_PER_GROUP = 25
-export const UNCLEAN_EXIT_ISSUE_THRESHOLD = 3
 
 export type DiagnosticGroupStatus = 'open' | 'resolved' | 'ignored'
 
@@ -131,23 +130,33 @@ function sanitizeArchiveSummary(diagnostics: unknown): Record<string, unknown> {
   }
 }
 
-function sanitizeArchiveLogs(diagnostics: unknown): string[] {
+function sanitizeArchiveLogs(diagnostics: unknown): { logs: string[]; truncated: boolean } {
   const root = record(diagnostics)
   const rawLogs = Array.isArray(root?.recentLogs) ? root.recentLogs : []
+  let truncated = root?.logsTruncated === true
+  if (rawLogs.length > MAX_ARCHIVE_LOG_LINES) truncated = true
+  const slice = rawLogs.slice(-MAX_ARCHIVE_LOG_LINES)
   const logs: string[] = []
-  for (const item of rawLogs.slice(-MAX_ARCHIVE_LOG_LINES)) {
-    if (typeof item !== 'string') continue
+  for (const item of slice) {
+    if (typeof item !== 'string') {
+      truncated = true
+      continue
+    }
     if (
       /raw[\s_-]*(?:ocr|text)|ocr[\s_-]*(?:raw|text|result)|screenshot|image[\s_-]*base64|data:image|识别原文|OCR原文/i.test(
         item
       )
     ) {
+      truncated = true
       continue
     }
-    const clean = truncateUtf8(cleanIssueText(item), MAX_ARCHIVE_LINE_BYTES).trim()
+    const cleaned = cleanIssueText(item)
+    const bounded = truncateUtf8(cleaned, MAX_ARCHIVE_LINE_BYTES)
+    if (bounded !== cleaned) truncated = true
+    const clean = bounded.trim()
     if (clean) logs.push(clean)
   }
-  return logs
+  return { logs, truncated }
 }
 
 function buildSampleTitle(report: IssueReport, logs: readonly string[]): string {
@@ -170,16 +179,22 @@ function buildSampleTitle(report: IssueReport, logs: readonly string[]): string 
 export function archiveDiagnosticReport(
   db: DatabaseSync,
   report: IssueReport,
-  issueUrl: string | null = null,
   now = Date.now()
-): { groupKey: string; uniqueClients: number; totalCount: number; issueUrl: string | null } {
+): {
+  groupKey: string
+  uniqueClients: number
+  totalCount: number
+  duplicate: boolean
+  logsTruncated: boolean
+} {
   const { groupKey, fingerprint } = archiveGroupKey(report)
   const clientHash = archiveClientHash(report.installationId)
-  const logs = sanitizeArchiveLogs(report.diagnostics)
+  const sanitizedLogs = sanitizeArchiveLogs(report.diagnostics)
+  const logs = sanitizedLogs.logs
   const summary = sanitizeArchiveSummary(report.diagnostics)
-  const description = report.description
-    ? truncateUtf8(cleanIssueText(report.description), 2000)
-    : ''
+  const cleanDescription = report.description ? cleanIssueText(report.description) : ''
+  const description = cleanDescription ? truncateUtf8(cleanDescription, 2000) : ''
+  const logsTruncated = sanitizedLogs.truncated || description !== cleanDescription
   const sampleTitle = buildSampleTitle(report, logs)
   const cutoff = now - ARCHIVE_RETENTION_DAYS * DAY_MS
 
@@ -189,14 +204,14 @@ export function archiveDiagnosticReport(
     db.prepare('DELETE FROM diagnostic_groups WHERE last_seen_at < ?').run(cutoff)
 
     const existingSample = db
-      .prepare('SELECT report_id, issue_url FROM diagnostic_samples WHERE report_id = ?')
-      .get(report.reportId) as { report_id: string; issue_url: string | null } | undefined
+      .prepare('SELECT report_id FROM diagnostic_samples WHERE report_id = ?')
+      .get(report.reportId) as { report_id: string } | undefined
 
     if (!existingSample) {
       db.prepare(
         `INSERT INTO diagnostic_samples
          (report_id, group_key, client_hash, version, category, kind, description, summary_json, logs_json, issue_url, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`
       ).run(
         report.reportId,
         groupKey,
@@ -207,7 +222,6 @@ export function archiveDiagnosticReport(
         description,
         JSON.stringify(summary),
         JSON.stringify(logs),
-        issueUrl,
         now
       )
       // Keep the newest MAX_SAMPLES_PER_GROUP samples per group to cap disk usage.
@@ -221,11 +235,6 @@ export function archiveDiagnosticReport(
              LIMIT ?
            )`
       ).run(groupKey, groupKey, MAX_SAMPLES_PER_GROUP)
-    } else if (issueUrl && !existingSample.issue_url) {
-      db.prepare('UPDATE diagnostic_samples SET issue_url = ? WHERE report_id = ?').run(
-        issueUrl,
-        report.reportId
-      )
     }
 
     const stats = db
@@ -235,22 +244,20 @@ export function archiveDiagnosticReport(
       .get(groupKey) as { total_samples: number; uniq_clients: number }
 
     const existingGroup = db
-      .prepare('SELECT total_count, issue_url FROM diagnostic_groups WHERE group_key = ?')
-      .get(groupKey) as { total_count: number; issue_url: string | null } | undefined
+      .prepare('SELECT total_count FROM diagnostic_groups WHERE group_key = ?')
+      .get(groupKey) as { total_count: number } | undefined
 
     const nextTotal = existingSample
       ? Math.max(Number(existingGroup?.total_count ?? 1), Number(stats.total_samples))
       : Number(existingGroup?.total_count ?? 0) + 1
     const nextUnique = Math.max(1, Number(stats.uniq_clients))
-    const resolvedIssueUrl = issueUrl || existingGroup?.issue_url || null
 
     db.prepare(
       `INSERT INTO diagnostic_groups
        (group_key, version, category, kind, fingerprint, sample_title, issue_url, status, total_count, unique_clients, first_seen_at, last_seen_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?)
+       VALUES (?, ?, ?, ?, ?, ?, NULL, 'open', ?, ?, ?, ?)
        ON CONFLICT(group_key) DO UPDATE SET
          sample_title = excluded.sample_title,
-         issue_url = COALESCE(excluded.issue_url, diagnostic_groups.issue_url),
          total_count = excluded.total_count,
          unique_clients = MAX(diagnostic_groups.unique_clients, excluded.unique_clients),
          last_seen_at = MAX(diagnostic_groups.last_seen_at, excluded.last_seen_at)`
@@ -261,7 +268,6 @@ export function archiveDiagnosticReport(
       report.kind,
       fingerprint,
       sampleTitle,
-      resolvedIssueUrl,
       nextTotal,
       nextUnique,
       now,
@@ -273,28 +279,13 @@ export function archiveDiagnosticReport(
       groupKey,
       uniqueClients: nextUnique,
       totalCount: nextTotal,
-      issueUrl: resolvedIssueUrl
+      duplicate: Boolean(existingSample),
+      logsTruncated
     }
   } catch (error) {
     db.exec('ROLLBACK')
     throw error
   }
-}
-
-export function attachIssueUrlToGroup(
-  db: DatabaseSync,
-  groupKey: string,
-  reportId: string,
-  issueUrl: string
-): void {
-  db.prepare('UPDATE diagnostic_groups SET issue_url = ? WHERE group_key = ?').run(
-    issueUrl,
-    groupKey
-  )
-  db.prepare('UPDATE diagnostic_samples SET issue_url = ? WHERE report_id = ?').run(
-    issueUrl,
-    reportId
-  )
 }
 
 export function listDiagnosticGroups(
@@ -536,11 +527,4 @@ export function updateDiagnosticGroupStatus(
     .prepare('UPDATE diagnostic_groups SET status = ? WHERE group_key = ?')
     .run(status, groupKey)
   return Number(res.changes ?? 0) > 0
-}
-
-export function getDiagnosticGroupIssueUrl(db: DatabaseSync, groupKey: string): string | null {
-  const row = db
-    .prepare('SELECT issue_url FROM diagnostic_groups WHERE group_key = ?')
-    .get(groupKey) as { issue_url?: unknown } | undefined
-  return typeof row?.issue_url === 'string' && row.issue_url.trim() ? row.issue_url : null
 }

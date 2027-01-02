@@ -254,7 +254,7 @@ export class DiagnosticReportService {
   ): Promise<DiagnosticReportActionResult> {
     if (!this.ready || this.stopped) return { ok: false, message: '诊断服务尚未就绪，请稍后重试。' }
     if (!input || input.consent !== true)
-      return { ok: false, message: '请明确同意公开提交本次诊断后再发送。' }
+      return { ok: false, message: '请明确同意提交本次脱敏诊断后再发送。' }
     const preview = this.previewEntry
     if (
       !preview ||
@@ -374,7 +374,11 @@ export class DiagnosticReportService {
     }
     if (!saved || this.lastError !== undefined)
       return { ok: false, message: '本地诊断记录未能完全清理，请检查目录权限后重试。' }
-    return { ok: true, message: '本地待发队列已清空，已公开的 Issue 不受影响。', queued: false }
+    return {
+      ok: true,
+      message: '本地待发队列已清空，已归档至服务器的记录不受影响。',
+      queued: false
+    }
   }
 
   suspendMarker(): void {
@@ -465,7 +469,11 @@ export class DiagnosticReportService {
           ...(receipt.issueUrl ? { issueUrl: receipt.issueUrl } : {}),
           queued: false,
           message: !receipt.issueUrl
-            ? '诊断已归档至服务器后台，待达到告警阈值时自动同步至 GitHub Issue。'
+            ? receipt.duplicate
+              ? '该诊断报告已归档至服务器。'
+              : this.history.logsTruncated
+                ? '诊断已归档至服务器，日志已截断，已保留摘要与较新日志。'
+                : '诊断已归档至服务器，感谢反馈。'
             : receipt.duplicate
               ? '已归并至已有 Issue，未追加本次日志。'
               : this.history.logsTruncated

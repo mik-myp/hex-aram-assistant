@@ -11,7 +11,6 @@ import { ingest, latestPatches, openDatabase, pruneOldMatches } from './db.ts'
 import { RateLimiter, requestIp } from './rateLimiter.ts'
 import { validateMatch } from './validator.ts'
 import { parseIssueReport } from './issueContent.ts'
-import { IssueReportError, IssueReportGateway } from './issueReports.ts'
 import {
   ingestUsageTelemetry,
   queryUsageTelemetrySummary,
@@ -19,19 +18,11 @@ import {
 } from './telemetry.ts'
 import {
   archiveDiagnosticReport,
-  attachIssueUrlToGroup,
   getDiagnosticGroupDetail,
-  getDiagnosticGroupIssueUrl,
   listDiagnosticGroups,
-  UNCLEAN_EXIT_ISSUE_THRESHOLD,
   updateDiagnosticGroupStatus,
   type DiagnosticGroupStatus
 } from './diagnosticsArchive.ts'
-import {
-  pushDiagnosticStatusToGitHub,
-  syncDiagnosticStatusesFromGitHub,
-  type IssueSyncResult
-} from './issueStatusSync.ts'
 import {
   changeAdminPassword,
   destroyAdminSession,
@@ -103,10 +94,7 @@ async function body(req: IncomingMessage, limit = LIMIT): Promise<unknown> {
     throw new HttpError(400)
   }
 }
-export function createCnStatsServer(
-  config: Config,
-  dependencies: { githubFetch?: typeof fetch } = {}
-) {
+export function createCnStatsServer(config: Config) {
   const db = openDatabase(config.dbPath),
     limiter = new RateLimiter()
   const diagnosticLimiter = new RateLimiter(10)
@@ -118,21 +106,12 @@ export function createCnStatsServer(
     bootstrapFilePath: config.adminBootstrapFile
   })
   const adminReadOnly = ensureReadOnlyAdminToken(config.dbPath, config.adminReadToken)
-  const uncleanExitThreshold = config.uncleanExitIssueThreshold ?? UNCLEAN_EXIT_ISSUE_THRESHOLD
-  const diagnosticGateway = new IssueReportGateway(
-    db,
-    { token: config.diagnosticGithubToken },
-    dependencies.githubFetch
-  )
   const server = createServer(
     { requestTimeout: 10_000, headersTimeout: 5000, maxHeaderSize: 8192 },
     (req, res) => {
       void route(req, res).catch((error) => {
         if (res.headersSent || res.destroyed) return
-        const code =
-          error instanceof HttpError || error instanceof IssueReportError ? error.status : 500
-        if (error instanceof IssueReportError)
-          res.setHeader('Retry-After', String(error.retryAfter))
+        const code = error instanceof HttpError ? error.status : 500
         if (code === 413) res.setHeader('Connection', 'close')
         json(res, code, {
           ok: false,
@@ -269,30 +248,7 @@ export function createCnStatsServer(
         const nextStatus = status as DiagnosticGroupStatus
         const updated = updateDiagnosticGroupStatus(db, groupKey, nextStatus)
         if (!updated) throw new HttpError(404)
-        const issueUrl = getDiagnosticGroupIssueUrl(db, groupKey)
-        const pushResult = await pushDiagnosticStatusToGitHub(issueUrl, nextStatus, {
-          token: config.diagnosticGithubToken,
-          fetcher: dependencies.githubFetch
-        })
-        json(res, 200, {
-          ok: true,
-          githubSynced: pushResult.synced,
-          ...(pushResult.issueNumber !== undefined ? { issueNumber: pushResult.issueNumber } : {})
-        })
-        return
-      }
-      if (req.method === 'POST' && adminSub === 'diagnostics/sync-issues') {
-        if (!session) {
-          json(res, 403, { ok: false, error: '只读 Token 禁止触发同步' })
-          return
-        }
-        const result = await runIssueStatusSync()
-        json(res, 200, {
-          ok: result.ok,
-          checked: result.checked,
-          updated: result.updated,
-          ...(result.skipped ? { skipped: result.skipped } : {})
-        })
+        json(res, 200, { ok: true })
         return
       }
       if (req.method === 'GET' && adminSub === 'telemetry') {
@@ -341,30 +297,12 @@ export function createCnStatsServer(
       const report = parseIssueReport(await body(req, 128 * 1024))
       if (!report) throw new HttpError(400)
       const archived = archiveDiagnosticReport(db, report)
-      const supportsArchiveReceipt = req.headers['x-hexbuddy-diag-archive'] === '1'
-      if (
-        supportsArchiveReceipt &&
-        report.kind === 'automatic' &&
-        report.category === 'unclean-exit' &&
-        !archived.issueUrl &&
-        archived.uniqueClients < uncleanExitThreshold
-      ) {
-        json(res, 200, {
-          ok: true,
-          reportId: report.reportId,
-          archived: true,
-          duplicate: false,
-          logsTruncated: false
-        })
-        return
-      }
-      const result = await diagnosticGateway.submit(report)
-      attachIssueUrlToGroup(db, archived.groupKey, report.reportId, result.issueUrl)
       json(res, 200, {
         ok: true,
         reportId: report.reportId,
-        ...(supportsArchiveReceipt ? { archived: true } : {}),
-        ...result
+        archived: true,
+        duplicate: archived.duplicate,
+        logsTruncated: archived.logsTruncated
       })
       return
     }
@@ -543,7 +481,6 @@ export function createCnStatsServer(
     res.end(req.method === 'HEAD' ? undefined : bytes)
   }
   let aggregation: Promise<void> | null = null
-  let issueSync: Promise<IssueSyncResult> | null = null
   let stopping = false
   const runAggregation = (): Promise<void> => {
     if (aggregation || stopping) return aggregation ?? Promise.resolve()
@@ -568,52 +505,20 @@ export function createCnStatsServer(
     void runAggregation().catch(() =>
       console.error('[cn-stats] Aggregation unavailable; previous snapshot retained')
     )
-  const runIssueStatusSync = (): Promise<IssueSyncResult> => {
-    if (stopping) {
-      return Promise.resolve({ ok: false, checked: 0, updated: 0, changes: [] })
-    }
-    if (issueSync) return issueSync
-    issueSync = syncDiagnosticStatusesFromGitHub(db, {
-      token: config.diagnosticGithubToken,
-      fetcher: dependencies.githubFetch
-    }).finally(() => {
-      issueSync = null
-    })
-    return issueSync
-  }
-  const backgroundIssueSync = () =>
-    void runIssueStatusSync()
-      .then((result) => {
-        if (result.updated > 0) {
-          console.log(
-            JSON.stringify({
-              issueStatusSync: { checked: result.checked, updated: result.updated }
-            })
-          )
-        }
-      })
-      .catch(() =>
-        console.error('[cn-stats] GitHub issue status sync unavailable; will retry next interval')
-      )
   const timer = setInterval(backgroundAggregate, config.aggregateIntervalMs)
   timer.unref()
-  const issueSyncTimer = setInterval(backgroundIssueSync, config.issueSyncIntervalMs ?? 600_000)
-  issueSyncTimer.unref()
   async function close(): Promise<void> {
     stopping = true
     clearInterval(timer)
-    clearInterval(issueSyncTimer)
     server.closeIdleConnections()
     await new Promise<void>((resolveClose, reject) =>
       server.close((error) => (error ? reject(error) : resolveClose()))
     )
     await aggregation?.catch(() => {})
-    await issueSync?.catch(() => {})
     limiter.clear()
     diagnosticLimiter.clear()
     telemetryLimiter.clear()
     adminLoginLimiter.clear()
-    await diagnosticGateway.close()
     db.close()
   }
   return {
@@ -621,9 +526,7 @@ export function createCnStatsServer(
     db,
     close,
     runAggregation,
-    backgroundAggregate,
-    runIssueStatusSync,
-    backgroundIssueSync
+    backgroundAggregate
   }
 }
 
@@ -637,8 +540,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       JSON.stringify({ listening: typeof address === 'object' ? address?.port : config.port })
     )
     service.backgroundAggregate()
-    const initialIssueSync = setTimeout(() => service.backgroundIssueSync(), 5_000)
-    initialIssueSync.unref()
   })
   for (const signal of ['SIGTERM', 'SIGINT'] as const)
     process.once(signal, () => {

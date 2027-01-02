@@ -6,38 +6,21 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { createCnStatsServer } from '../src/server.ts'
 
-test('admin console auto-generates bootstrap password, authenticates via HttpOnly cookie, archives full diagnostics with Option C gating, and deletes bootstrap file on password change', async () => {
+test('admin console auto-generates bootstrap password, authenticates via HttpOnly cookie, archives full diagnostics locally without GitHub Issue sync, and deletes bootstrap file on password change', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'hexbuddy-admin-console-'))
   const dbPath = join(dir, 'matches.db')
   const bootstrapFile = join(dir, 'admin-initial-password.txt')
-  let githubIssueCreates = 0
 
-  const service = createCnStatsServer(
-    {
-      host: '127.0.0.1',
-      port: 0,
-      dbPath,
-      outDir: join(dir, 'public'),
-      aggregateIntervalMs: 60_000,
-      trustProxy: false,
-      diagnosticGithubToken: 'test-gh-token',
-      adminUsername: 'admin',
-      adminBootstrapFile: bootstrapFile,
-      uncleanExitIssueThreshold: 3
-    },
-    {
-      githubFetch: async () => {
-        githubIssueCreates++
-        return Response.json(
-          {
-            number: 500 + githubIssueCreates,
-            html_url: `https://github.com/mik-myp/hex-aram-assistant/issues/${500 + githubIssueCreates}`
-          },
-          { status: 201 }
-        )
-      }
-    }
-  )
+  const service = createCnStatsServer({
+    host: '127.0.0.1',
+    port: 0,
+    dbPath,
+    outDir: join(dir, 'public'),
+    aggregateIntervalMs: 60_000,
+    trustProxy: false,
+    adminUsername: 'admin',
+    adminBootstrapFile: bootstrapFile
+  })
   await new Promise<void>((resolve) => service.server.listen(0, '127.0.0.1', () => resolve()))
   const addr = service.server.address()
   assert.ok(addr && typeof addr === 'object')
@@ -59,7 +42,7 @@ test('admin console auto-generates bootstrap password, authenticates via HttpOnl
     // 3. Unauthenticated admin API rejected with 401
     assert.equal((await fetch(`${base}/api/v1/admin/overview`)).status, 401)
 
-    // 4. Option C: unclean-exit with X-HexBuddy-Diag-Archive: 1 archives silently until 3 unique devices hit
+    // 4. All diagnostics (unclean-exit & explicit crashes) archive directly into SQLite with zero GitHub Issue creation
     const postDiag = (category: string, installationId: string, header = true) =>
       fetch(`${base}/api/v1/diagnostics/issues`, {
         method: 'POST',
@@ -87,26 +70,32 @@ test('admin console auto-generates bootstrap password, authenticates via HttpOnl
 
     const ue1 = await postDiag('unclean-exit', randomUUID())
     assert.equal(ue1.status, 200)
-    const ue1Json = (await ue1.json()) as { archived?: boolean; issueUrl?: string }
+    const ue1Json = (await ue1.json()) as {
+      ok?: boolean
+      archived?: boolean
+      duplicate?: boolean
+      issueUrl?: string
+    }
+    assert.equal(ue1Json.ok, true)
     assert.equal(ue1Json.archived, true)
+    assert.equal(ue1Json.duplicate, false)
     assert.equal(ue1Json.issueUrl, undefined)
-    assert.equal(githubIssueCreates, 0)
 
     const ue2 = await postDiag('unclean-exit', randomUUID())
     assert.equal(ue2.status, 200)
-    assert.equal(githubIssueCreates, 0)
 
-    // 3rd distinct device crosses threshold -> creates GitHub Issue!
     const ue3 = await postDiag('unclean-exit', randomUUID())
     assert.equal(ue3.status, 200)
-    const ue3Json = (await ue3.json()) as { issueUrl?: string }
-    assert.match(ue3Json.issueUrl ?? '', /issues\/501$/)
-    assert.equal(githubIssueCreates, 1)
+    const ue3Json = (await ue3.json()) as { archived?: boolean; issueUrl?: string }
+    assert.equal(ue3Json.archived, true)
+    assert.equal(ue3Json.issueUrl, undefined)
 
-    // Explicit unhandled-rejection immediately creates GitHub Issue AND archives full logs
+    // Explicit unhandled-rejection also archives purely in SQLite with no GitHub Issue URL
     const ur = await postDiag('unhandled-rejection', randomUUID())
     assert.equal(ur.status, 200)
-    assert.equal(githubIssueCreates, 2)
+    const urJson = (await ur.json()) as { archived?: boolean; issueUrl?: string }
+    assert.equal(urJson.archived, true)
+    assert.equal(urJson.issueUrl, undefined)
 
     // 5. Login with initial password -> get HttpOnly session cookie
     const loginRes = await fetch(`${base}/api/v1/admin/login`, {

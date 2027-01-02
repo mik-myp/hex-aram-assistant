@@ -7,8 +7,8 @@
 ## Linux 服务器部署（Docker + Caddy，推荐）
 
 1. 准备已解析到目标服务器的域名（如海外 Linux VPS 无需备案，将 A 记录指向服务器公网 IP 即可）。防火墙仅开放 `22`、`80`、`443`，不对外开放 `8787`。
-2. 将本目录复制到 `/opt/hexbuddy-cn-stats`，安装 Docker Engine 与 Compose 插件。另将仓库 `site/` 中的三个运行文件及 `screenshots/` 目录（含三个实体 PNG）完整复制到 `/srv/hexbuddy/site`，创建 `/srv/hexbuddy/downloads` 存放发布产物。服务本身依旧独立运行，不需要客户端源码。
-3. 首次启动前，先按下方「自动创建公开 GitHub Issues」一节创建权限受限的 secret 文件；暂不启用诊断也必须准备空文件，否则 Compose 无法挂载。然后执行：
+2. 将本目录复制到 `/opt/hexbuddy-cn-stats`，安装 Docker Engine 与 Compose 插件。另将仓库 `site/` 中的运行文件及 `screenshots/` 目录完整复制到 `/srv/hexbuddy/site`，创建 `/srv/hexbuddy/downloads` 存放发布产物。服务本身依旧独立运行，不需要客户端源码。
+3. 复制 Caddy 配置并启动服务：
 
 ```sh
 cd /opt/hexbuddy-cn-stats
@@ -20,28 +20,12 @@ curl --fail https://实际域名/api/v1/health
 
 Compose 不将 8787 发布到宿主机。API 只在私有 Docker 网络内监听 `0.0.0.0`，Caddy 负责 HTTPS 并覆盖 `X-Real-IP`，应用进行精确的每 IP 限流。Caddy 不开启访问日志，并丢弃默认运行日志，避免反代异常时将 IP 或安装标识写入错误日志。通过应用健康接口和容器状态监控服务，不要在应用外再启用会收集这些信息的访问日志。每日配额在 SQLite 中按 UTC 日期限制为 40 局/安装标识，重复对局不消耗该配额，但仍消耗 IP 请求额度。
 
-### 严重故障诊断归档与自动创建 GitHub Issues（Option C 分级降噪）
+### 严重故障诊断归档（纯服务端 SQLite 记录）
 
 诊断上报路由为 `POST /api/v1/diagnostics/issues`，与匿名对局贡献拥有独立的用途说明、限流及数据库表。请求体硬限 128 KiB，服务端二次脱敏并保留 `<app>/out/...` 应用内堆栈定位：
-- **30 天全量脱敏归档**：所有样本（每组最多保留最新 25 条样本，每条最多 240 行脱敏日志，仅以隔离哈希统计去重设备数，绝不存原始安装 UUID、账号、截图或 OCR 原文）均写入服务端 SQLite 归档，供运维后台 `/admin/` 与只读 CLI `pnpm ops:query` 排查；
-- **Option C 分级建单**：显式崩溃（`renderer-crash`、`uncaught-exception`、`unhandled-rejection`）与用户手动反馈立即按 20 KiB UTF-8 预算创建或归并至公开 GitHub Issue；可恢复的 `unclean-exit` 在携带 `X-HexBuddy-Diag-Archive: 1` 请求头的新客户端上先静默归档，直至同一故障分组影响 **≥ 3 台不同设备**（`UNCLEAN_EXIT_ISSUE_THRESHOLD`，默认 `3`）再自动升级创建公开 Issue；不带该头的旧版客户端保持完全向后兼容。
+- **30 天全量脱敏归档**：所有自动故障报告（`renderer-crash`、`uncaught-exception`、`unhandled-rejection`、`unclean-exit`）与手动反馈（`user-report`）均仅归档至服务端 SQLite（每组最多保留最新 25 条样本，每条最多 240 行脱敏日志，仅以隔离哈希统计去重设备数，绝不存原始安装 UUID、账号、截图或 OCR 原文），不再向 GitHub 创建或同步 Issue，统一通过运维后台 `/admin/` 与只读 CLI `pnpm ops:query` 排查与标记处理状态。
 - **匿名产品埋点**：`POST /api/v1/telemetry/events` 接收零 PII、零局内开销的聚合功能使用计数，服务端按 UTC 日期轮换加盐哈希，滚动保留 90 天。
 - **运维数据后台与只读 Token**：`/api/v1/admin/*` 提供管理员 Cookie 会话鉴权（首次启动自动在 `DB_PATH` 同目录以 `0600` 生成 24 位初始密码 `admin-initial-password.txt`，改密后自动销毁）与严格只读 Bearer Token（`admin-read-token.txt`，仅允许 `GET` 端点，拒绝所有写操作）。详细运维指南见 [`docs/admin-ops-guide.md`](../../docs/admin-ops-guide.md)。
-
-不得在桌面程序或工作流中配置维护者令牌。Docker Compose 将凭据作为只授予统计容器的 secret 文件挂载到 `/run/secrets/diagnostics_github_token`，服务从私有文件读取，不进入进程环境、镜像或部署归档。Compose 的 file secret 是只读宿主机文件 bind mount；Docker Compose 对 file source 不实现 UID/GID/mode 重映射，这不是 Docker Swarm 加密 secret。容器进程以 `node` 用户（UID 1000）运行，并加入专用附加组 GID `10001`，不改变其主组 GID `1000`。常见 rootful Linux Docker 主机上，此 secret 目录设为 `root:10001`、`0710`，文件设为 `root:10001`、`0640`：仅 root 与专用容器组可穿越目录/读取文件，避免把令牌授予应用主组、`docker` 组或所有本机普通用户。只有该 Compose 容器获授权访问令牌；共享内核 file secret 仍不是 Docker Swarm 加密 secret。若使用 rootless Docker 或 user namespace，按容器 GID `10001` 映射到的宿主机 GID 设置属组。首次部署时，以 root 创建权限受限的文件和目录：
-
-```sh
-if getent group 10001 >/dev/null; then echo 'Choose an unused host GID and update Dockerfile plus group_add'; exit 1; fi
-sudo install -d -o root -g 10001 -m 710 /opt/hexbuddy-cn-stats/secrets
-sudo install -o root -g 10001 -m 640 /dev/null /opt/hexbuddy-cn-stats/secrets/diagnostics_github_token
-sudoedit /opt/hexbuddy-cn-stats/secrets/diagnostics_github_token
-cd /opt/hexbuddy-cn-stats
-docker compose up -d --force-recreate cn-stats
-```
-
-GitHub fine-grained token 只授予目标仓库 mik-myp/hex-aram-assistant 的 Issues: write 权限；不授予 Contents: write。Token 不回显、不入库、不输出应用日志。轮换令牌时，不要重跑上述会清空文件的 `install` 命令；在宿主机安全地替换 secret 文件并保留属组与权限，再执行 `docker compose up -d --force-recreate cn-stats` 重建统计容器，更新只读挂载与进程启动时读取的凭据。Compose secret 文件必须在目标主机上手动维护，部署归档只更新应用白名单文件，不会覆盖凭据。若尚未启用诊断反馈，可准备一个空文件并跳过 `sudoedit`；静态统计服务不受影响。可选 Nginx 反代仅为该路由设置 client_max_body_size 128k，并使用专用限流区；Caddy 示例沿用同一 HTTPS API 反代和禁用访问日志。
-
-systemd 推荐使用由 root 维护的 `LoadCredential=diagnostics_github_token:/etc/hexbuddy-cn-stats.token` 并设置 `Environment=DIAGNOSTICS_GITHUB_TOKEN_FILE=%d/diagnostics_github_token`，服务通过 systemd credential 目录读取，不会将令牌暴露为环境变量。兼容旧部署仍可通过 `/etc/hexbuddy-cn-stats.env` 配置 `DIAGNOSTICS_GITHUB_TOKEN=...`，权限设为 `0640`、拥有者 `root:hexbuddy-stats`，但令牌会存在服务进程环境中。更新权限或单位后执行 `sudo systemctl daemon-reload && sudo systemctl restart hexbuddy-cn-stats`。
 
 SQLite、聚合 JSON 和证书分别存放在独立命名卷。重建镜像不丢失这些数据；不要执行 `docker compose down -v`。镜像以非 root 用户运行。生产环境应记录已验证镜像 digest，并在安全更新后重跑测试。
 
@@ -93,11 +77,8 @@ sudo systemctl enable --now hexbuddy-cn-stats
 | `OUT_DIR` | `public/stats` | 静态统计输出目录 |
 | `AGGREGATE_INTERVAL_MS` | `1800000` | 每 30 分钟聚合 |
 | `TRUST_PROXY` | 关闭 | 仅 `1` 开启代理 IP 信任 |
-| `DIAGNOSTICS_GITHUB_TOKEN_FILE` | 未配置 | 推荐；GitHub Token 私有文件路径；Compose 和 systemd credential 均使用此项 |
-| `DIAGNOSTICS_GITHUB_TOKEN` | 未配置 | 旧 systemd 环境文件兼容项；不用于 Docker Compose |
 | `ADMIN_USERNAME` | `admin` | 运维后台默认管理员账号名 |
 | `ADMIN_READ_TOKEN_FILE` / `ADMIN_READ_TOKEN` | 自动生成 `admin-read-token.txt` | 可选覆盖只读 `GET /api/v1/admin/*` Bearer Token |
-| `UNCLEAN_EXIT_ISSUE_THRESHOLD` | `3` | Option C 模式下 `unclean-exit` 升级建公开 Issue 所需的不同设备阈值 |
 
 ## 客户端配置与协议
 

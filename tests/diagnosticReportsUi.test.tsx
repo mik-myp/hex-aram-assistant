@@ -113,18 +113,17 @@ afterEach(() => {
 })
 
 describe('diagnostic report settings UI', () => {
-  it('enables automatic public reports by default and allows opting out independently from manual consent', async () => {
+  it('enables automatic server reports by default and allows opting out independently from manual consent', async () => {
     const view = mount()
     const tree = await view.flush()
     const automatic = findTreeElement(
       tree,
-      (node) => node.props['aria-label'] === '自动公开报告严重故障'
+      (node) => node.props['aria-label'] === '自动上报严重故障诊断'
     )
     expect(automatic.props.checked).toBe(true)
     for (const disclosure of [
       '项目服务器',
-      '公开 GitHub Issue',
-      '无需 GitHub 账号',
+      '不公开至 GitHub Issue',
       '下次启动',
       '截断',
       '截图',
@@ -137,7 +136,7 @@ describe('diagnostic report settings UI', () => {
       expect(treeText(tree)).toContain(disclosure)
     }
     expect(treeText(tree)).toContain('下一步：预览脱敏内容')
-    expect(treeText(tree)).not.toContain('公开提交反馈')
+    expect(treeText(tree)).not.toContain('提交诊断反馈')
     const toggle = automatic.props.onCheckedChange as (checked: boolean) => void
     toggle(false)
     await view.flush()
@@ -151,13 +150,12 @@ describe('diagnostic report settings UI', () => {
     expect(view.api.openExternal).not.toHaveBeenCalled()
   })
 
-  it('explains public visibility and requires preview and explicit consent before publishing', async () => {
+  it('explains server archiving and requires preview and explicit consent before submitting', async () => {
     const view = mount()
     let tree: ReactNode = await view.flush()
     for (const text of [
       '默认开启严重故障自动脱敏报告',
-      '公开可见',
-      '所有人都能查看',
+      '仅维护者可见',
       '不能撤回',
       '不会发送',
       '仅删除本地还没发送'
@@ -179,13 +177,13 @@ describe('diagnostic report settings UI', () => {
     expect(view.api.previewDiagnosticReport).toHaveBeenCalledWith('窗口无法显示')
     expect(treeText(tree)).toContain('检查下方预览')
     expect(treeText(tree)).toContain('重新生成预览')
-    const send = () => reportAction(view.render(), '公开提交反馈')
+    const send = () => reportAction(view.render(), '提交诊断反馈')
     expect(send().props.disabled).toBe(true)
     const consent = findTreeElement(
       tree,
       (node) =>
         node.type === Checkbox &&
-        node.props['aria-label'] === '我同意将本次描述与脱敏诊断公开到 GitHub'
+        node.props['aria-label'] === '我同意将本次描述与脱敏诊断发送至项目服务器'
     )
     ;(consent.props.onCheckedChange as (checked: boolean) => void)(true)
     expect(send().props.disabled).toBe(false)
@@ -195,6 +193,6 @@ describe('diagnostic report settings UI', () => {
       reportId: reportPreview.reportId,
       consent: true
     })
-    expect(treeText(view.render())).toContain('尚未确认创建 GitHub Issue')
+    expect(treeText(view.render())).toContain('尚未确认送达服务器')
   })
 })

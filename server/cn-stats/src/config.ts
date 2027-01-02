@@ -8,13 +8,10 @@ export interface Config {
   aggregateIntervalMs: number
   trustProxy: boolean
   minLatestMatches?: number
-  diagnosticGithubToken?: string
   telemetryReadToken?: string
   adminReadToken?: string
   adminUsername?: string
   adminBootstrapFile?: string
-  uncleanExitIssueThreshold?: number
-  issueSyncIntervalMs?: number
 }
 function integer(raw: string | undefined, fallback: number, min: number, max: number): number {
   const value = raw === undefined ? fallback : Number(raw)
@@ -45,15 +42,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     aggregateIntervalMs: integer(env.AGGREGATE_INTERVAL_MS, 1_800_000, 1000, 86_400_000),
     trustProxy: env.TRUST_PROXY === '1',
     minLatestMatches: integer(env.MIN_LATEST_MATCHES, 30, 1, 100_000_000),
-    diagnosticGithubToken: readOptionalSecret(
-      env.DIAGNOSTICS_GITHUB_TOKEN_FILE,
-      env.DIAGNOSTICS_GITHUB_TOKEN
-    ),
     telemetryReadToken: readOptionalSecret(env.TELEMETRY_READ_TOKEN_FILE, env.TELEMETRY_READ_TOKEN),
     adminReadToken: readOptionalSecret(env.ADMIN_READ_TOKEN_FILE, env.ADMIN_READ_TOKEN),
     adminUsername: env.ADMIN_USERNAME?.trim() || 'admin',
-    adminBootstrapFile: env.ADMIN_BOOTSTRAP_FILE?.trim() || undefined,
-    uncleanExitIssueThreshold: integer(env.UNCLEAN_EXIT_ISSUE_THRESHOLD, 3, 1, 1000),
-    issueSyncIntervalMs: integer(env.ISSUE_SYNC_INTERVAL_MS, 600_000, 10_000, 86_400_000)
+    adminBootstrapFile: env.ADMIN_BOOTSTRAP_FILE?.trim() || undefined
   }
 }

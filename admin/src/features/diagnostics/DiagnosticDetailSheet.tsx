@@ -1,13 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import {
-  CheckCircle2Icon,
-  CopyIcon,
-  DownloadIcon,
-  ExternalLinkIcon,
-  EyeOffIcon,
-  RotateCcwIcon
-} from 'lucide-react'
+import { CheckCircle2Icon, CopyIcon, DownloadIcon, EyeOffIcon, RotateCcwIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { adminApi } from '@/api/client'
 import type { DiagnosticGroupStatus, DiagnosticSampleRow } from '@/api/types'
@@ -156,17 +149,6 @@ export function DiagnosticDetailSheet({
             </span>
             {detailQuery.data ? (
               <div className="flex flex-wrap items-center gap-1.5">
-                {detailQuery.data.group.issueUrl ? (
-                  <a
-                    href={detailQuery.data.group.issueUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex h-7 items-center gap-1 rounded-md border border-border px-2.5 text-xs text-primary hover:bg-accent"
-                  >
-                    打开 Issue
-                    <ExternalLinkIcon className="size-3" />
-                  </a>
-                ) : null}
                 {detailQuery.data.group.status !== 'resolved' ? (
                   <Button
                     size="sm"

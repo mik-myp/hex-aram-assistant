@@ -435,9 +435,11 @@ export async function recognizeFromCardBandBgra(params: {
     ocrPass !== null &&
     ocrPass.diagnosticReason !== 'timeout' &&
     ocrPass.diagnosticReason !== 'ocr-error' &&
-    ocrPass.matchedIds.length === 0 &&
-    iconPass.matchedIds.length > 0 &&
-    (explicitStatAnvil || (!offerCurrentlyOpen && (ocrPass.rawLines.length > 0 || isAutoPoll)))
+    ((explicitStatAnvil && ocrPass.matchedIds.length <= 1) ||
+      (ocrPass.matchedIds.length === 0 &&
+        iconPass.matchedIds.length > 0 &&
+        !offerCurrentlyOpen &&
+        (ocrPass.rawLines.length > 0 || isAutoPoll)))
   ) {
     if (isAutoPoll) lastTextFallbackAt = Date.now()
     return commitCompletedResult({
@@ -566,6 +568,27 @@ export async function recognizeFromCardBandBgra(params: {
       if (recovered.matchedIds.length > fused.matchedIds.length) {
         fused = recovered
         iconFusionContributed = recovered.iconFilledCount > 0
+      }
+      const missedLines = Object.values(recoveryMissedRaw ?? {}).filter(
+        (line): line is string => typeof line === 'string' && line.trim().length > 0
+      )
+      if (fused.matchedIds.length < totalSlots && isExplicitStatAnvilText(missedLines)) {
+        if (isAutoPoll) lastTextFallbackAt = Date.now()
+        return commitCompletedResult({
+          success: false,
+          visualChanged,
+          matchedAugmentIds: [],
+          cardSlots: [],
+          rawTexts: missedLines,
+          confidence: 0,
+          totalSlots,
+          elapsedMs: Date.now() - startMs,
+          error: '单槽补扫命中属性锻造器/碎片标题，已拦截非强化界面图标误判',
+          diagnosticReason: 'non-augment-title-guard',
+          iconMatchCount: iconPass.matchedIds.length,
+          iconConfidence,
+          cardEvidence: false
+        })
       }
     }
   }

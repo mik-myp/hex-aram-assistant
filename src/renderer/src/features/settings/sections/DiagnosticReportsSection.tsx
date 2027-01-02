@@ -32,9 +32,9 @@ export const DiagnosticReportsSection: React.FC<DiagnosticReportsSectionProps> =
   return (
     <Card id="diagnostic-reports" data-tour-card="about-feedback">
       <CardHeader>
-        <CardTitle>公开故障报告与问题反馈</CardTitle>
+        <CardTitle>故障诊断上报与问题反馈</CardTitle>
         <CardDescription>
-          默认开启严重故障自动脱敏报告（可随时关闭），也可随时提交手动反馈；两种方式均发送脱敏诊断并创建公开可见的
+          默认开启严重故障自动脱敏报告（可随时关闭），也可随时提交手动反馈；两种方式均仅归档至项目诊断服务器，供维护者排查，不公开创建
           GitHub Issue。
         </CardDescription>
       </CardHeader>
@@ -42,28 +42,28 @@ export const DiagnosticReportsSection: React.FC<DiagnosticReportsSectionProps> =
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0 flex-1">
             <label htmlFor="automatic-diagnostics" className="font-semibold text-foreground">
-              自动公开报告严重故障
+              自动上报严重故障诊断
             </label>
             <div
               id="automatic-diagnostics-disclosure"
               className="mt-2 space-y-1.5 text-muted-foreground leading-relaxed"
             >
               <p>
-                开启即同意将严重故障的脱敏诊断发送到项目服务器，并自动创建公开 GitHub Issue，无需
-                GitHub 账号。任何人都可查看和复制报告内容，脱敏不能保证消除所有隐私风险。
+                开启即同意将严重故障的脱敏诊断发送到项目服务器归档（仅保留 30
+                天用于问题排查，不公开至 GitHub Issue）。脱敏不能保证消除所有隐私风险。
               </p>
               <p>
                 崩溃后会在下次启动补报。日志超长时会优先保留摘要和较新的日志，并标明截断。不附截图、原始
                 OCR 或游戏凭据。
               </p>
               <p>
-                关闭后不再新增自动报告，并会删除等待发送的自动报告；已公开的内容无法撤回，也不影响手动反馈。
+                关闭后不再新增自动报告，并会删除等待发送的自动报告；已归档至服务器的记录不可撤回，也不影响手动反馈。
               </p>
             </div>
           </div>
           <Switch
             id="automatic-diagnostics"
-            aria-label="自动公开报告严重故障"
+            aria-label="自动上报严重故障诊断"
             aria-describedby="automatic-diagnostics-disclosure"
             checked={prefs.enableAutomaticDiagnostics === true}
             disabled={reports.operation !== null}
@@ -109,8 +109,7 @@ export const DiagnosticReportsSection: React.FC<DiagnosticReportsSectionProps> =
           </Button>
         </div>
         <p className="text-muted-foreground">
-          取消仅删除本地还没发送的报告（含手动报告）；已公开的 Issue
-          不能撤回，也不会更改自动报告设置。
+          取消仅删除本地还没发送的报告（含手动报告）；已归档至服务器的记录不能撤回，也不会更改自动报告设置。
         </p>
         <p className="text-muted-foreground">
           当前最多保留 10 份待发报告，7
@@ -120,8 +119,7 @@ export const DiagnosticReportsSection: React.FC<DiagnosticReportsSectionProps> =
           <AlertDialogContent>
             <AlertDialogTitle>取消尚未发送的报告？</AlertDialogTitle>
             <AlertDialogDescription>
-              将从这台电脑删除所有待发自动报告和手动报告。已创建并公开的 GitHub Issue
-              不受影响，也不能撤回。
+              将从这台电脑删除所有待发自动报告和手动报告。已归档至服务器的诊断记录不受影响，也不能撤回。
             </AlertDialogDescription>
             <div className="flex justify-end gap-2">
               <AlertDialogClose
@@ -183,8 +181,9 @@ export const DiagnosticReportsSection: React.FC<DiagnosticReportsSectionProps> =
                 id="diagnostic-description-privacy"
                 className="mt-1 text-muted-foreground leading-relaxed"
               >
-                发送后，描述与脱敏诊断会经项目服务器发布为公开 GitHub
-                Issue；所有人都能查看，提交后不可撤回。请不要填写个人资料、账号或游戏凭据。生成预览不会发送。
+                发送后，描述与脱敏诊断将归档至项目诊断服务器（滚动保留 30
+                天，仅维护者可见，不公开创建 GitHub
+                Issue），提交后不可撤回。请不要填写个人资料、账号或游戏凭据。生成预览不会发送。
               </p>
             </div>
           </div>
@@ -227,7 +226,7 @@ export const DiagnosticReportsSection: React.FC<DiagnosticReportsSectionProps> =
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <p className="font-semibold text-foreground flex items-center gap-1.5">
                   <CheckCircle2 className="size-4 text-accent" />
-                  <span>步骤 2 · 检查下方预览并确认公开提交</span>
+                  <span>步骤 2 · 检查下方预览并确认提交</span>
                 </p>
                 <span className="text-[11px] text-muted-foreground tabular-nums">
                   预览有效期至 {new Date(reports.preview.snapshot.expiresAt).toLocaleTimeString()} ·
@@ -252,13 +251,13 @@ export const DiagnosticReportsSection: React.FC<DiagnosticReportsSectionProps> =
               >
                 <Checkbox
                   id="diagnostic-report-consent"
-                  aria-label="我同意将本次描述与脱敏诊断公开到 GitHub"
+                  aria-label="我同意将本次描述与脱敏诊断发送至项目服务器"
                   className="mt-0.5"
                   checked={reports.consent}
                   disabled={reports.busy}
                   onCheckedChange={(checked) => reports.changeConsent(Boolean(checked))}
                 />
-                <span>我已检查预览，并同意将本次描述与脱敏诊断公开发布到 GitHub</span>
+                <span>我已检查预览，并同意将本次描述与脱敏诊断发送至项目服务器用于排查</span>
               </label>
 
               <div className="flex items-center gap-2.5 flex-wrap">
@@ -269,10 +268,10 @@ export const DiagnosticReportsSection: React.FC<DiagnosticReportsSectionProps> =
                   onClick={() => void reports.submitReport()}
                 >
                   <Send data-icon="inline-start" />
-                  {reports.operation === 'submit' ? '正在提交…' : '公开提交反馈'}
+                  {reports.operation === 'submit' ? '正在提交…' : '提交诊断反馈'}
                 </Button>
                 {!reports.consent && (
-                  <span className="text-[11px] text-amber-200">请先勾选上方公开确认框</span>
+                  <span className="text-[11px] text-amber-200">请先勾选上方确认框</span>
                 )}
               </div>
             </div>
@@ -281,7 +280,7 @@ export const DiagnosticReportsSection: React.FC<DiagnosticReportsSectionProps> =
           {reports.result && (
             <p role="status" className="text-muted-foreground">
               {reports.result.queued
-                ? '报告已加入待发队列，尚未确认创建 GitHub Issue。' + reports.result.message
+                ? '报告已加入待发队列，尚未确认送达服务器。' + reports.result.message
                 : reports.result.message}
             </p>
           )}

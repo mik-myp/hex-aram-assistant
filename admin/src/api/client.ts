@@ -75,17 +75,10 @@ export const adminApi = {
       `/diagnostics/detail?groupKey=${encodeURIComponent(groupKey)}`
     ),
   updateDiagnosticStatus: (groupKey: string, status: DiagnosticGroupStatus) =>
-    requestJson<{ ok: true; githubSynced?: boolean; issueNumber?: number }>('/diagnostics/status', {
+    requestJson<{ ok: true }>('/diagnostics/status', {
       method: 'POST',
       body: JSON.stringify({ groupKey, status })
     }),
-  syncDiagnosticIssues: () =>
-    requestJson<{ ok: boolean; checked: number; updated: number; skipped?: string }>(
-      '/diagnostics/sync-issues',
-      {
-        method: 'POST'
-      }
-    ),
   getTelemetry: (days: number) =>
     requestJson<UsageTelemetrySummary>(`/telemetry?days=${encodeURIComponent(String(days))}`),
   getCnStats: (patch?: string, hero?: string) => {

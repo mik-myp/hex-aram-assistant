@@ -2,7 +2,6 @@ import type { ColumnDef } from '@tanstack/react-table'
 import {
   ArrowUpDownIcon,
   CheckCircle2Icon,
-  ExternalLinkIcon,
   EyeOffIcon,
   MoreHorizontalIcon,
   RotateCcwIcon
@@ -102,25 +101,6 @@ export function buildDiagnosticColumns({
           {STATUS_LABELS[row.original.status] ?? row.original.status}
         </Badge>
       )
-    },
-    {
-      accessorKey: 'issueUrl',
-      header: 'Issue',
-      cell: ({ row }) =>
-        row.original.issueUrl ? (
-          <a
-            href={row.original.issueUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
-            onClick={(e) => e.stopPropagation()}
-          >
-            GitHub
-            <ExternalLinkIcon className="size-3" />
-          </a>
-        ) : (
-          <span className="text-xs text-muted-foreground">仅归档</span>
-        )
     },
     {
       accessorKey: 'lastSeenAt',

@@ -72,13 +72,14 @@ import {
 } from './window/gpuFallbackGuard'
 
 // Trim Chromium Spare Renderer (~60 MB) while keeping enough V8 headroom for seed bundle + OCR fallback.
-// On Windows elevated (requireAdministrator) sessions, Chromium's AppContainer Utility/Network sandbox
-// can also fail with ERROR_ACCESS_DENIED (exitCode=5); disable NetworkServiceSandbox alongside GPU sandbox.
+// On Windows elevated (requireAdministrator) and portable sessions, Chromium's AppContainer Utility/Network
+// sandbox and RendererCodeIntegrity can fail with ERROR_ACCESS_DENIED (5) or STATUS_BREAKPOINT (0x80000003)
+// when third-party IME/AV/WeGame/overlay hooks touch unsigned child processes.
 const disabledChromiumFeatures = [
   'SpareRendererForSitePerProcess',
   'BackForwardCache',
   'CalculateNativeWinOcclusion',
-  ...(process.platform === 'win32' ? ['NetworkServiceSandbox'] : [])
+  ...(process.platform === 'win32' ? ['NetworkServiceSandbox', 'RendererCodeIntegrity'] : [])
 ]
 app.commandLine.appendSwitch('disable-features', disabledChromiumFeatures.join(','))
 app.commandLine.appendSwitch('renderer-process-limit', '2')
@@ -93,6 +94,7 @@ if (process.platform === 'win32') {
   try {
     if (shouldEnableGpuSoftwareFallback(app.getPath('userData'), app.getVersion())) {
       app.disableHardwareAcceleration()
+      app.commandLine.appendSwitch('disable-gpu-compositing')
       gpuSoftwareFallbackActive = true
     }
   } catch {
@@ -361,12 +363,14 @@ app.on('child-process-gone', (_, details) => {
   if (runtime.isQuitting || details.reason === 'clean-exit') return
   const exitLabel = formatProcessExitCode(details.exitCode)
   logDiag('CHILD-PROCESS', `type=${details.type} reason=${details.reason} exitCode=${exitLabel}`)
+  const isGpuOrBreakpointUtility =
+    details.type === 'GPU' || (details.type === 'Utility' && exitLabel === '0x80000003')
   if (details.type === 'GPU') {
     lastGpuCrashAt = Date.now()
   }
   if (
     process.platform === 'win32' &&
-    details.type === 'GPU' &&
+    isGpuOrBreakpointUtility &&
     !gpuSoftwareFallbackActive &&
     !gpuFallbackPersistedThisRun &&
     gpuCrashWindow.record().reachedThreshold
@@ -377,10 +381,13 @@ app.on('child-process-gone', (_, details) => {
         persistGpuSoftwareFallback(
           app.getPath('userData'),
           app.getVersion(),
-          `${details.reason}:${exitLabel}`
+          `${details.type}:${details.reason}:${exitLabel}`
         )
       ) {
-        logDiag('GPU-FALLBACK', 'Persisted software-rendering fallback after repeated GPU crashes')
+        logDiag(
+          'GPU-FALLBACK',
+          `Persisted software-rendering fallback after repeated ${details.type} crashes`
+        )
       }
     } catch {
       // ignore best-effort persistence error
@@ -406,11 +413,12 @@ app.on('web-contents-created', (_, contents) => {
     if (!shouldReportRendererGone(details.reason)) {
       return
     }
+    const isBreakpointCrash = exitLabel === '0x80000003'
     if (
       process.platform === 'win32' &&
       !gpuSoftwareFallbackActive &&
       !gpuFallbackPersistedThisRun &&
-      (recentGpuCrash || rendererCrashWindow.record().reachedThreshold)
+      (recentGpuCrash || isBreakpointCrash || rendererCrashWindow.record().reachedThreshold)
     ) {
       gpuFallbackPersistedThisRun = true
       try {
@@ -420,7 +428,7 @@ app.on('web-contents-created', (_, contents) => {
         if (persistGpuSoftwareFallback(app.getPath('userData'), app.getVersion(), fallbackReason)) {
           logDiag(
             'GPU-FALLBACK',
-            `Persisted software-rendering fallback after ${recentGpuCrash ? 'GPU-cascade ' : 'repeated '}${target} renderer crash`
+            `Persisted software-rendering fallback after ${recentGpuCrash ? 'GPU-cascade ' : isBreakpointCrash ? 'breakpoint ' : 'repeated '}${target} renderer crash`
           )
         }
       } catch {

@@ -103,7 +103,7 @@ export function useDiagnosticReports({ onPatchPref, onNotify }: Options) {
     const timer = setTimeout(
       () => {
         invalidatePreview()
-        setError('预览已过期，请重新预览并确认公开')
+        setError('预览已过期，请重新预览并确认提交')
       },
       Math.max(0, preview.snapshot.expiresAt - Date.now())
     )
@@ -197,8 +197,8 @@ export function useDiagnosticReports({ onPatchPref, onNotify }: Options) {
   const acceptResult = (next: DiagnosticReportActionResult): void => {
     setResult(next)
     const message = next.queued
-      ? '报告已加入待发队列，尚未确认创建 GitHub Issue。' + (next.message || '')
-      : next.message || (next.ok ? '已收到报告处理回执' : '诊断报告操作失败，请重试')
+      ? '报告已加入待发队列，尚未确认送达服务器。' + (next.message || '')
+      : next.message || (next.ok ? '已收到服务器归档回执' : '诊断报告操作失败，请重试')
     if (!next.ok && !next.queued) setError(message)
     onNotify(message)
   }
@@ -208,7 +208,7 @@ export function useDiagnosticReports({ onPatchPref, onNotify }: Options) {
       const frozen = previewRef.current
       if (!frozen || !consentRef.current || frozen.snapshot.expiresAt <= Date.now()) {
         invalidatePreview()
-        if (isActive()) setError('请先预览有效的报告并明确同意本次公开')
+        if (isActive()) setError('请先预览有效的报告并明确同意本次提交')
         return
       }
       const next = await window.hexbuddy.submitDiagnosticReport({
