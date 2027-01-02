@@ -1,4 +1,4 @@
-import type { AugmentMeta, GameLiveState, SeedBundle } from '@shared/types'
+import type { AugmentMeta, GameLiveState, HeroAugmentStat, SeedBundle } from '@shared/types'
 import { evaluateSpecialConflicts, findGoldenAugmentCombo } from './augmentCombos'
 import type { GlobalMatchContext } from './matchContext'
 import { evaluateAugmentFunSignal } from './augmentFunSignals'
@@ -28,7 +28,8 @@ export function scoreFactors(
   meta: AugmentMeta,
   baseline: number,
   hasStage: boolean,
-  highBandSignal?: { highGames: number; highDelta: number; allDelta: number }
+  highBandSignal?: { highGames: number; highDelta: number; allDelta: number },
+  statMap?: ReadonlyMap<string, HeroAugmentStat>
 ) {
   const tags = [
     ...new Set([...meta.tags, ...(bundle.augmentEffects?.[meta.id]?.synergyTags ?? [])])
@@ -126,6 +127,10 @@ export function scoreFactors(
   if (conflict) add('conflict', conflict.penaltyPoints, conflict.reason, conflict.tag, 100)
   let comboName: string | undefined
   let comboPartnerName: string | undefined
+  let comboPartnerId: string | undefined
+  let comboDeltaFromPicked: number | undefined
+  let comboObservedWinRate: number | undefined
+  let comboObservedGames: number | undefined
   if (!conflict?.hardConflict) {
     const observed = (bundle.heroAugmentCombos?.[ctx.myHero?.id ?? ''] ?? [])
       .filter(
@@ -149,19 +154,26 @@ export function scoreFactors(
         ]
       )
       const label = fused ? '国服融合组合' : '同英雄观测组合'
+      const matchedPartnerId = observed.augmentIds.find(
+        (id) => id !== meta.id && state.pickedAugmentIds.includes(id)
+      )
+      const partnerSingleWr = matchedPartnerId
+        ? statMap?.get(matchedPartnerId)?.smoothedWinRate
+        : undefined
+      const deltaVsPicked = Number((wr - (partnerSingleWr ?? prior)).toFixed(4))
+      comboPartnerId = matchedPartnerId
+      comboDeltaFromPicked = deltaVsPicked
+      comboObservedWinRate = wr
+      comboObservedGames = observed.games
       add(
         'combo',
         clamp((wr - prior) * 45, -2, 2.8),
-        `${label}（${observed.games}${fused ? '加权样本' : '场'} · ${(wr * 100).toFixed(1)}%胜率）；相关关系不代表选择收益`,
+        `${label}（${observed.games}${fused ? '加权样本' : '场'} · ${(wr * 100).toFixed(1)}%胜率，较已选卡${deltaVsPicked >= 0 ? '+' : ''}${(deltaVsPicked * 100).toFixed(1)}pp）；相关关系不代表选择收益`,
         '组合观测参考',
         88
       )
       comboName = '已观测组合'
-      comboPartnerName =
-        bundle.augments[
-          observed.augmentIds.find((id) => id !== meta.id && state.pickedAugmentIds.includes(id)) ??
-            ''
-        ]?.name
+      comboPartnerName = matchedPartnerId ? bundle.augments[matchedPartnerId]?.name : undefined
     } else {
       const golden = findGoldenAugmentCombo(ctx.pickedMetas, meta)
       if (golden) {
@@ -370,6 +382,10 @@ export function scoreFactors(
     hasConflict: Boolean(conflict?.hardConflict),
     comboName,
     comboPartnerName,
+    comboPartnerId,
+    comboDeltaFromPicked,
+    comboObservedWinRate,
+    comboObservedGames,
     funSignal: conflict?.hardConflict
       ? undefined
       : ownedSynergy

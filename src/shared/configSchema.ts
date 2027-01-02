@@ -13,7 +13,7 @@ import type { ExperimentalClientWritePreferences } from './experimentalTypes'
 export const CURRENT_CONFIG_SCHEMA_VERSION = 9
 
 const VALID_OPACITY = new Set<OverlayOpacityMode>(['solid', 'glass', 'clear'])
-const VALID_DENSITY = new Set<HudDensityMode>(['detailed', 'compact'])
+const VALID_DENSITY = new Set<HudDensityMode>(['detailed', 'compact', 'minimal'])
 const VALID_FONT_SCALE = new Set<UiFontScale>(['normal', 'comfortable', 'large'])
 const LEGACY_CN_STATS_ENDPOINTS = new Set([
   'https://cn-stats.hexbuddy.invalid',
@@ -48,6 +48,7 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   badgePosition: 'top',
   autoHideWhenUnfocused: true,
   autoHideDuringCombat: true,
+  hideHudFromCapture: false,
   hudOffsetX: 0,
   hudOffsetY: 0,
   hudLiveTopBarPos: null,
@@ -266,6 +267,10 @@ export function sanitizeUserPreferences(raw: unknown): UserPreferences {
       DEFAULT_USER_PREFERENCES.autoHideWhenUnfocused
     ),
     autoHideDuringCombat: rawSchemaVersion < 6 ? true : asBool(src.autoHideDuringCombat, true),
+    hideHudFromCapture: asBool(
+      src.hideHudFromCapture,
+      DEFAULT_USER_PREFERENCES.hideHudFromCapture === true
+    ),
     hudOffsetX,
     hudOffsetY,
     hudLiveTopBarPos: sanitizeHudAnchorPosition(src.hudLiveTopBarPos, 0.05, 0.95, 0, 0.92),

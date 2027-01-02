@@ -236,6 +236,11 @@ export interface SituationalAugmentEval {
   primaryTag: string
   comboName?: string
   comboPartnerName?: string
+  comboPartnerId?: string
+  /** Pair win rate delta relative to the already-picked partner augment's baseline (e.g. +0.042 = +4.2pp). */
+  comboDeltaFromPicked?: number
+  comboObservedWinRate?: number
+  comboObservedGames?: number
   rerollAction?: RerollAction
   rerollReason?: string
   situationReasons: string[]

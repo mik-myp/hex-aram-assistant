@@ -7,8 +7,11 @@ import type {
   TacticalAdvice
 } from '@shared/types'
 import { inventoryHasItem, visibleHudRoutes } from '@shared/hudAdviceProjection'
+import { matchesSearchQuery } from '@shared/pinyin'
 import { resolveFountainSurface } from '../hudConstants'
 import { HudFountainItemStrip } from './HudFountainItemStrip'
+
+const TRANSMUTATION_AUGMENT_RE = /^质变[：:]/
 
 interface HudFountainRoadmapProps {
   advice: TacticalAdvice
@@ -39,6 +42,8 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
 }) => {
   const [routeError, setRouteError] = useState('')
   const [changingRoute, setChangingRoute] = useState(false)
+  const [transmuteTargetId, setTransmuteTargetId] = useState<string | null>(null)
+  const [transmuteQuery, setTransmuteQuery] = useState('')
   const routeLock = useRef(false)
   const routes = visibleHudRoutes(advice)
   const tags: { label: string; reason: string }[] = advice.dynamicBuildPlan
@@ -91,6 +96,35 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
       setRouteError('确认海克斯失败，请重试')
     }
   }
+  const handleReplaceTransmuteAugment = async (fromId: string, toId: string): Promise<void> => {
+    try {
+      await window.hexbuddy.calibrateTransmutedAugment?.(fromId, toId)
+      setTransmuteTargetId(null)
+      setTransmuteQuery('')
+    } catch {
+      setRouteError('校准质变海克斯失败，请重试')
+    }
+  }
+
+  const trimmedTransmuteQuery = transmuteQuery.trim()
+  const transmuteCandidates =
+    transmuteTargetId && augments && trimmedTransmuteQuery
+      ? (() => {
+          const pickedSet = new Set(pickedAugmentIds ?? [])
+          return Object.values(augments)
+            .filter(
+              (aug) =>
+                !pickedSet.has(aug.id) &&
+                !TRANSMUTATION_AUGMENT_RE.test(aug.name) &&
+                matchesSearchQuery(trimmedTransmuteQuery, {
+                  name: aug.name,
+                  pinyinFull: aug.pinyinFull,
+                  pinyinInitials: aug.pinyinInitials
+                })
+            )
+            .slice(0, 6)
+        })()
+      : []
 
   const ownedInventory = currentItemIds ?? []
   const isFullBuild =
@@ -263,19 +297,35 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
               <span className="text-slate-400">已拿</span>
               {visiblePickedAugments.map((id) => {
                 const aug = augments[id]
+                const isTransmute = TRANSMUTATION_AUGMENT_RE.test(aug.name)
                 return (
-                  <button
-                    key={id}
-                    type="button"
-                    title={`${aug.name}（点击移除误识）`}
-                    onClick={() => void handleRemoveAugment(id)}
-                    className="inline-flex items-center gap-0.5 rounded border border-white/15 bg-black/35 px-1 py-0.5 hover:border-rose-400/60 hover:text-rose-200 cursor-pointer"
-                  >
-                    {aug.iconUrl && (
-                      <img src={aug.iconUrl} alt={aug.name} className="h-3.5 w-3.5 rounded-sm" />
+                  <React.Fragment key={id}>
+                    <button
+                      type="button"
+                      title={`${aug.name}（点击移除误识）`}
+                      onClick={() => void handleRemoveAugment(id)}
+                      className="inline-flex items-center gap-0.5 rounded border border-white/15 bg-black/35 px-1 py-0.5 hover:border-rose-400/60 hover:text-rose-200 cursor-pointer"
+                    >
+                      {aug.iconUrl && (
+                        <img src={aug.iconUrl} alt={aug.name} className="h-3.5 w-3.5 rounded-sm" />
+                      )}
+                      <span className="max-w-[54px] truncate">{aug.name}</span>
+                    </button>
+                    {isTransmute && window.hexbuddy.calibrateTransmutedAugment && (
+                      <button
+                        type="button"
+                        data-hud-role="transmute-calibrate-trigger"
+                        title="质变后点击替换为实际获得的海克斯，保证后续出装联动准确"
+                        onClick={() => {
+                          setTransmuteTargetId((prev) => (prev === id ? null : id))
+                          setTransmuteQuery('')
+                        }}
+                        className="rounded border border-amber-400/45 bg-amber-500/15 px-1 py-0.5 text-[9px] font-semibold text-amber-200 hover:bg-amber-500/25 cursor-pointer"
+                      >
+                        质变校准
+                      </button>
                     )}
-                    <span className="max-w-[54px] truncate">{aug.name}</span>
-                  </button>
+                  </React.Fragment>
                 )
               })}
             </div>
@@ -310,6 +360,52 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
                   </button>
                 )
               })}
+            </div>
+          )}
+        </div>
+      )}
+      {transmuteTargetId && augments?.[transmuteTargetId] && (
+        <div
+          data-hud-role="transmute-calibrate-panel"
+          className="rounded border border-amber-400/35 bg-black/45 p-1.5 space-y-1 text-[10px]"
+        >
+          <div className="flex items-center gap-1.5">
+            <span className="shrink-0 text-amber-200">
+              替换【{augments[transmuteTargetId].name}】为：
+            </span>
+            <input
+              type="text"
+              value={transmuteQuery}
+              onChange={(e) => setTransmuteQuery(e.target.value)}
+              placeholder="输入海克斯名或拼音首字母…"
+              className="min-w-0 flex-1 rounded border border-white/15 bg-[#070B12] px-1.5 py-0.5 text-[10px] text-[#F0E6D2] outline-none focus:border-amber-400/60"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                setTransmuteTargetId(null)
+                setTransmuteQuery('')
+              }}
+              className="shrink-0 text-slate-400 hover:text-slate-200 cursor-pointer"
+            >
+              取消
+            </button>
+          </div>
+          {transmuteCandidates.length > 0 && (
+            <div className="flex flex-wrap gap-1">
+              {transmuteCandidates.map((cand) => (
+                <button
+                  key={cand.id}
+                  type="button"
+                  onClick={() => void handleReplaceTransmuteAugment(transmuteTargetId, cand.id)}
+                  className="inline-flex items-center gap-1 rounded border border-white/15 bg-[#0c1424] px-1.5 py-0.5 text-[#F0E6D2] hover:border-[#0AC8B9] hover:text-[#5CF2E5] cursor-pointer"
+                >
+                  {cand.iconUrl && (
+                    <img src={cand.iconUrl} alt="" className="h-3.5 w-3.5 rounded-sm" />
+                  )}
+                  <span>{cand.name}</span>
+                </button>
+              ))}
             </div>
           )}
         </div>

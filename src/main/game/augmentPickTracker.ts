@@ -4,7 +4,7 @@ import { augmentEffect } from '../ai/augmentItemRules'
 import { isGlobalHasteAugment, matchUniqueAugmentStatDelta } from './augmentStatDelta'
 import { normalizeCritChance } from '@shared/liveStats'
 
-const SHAPESHIFT_OR_DISGUISE_HERO_IDS = new Set(['60', '76', '126', '150', '518'])
+const SHAPESHIFT_OR_DISGUISE_HERO_IDS = new Set(['60', '76', '126', '150', '234', '518'])
 export const REROLL_STALE_SLOT_WINDOW_MS = 2500
 export const RESIDUAL_MAX_CAPTURE_GAP_MS = 1800
 

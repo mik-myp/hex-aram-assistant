@@ -184,7 +184,7 @@ export const HudTopControlBar: React.FC<HudTopControlBarProps> = ({
               disabled={ocrBusy}
               title="重新识别卡片"
               aria-label="重新识别卡片"
-              className="p-1 rounded-full hover:bg-white/10 text-[#0AC8B9] cursor-pointer disabled:opacity-50"
+              className="p-1 rounded-full hover:bg-white/10 text-[#0AC8B9]/85 hover:text-[#0AC8B9] transition-opacity cursor-pointer disabled:opacity-50"
             >
               {ocrBusy ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -193,7 +193,7 @@ export const HudTopControlBar: React.FC<HudTopControlBarProps> = ({
               )}
             </button>
           )}
-          {!isChampSelect && <span aria-hidden="true" className="mx-0.5 h-3 w-px bg-white/15" />}
+          {!isChampSelect && <span aria-hidden="true" className="mx-0.5 h-3 w-px bg-white/12" />}
           <button
             type="button"
             onClick={() => {
@@ -202,7 +202,7 @@ export const HudTopControlBar: React.FC<HudTopControlBarProps> = ({
             }}
             title="打开完整攻略与设置"
             aria-label="打开完整攻略与设置"
-            className="flex items-center gap-0.5 px-1.5 py-0.5 rounded-full hover:bg-white/10 text-[#C8C1B2] cursor-pointer"
+            className="flex items-center gap-0.5 px-1.5 py-0.5 rounded-full hover:bg-white/10 text-[#C8C1B2]/80 hover:text-[#F0E6D2] transition-colors cursor-pointer"
           >
             <BookOpen className="w-3.5 h-3.5" />
             <span className="text-[10.5px]">攻略</span>
@@ -215,7 +215,7 @@ export const HudTopControlBar: React.FC<HudTopControlBarProps> = ({
             }}
             title="隐藏 HUD"
             aria-label="隐藏 HUD"
-            className="p-1 rounded-full hover:bg-white/10 text-[#94A3B8] cursor-pointer"
+            className="p-1 rounded-full hover:bg-white/10 text-[#94A3B8]/75 hover:text-[#E2E8F0] transition-colors cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>

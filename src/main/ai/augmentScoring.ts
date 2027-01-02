@@ -59,7 +59,8 @@ export function evaluateSituationalAugments(
       meta,
       baseline,
       hasStage,
-      highBandSignal
+      highBandSignal,
+      statMap
     )
     const lowSampleRelative =
       (stat?.games ?? 0) < 200 ||
@@ -101,6 +102,10 @@ export function evaluateSituationalAugments(
         hasConflict: result.hasConflict,
         comboName: result.comboName,
         comboPartnerName: result.comboPartnerName,
+        comboPartnerId: result.comboPartnerId,
+        comboDeltaFromPicked: result.comboDeltaFromPicked,
+        comboObservedWinRate: result.comboObservedWinRate,
+        comboObservedGames: result.comboObservedGames,
         statistics: stat
           ? {
               games: stat.games,

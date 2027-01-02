@@ -50,6 +50,21 @@ import {
   RESPAWN_MANUAL_PEEK_PROTECTION_MS
 } from '../window/hudVisibilityMachine'
 
+const DISGUISE_OR_POSSESSION_HERO_IDS = new Set(['234', '518'])
+
+/** Guard against mid-match Viego possession (234) or Neeko disguise (518) flickering active hero identity. */
+export function resolveStableLiveHeroId(
+  previousHeroId: string | null,
+  incomingHeroId: string | null,
+  enteredNewMatch: boolean
+): string | null {
+  if (enteredNewMatch) return incomingHeroId || null
+  if (previousHeroId && DISGUISE_OR_POSSESSION_HERO_IDS.has(previousHeroId)) {
+    return previousHeroId
+  }
+  return incomingHeroId || previousHeroId
+}
+
 let lastSeenMilestone = 0
 let lastProcessedLive: LiveMatchSnapshot | null = null
 
@@ -317,8 +332,11 @@ export function recomputeRealGameState(): void {
             offerTotalSlots: undefined
           }
         : {}),
-      myHeroId:
-        runtime.latestLive.myHeroId || (enteredNewMatch ? null : runtime.gameState.myHeroId),
+      myHeroId: resolveStableLiveHeroId(
+        runtime.gameState.myHeroId,
+        runtime.latestLive.myHeroId,
+        enteredNewMatch
+      ),
       allyHeroIds: runtime.latestLive.allyHeroIds,
       benchHeroIds: [],
       subsetHeroIds: [],

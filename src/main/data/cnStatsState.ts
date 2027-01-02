@@ -4,11 +4,27 @@ import { dirname } from 'node:path'
 import { cnRecord, parseSanitizedMatch } from '@shared/cnStatsSchema'
 import type { SanitizedMayhemMatch } from '@shared/cnStatsTypes'
 
+export interface PendingOutboxEntry {
+  match: SanitizedMayhemMatch
+  queuedAt: number
+}
+
+const MAX_OUTBOX_ENTRIES = 12
+const OUTBOX_TTL_MS = 7 * 24 * 60 * 60 * 1000
+
 interface ContributionState {
   installId: string
   uploadedHashes: string[]
   lastPreviewMatch: SanitizedMayhemMatch | null
   totalContributedMatches: number
+  pendingOutbox?: PendingOutboxEntry[]
+}
+
+function stripDecisionPath(match: SanitizedMayhemMatch): SanitizedMayhemMatch {
+  return {
+    ...match,
+    participants: match.participants.map(({ decisionPath: _path, ...player }) => player)
+  }
 }
 export const isCnInstallId = (v: unknown): v is string =>
   typeof v === 'string' &&
@@ -55,10 +71,42 @@ export class CnStatsState {
 
   /** Strip delivery-only decisionPath before persisting or publishing via preview IPC. */
   setPreview(match: SanitizedMayhemMatch): void {
-    this.value.lastPreviewMatch = {
-      ...match,
-      participants: match.participants.map(({ decisionPath: _path, ...player }) => player)
+    this.value.lastPreviewMatch = stripDecisionPath(match)
+  }
+
+  pruneOutbox(now = Date.now()): PendingOutboxEntry[] {
+    const uploaded = new Set(this.value.uploadedHashes)
+    const seen = new Set<string>()
+    const kept: PendingOutboxEntry[] = []
+    for (const entry of this.value.pendingOutbox ?? []) {
+      const hash = entry.match.matchHash
+      if (
+        !Number.isFinite(entry.queuedAt) ||
+        now - entry.queuedAt > OUTBOX_TTL_MS ||
+        uploaded.has(hash) ||
+        seen.has(hash)
+      ) {
+        continue
+      }
+      seen.add(hash)
+      kept.push(entry)
     }
+    const bounded = kept.slice(-MAX_OUTBOX_ENTRIES)
+    this.value.pendingOutbox = bounded.length > 0 ? bounded : undefined
+    return bounded
+  }
+
+  enqueueOutbox(match: SanitizedMayhemMatch, now = Date.now()): void {
+    if (this.value.uploadedHashes.includes(match.matchHash)) return
+    const current = this.pruneOutbox(now).filter((item) => item.match.matchHash !== match.matchHash)
+    current.push({ match: stripDecisionPath(match), queuedAt: now })
+    this.value.pendingOutbox = current.slice(-MAX_OUTBOX_ENTRIES)
+  }
+
+  removeOutbox(matchHash: string): void {
+    if (!this.value.pendingOutbox?.length) return
+    const next = this.value.pendingOutbox.filter((item) => item.match.matchHash !== matchHash)
+    this.value.pendingOutbox = next.length > 0 ? next : undefined
   }
 
   async load(): Promise<void> {
@@ -84,24 +132,39 @@ export class CnStatsState {
       return
     }
     if (!cnRecord(raw)) return
+    const uploadedHashes = Array.isArray(raw.uploadedHashes)
+      ? [
+          ...new Set(
+            raw.uploadedHashes.filter(
+              (v): v is string => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v)
+            )
+          )
+        ].slice(-200)
+      : []
+    const now = Date.now()
+    const parsedOutbox: PendingOutboxEntry[] = []
+    if (Array.isArray(raw.pendingOutbox)) {
+      for (const item of raw.pendingOutbox) {
+        if (!cnRecord(item)) continue
+        const queuedAt =
+          typeof item.queuedAt === 'number' && Number.isFinite(item.queuedAt) ? item.queuedAt : 0
+        if (!queuedAt || now - queuedAt > OUTBOX_TTL_MS) continue
+        const parsedMatch = parseSanitizedMatch(item.match)
+        if (!parsedMatch || uploadedHashes.includes(parsedMatch.matchHash)) continue
+        parsedOutbox.push({ match: stripDecisionPath(parsedMatch), queuedAt })
+      }
+    }
     this.value = {
       installId: isCnInstallId(raw.installId) ? raw.installId : '',
-      uploadedHashes: Array.isArray(raw.uploadedHashes)
-        ? [
-            ...new Set(
-              raw.uploadedHashes.filter(
-                (v): v is string => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v)
-              )
-            )
-          ].slice(-200)
-        : [],
+      uploadedHashes,
       lastPreviewMatch: parseSanitizedMatch(raw.lastPreviewMatch),
       totalContributedMatches:
         typeof raw.totalContributedMatches === 'number' &&
         Number.isSafeInteger(raw.totalContributedMatches) &&
         raw.totalContributedMatches >= 0
           ? raw.totalContributedMatches
-          : 0
+          : 0,
+      pendingOutbox: parsedOutbox.length > 0 ? parsedOutbox.slice(-MAX_OUTBOX_ENTRIES) : undefined
     }
     const preview = raw.lastPreviewMatch
     if (
@@ -142,7 +205,8 @@ export class CnStatsState {
       installId: '',
       uploadedHashes: [],
       lastPreviewMatch: null,
-      totalContributedMatches: 0
+      totalContributedMatches: 0,
+      pendingOutbox: undefined
     }
     await Promise.all([this.path, `${this.path}.tmp`].map((path) => rm(path, { force: true })))
   }

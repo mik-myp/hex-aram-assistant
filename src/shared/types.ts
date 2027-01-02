@@ -57,7 +57,7 @@ export type HeroRole = 'mage' | 'marksman' | 'tank' | 'fighter' | 'assassin' | '
 
 export type OverlayOpacityMode = 'solid' | 'glass' | 'clear'
 
-export type HudDensityMode = 'detailed' | 'compact'
+export type HudDensityMode = 'detailed' | 'compact' | 'minimal'
 
 export type UiFontScale = 'normal' | 'comfortable' | 'large'
 
@@ -307,6 +307,7 @@ export interface UserPreferences {
   badgePosition: 'top' | 'bottom'
   autoHideWhenUnfocused: boolean
   autoHideDuringCombat: boolean
+  hideHudFromCapture?: boolean
   hudOffsetX: number
   hudOffsetY: number
   hudLiveTopBarPos?: HudAnchorPosition | null

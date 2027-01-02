@@ -405,6 +405,19 @@ async function persistPrefs(next: Partial<UserPreferences>): Promise<UserPrefere
     perfTelemetry.updateEnvironment({ autoHideDuringCombat: prefs.autoHideDuringCombat })
     hudBoundsSyncTrigger()
   }
+  if (
+    next.hideHudFromCapture !== undefined &&
+    runtime.hudWindow &&
+    !runtime.hudWindow.isDestroyed()
+  ) {
+    try {
+      runtime.hudWindow.setContentProtection?.(
+        Boolean(prefs.hideHudFromCapture) && !runtime.simulatorActive
+      )
+    } catch {
+      // ignore unsupported window error
+    }
+  }
   cnStatsCollector.preferencesChanged(previousPrefs)
   if (
     prefs.enableCnStatsOverlay !== previousPrefs.enableCnStatsOverlay ||

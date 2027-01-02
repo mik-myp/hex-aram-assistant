@@ -67,8 +67,13 @@ export function HudAppearancePreview({ prefs }: { prefs: UserPreferences }) {
               : prefs.overlayOpacity === 'glass'
                 ? '毛玻璃半透'
                 : '极简纯字通透'}{' '}
-            · {prefs.hudDensity === 'compact' ? '精简推荐档' : '新手详尽解说档'} ·{' '}
-            {prefs.badgePosition === 'top' ? '卡片上方贴标' : '卡片下方贴标'}
+            ·{' '}
+            {prefs.hudDensity === 'minimal'
+              ? '极简无扰档'
+              : prefs.hudDensity === 'compact'
+                ? '精简推荐档'
+                : '新手详尽解说档'}{' '}
+            · {prefs.badgePosition === 'top' ? '卡片上方贴标' : '卡片下方贴标'}
           </CardDescription>
         </div>
         <CardAction>

@@ -89,6 +89,69 @@ const clamp = (value: number, min: number, max: number): number =>
 
 const TEAR_SURVIVAL_BIAS_IDS = new Set(['3003', '3004', '3119', '2526'])
 
+interface HeroBoundItemShare {
+  totalBoundGames: number
+  byAugment: Map<string, number>
+}
+
+const heroBoundShareCache = new WeakMap<SeedBundle, Map<string, Map<string, HeroBoundItemShare>>>()
+
+function getHeroBoundItemShare(
+  bundle: SeedBundle,
+  heroId: string,
+  itemId: string
+): HeroBoundItemShare | undefined {
+  let byHero = heroBoundShareCache.get(bundle)
+  if (!byHero) {
+    byHero = new Map()
+    heroBoundShareCache.set(bundle, byHero)
+  }
+  let byItem = byHero.get(heroId)
+  if (!byItem) {
+    byItem = new Map()
+    const augMap = bundle.heroAugmentItems?.[heroId]
+    if (augMap) {
+      for (const [augId, rows] of Object.entries(augMap)) {
+        for (const row of rows) {
+          const [rowItemId, , games] = row
+          if (!rowItemId || games <= 0) continue
+          let entry = byItem.get(rowItemId)
+          if (!entry) {
+            entry = { totalBoundGames: 0, byAugment: new Map() }
+            byItem.set(rowItemId, entry)
+          }
+          entry.totalBoundGames += games
+          entry.byAugment.set(augId, (entry.byAugment.get(augId) ?? 0) + games)
+        }
+      }
+    }
+    byHero.set(heroId, byItem)
+  }
+  return byItem.get(itemId)
+}
+
+/** Penalize off-core items whose measured play/winrate is dominated by unpicked augments (deconfounding). */
+function unpickedAugmentDeconfoundPenalty(
+  bundle: SeedBundle,
+  heroId: string,
+  itemId: string,
+  itemGames: number,
+  pickedAugmentIds: readonly string[],
+  inCore: boolean,
+  explicitOverride: boolean
+): number {
+  if (inCore || explicitOverride || itemGames < 200) return 0
+  const share = getHeroBoundItemShare(bundle, heroId, itemId)
+  if (!share || share.totalBoundGames < 120) return 0
+  let pickedBoundGames = 0
+  for (const augId of pickedAugmentIds) {
+    pickedBoundGames += share.byAugment.get(augId) ?? 0
+  }
+  const unpickedBoundGames = Math.max(0, share.totalBoundGames - pickedBoundGames)
+  const unpickedRatio = unpickedBoundGames / Math.max(1, itemGames)
+  return unpickedRatio >= 0.55 ? -6 : 0
+}
+
 function heroWeight(
   bundle: SeedBundle,
   heroId: string,
@@ -96,7 +159,8 @@ function heroWeight(
   coreIds: readonly string[],
   baselineId?: string,
   explicitOverride = false,
-  fitsActiveStyle = true
+  fitsActiveStyle = true,
+  pickedAugmentIds: readonly string[] = []
 ): number {
   const item = bundle.items[id]
   if (!item) return 0
@@ -119,6 +183,15 @@ function heroWeight(
     !explicitOverride && !TEAR_SURVIVAL_BIAS_IDS.has(id) && itemWrDelta <= -0.015
       ? clamp((itemWrDelta + 0.01) * 140, -7, 0)
       : 0
+  const deconfoundPenalty = unpickedAugmentDeconfoundPenalty(
+    bundle,
+    heroId,
+    id,
+    itemGames,
+    pickedAugmentIds,
+    inCore,
+    explicitOverride
+  )
   return clamp(
     heroItemScore(bundle, heroId, id) * 30 +
       coreBonus +
@@ -127,7 +200,8 @@ function heroWeight(
       adoptionBonus +
       firstItemBonus +
       offPoolPenalty +
-      underperformPenalty,
+      underperformPenalty +
+      deconfoundPenalty,
     0,
     baselineId ? 48 : 32
   )
@@ -691,7 +765,8 @@ export function scoreDynamicItemPool(input: DynamicScorerInput): ScoredItem[] {
               [...new Set([...context.route.itemIds, ...(input.baselineIds ?? [])])],
               index === 0 && owned.length === 0 ? input.baselineIds?.[0] : undefined,
               explicitOverride || inRoutePreferred,
-              fitsActiveStyle
+              fitsActiveStyle,
+              input.state.pickedAugmentIds
             ) +
             manualRouteBonus -
             offStylePenalty -

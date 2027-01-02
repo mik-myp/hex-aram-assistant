@@ -31,7 +31,7 @@ import {
 import { CLOSE_COMBAT_RANGED_IDS } from './teamCompAnalyzer'
 import { scoreDynamicItemPool } from './dynamicItemScorer'
 import { computeEffectiveItemCost, planFountainSubItems } from './subItemPlanner'
-import { computeFountainRationale } from './fountainRationale'
+import { computeFountainRationale, isDestinyWeaponPicked } from './fountainRationale'
 const BOOT_IDS = new Set(['3020', '3111', '3047', '3158', '3006', '3009', '3008'])
 export function planDynamicItems(
   bundle: SeedBundle,
@@ -204,6 +204,31 @@ export function planDynamicItems(
   const augmentSynergy = augmentItemSynergy(bundle, state, route.style, [...planMap.keys()])
   for (const row of augmentSynergy) {
     pushStep(row.itemId, '海克斯变阵', row.reason)
+  }
+
+  if (ownedCompletedCountEarly === 0 && isDestinyWeaponPicked(bundle, state.pickedAugmentIds)) {
+    const destinyId = state.pickedAugmentIds.find((id) =>
+      /^命[运定]之武器$/.test(bundle.augments[id]?.name ?? '')
+    )
+    const destinyStat = destinyId
+      ? guide?.augments.find((a) => a.augmentId === destinyId)
+      : undefined
+    const destinyBound = selectBoundFirstItem(
+      destinyStat?.boundItems?.filter((row) => canRecommendItem(bundle, state, row.itemId)),
+      route.style,
+      bundle
+    )
+    const destinyTargetId =
+      destinyBound?.itemId ??
+      baseCore.find((id) => itemFitsStyle(bundle, id, route.style) && !BOOT_IDS.has(id)) ??
+      null
+    if (destinyTargetId) {
+      pushStep(
+        destinyTargetId,
+        '海克斯变阵',
+        '命运之武器首件：第一件传说装会随参与击杀成长，优先尽早合成滚雪球'
+      )
+    }
   }
 
   const pickedAugStats = state.pickedAugmentIds

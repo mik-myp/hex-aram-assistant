@@ -1,6 +1,6 @@
 import { cnRecord } from '@shared/cnStatsSchema'
 import { parseCnStatsEndpoint } from '@shared/cnStatsEndpoint'
-import type { CnStatsFlushResult } from '@shared/cnStatsTypes'
+import type { CnStatsFlushResult, SanitizedMayhemMatch } from '@shared/cnStatsTypes'
 import { attachDecisionPaths } from './decisionTimeline'
 import type { SeedBundle, UserPreferences } from '@shared/types'
 import type { LcuCredentials } from '../game/lcuCredentials'
@@ -149,7 +149,8 @@ export class CnStatsCollector {
   async triggerManualFlush(): Promise<CnStatsFlushResult> {
     if (this.running) await this.running
     if (!this.canFlush()) return { uploaded: 0, message: '请开启匿名贡献，并在非局内时扫描' }
-    if (!this.credentials) return { uploaded: 0, message: '未检测到国服客户端' }
+    if (!this.credentials && this.state.pruneOutbox().length === 0)
+      return { uploaded: 0, message: '未检测到国服客户端' }
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
     const before = this.state.value.totalContributedMatches
@@ -169,7 +170,14 @@ export class CnStatsCollector {
   }
   async flush(): Promise<void> {
     if (this.running) return this.running
-    if (!this.pending || !this.canFlush() || !this.credentials || this.retryCount > 2) return
+    const hasOutbox = this.state.pruneOutbox().length > 0
+    if (
+      !this.canFlush() ||
+      (!this.pending && !hasOutbox) ||
+      (!this.credentials && !hasOutbox) ||
+      this.retryCount > 2
+    )
+      return
     const limit = this.pending,
       generation = this.generation
     this.lastReason = ''
@@ -199,9 +207,91 @@ export class CnStatsCollector {
       })
     return this.running
   }
+  private async uploadSanitizedMatch(
+    endpoint: string,
+    match: SanitizedMayhemMatch,
+    allowed: () => boolean,
+    onRetryWithoutOptionalFields?: () => void
+  ): Promise<{ ok: boolean; deduplicated: boolean; permanentReject?: boolean }> {
+    const controller = (this.controller = new AbortController())
+    const post = () =>
+      (this.deps.fetch ?? fetch)(`${endpoint}/api/v1/matches/ingest`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-HexBuddy-Client': this.state.value.installId
+        },
+        body: JSON.stringify(match),
+        redirect: 'error',
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)])
+      })
+    let response: Response
+    try {
+      response = await post()
+    } catch (error) {
+      if (allowed()) {
+        this.state.enqueueOutbox(match)
+        await this.state.save()
+      }
+      throw error
+    }
+    if (!allowed()) return { ok: false, deduplicated: false }
+    if (
+      response.status === 400 &&
+      match.participants.some((player) => player.skillOrder || player.decisionPath)
+    ) {
+      await response.body?.cancel()
+      onRetryWithoutOptionalFields?.()
+      for (const player of match.participants) {
+        delete player.skillOrder
+        delete player.decisionPath
+      }
+      this.state.setPreview(match)
+      await this.state.save()
+      if (!allowed()) return { ok: false, deduplicated: false }
+      try {
+        response = await post()
+      } catch (error) {
+        if (allowed()) {
+          this.state.enqueueOutbox(match)
+          await this.state.save()
+        }
+        throw error
+      }
+    }
+    if (!allowed()) return { ok: false, deduplicated: false }
+    if (!response.ok) {
+      const transient = response.status >= 500 || response.status === 429 || response.status === 408
+      if (transient) {
+        this.state.enqueueOutbox(match)
+        await this.state.save()
+      } else {
+        this.state.removeOutbox(match.matchHash)
+        await this.state.save()
+      }
+      throw new ScanFailure(`http-${response.status}`)
+    }
+    const result: unknown = await response.json()
+    if (!allowed()) return { ok: false, deduplicated: false }
+    if (!cnRecord(result) || result.ok !== true || typeof result.deduplicated !== 'boolean') {
+      this.state.enqueueOutbox(match)
+      await this.state.save()
+      throw new ScanFailure('invalid-ack')
+    }
+    this.state.removeOutbox(match.matchHash)
+    this.state.value.uploadedHashes = [...this.state.value.uploadedHashes, match.matchHash].slice(
+      -200
+    )
+    if (!result.deduplicated) {
+      this.state.value.totalContributedMatches++
+    }
+    await this.state.save()
+    return { ok: true, deduplicated: result.deduplicated }
+  }
+
   private async scan(limit: number): Promise<number> {
     const generation = this.generation,
-      credentials = this.credentials!
+      credentials = this.credentials
     const configuredEndpoint = this.deps.preferences().cnStatsEndpoint
     const development =
       typeof this.deps.development === 'function' ? this.deps.development() : this.deps.development
@@ -220,15 +310,32 @@ export class CnStatsCollector {
     this.state.ensureInstallId()
     await this.state.save()
     if (!allowed()) return 0
+
+    let uploaded = 0
+    // 1. Drain any previously failed sanitized matches persisted in the local outbox.
+    const queued = [...this.state.pruneOutbox()]
+    for (const entry of queued) {
+      if (!allowed()) return uploaded
+      if (this.state.value.uploadedHashes.includes(entry.match.matchHash)) {
+        this.state.removeOutbox(entry.match.matchHash)
+        await this.state.save()
+        continue
+      }
+      const res = await this.uploadSanitizedMatch(endpoint, entry.match, allowed, () => {
+        this.ingestCapabilities.delete(endpoint)
+      })
+      if (res.ok && !res.deduplicated) uploaded++
+    }
+
+    if (!credentials || limit <= 0) return uploaded
     const history = await this.deps.read(
       credentials,
       `/lol-match-history/v1/products/lol/current-summoner/matches?begIndex=0&endIndex=${limit}`
     )
-    if (!allowed()) return 0
+    if (!allowed()) return uploaded
     if (!cnRecord(history) || !cnRecord(history.games) || !Array.isArray(history.games.games))
       throw new ScanFailure('history-null')
-    let uploaded = 0,
-      features: string[] | null = null,
+    let features: string[] | null = null,
       loggedSkillTimelineThisScan = false
     for (const game of history.games.games.slice(0, limit)) {
       if (!allowed()) return uploaded
@@ -305,51 +412,13 @@ export class CnStatsCollector {
         this.deliveryVetoes.delete(vetoKey)
         continue
       }
-      const controller = (this.controller = new AbortController())
-      const post = () =>
-        (this.deps.fetch ?? fetch)(`${endpoint}/api/v1/matches/ingest`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-HexBuddy-Client': this.state.value.installId
-          },
-          body: JSON.stringify(match),
-          redirect: 'error',
-          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)])
-        })
-      let response = await post()
-      if (!allowed()) return uploaded
-      if (
-        response.status === 400 &&
-        match.participants.some((player) => player.skillOrder || player.decisionPath)
-      ) {
-        await response.body?.cancel()
+      const res = await this.uploadSanitizedMatch(endpoint, match, allowed, () => {
         this.ingestCapabilities.delete(endpoint)
         features = []
-        for (const player of match.participants) {
-          delete player.skillOrder
-          delete player.decisionPath
-        }
-        this.state.setPreview(match)
-        await this.state.save()
-        if (!allowed()) return uploaded
-        response = await post()
-      }
+      })
       if (!allowed()) return uploaded
-      if (!response.ok) throw new ScanFailure(`http-${response.status}`)
-      const result: unknown = await response.json()
-      if (!allowed()) return uploaded
-      if (!cnRecord(result) || result.ok !== true || typeof result.deduplicated !== 'boolean')
-        throw new ScanFailure('invalid-ack')
       this.deliveryVetoes.delete(vetoKey)
-      this.state.value.uploadedHashes = [...this.state.value.uploadedHashes, match.matchHash].slice(
-        -200
-      )
-      if (!result.deduplicated) {
-        this.state.value.totalContributedMatches++
-        uploaded++
-      }
-      await this.state.save()
+      if (res.ok && !res.deduplicated) uploaded++
     }
     return uploaded
   }

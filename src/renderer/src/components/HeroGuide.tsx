@@ -292,6 +292,19 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
   const primaryBuild = guide.coreBuilds[0]
   const resolvedShoe = resolveHeroGuideShoe(guide, items)
   const topShoe = resolvedShoe?.item ?? null
+  const topQuickAugments = useMemo(
+    () =>
+      [...guide.augments]
+        .filter(
+          (st) =>
+            Boolean(augments[st.augmentId]) &&
+            (st.verdict === 'S+' || st.verdict === 'S') &&
+            !st.lowSample
+        )
+        .sort((a, b) => b.smoothedWinRate - a.smoothedWinRate)
+        .slice(0, 3),
+    [guide.augments, augments]
+  )
 
   const handleHoverAugmentById = useCallback(
     (augmentId: string | null): void => {
@@ -699,8 +712,47 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
           />
         </div>
 
-        {(topShoe || primaryBuild) && (
+        {(topQuickAugments.length > 0 || topShoe || primaryBuild) && (
           <div className="flex flex-wrap items-center gap-2">
+            {topQuickAugments.length > 0 && (
+              <div
+                aria-label="必追海克斯速览"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#0d1627] border border-accent/25"
+              >
+                <span className="text-[10px] font-medium text-accent/90 shrink-0">必追</span>
+                <div className="flex items-center gap-1">
+                  {topQuickAugments.map((st) => {
+                    const meta = augments[st.augmentId]
+                    if (!meta) return null
+                    const deltaPct = (st.deltaWinRate * 100).toFixed(1)
+                    return (
+                      <button
+                        key={st.augmentId}
+                        type="button"
+                        onClick={() => onOpenInAugmentDex(st.augmentId)}
+                        onMouseEnter={() => setHoveredAug(st)}
+                        onMouseLeave={() => setHoveredAug(null)}
+                        title={`${meta.name} · 胜率 ${(st.smoothedWinRate * 100).toFixed(1)}%（${st.deltaWinRate >= 0 ? '+' : ''}${deltaPct}%）`}
+                        className="inline-flex items-center gap-1 rounded border border-white/10 bg-[#070c16] px-1.5 py-0.5 text-[11px] text-[#E6EEF8] hover:border-accent/55 cursor-pointer transition"
+                      >
+                        {meta.iconUrl && (
+                          <img
+                            src={meta.iconUrl}
+                            alt=""
+                            className="w-4 h-4 rounded-sm shrink-0 bg-black/50"
+                          />
+                        )}
+                        <span className="max-w-[68px] truncate font-medium">{meta.name}</span>
+                        <span className="text-[10px] font-bold text-accent tabular-nums">
+                          {st.deltaWinRate >= 0 ? '+' : ''}
+                          {deltaPct}%
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
             {topShoe && (
               <div
                 onMouseEnter={() => setHoveredItem(topShoe)}

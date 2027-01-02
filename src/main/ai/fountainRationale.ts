@@ -15,7 +15,21 @@ import { defenseBenefit } from './counterItemCategories'
 import { allyAntiHealCoverage } from './counterTiming'
 import { augmentEffect } from './augmentItemRules'
 import { playerCombatProfile, type PlayerCombatProfile } from './teamCompAnalyzer'
-import { isBackToBasicsPicked, isDrownedGiftPicked, itemConstraint } from './itemConstraints'
+import {
+  completedItemIds,
+  isBackToBasicsPicked,
+  isDrownedGiftPicked,
+  itemConstraint
+} from './itemConstraints'
+
+const DESTINY_WEAPON_NAME_RE = /^命[运定]之武器$/
+
+export function isDestinyWeaponPicked(
+  bundle: SeedBundle,
+  pickedAugmentIds: readonly string[]
+): boolean {
+  return pickedAugmentIds.some((id) => DESTINY_WEAPON_NAME_RE.test(bundle.augments[id]?.name ?? ''))
+}
 
 function shortName(value: string, maxLength: number): string {
   return Array.from(value).slice(0, maxLength).join('')
@@ -241,6 +255,24 @@ export function computeFountainRationale(
       '敌方' + damage + '估算占比' + share + '%；' + resistanceStep.reason
     )
     if (result) return result
+  }
+
+  if (
+    first &&
+    isDestinyWeaponPicked(bundle, state.pickedAugmentIds) &&
+    completedItemIds(bundle, state.currentItemIds).length === 0
+  ) {
+    const itemName = bundle.items[first.itemId]?.name
+    if (itemName) {
+      const result = makeRationale(
+        'augment',
+        '命运之武器首件：先合成' + shortName(itemName, 8),
+        '已选【命运之武器】，第一件传说装会随参与击杀成长，建议优先合成【' +
+          itemName +
+          '】尽早滚雪球。'
+      )
+      if (result) return result
+    }
   }
 
   const requiredStep = required.some((row) => row.itemId === first?.itemId) ? first : undefined

@@ -152,6 +152,49 @@ export function undoRemovedLiveAugment(token: string): GameLiveState {
     )
   })
 }
+const TRANSMUTATION_AUGMENT_NAME_RE = /^质变[：:]/
+
+export function calibrateTransmutedAugment(fromId: string, toId: string): GameLiveState {
+  const state = assertLive()
+  validateId(toId)
+  const bundle = syncService.getBundle()
+  const fromMeta = bundle.augments[fromId]
+  if (!fromMeta || !TRANSMUTATION_AUGMENT_NAME_RE.test(fromMeta.name)) {
+    throw new Error('仅支持对随机质变海克斯进行结果校准')
+  }
+  const index = state.pickedAugmentIds.indexOf(fromId)
+  if (index < 0) throw new Error('原海克斯记录不存在')
+  if (fromId === toId || state.pickedAugmentIds.includes(toId)) {
+    throw new Error('目标海克斯已在已选列表中')
+  }
+  const pickedAugmentIds = [...state.pickedAugmentIds]
+  pickedAugmentIds[index] = toId
+  const existingRecord = state.pickedAugments?.find((row) => row.augmentId === fromId)
+  const nextRecord = {
+    augmentId: toId,
+    milestone: existingRecord?.milestone ?? state.currentLevel,
+    roundId: existingRecord?.roundId ?? `transmute-${Date.now()}`,
+    offerId: existingRecord?.offerId ?? `transmute-${Date.now()}`,
+    candidateIds: [toId],
+    source: 'user-confirmed' as const,
+    confidence: 1,
+    evidence: '质变结果手动校准',
+    pickedAt: Date.now()
+  }
+  const pickedAugments = state.pickedAugments
+    ? state.pickedAugments.some((row) => row.augmentId === fromId)
+      ? state.pickedAugments.map((row) => (row.augmentId === fromId ? nextRecord : row))
+      : [...state.pickedAugments, nextRecord]
+    : [nextRecord]
+  return publish({
+    ...state,
+    pickedAugmentIds,
+    pickedAugments,
+    removedAugment: undefined,
+    suppressedInferredAugmentIds: state.suppressedInferredAugmentIds?.filter((id) => id !== toId)
+  })
+}
+
 export function skipLiveAugmentConfirmation(offerId: string): GameLiveState {
   const state = assertLive()
   if (state.pendingAugmentConfirmation?.offerId !== offerId) throw new Error('候选已刷新')

@@ -250,6 +250,16 @@ function revealSpatialHud(userInitiated = false): void {
   }
 }
 
+export function syncHudContentProtection(target: BrowserWindow | null = runtime.hudWindow): void {
+  if (!target || target.isDestroyed()) return
+  const enabled = Boolean(runtime.currentPrefs.hideHudFromCapture) && !runtime.simulatorActive
+  try {
+    target.setContentProtection?.(enabled)
+  } catch {
+    // ignore unsupported platform/window error
+  }
+}
+
 export function toggleSpatialHud(forceShow?: boolean, userInitiated = false): boolean {
   clearHudIdleDestroyTimer()
   const currentHud =
@@ -310,6 +320,7 @@ export function toggleSpatialHud(forceShow?: boolean, userInitiated = false): bo
     if (isDisconnectedIdle) runtime.userPinnedHudWhileDisconnected = true
   }
   if (currentHud) {
+    syncHudContentProtection(currentHud)
     if (!currentHud.isVisible() && runtime.hudWindowReady !== false) {
       revealSpatialHud(userInitiated)
     }
@@ -352,6 +363,7 @@ export function toggleSpatialHud(forceShow?: boolean, userInitiated = false): bo
   runtime.hudWindow = hud
   hud.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   hud.setIgnoreMouseEvents(true)
+  syncHudContentProtection(hud)
 
   const canRevealNow = (): boolean => {
     const latestMode =

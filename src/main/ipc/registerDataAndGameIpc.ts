@@ -1,4 +1,5 @@
 import {
+  calibrateTransmutedAugment,
   confirmLiveAugmentPick,
   removeLiveAugmentPick,
   skipLiveAugmentConfirmation,
@@ -50,6 +51,9 @@ export function registerDataAndGameplayIpc(): void {
     confirmLiveAugmentPick(id, offerId)
   )
   ipcMain.handle('game:remove-live-augment', (_, id: string) => removeLiveAugmentPick(id))
+  ipcMain.handle('game:calibrate-transmuted-augment', (_, fromId: string, toId: string) =>
+    calibrateTransmutedAugment(fromId, toId)
+  )
   ipcMain.handle('game:undo-removed-augment', (_, token: string) => undoRemovedLiveAugment(token))
   ipcMain.handle('game:skip-live-confirmation', (_, offerId: string) =>
     skipLiveAugmentConfirmation(offerId)

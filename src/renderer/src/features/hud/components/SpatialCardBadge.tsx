@@ -92,6 +92,98 @@ export const SpatialCardBadge: React.FC<SpatialCardBadgeProps> = ({
         ? 'text-[#5CF2E5]'
         : 'text-rose-300'
 
+  const comboDeltaPp =
+    ev.comboPartnerName &&
+    typeof ev.comboDeltaFromPicked === 'number' &&
+    Number.isFinite(ev.comboDeltaFromPicked)
+      ? Number((ev.comboDeltaFromPicked * 100).toFixed(1))
+      : null
+  const comboDeltaLabel =
+    comboDeltaPp !== null && ev.comboPartnerName
+      ? `配【${ev.comboPartnerName}】${comboDeltaPp >= 0 ? '+' : ''}${comboDeltaPp.toFixed(1)}%`
+      : null
+
+  if (densityMode === 'minimal') {
+    const minimalSubLabel =
+      comboDeltaLabel ??
+      (ev.rerollAction === 'reroll'
+        ? '建议重随'
+        : statistics && (ev.lowSampleRelative || statistics.lowSample)
+          ? `${sampleBadge.text}·低样本`
+          : ev.primaryTag)
+    const minimalSubTone = comboDeltaLabel
+      ? 'text-amber-300'
+      : ev.rerollAction === 'reroll'
+        ? 'text-amber-300'
+        : isTrap
+          ? 'text-rose-300'
+          : isBest
+            ? 'text-[#5CF2E5]'
+            : 'text-[#CBD5E1]'
+    return (
+      <div
+        data-hud-density="minimal"
+        className={`w-full rounded-lg px-2.5 py-1.5 shadow-xl space-y-0.5 ${surfaceClass}`}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            {isBest ? (
+              <span className="px-1.5 py-0.5 rounded bg-[#0AC8B9] text-[#070B12] text-[10.5px] font-extrabold flex items-center gap-0.5 shrink-0 [text-shadow:none]">
+                <Crown className="w-2.5 h-2.5" />
+                {hasDreamAlternative ? '稳健' : '首选'}
+              </span>
+            ) : isTrap ? (
+              <span className="px-1.5 py-0.5 rounded bg-rose-500 text-white text-[10.5px] font-bold shrink-0">
+                避坑
+              </span>
+            ) : resolvedSecondaryKind === 'dream' ? (
+              <span
+                data-hud-role="dream-synergy-badge"
+                className="px-1.5 py-0.5 rounded bg-amber-400/22 text-amber-200 border border-amber-300/50 text-[10.5px] font-extrabold shrink-0"
+              >
+                追梦
+              </span>
+            ) : resolvedSecondaryKind === 'high-wr' ? (
+              <span
+                data-hud-role="high-wr-alternative-badge"
+                className="px-1.5 py-0.5 rounded bg-amber-400/22 text-amber-200 border border-amber-300/50 text-[10.5px] font-extrabold shrink-0"
+              >
+                高胜
+              </span>
+            ) : (
+              <span className="px-1.5 py-0.5 rounded bg-white/15 text-[#E2E8F0] text-[10.5px] font-semibold shrink-0">
+                {ev.excluded ? '排除' : '备选'}
+              </span>
+            )}
+            <span className="text-[13px] font-bold leading-tight text-[#F8FAFC] truncate">
+              {meta.name}
+            </span>
+          </div>
+          <div
+            data-hud-role="win-rate-delta"
+            aria-label={statistics && !ev.excluded ? `较英雄基础胜率 ${deltaLabel}` : deltaLabel}
+            className={`shrink-0 text-right tabular-nums font-extrabold text-[14.5px] leading-tight ${deltaTone}`}
+          >
+            {deltaLabel}
+          </div>
+        </div>
+        <div className="flex items-center justify-between gap-2 text-[11px] leading-tight">
+          <span
+            data-hud-role={comboDeltaLabel ? 'combo-delta-badge' : undefined}
+            className={`truncate font-medium ${minimalSubTone}`}
+          >
+            {minimalSubLabel}
+          </span>
+          {statistics && !ev.lowSampleRelative && !statistics.lowSample && (
+            <span className="shrink-0 text-[10px] tabular-nums text-[#94A3B8]">
+              {sampleBadge.text}
+            </span>
+          )}
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className={`w-full rounded-xl px-3.5 py-2 shadow-2xl space-y-1 ${surfaceClass}`}>
       <div className="flex items-start justify-between gap-2">
@@ -190,6 +282,25 @@ export const SpatialCardBadge: React.FC<SpatialCardBadgeProps> = ({
           </span>
         </div>
       </div>
+
+      {comboDeltaLabel && (
+        <div
+          data-hud-role="combo-delta-badge"
+          title="对比已选强化单卡胜率的组合增量（全阶段两两组合统计）"
+          className="flex items-center gap-1 text-[10.5px] font-semibold leading-snug text-amber-300"
+        >
+          <Sparkles className="w-3 h-3 shrink-0" />
+          <span className="truncate">{comboDeltaLabel}</span>
+          {ev.comboObservedGames !== undefined && (
+            <span className="shrink-0 text-[9.5px] text-amber-200/75 tabular-nums">
+              ·{' '}
+              {ev.comboObservedGames >= 1000
+                ? `${(ev.comboObservedGames / 1000).toFixed(1)}k场`
+                : `${ev.comboObservedGames}场`}
+            </span>
+          )}
+        </div>
+      )}
 
       {(ev.funSignal || ev.actionDirective) && (
         <div

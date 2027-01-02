@@ -88,7 +88,7 @@ export const HudAppearanceSection: React.FC<HudAppearanceSectionProps> = ({
             <div>
               <div className="text-xs font-medium text-foreground">卡片信息精简度</div>
               <p className="text-2xs text-muted-foreground">
-                精简推荐档展示首选/避坑标签、英雄相对胜率差与行动提示；详细档补充核心理由和路线预览
+                极简无扰档仅保留首选/胜率差与单条核心结论；精简档补充行动提示；详细档附带路线与原因
               </p>
             </div>
             <ToggleGroup
@@ -98,8 +98,9 @@ export const HudAppearanceSection: React.FC<HudAppearanceSectionProps> = ({
                 if (next) onPatchPref({ hudDensity: next })
               }}
             >
-              <ToggleGroupItem value="detailed">新手详尽解说</ToggleGroupItem>
+              <ToggleGroupItem value="minimal">极简无扰档</ToggleGroupItem>
               <ToggleGroupItem value="compact">精简推荐档</ToggleGroupItem>
+              <ToggleGroupItem value="detailed">新手详尽解说</ToggleGroupItem>
             </ToggleGroup>
           </div>
 
@@ -163,6 +164,19 @@ export const HudAppearanceSection: React.FC<HudAppearanceSectionProps> = ({
               <Switch
                 checked={prefs.autoHideWhenUnfocused}
                 onCheckedChange={(checked) => onPatchPref({ autoHideWhenUnfocused: checked })}
+              />
+            </div>
+
+            <div className="p-3 rounded-lg bg-[#0d1627] border border-white/[0.08] flex items-center justify-between gap-3">
+              <div>
+                <div className="text-xs font-semibold text-foreground">截图与录屏中隐藏浮窗</div>
+                <p className="text-2xs text-muted-foreground mt-0.5">
+                  开启后 OBS 录屏与系统截屏不会拍到局内浮窗，同时避免 OCR 自遮挡
+                </p>
+              </div>
+              <Switch
+                checked={prefs.hideHudFromCapture === true}
+                onCheckedChange={(checked) => onPatchPref({ hideHudFromCapture: checked })}
               />
             </div>
 
